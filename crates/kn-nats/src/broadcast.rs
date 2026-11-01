@@ -54,6 +54,15 @@ pub enum Delivery {
     Reloaded,
 }
 
+/// Whether a connect count of `now` after `seen` means the client reconnected since the consumer
+/// was created. At a cold start the client's first `Connected` event can arrive after
+/// [`Broadcast::create`] already made the consumer over that first connection (JetStream requests
+/// wait for it), so the move from 0 to 1 is that first connect, already covered, and not a
+/// reconnect; any later count is.
+fn is_reconnect(seen: u64, now: u64) -> bool {
+    now != seen && !(seen == 0 && now == 1)
+}
+
 /// Tracks the consumer sequence: a skip means a message was lost on the way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Sequences {
@@ -86,6 +95,8 @@ pub struct Broadcast {
     next_stream_seq: u64,
     sequences: Sequences,
     connects: watch::Receiver<u64>,
+    /// The connect count the current consumer was created under.
+    seen_connects: u64,
     reload_pending: bool,
 }
 
@@ -125,6 +136,7 @@ impl Broadcast {
             next_stream_seq: 0,
             sequences: Sequences::default(),
             connects,
+            seen_connects: 0,
             reload_pending: false,
         };
         broadcast.create_until_ok(cancel).await?;
@@ -161,7 +173,7 @@ impl Broadcast {
 
     async fn create(&mut self) -> Result<()> {
         // Connects before this point are already covered by the new consumer.
-        self.connects.borrow_and_update();
+        self.seen_connects = *self.connects.borrow_and_update();
         let js = self.nats.jetstream();
         let stream_err = |e: &dyn std::fmt::Display| NatsError::Consumer(format!("stream {}: {e}", self.decl.name));
         let mut stream = js.get_stream(self.decl.name).await.map_err(|e| stream_err(&e))?;
@@ -226,7 +238,11 @@ impl Broadcast {
             let item = match next {
                 Next::Cancelled => return None,
                 Next::Reconnected(true) => {
-                    self.recreate_later("reconnected");
+                    let now = *self.connects.borrow_and_update();
+                    if is_reconnect(self.seen_connects, now) {
+                        self.recreate_later("reconnected");
+                    }
+                    self.seen_connects = now;
                     continue;
                 }
                 Next::Reconnected(false) => return None,
@@ -317,6 +333,16 @@ mod tests {
         assert!(seqs.in_order(2));
         assert!(!seqs.in_order(4), "a skipped message");
         assert!(!seqs.in_order(1), "a repeated one");
+    }
+
+    /// The cold-start race: the first connect counted after the consumer exists is not a
+    /// reconnect; a second connect is, and so is a jump past the first.
+    #[test]
+    fn first_connect_is_not_a_reconnect() {
+        assert!(!is_reconnect(0, 1), "the first connect, delivered late");
+        assert!(is_reconnect(0, 2), "the first connect and a reconnect, both late");
+        assert!(is_reconnect(1, 2), "a reconnect");
+        assert!(!is_reconnect(2, 2), "nothing new");
     }
 
     #[test]

@@ -19,6 +19,7 @@ mod service;
 mod shutdown;
 mod startup;
 mod tasks;
+mod tenancy;
 pub mod timings;
 
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use service::Service;
 pub use shutdown::{ShutdownPhase, ShutdownStep, SignalSender, Signals};
 pub use startup::StartupTask;
 pub use tasks::BackgroundTask;
+pub use tenancy::{TenantStatus, UnknownTenantStatus};
 pub use timings::Timings;
 
 /// Error type of tasks and steps.
