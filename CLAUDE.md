@@ -8,7 +8,7 @@ Read it first. This file adds what is specific to this repo.
 | Crate | Owns | Spec |
 |---|---|---|
 | `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads), `Secret<T>`, `SCHEMA` | p1/01 |
-| `crates/kn-telemetry` | the global `tracing` subscriber; OTLP/HTTP span export | p1/01 |
+| `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export | p1/01, p1/03 |
 | `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` | p1/01 |
 | `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |

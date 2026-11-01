@@ -2,7 +2,9 @@
 //!
 //! [`init`] runs once in `main()`, right after the bootstrap config is read and before the
 //! tokio runtime starts (the OTLP exporter owns a blocking HTTP client on its own thread).
-//! Logs go to stdout: JSON lines when stdout is not a terminal, compact text when it is.
+//! Logs go to stdout ([`init`]) or stderr ([`init_to`] with [`LogTarget::Stderr`]: `migrate`,
+//! whose stdout carries only step reports): JSON lines when that stream is not a terminal,
+//! compact text when it is.
 //! Spans and metrics go to `OTEL_EXPORTER_OTLP_ENDPOINT` over OTLP/HTTP when that is set: the
 //! global meter provider is installed then, so instruments made with
 //! `opentelemetry::global::meter` export (slice p1/05's outbox and consumer metrics). Without an
@@ -18,6 +20,7 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -45,12 +48,33 @@ pub enum TelemetryError {
     AlreadyInstalled,
 }
 
+/// Where log lines go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LogTarget {
+    /// Standard output: `serve` and the operator commands.
+    #[default]
+    Stdout,
+    /// Standard error: `migrate`, whose stdout carries only step reports (spec p1/03 → Loader
+    /// contract, Report format), so a log line can never look like a report line.
+    Stderr,
+}
+
 /// Installs the global subscriber: stdout logs filtered by `KN_LOG`, plus OTLP span export when
 /// an endpoint is configured.
 pub fn init(
     config: &kn_config::Telemetry,
     binary: &'static str,
     version: &'static str,
+) -> Result<Telemetry, TelemetryError> {
+    init_to(config, binary, version, LogTarget::Stdout)
+}
+
+/// [`init`] with the logs on `target`.
+pub fn init_to(
+    config: &kn_config::Telemetry,
+    binary: &'static str,
+    version: &'static str,
+    target: LogTarget,
 ) -> Result<Telemetry, TelemetryError> {
     // The filter was checked by kn-config; parsing it again cannot fail.
     let filter = EnvFilter::builder()
@@ -69,10 +93,29 @@ pub fn init(
         .as_ref()
         .map(|p| tracing_opentelemetry::layer().with_tracer(p.tracer(binary)));
 
-    let (json, text) = if std::io::stdout().is_terminal() {
-        (None, Some(tracing_subscriber::fmt::layer().compact()))
+    let writer = match target {
+        LogTarget::Stdout => BoxMakeWriter::new(std::io::stdout),
+        LogTarget::Stderr => BoxMakeWriter::new(std::io::stderr),
+    };
+    let terminal = match target {
+        LogTarget::Stdout => std::io::stdout().is_terminal(),
+        LogTarget::Stderr => std::io::stderr().is_terminal(),
+    };
+    let (json, text) = if terminal {
+        (
+            None,
+            Some(tracing_subscriber::fmt::layer().compact().with_writer(writer)),
+        )
     } else {
-        (Some(tracing_subscriber::fmt::layer().json().flatten_event(true)), None)
+        (
+            Some(
+                tracing_subscriber::fmt::layer()
+                    .json()
+                    .flatten_event(true)
+                    .with_writer(writer),
+            ),
+            None,
+        )
     };
 
     tracing_subscriber::registry()
