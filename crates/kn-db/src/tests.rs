@@ -18,10 +18,14 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
+use crate::ddl::{CatalogOnDelete, ConstraintKind, names};
 use crate::tenant::quote_identifier;
 use crate::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions, predicate_only_tx};
 use crate::tx::connect_options;
-use crate::{Db, DbError, DbOptions, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx, Timeouts, TxTimeouts};
+use crate::{
+    ColumnType, Db, DbError, DbOptions, DdlOp, OnDelete, ReferenceTarget, SchemaName, TableTenancy, TenantId,
+    TenantScope, TenantTx, Timeouts, TxTimeouts,
+};
 
 /// The conventions as a migration writes them: `tenant`, `tenant_db_role` and
 /// `kn_pinned_tenant()` as kn-core's `0001` has them, a tenant table `item`, its child
@@ -29,6 +33,7 @@ use crate::{Db, DbError, DbOptions, SchemaName, TableTenancy, TenantId, TenantSc
 const FIXTURE: &str = r#"
 DO $$ BEGIN
     EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', session_user);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT USAGE ON SCHEMAS TO %I', session_user);
 END $$;
 
 CREATE TABLE tenant (
@@ -85,6 +90,7 @@ CREATE TABLE item_line (
     item_id uuid NOT NULL,
     quantity integer NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, item_id) REFERENCES item (tenant_id, id)
 );
 ALTER TABLE item_line ENABLE ROW LEVEL SECURITY;
@@ -249,7 +255,7 @@ async fn connect_as(tdb: &TestDatabase, role: &str, password: &str) -> PgConnect
 async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &[]).await.unwrap();
+    check_catalog(&mut tx, &["public"], &[]).await.unwrap();
     tx.rollback().await.unwrap();
 
     f.tdb
@@ -308,7 +314,7 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         Exception::new("gone", Convention::Names, "renamed long ago"),
     ];
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    let violations = check_catalog(&mut tx, &exceptions).await.unwrap_err();
+    let violations = check_catalog(&mut tx, &["public"], &exceptions).await.unwrap_err();
     tx.rollback().await.unwrap();
 
     let found: BTreeSet<(&str, u8)> = violations
@@ -318,8 +324,10 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         .collect();
     let expected = BTreeSet::from([
         ("gone", 7),
+        ("loose_line", 2),
         ("loose_line", 3),
         ("no_force", 4),
+        ("no_policy", 2),
         ("no_policy", 4),
         ("platform_with_policy", 4),
         ("varchar_id", 1),
@@ -332,6 +340,7 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         "loose_line: foreign key loose_line_item_id_fkey → item is not composite",
         "no_force: row-level security is not enabled and forced",
         "no_policy: has no tenant_isolation policy",
+        "no_policy: has no UNIQUE (tenant_id, id); every tenant table keyed by id needs it (convention 2)",
         "platform_with_policy: platform table has policy admin_bypass",
         "varchar_id: key column id is character varying(36); ids are uuid",
         "varchar_id: exception gives no reason (convention 6)",
@@ -1104,7 +1113,7 @@ async fn migrate_applies_as_platform_then_schema_is_current(pool: PgPoolOptions,
     .unwrap();
     assert_eq!(owners, ["kn_platform", "kn_platform"], "migrations run as kn_platform");
     let mut tx = db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &history_exceptions(std::slice::from_ref(&set)))
+    check_catalog(&mut tx, &["public"], &history_exceptions(std::slice::from_ref(&set)))
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -1341,4 +1350,247 @@ async fn migrate_steps_run_in_order_and_collect_failures(pool: PgPoolOptions, co
         2,
         "each step keeps what it committed: the first step's row and tenant a's"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The DDL session (spec p1/07 Q4)
+
+const DDL_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The ops that create a user table with its row-level security and policy.
+fn user_table_ops(table: &str) -> Vec<DdlOp> {
+    vec![
+        DdlOp::CreateTable { table: table.into() },
+        DdlOp::EnableRls { table: table.into() },
+        DdlOp::CreatePolicy { table: table.into() },
+    ]
+}
+
+async fn current_user(tx: &mut TenantTx<'_>) -> String {
+    sqlx::query_scalar("SELECT current_user::text")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap()
+}
+
+async fn schema_exists(f: &Fixture, schema: &SchemaName) -> bool {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)")
+        .bind(schema.as_str())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// Spec p1/07 Q4: a session changes only the transaction's own data schema, renders the
+/// template, references a user table or a `public` tenant table by `(tenant_id, id)`, and gives
+/// the app role back on `finish`. Its tables pass the conventions (Q7: `check_catalog` on a
+/// data schema).
+#[sqlx::test(migrations = false)]
+async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let app_role = current_user(&mut tx).await;
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        assert_eq!(ddl.schema(), f.a.data_schema());
+        let mut ops = vec![DdlOp::CreateSchema];
+        ops.extend(user_table_ops("customers"));
+        ops.extend(user_table_ops("orders"));
+        ops.extend([
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "title".into(),
+                column_type: ColumnType::Text,
+            },
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "customer".into(),
+                column_type: ColumnType::Uuid,
+            },
+            DdlOp::AddReference {
+                table: "orders".into(),
+                column: "customer".into(),
+                target: ReferenceTarget::UserTable("customers".into()),
+                on_delete: OnDelete::Cascade,
+            },
+            DdlOp::CreateIndex {
+                table: "orders".into(),
+                column: "customer".into(),
+                unique: false,
+            },
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "item".into(),
+                column_type: ColumnType::Uuid,
+            },
+            DdlOp::AddReference {
+                table: "orders".into(),
+                column: "item".into(),
+                target: ReferenceTarget::PublicTable("item".into()),
+                on_delete: OnDelete::SetNull,
+            },
+        ]);
+        for op in &ops {
+            ddl.apply(op).await.unwrap();
+        }
+        // A name that tries to leave the schema never reaches the database.
+        let escape = DdlOp::CreateTable {
+            table: "x\".\"public\".\"evil".into(),
+        };
+        assert!(matches!(ddl.apply(&escape).await, Err(DbError::InvalidName { .. })));
+
+        let catalog = ddl.catalog().await.unwrap();
+        assert!(catalog.schema_exists);
+        assert_eq!(catalog.tables.keys().collect::<Vec<_>>(), ["customers", "orders"]);
+        let orders = &catalog.tables["orders"];
+        assert_eq!(orders.owner, "kn_platform");
+        assert!(orders.rls_enabled && orders.rls_forced);
+        assert!(orders.policy(names::POLICY).unwrap().contract_form);
+        let columns: Vec<(&str, &str, bool)> = orders
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type.as_str(), c.not_null))
+            .collect();
+        assert_eq!(
+            columns,
+            [
+                ("id", "uuid", true),
+                ("tenant_id", "uuid", true),
+                ("created_at", "timestamp with time zone", true),
+                ("created_by", "uuid", false),
+                ("updated_at", "timestamp with time zone", true),
+                ("updated_by", "uuid", false),
+                ("title", "text", false),
+                ("customer", "uuid", false),
+                ("item", "uuid", false),
+            ]
+        );
+        let tk = orders.constraint("tk_orders").unwrap();
+        assert_eq!(
+            (tk.kind, tk.columns.clone()),
+            (ConstraintKind::Unique, vec!["tenant_id".to_owned(), "id".to_owned()])
+        );
+        let customer = orders.constraint("fk_orders_customer").unwrap();
+        assert_eq!(
+            customer.references,
+            Some((f.a.data_schema().as_str().to_owned(), "customers".to_owned()))
+        );
+        assert_eq!(customer.on_delete, Some(CatalogOnDelete::Cascade));
+        let item = orders.constraint("fk_orders_item").unwrap();
+        assert_eq!(item.references, Some(("public".to_owned(), "item".to_owned())));
+        assert_eq!(item.on_delete, Some(CatalogOnDelete::SetNull));
+        assert_eq!(item.set_null_columns, ["item"]);
+        assert!(orders.index("ix_orders_customer").is_some_and(|i| !i.unique));
+        ddl.finish().await.unwrap();
+    }
+    assert!(!tx.is_poisoned());
+    assert_eq!(current_user(&mut tx).await, app_role, "finish gives the app role back");
+    let orders = tx.user_table("orders").unwrap().quoted();
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO {orders} (id, tenant_id, updated_at, title) VALUES ($1, $2, now(), 'first')"
+    )))
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        !schema_exists(&f, f.b.data_schema()).await,
+        "only the bound tenant's schema"
+    );
+
+    // Row-level security applies to the user table: tenant b reads none of a's rows.
+    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let rows: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {orders}")))
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    tx.rollback().await.unwrap();
+
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &[])
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+}
+
+/// Spec p1/07 Q4: a session dropped before `finish` poisons its transaction: every statement
+/// and the commit fail, and what it did rolls back. The next transaction on the same connection
+/// runs as the app role.
+#[sqlx::test(migrations = false)]
+async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let app_role = current_user(&mut tx).await;
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        ddl.apply(&DdlOp::CreateSchema).await.unwrap();
+        ddl.apply(&DdlOp::CreateTable { table: "orders".into() }).await.unwrap();
+        drop(ddl);
+    }
+    assert!(tx.is_poisoned());
+    let refused = sqlx::query("SELECT current_user").execute(tx.conn()).await;
+    assert!(refused.is_err(), "a poisoned transaction runs no statement");
+    assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
+    assert!(!schema_exists(&f, f.a.data_schema()).await, "the DDL rolled back");
+
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(current_user(&mut tx).await, app_role);
+    tx.rollback().await.unwrap();
+
+    // A failed statement leaves the session's transaction poisoned too.
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let error = ddl
+            .apply(&DdlOp::CreateTable { table: "orders".into() })
+            .await
+            .unwrap_err();
+        assert_eq!(error.sqlstate().as_deref(), Some("3F000"), "{error}");
+        assert!(ddl.finish().await.is_err());
+    }
+    assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
+}
+
+/// Spec p1/07, DDL engine contract: one tenant's sessions are serialized by the advisory lock;
+/// one that waits past `lock_timeout` fails with `LockTimeout`. Another tenant is not blocked.
+#[sqlx::test(migrations = false)]
+async fn ddl_sessions_of_one_tenant_serialize(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut first = f.db.begin_tenant(&f.a).await.unwrap();
+    let ddl = first.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+
+    let mut second = f.db.begin_tenant(&f.a).await.unwrap();
+    let started = Instant::now();
+    let error = second.ddl(Duration::from_millis(200)).await.unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(matches!(second.commit().await, Err(DbError::DdlUnfinished)));
+
+    let mut other = f.db.begin_tenant(&f.b).await.unwrap();
+    other
+        .ddl(Duration::from_millis(200))
+        .await
+        .unwrap()
+        .finish()
+        .await
+        .unwrap();
+    other.commit().await.unwrap();
+
+    ddl.finish().await.unwrap();
+    first.commit().await.unwrap();
+    let mut again = f.db.begin_tenant(&f.a).await.unwrap();
+    again
+        .ddl(Duration::from_millis(200))
+        .await
+        .unwrap()
+        .finish()
+        .await
+        .unwrap();
+    again.commit().await.unwrap();
 }

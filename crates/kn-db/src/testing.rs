@@ -15,19 +15,12 @@ use kn_config::{Database, DatabaseBootstrap};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection, Row as _};
 
+use crate::ddl::policy_expression;
 use crate::error::Result;
 use crate::migrate::Migrations;
 use crate::options::DbOptions;
 use crate::tenant::{TenantScope, check_identifier, quote_identifier};
-use crate::tx::{BINDING, Db, PLATFORM_ROLE, PlatformTx, TenantTx};
-
-/// The contract's policy expression on `column` (spec p1/02, policy contract).
-fn policy_expression(column: &str) -> String {
-    format!(
-        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
-         NULLIF(current_setting('{BINDING}', true), '')::uuid))"
-    )
-}
+use crate::tx::{Db, PLATFORM_ROLE, PlatformTx, TenantTx};
 
 /// A `sqlx::test` database with the role contract.
 #[derive(Debug, Clone)]
@@ -264,7 +257,8 @@ pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<
 pub enum Convention {
     /// 1: `uuid` keys with no default.
     Ids,
-    /// 2: a tenant table's `tenant_id` and its foreign key.
+    /// 2: a tenant table's `tenant_id`, its foreign key and, on a table keyed by `id`,
+    /// `UNIQUE (tenant_id, id)` (widened by spec p1/07 Q8).
     TenantTables,
     /// 3: a child references its parent by `(tenant_id, …)`.
     ChildrenCarryTheTenant,
@@ -403,21 +397,25 @@ struct Table {
     policies: Vec<Policy>,
 }
 
-/// Checks every table in `public` against schema conventions 1–4, 6 and 7 and names every
-/// violation, except those `exceptions` waive. Run it on a migrated test database with the
-/// repo's own exceptions plus [`history_exceptions`]. An exception that waives nothing, or gives
-/// no reason, is itself a violation.
+/// Checks every table in `schemas` against schema conventions 1–4, 6 and 7 and names every
+/// violation, except those `exceptions` waive. A table in `public` is named by its name, a table
+/// in another schema (a tenant's data schema, spec p1/07 Q7) by `<schema>.<table>`, in
+/// violations and exceptions alike. Run it on a migrated test database with the repo's own
+/// exceptions plus [`history_exceptions`]. An exception that waives nothing, or gives no reason,
+/// is itself a violation.
 pub async fn check_catalog(
     tx: &mut PlatformTx<'_>,
+    schemas: &[&str],
     exceptions: &[Exception],
 ) -> std::result::Result<(), CatalogViolations> {
-    let tables = setup(read_catalog(tx).await, "read the catalog");
+    let mut tables = BTreeMap::new();
+    for schema in schemas {
+        tables.extend(setup(read_catalog(tx, schema).await, "read the catalog"));
+    }
     let expected = setup(expected_policies(tx).await, "deparse the contract policy");
-    let tenant_tables: BTreeSet<&str> = tables
-        .iter()
-        .filter(|(_, t)| t.columns.iter().any(|c| c.name == "tenant_id"))
-        .map(|(name, _)| name.as_str())
-        .collect();
+    // Every table of any schema with a tenant_id column: a parent outside `schemas` counts too.
+    let tenant_tables: BTreeSet<String> = setup(tenant_tables(tx).await, "list the tenant tables");
+    let tenant_tables: BTreeSet<&str> = tenant_tables.iter().map(String::as_str).collect();
 
     let mut found = Vec::new();
     for (name, table) in &tables {
@@ -452,7 +450,7 @@ pub async fn check_catalog(
                 }
             }
         }
-        check_names(name, table, &mut violation);
+        check_names(name.rsplit('.').next().unwrap_or(name), table, &mut violation);
         check_ids(table, &mut violation);
         check_types(table, &mut violation);
         if scoped_on == Some("tenant_id") {
@@ -629,6 +627,20 @@ fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: 
         );
     }
     let foreign = || table.keys.iter().filter(|k| k.kind == 'f');
+    // Spec p1/07 Q8: a table keyed by `id` is a possible reference target, so composite keys
+    // need `UNIQUE (tenant_id, id)` on it.
+    let keyed_by_id = table.keys.iter().any(|k| k.kind == 'p' && k.columns == ["id"]);
+    let tenant_key = table.keys.iter().any(|k| {
+        matches!(k.kind, 'p' | 'u')
+            && k.columns.len() == 2
+            && ["tenant_id", "id"].iter().all(|c| k.columns.iter().any(|k| k == c))
+    });
+    if keyed_by_id && !tenant_key {
+        violation(
+            Convention::TenantTables,
+            "has no UNIQUE (tenant_id, id); every tenant table keyed by id needs it".into(),
+        );
+    }
     match foreign().find(|k| k.columns == ["tenant_id"] && k.references.as_deref() == Some("tenant")) {
         None => violation(
             Convention::TenantTables,
@@ -664,19 +676,47 @@ fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: 
     }
 }
 
-async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<String, Table>, sqlx::Error> {
+/// `table`, or `schema.table` outside `public`.
+fn qualified(schema: &str, table: &str) -> String {
+    if schema == "public" {
+        table.to_owned()
+    } else {
+        format!("{schema}.{table}")
+    }
+}
+
+/// Every table, in any schema but the system ones, with a `tenant_id` column, as [`qualified`]
+/// names it.
+async fn tenant_tables(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeSet<String>, sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT n.nspname::text, c.relname::text FROM pg_attribute a \
+         JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE a.attname = 'tenant_id' AND NOT a.attisdropped AND c.relkind IN ('r', 'p') \
+           AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+    )
+    .fetch_all(tx.raw())
+    .await?;
+    Ok(rows.into_iter().map(|(s, t)| qualified(&s, &t)).collect())
+}
+
+async fn read_catalog(
+    tx: &mut PlatformTx<'_>,
+    schema: &str,
+) -> std::result::Result<BTreeMap<String, Table>, sqlx::Error> {
     let conn = tx.raw();
     let mut tables: BTreeMap<String, Table> = BTreeMap::new();
     for row in sqlx::query(
         "SELECT c.relname::text AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced \
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')",
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
     )
+    .bind(schema)
     .fetch_all(&mut *conn)
     .await?
     {
+        let name: String = row.try_get("name")?;
         tables.insert(
-            row.try_get("name")?,
+            qualified(schema, &name),
             Table {
                 rls: row.try_get("rls")?,
                 forced: row.try_get("forced")?,
@@ -692,13 +732,14 @@ async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<S
          JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
          JOIN pg_type t ON t.oid = a.atttypid \
          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
          ORDER BY c.relname, a.attnum",
     )
+    .bind(schema)
     .fetch_all(&mut *conn)
     .await?
     {
-        let table: String = row.try_get("table_name")?;
+        let table = qualified(schema, &row.try_get::<String, _>("table_name")?);
         if let Some(t) = tables.get_mut(&table) {
             t.columns.push(Column {
                 name: row.try_get("name")?,
@@ -713,7 +754,7 @@ async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<S
         "SELECT c.relname::text AS table_name, k.conname::text AS name, k.contype::text AS kind, \
                 ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY u(n, i) \
                       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i) AS columns, \
-                f.relname::text AS references_table, \
+                fn.nspname::text AS references_schema, f.relname::text AS references_table, \
                 ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confkey, '{}')) WITH ORDINALITY u(n, i) \
                       JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i) \
                     AS referenced_columns, \
@@ -721,21 +762,25 @@ async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<S
          FROM pg_constraint k \
          JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
          LEFT JOIN pg_class f ON f.oid = k.confrelid \
-         WHERE n.nspname = 'public' AND k.contype IN ('p', 'f') \
+         LEFT JOIN pg_namespace fn ON fn.oid = f.relnamespace \
+         WHERE n.nspname = $1 AND k.contype IN ('p', 'u', 'f') \
          ORDER BY c.relname, k.conname",
     )
+    .bind(schema)
     .fetch_all(&mut *conn)
     .await?
     {
-        let table: String = row.try_get("table_name")?;
+        let table = qualified(schema, &row.try_get::<String, _>("table_name")?);
         let kind: String = row.try_get("kind")?;
         let on_delete: String = row.try_get("on_delete")?;
+        let references_schema: Option<String> = row.try_get("references_schema")?;
+        let references_table: Option<String> = row.try_get("references_table")?;
         if let Some(t) = tables.get_mut(&table) {
             t.keys.push(Key {
                 name: row.try_get("name")?,
                 kind: kind.chars().next().unwrap_or(' '),
                 columns: row.try_get("columns")?,
-                references: row.try_get("references_table")?,
+                references: references_schema.zip(references_table).map(|(s, t)| qualified(&s, &t)),
                 referenced_columns: row.try_get("referenced_columns")?,
                 on_delete: on_delete.chars().next().unwrap_or(' '),
             });
@@ -747,12 +792,13 @@ async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<S
                 pg_get_expr(p.polqual, p.polrelid) AS using_expr, \
                 pg_get_expr(p.polwithcheck, p.polrelid) AS check_expr \
          FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE n.nspname = 'public' ORDER BY c.relname, p.polname",
+         WHERE n.nspname = $1 ORDER BY c.relname, p.polname",
     )
+    .bind(schema)
     .fetch_all(&mut *conn)
     .await?
     {
-        let table: String = row.try_get("table_name")?;
+        let table = qualified(schema, &row.try_get::<String, _>("table_name")?);
         let command: String = row.try_get("command")?;
         if let Some(t) = tables.get_mut(&table) {
             t.policies.push(Policy {

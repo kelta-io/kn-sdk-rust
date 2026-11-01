@@ -89,8 +89,11 @@ impl Migrations {
 }
 
 /// A post-migrate step: work `migrate` does after the schema is at head. The step gets the
-/// [`Db`] and opens its own transactions, typically one labelled [`crate::PlatformTx`] per tenant it
-/// works on (slice p1/03 installs the core package that way), committing each as it finishes.
+/// [`Db`] and opens its own transactions, committing each as it finishes: one labelled
+/// [`crate::PlatformTx`] per tenant it works on (slice p1/03 installs the core package that
+/// way), or one [`crate::TenantTx`] per tenant when the work belongs under the tenant's RLS and
+/// data schema (slice p1/07 reconciles user tables that way; agent guide rule 4). Every line a
+/// step prints on stdout names the step (`"step": …`).
 /// A step that fails part way leaves what it committed, so a step must be safe to rerun: the
 /// next `migrate` runs it again. Later slices append theirs in `main()`.
 pub struct Step {

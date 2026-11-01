@@ -41,6 +41,16 @@ pub enum DbError {
         constraint: String,
     },
 
+    /// SQLSTATE `55P03`: a lock (a DDL session's advisory lock, or a table lock a DDL statement
+    /// needs) was not granted within `lock_timeout` (spec p1/07: `503 SCHEMA_BUSY`).
+    #[error("lock not granted within lock_timeout")]
+    LockTimeout,
+
+    /// A DDL session was dropped before `finish()`, or failed: the transaction is rolled back
+    /// and refuses every statement (spec p1/07 Q4).
+    #[error("a DDL session did not finish; the transaction is unusable and rolls back")]
+    DdlUnfinished,
+
     /// Any other database or driver error.
     #[error(transparent)]
     Database(sqlx::Error),
@@ -55,6 +65,7 @@ impl From<sqlx::Error> for DbError {
             sqlx::Error::PoolTimedOut => return DbError::PoolTimeout,
             sqlx::Error::Database(db) => match db.code().as_deref() {
                 Some("57014") => return DbError::StatementTimeout,
+                Some("55P03") => return DbError::LockTimeout,
                 Some("42501") => return DbError::PermissionDenied(db.message().to_owned()),
                 Some("23503") => {
                     return DbError::ForeignKey {
@@ -74,6 +85,7 @@ impl DbError {
     pub fn sqlstate(&self) -> Option<String> {
         match self {
             DbError::StatementTimeout => Some("57014".to_owned()),
+            DbError::LockTimeout => Some("55P03".to_owned()),
             DbError::PermissionDenied(_) => Some("42501".to_owned()),
             DbError::ForeignKey { .. } => Some("23503".to_owned()),
             DbError::Database(sqlx::Error::Database(db)) => db.code().map(|c| c.into_owned()),

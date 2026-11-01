@@ -13,6 +13,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgQueryResult, PgRow, PgStatement
 use sqlx::{AssertSqlSafe, Describe, Either, Execute, Executor, PgConnection, Postgres, SqlStr, Transaction};
 use tracing::{Instrument as _, Span};
 
+use crate::ddl::DdlSession;
 use crate::error::{DbError, Result};
 use crate::options::{DbOptions, Timeouts, TxTimeouts, millis};
 use crate::predicate::{Predicate, TableTenancy, UserTable};
@@ -242,6 +243,9 @@ pub struct TenantTx<'db> {
     id: TxId,
     scope: TenantScope,
     span: Span,
+    /// Set while a [`DdlSession`] is open, and left set when one is dropped unfinished or fails
+    /// to open: every later statement and the commit are refused (spec p1/07 Q4).
+    poisoned: bool,
     _watchdog: Watchdog,
     _db: PhantomData<&'db Db>,
 }
@@ -268,6 +272,7 @@ impl<'db> TenantTx<'db> {
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
             span,
+            poisoned: false,
             _db: PhantomData,
         }
     }
@@ -295,7 +300,37 @@ impl<'db> TenantTx<'db> {
     /// The executor for statements in this transaction. Static SQL through it must carry
     /// [`TenantTx::tenant_predicate`] (spec p1/02, R9).
     pub fn conn(&mut self) -> TenantConn<'_> {
-        TenantConn(&mut self.tx)
+        TenantConn {
+            conn: &mut self.tx,
+            poisoned: self.poisoned,
+        }
+    }
+
+    /// Opens a DDL session on the tenant's data schema (spec p1/07 Q4): sets `lock_timeout`,
+    /// switches to `kn_platform` for the session only and takes the tenant's advisory lock, so
+    /// a tenant's DDL is serialized. A lock not granted within `lock_timeout` fails with
+    /// [`DbError::LockTimeout`]. The session borrows this transaction until
+    /// [`DdlSession::finish`]; dropped unfinished, it leaves the transaction poisoned, and a
+    /// poisoned transaction refuses every statement and its commit.
+    pub async fn ddl(&mut self, lock_timeout: Duration) -> Result<DdlSession<'_, 'db>> {
+        DdlSession::open(self, lock_timeout).await
+    }
+
+    /// Whether a DDL session left this transaction unusable.
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    pub(crate) fn set_poisoned(&mut self, poisoned: bool) {
+        self.poisoned = poisoned;
+    }
+
+    pub(crate) fn span(&self) -> &Span {
+        &self.span
+    }
+
+    pub(crate) fn raw(&mut self) -> &mut PgConnection {
+        &mut self.tx
     }
 
     /// The explicit tenant predicate for a table of the given tenancy (R9): `tenant_id = $t`,
@@ -310,9 +345,14 @@ impl<'db> TenantTx<'db> {
         UserTable::new(self.scope.data_schema(), table)
     }
 
-    /// Commits.
+    /// Commits. A poisoned transaction rolls back instead and fails with
+    /// [`DbError::DdlUnfinished`].
     pub async fn commit(self) -> Result<()> {
         let span = self.span.clone();
+        if self.poisoned {
+            self.tx.rollback().instrument(span).await?;
+            return Err(DbError::DdlUnfinished);
+        }
         self.tx.commit().instrument(span).await?;
         Ok(())
     }
@@ -385,9 +425,13 @@ impl<'db> PlatformTx<'db> {
 }
 
 /// The statement executor of a [`TenantTx`]. It forwards statements to the transaction's
-/// connection and does nothing else. Only `kn-db` can make one.
+/// connection and does nothing else; on a poisoned transaction it refuses them. Only `kn-db` can
+/// make one.
 #[derive(Debug)]
-pub struct TenantConn<'c>(&'c mut PgConnection);
+pub struct TenantConn<'c> {
+    conn: &'c mut PgConnection,
+    poisoned: bool,
+}
 
 /// The statement executor of a [`PlatformTx`]. It forwards statements to the transaction's
 /// connection and does nothing else. Only `kn-db` can make one.
@@ -439,8 +483,62 @@ macro_rules! forward_executor {
     };
 }
 
-forward_executor!(TenantConn);
 forward_executor!(PlatformConn);
+
+/// What a poisoned transaction answers every statement.
+fn poisoned_error() -> sqlx::Error {
+    sqlx::Error::InvalidArgument(DbError::DdlUnfinished.to_string())
+}
+
+impl<'c> Executor<'c> for TenantConn<'c> {
+    type Database = Postgres;
+
+    fn fetch_many<'e, 'q: 'e, E>(self, query: E) -> BoxStream<'e, Result<Either<PgQueryResult, PgRow>, sqlx::Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        if self.poisoned {
+            return Box::pin(futures::stream::once(async { Err(poisoned_error()) }));
+        }
+        self.conn.fetch_many(query)
+    }
+
+    fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, sqlx::Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        if self.poisoned {
+            return Box::pin(async { Err(poisoned_error()) });
+        }
+        self.conn.fetch_optional(query)
+    }
+
+    fn prepare_with<'e>(
+        self,
+        sql: SqlStr,
+        parameters: &'e [PgTypeInfo],
+    ) -> BoxFuture<'e, Result<PgStatement, sqlx::Error>>
+    where
+        'c: 'e,
+    {
+        if self.poisoned {
+            return Box::pin(async { Err(poisoned_error()) });
+        }
+        self.conn.prepare_with(sql, parameters)
+    }
+
+    fn describe<'e>(self, sql: SqlStr) -> BoxFuture<'e, Result<Describe<Postgres>, sqlx::Error>>
+    where
+        'c: 'e,
+    {
+        if self.poisoned {
+            return Box::pin(async { Err(poisoned_error()) });
+        }
+        self.conn.describe(sql)
+    }
+}
 
 /// Logs one warning if a transaction is still open after the threshold (C21). Replaces Hikari's
 /// leak detection; ends with the transaction.

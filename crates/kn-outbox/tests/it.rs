@@ -401,8 +401,10 @@ async fn schema_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
 async fn catalog_accepts_only_declared_queue_tables(pool: PgPoolOptions, connect: PgConnectOptions) {
     let t = TestOutbox::provision(pool, connect).await;
     let mut tx = t.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &catalog_exceptions()).await.unwrap();
-    let without = check_catalog(&mut tx, &[]).await.unwrap_err().to_string();
+    check_catalog(&mut tx, &["public"], &catalog_exceptions())
+        .await
+        .unwrap();
+    let without = check_catalog(&mut tx, &["public"], &[]).await.unwrap_err().to_string();
     for table in kn_outbox::testing::QUEUE_TABLES {
         assert!(without.contains(table), "{table} needs its exception: {without}");
     }
@@ -418,7 +420,7 @@ async fn catalog_accepts_only_declared_queue_tables(pool: PgPoolOptions, connect
         )
         .await;
     let mut tx = t.db.begin_platform("test: catalog").await.unwrap();
-    let error = check_catalog(&mut tx, &catalog_exceptions())
+    let error = check_catalog(&mut tx, &["public"], &catalog_exceptions())
         .await
         .unwrap_err()
         .to_string();

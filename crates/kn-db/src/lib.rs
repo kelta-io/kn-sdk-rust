@@ -7,6 +7,9 @@
 //! connection never carries a tenant from one transaction to the next, through PgBouncer
 //! included.
 //!
+//! [`TenantTx::ddl`] opens the one scoped elevation: a [`DdlSession`] that changes the tenant's
+//! data schema through a closed [`DdlOp`] set (spec p1/07 Q4).
+//!
 //! [`migrate`] is the migrate job every kn binary with a schema runs (`kn-core migrate`), and
 //! the schema check its `serve` runs at startup. `testing` (feature `testing`) holds the test
 //! databases, the schema conventions check and the RLS-off test double.
@@ -14,6 +17,7 @@
 //! Contract: `kn-dev/specs/p1/02-kn-db.md` → Schema conventions, `kn-db` API contract, Database
 //! and role contract, Policy contract and Migrate contract.
 
+pub mod ddl;
 mod error;
 pub mod migrate;
 mod options;
@@ -27,6 +31,7 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use ddl::{ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, ReferenceTarget, SystemColumn, TableKey};
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
 pub use predicate::{Predicate, TableTenancy, UserTable};

@@ -1,4 +1,6 @@
-use kn_db::{Db, TableTenancy, TenantScope};
+use std::time::Duration;
+
+use kn_db::{ColumnType, Db, DdlOp, TableTenancy, TenantScope};
 use sea_query::{Alias, PostgresQueryBuilder, Query};
 
 #[allow(dead_code)]
@@ -18,6 +20,17 @@ async fn run(db: &Db, scope: &TenantScope) -> kn_db::Result<()> {
         .and_where(predicate.expr())
         .build(PostgresQueryBuilder);
     assert!(sql.contains(orders.schema().as_str()));
+
+    // DDL on the data schema: only through a session, only the closed op set.
+    let mut ddl = tx.ddl(Duration::from_secs(5)).await?;
+    ddl.apply(&DdlOp::AddColumn {
+        table: "orders".into(),
+        column: "due_on".into(),
+        column_type: ColumnType::Date,
+    })
+    .await?;
+    let _catalog = ddl.catalog().await?;
+    ddl.finish().await?;
     tx.commit().await
 }
 
