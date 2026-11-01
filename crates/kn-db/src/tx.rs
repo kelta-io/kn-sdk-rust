@@ -2,6 +2,7 @@ use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::Location;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -12,7 +13,7 @@ use sqlx::{AssertSqlSafe, Describe, Either, Execute, Executor, PgConnection, Pos
 use tracing::{Instrument as _, Span};
 
 use crate::error::{DbError, Result};
-use crate::options::{DbOptions, millis};
+use crate::options::{DbOptions, Timeouts, TxTimeouts, millis};
 use crate::predicate::{Predicate, TableTenancy, UserTable};
 use crate::tenant::{SchemaName, TenantId, TenantScope};
 
@@ -29,8 +30,8 @@ pub(crate) const BINDING: &str = "app.current_tenant_id";
 pub struct Db {
     pool: PgPool,
     options: DbOptions,
-    /// `BEGIN; SET LOCAL ROLE kn_platform; …` for [`Db::begin_platform`]; fixed per pool.
-    platform_begin: String,
+    /// Asked for every transaction's timeouts at its `BEGIN`.
+    timeouts: Arc<dyn TxTimeouts>,
 }
 
 impl fmt::Debug for Db {
@@ -65,18 +66,19 @@ impl Db {
     }
 
     pub(crate) fn with_pool(pool: PgPool, options: DbOptions) -> Self {
-        let platform_begin = format!(
-            "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; \
-             SELECT set_config('statement_timeout', '{}', true), \
-             set_config('idle_in_transaction_session_timeout', '{}', true)",
-            millis(options.platform_statement_timeout),
-            millis(options.idle_in_transaction_timeout),
-        );
+        let timeouts = Arc::new(options.clone());
         Self {
             pool,
             options,
-            platform_begin,
+            timeouts,
         }
+    }
+
+    /// The same pool, with every later transaction's timeouts from `timeouts` instead of
+    /// [`DbOptions`]' defaults.
+    #[must_use]
+    pub fn with_timeouts(self, timeouts: Arc<dyn TxTimeouts>) -> Self {
+        Self { timeouts, ..self }
     }
 
     /// The options this pool was built with.
@@ -84,7 +86,8 @@ impl Db {
         &self.options
     }
 
-    /// Begins a transaction bound to `scope`'s tenant, with the tenant timeouts.
+    /// Begins a transaction bound to `scope`'s tenant, with the timeouts
+    /// [`TxTimeouts::tenant`] gives for it now.
     ///
     /// One simple-query message, so one round trip:
     /// `BEGIN; SELECT set_config('app.current_tenant_id', '<tenant>', true), set_config('statement_timeout', …), set_config('idle_in_transaction_session_timeout', …)`.
@@ -98,14 +101,18 @@ impl Db {
         let scope = scope.clone();
         let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id());
         async move {
+            let Timeouts {
+                statement,
+                idle_in_transaction,
+            } = self.timeouts.tenant(&scope);
             // Only validated values are interpolated: a TenantId renders as [0-9a-f-]{36}.
             let sql = format!(
                 "BEGIN; SELECT set_config('{BINDING}', '{}', true), \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
                 scope.id(),
-                millis(self.options.tenant_statement_timeout),
-                millis(self.options.idle_in_transaction_timeout),
+                millis(statement),
+                millis(idle_in_transaction),
             );
             let tx = self
                 .pool
@@ -123,7 +130,7 @@ impl Db {
     }
 
     /// Begins a platform transaction: `SET LOCAL ROLE kn_platform` (BYPASSRLS), with the
-    /// platform timeouts, in one message. `label` names the platform path on the transaction's
+    /// timeouts [`TxTimeouts::platform`] gives for `label` now, in one message. `label` names the platform path on the transaction's
     /// span, so every one shows in traces.
     #[track_caller]
     pub fn begin_platform<'db>(
@@ -133,10 +140,21 @@ impl Db {
         let began_at = Location::caller();
         let span = tracing::info_span!("db.platform_tx", label);
         async move {
-            // Fixed text built from the options.
+            let Timeouts {
+                statement,
+                idle_in_transaction,
+            } = self.timeouts.platform(label);
+            // Fixed text and numbers only.
+            let sql = format!(
+                "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; \
+                 SELECT set_config('statement_timeout', '{}', true), \
+                 set_config('idle_in_transaction_session_timeout', '{}', true)",
+                millis(statement),
+                millis(idle_in_transaction),
+            );
             let tx = self
                 .pool
-                .begin_with(AssertSqlSafe(self.platform_begin.clone()))
+                .begin_with(AssertSqlSafe(sql))
                 .instrument(span.clone())
                 .await?;
             Ok(PlatformTx {

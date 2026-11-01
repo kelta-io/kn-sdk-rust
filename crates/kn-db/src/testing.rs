@@ -16,7 +16,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection, Row as _};
 
 use crate::error::Result;
-use crate::migrate::HISTORY_TABLE_PREFIX;
+use crate::migrate::Migrations;
 use crate::options::DbOptions;
 use crate::tenant::{TenantScope, check_identifier, quote_identifier};
 use crate::tx::{BINDING, Db, PLATFORM_ROLE, PlatformTx, TenantTx};
@@ -258,20 +258,94 @@ pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<
     db.begin_tenant_as_platform(scope).await
 }
 
-/// One table that breaks a schema convention.
+/// A schema convention [`check_catalog`] checks, numbered as in spec p1/02 → Schema
+/// conventions (5 and 8 are not catalog checks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Convention {
+    /// 1: `uuid` keys with no default.
+    Ids,
+    /// 2: a tenant table's `tenant_id` and its foreign key.
+    TenantTables,
+    /// 3: a child references its parent by `(tenant_id, …)`.
+    ChildrenCarryTheTenant,
+    /// 4: RLS enabled and forced, one policy form.
+    OnePolicyForm,
+    /// 6: column types, `created_at` and `updated_at`.
+    Types,
+    /// 7: snake_case, no `kn_` / `kelta_` prefix.
+    Names,
+}
+
+impl Convention {
+    /// The convention's number in the spec.
+    pub fn number(self) -> u8 {
+        match self {
+            Convention::Ids => 1,
+            Convention::TenantTables => 2,
+            Convention::ChildrenCarryTheTenant => 3,
+            Convention::OnePolicyForm => 4,
+            Convention::Types => 6,
+            Convention::Names => 7,
+        }
+    }
+}
+
+impl fmt::Display for Convention {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "convention {}", self.number())
+    }
+}
+
+/// A deliberate exception: `table` need not follow `convention`, for `reason`. The repo that
+/// owns the table passes its exceptions to [`check_catalog`] next to the migration that needs
+/// them, so every exception is data in that repo, named and explained. [`check_catalog`] reports
+/// an exception that waives nothing, so a stale one cannot linger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exception {
+    table: String,
+    convention: Convention,
+    reason: String,
+}
+
+impl Exception {
+    /// `Exception::new("outbox_queue", Convention::Ids, "keyed (partition, seq): spec p1/05 Q29")`.
+    pub fn new(table: impl Into<String>, convention: Convention, reason: impl Into<String>) -> Self {
+        Self {
+            table: table.into(),
+            convention,
+            reason: reason.into(),
+        }
+    }
+}
+
+/// The exceptions every migration history table (`_kn_migrations_<repo>`, sqlx's shape) needs:
+/// a `bigint` version key, `installed_on` instead of `created_at`, and the leading underscore.
+/// Convention 4 still applies: `migrate` enables and forces RLS on it.
+pub fn history_exceptions(sets: &[Migrations]) -> Vec<Exception> {
+    let reason = "sqlx's migration history shape";
+    sets.iter()
+        .flat_map(|set| {
+            let table = set.history_table();
+            [Convention::Ids, Convention::Types, Convention::Names]
+                .map(|convention| Exception::new(table.clone(), convention, reason))
+        })
+        .collect()
+}
+
+/// One table that breaks a schema convention, or an exception that is wrong.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Violation {
     /// The table.
     pub table: String,
-    /// The convention it breaks (spec p1/02, schema conventions 1–7).
-    pub convention: u8,
+    /// The convention it breaks.
+    pub convention: Convention,
     /// What is wrong.
     pub problem: String,
 }
 
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {} (convention {})", self.table, self.problem, self.convention)
+        write!(f, "{}: {} ({})", self.table, self.problem, self.convention)
     }
 }
 
@@ -330,9 +404,13 @@ struct Table {
 }
 
 /// Checks every table in `public` against schema conventions 1–4, 6 and 7 and names every
-/// violation. Run it on a migrated test database. History tables (`_kn_migrations_*`, sqlx's
-/// shape) are checked for convention 4 only.
-pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), CatalogViolations> {
+/// violation, except those `exceptions` waive. Run it on a migrated test database with the
+/// repo's own exceptions plus [`history_exceptions`]. An exception that waives nothing, or gives
+/// no reason, is itself a violation.
+pub async fn check_catalog(
+    tx: &mut PlatformTx<'_>,
+    exceptions: &[Exception],
+) -> std::result::Result<(), CatalogViolations> {
     let tables = setup(read_catalog(tx).await, "read the catalog");
     let expected = setup(expected_policies(tx).await, "deparse the contract policy");
     let tenant_tables: BTreeSet<&str> = tables
@@ -343,16 +421,18 @@ pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), C
 
     let mut found = Vec::new();
     for (name, table) in &tables {
-        let mut violation = |convention: u8, problem: String| {
+        let mut violation = |convention: Convention, problem: String| {
             found.push(Violation {
                 table: name.clone(),
                 convention,
                 problem,
             });
         };
-        let history = name.starts_with(HISTORY_TABLE_PREFIX);
         if !(table.rls && table.forced) {
-            violation(4, "row-level security is not enabled and forced".into());
+            violation(
+                Convention::OnePolicyForm,
+                "row-level security is not enabled and forced".into(),
+            );
         }
         let scoped_on = if name == "tenant" {
             Some("id")
@@ -366,14 +446,11 @@ pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), C
             None => {
                 for policy in &table.policies {
                     violation(
-                        4,
+                        Convention::OnePolicyForm,
                         format!("platform table has policy {}; platform tables have none", policy.name),
                     );
                 }
             }
-        }
-        if history {
-            continue;
         }
         check_names(name, table, &mut violation);
         check_ids(table, &mut violation);
@@ -382,6 +459,7 @@ pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), C
             check_tenant_table(table, &tenant_tables, &mut violation);
         }
     }
+    let mut found = waive(found, exceptions);
     found.sort();
     if found.is_empty() {
         Ok(())
@@ -390,19 +468,54 @@ pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), C
     }
 }
 
+/// Drops the violations an exception waives and adds one for every exception that waives
+/// nothing or gives no reason.
+fn waive(found: Vec<Violation>, exceptions: &[Exception]) -> Vec<Violation> {
+    let mut used = vec![false; exceptions.len()];
+    let mut kept: Vec<Violation> = found
+        .into_iter()
+        .filter(|v| {
+            let waived_by = exceptions
+                .iter()
+                .position(|e| e.table == v.table && e.convention == v.convention);
+            if let Some(i) = waived_by {
+                used[i] = true;
+            }
+            waived_by.is_none()
+        })
+        .collect();
+    for (exception, used) in exceptions.iter().zip(used) {
+        if exception.reason.trim().is_empty() {
+            kept.push(Violation {
+                table: exception.table.clone(),
+                convention: exception.convention,
+                problem: "exception gives no reason".into(),
+            });
+        }
+        if !used {
+            kept.push(Violation {
+                table: exception.table.clone(),
+                convention: exception.convention,
+                problem: format!("exception waives nothing (\"{}\"); remove it", exception.reason),
+            });
+        }
+    }
+    kept
+}
+
 fn check_policy(
     table: &Table,
     column: &str,
     expected: &BTreeMap<&str, String>,
-    violation: &mut impl FnMut(u8, String),
+    violation: &mut impl FnMut(Convention, String),
 ) {
     let Some(policy) = table.policies.iter().find(|p| p.name == "tenant_isolation") else {
-        violation(4, "has no tenant_isolation policy".into());
+        violation(Convention::OnePolicyForm, "has no tenant_isolation policy".into());
         return;
     };
     for other in table.policies.iter().filter(|p| p.name != "tenant_isolation") {
         violation(
-            4,
+            Convention::OnePolicyForm,
             format!("has policy {}; a tenant table has only tenant_isolation", other.name),
         );
     }
@@ -415,7 +528,7 @@ fn check_policy(
         && policy.check.as_ref() == form;
     if !contract {
         violation(
-            4,
+            Convention::OnePolicyForm,
             format!(
                 "tenant_isolation is not the contract form: FOR ALL TO PUBLIC USING and WITH CHECK {}",
                 policy_expression(column)
@@ -424,33 +537,33 @@ fn check_policy(
     }
 }
 
-fn check_names(name: &str, table: &Table, violation: &mut impl FnMut(u8, String)) {
+fn check_names(name: &str, table: &Table, violation: &mut impl FnMut(Convention, String)) {
     let snake = |s: &str| {
         s.starts_with(|c: char| c.is_ascii_lowercase())
             && s.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
     if !snake(name) {
-        violation(7, "table name is not snake_case".into());
+        violation(Convention::Names, "table name is not snake_case".into());
     }
     if name.starts_with("kn_") || name.starts_with("kelta_") {
-        violation(7, "table name has a kn_ or kelta_ prefix".into());
+        violation(Convention::Names, "table name has a kn_ or kelta_ prefix".into());
     }
     for column in table.columns.iter().filter(|c| !snake(&c.name)) {
-        violation(7, format!("column {} is not snake_case", column.name));
+        violation(Convention::Names, format!("column {} is not snake_case", column.name));
     }
 }
 
-fn check_ids(table: &Table, violation: &mut impl FnMut(u8, String)) {
+fn check_ids(table: &Table, violation: &mut impl FnMut(Convention, String)) {
     let Some(primary) = table.keys.iter().find(|k| k.kind == 'p') else {
-        violation(1, "has no primary key".into());
+        violation(Convention::Ids, "has no primary key".into());
         return;
     };
     let mut key_columns: BTreeSet<&str> = primary.columns.iter().map(String::as_str).collect();
     for column in table.columns.iter().filter(|c| primary.columns.contains(&c.name)) {
         if column.default.is_some() {
             violation(
-                1,
+                Convention::Ids,
                 format!(
                     "primary key column {} has a default; the application generates ids (UUIDv7)",
                     column.name
@@ -464,14 +577,14 @@ fn check_ids(table: &Table, violation: &mut impl FnMut(u8, String)) {
     for column in table.columns.iter().filter(|c| key_columns.contains(c.name.as_str())) {
         if column.data_type != "uuid" {
             violation(
-                1,
+                Convention::Ids,
                 format!("key column {} is {}; ids are uuid", column.name, column.data_type),
             );
         }
     }
 }
 
-fn check_types(table: &Table, violation: &mut impl FnMut(u8, String)) {
+fn check_types(table: &Table, violation: &mut impl FnMut(Convention, String)) {
     for column in &table.columns {
         let t = column.data_type.as_str();
         let refused = if t.starts_with("character") {
@@ -488,32 +601,41 @@ fn check_types(table: &Table, violation: &mut impl FnMut(u8, String)) {
             None
         };
         if let Some(instead) = refused {
-            violation(6, format!("column {} is {t}; {instead}", column.name));
+            violation(Convention::Types, format!("column {} is {t}; {instead}", column.name));
         }
     }
     match table.columns.iter().find(|c| c.name == "created_at") {
         Some(c) if c.data_type == "timestamp with time zone" && c.not_null && c.default.as_deref() == Some("now()") => {
         }
-        _ => violation(6, "needs created_at timestamptz NOT NULL DEFAULT now()".into()),
+        _ => violation(
+            Convention::Types,
+            "needs created_at timestamptz NOT NULL DEFAULT now()".into(),
+        ),
     }
     if let Some(c) = table.columns.iter().find(|c| c.name == "updated_at")
         && !(c.data_type == "timestamp with time zone" && c.not_null)
     {
-        violation(6, "updated_at must be timestamptz NOT NULL".into());
+        violation(Convention::Types, "updated_at must be timestamptz NOT NULL".into());
     }
 }
 
-fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: &mut impl FnMut(u8, String)) {
+fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: &mut impl FnMut(Convention, String)) {
     if let Some(c) = table.columns.iter().find(|c| c.name == "tenant_id")
         && (c.data_type != "uuid" || !c.not_null)
     {
-        violation(2, format!("tenant_id is {}; it must be uuid NOT NULL", c.data_type));
+        violation(
+            Convention::TenantTables,
+            format!("tenant_id is {}; it must be uuid NOT NULL", c.data_type),
+        );
     }
     let foreign = || table.keys.iter().filter(|k| k.kind == 'f');
     match foreign().find(|k| k.columns == ["tenant_id"] && k.references.as_deref() == Some("tenant")) {
-        None => violation(2, "has no foreign key tenant_id → tenant(id)".into()),
+        None => violation(
+            Convention::TenantTables,
+            "has no foreign key tenant_id → tenant(id)".into(),
+        ),
         Some(key) if key.on_delete != 'r' => violation(
-            2,
+            Convention::TenantTables,
             format!("foreign key {} to tenant must be ON DELETE RESTRICT", key.name),
         ),
         Some(_) => {}
@@ -532,7 +654,7 @@ fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: 
             .any(|(c, r)| c == "tenant_id" && r == "tenant_id");
         if !composite {
             violation(
-                3,
+                Convention::ChildrenCarryTheTenant,
                 format!(
                     "foreign key {} → {parent} is not composite; a child references its parent by (tenant_id, …)",
                     key.name

@@ -38,7 +38,10 @@ Read it first. This file adds what is specific to this repo.
   `SET LOCAL`). Never add a session-level `SET`.
 - **Schema conventions** (spec 02 → Schema conventions) are checked by
   `kn_db::testing::check_catalog`; a new rule goes there with a case in
-  `check_catalog_names_every_violation`.
+  `check_catalog_names_every_violation`. kn-db holds no table list: a deliberate exception is an
+  `Exception` (table, convention, reason) that the owning repo passes in.
+- **Timeouts come from `TxTimeouts`**, asked at every `BEGIN`; never fix them at connect.
+- **Steps open their own transactions.** A `migrate::Step` gets `&Db`; keep it rerunnable.
 - **`testing` is a dev-dependency feature.** `predicate_only_tx` opens a tenant transaction with
   RLS off; nothing outside tests may enable it.
 
