@@ -5,6 +5,12 @@
 //! the value itself. Everything that is not in [`SCHEMA`] is a runtime setting, not an
 //! environment variable. Contract: `kn-dev/specs/p1/01-workspace-skeleton.md` → Bootstrap
 //! config contract.
+//!
+//! A service with bootstrap variables of its own (kn-identity's issuer and keys) declares them
+//! as [`ServiceVars`] and passes them to the reader (`from_env_with`, `from_vars_with`): kn-config
+//! keeps no list of other services' variables, accepts the declared ones and still refuses
+//! every other unknown `KN_*` variable. A binary passes the declarations of the services it
+//! runs, so the all-in-one binary accepts their union and a split binary its own.
 
 mod live;
 mod secret;
@@ -135,6 +141,57 @@ pub const SCHEMA: &[VarSpec] = &[
     },
 ];
 
+/// The bootstrap variables one service reads besides [`SCHEMA`] (spec p1/09a §9 item 1). The
+/// service parses them itself; the readers of this crate only accept their names, so a `KN_*`
+/// variable a service declares is not reported as unknown. Each service crate exports its
+/// declaration as data and `main()` passes the declarations of the services it runs.
+/// [`check_declared`] belongs in each declaring crate's tests.
+#[derive(Debug, Clone, Copy)]
+pub struct ServiceVars {
+    /// The service that reads the variables, as its binary is named.
+    pub service: &'static str,
+    /// The variables. `required` and `default` describe the service's own parsing.
+    pub vars: &'static [VarSpec],
+}
+
+impl ServiceVars {
+    fn declares(&self, name: &str) -> bool {
+        self.vars.iter().any(|v| v.name == name)
+    }
+}
+
+/// The problems of `declared`, one line each: a name that is not upper-case `A-Z`, `0-9` and
+/// `_` starting with a letter, a name [`SCHEMA`] already holds, or a name one service lists
+/// twice. Two services may declare the same name: the all-in-one binary reads it once.
+pub fn check_declared(declared: &[ServiceVars]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for service in declared {
+        for (i, var) in service.vars.iter().enumerate() {
+            let name = var.name;
+            let well_formed = name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+            if !well_formed {
+                problems.push(format!(
+                    "{}: {name} is not an environment variable name (A-Z, 0-9 and _, starting with a letter)",
+                    service.service
+                ));
+            }
+            if SCHEMA.iter().any(|s| s.name == name) {
+                problems.push(format!(
+                    "{}: {name} is a kn-config variable; read it from the bootstrap config instead",
+                    service.service
+                ));
+            }
+            if service.vars[..i].iter().any(|v| v.name == name) {
+                problems.push(format!("{}: {name} is declared twice", service.service));
+            }
+        }
+    }
+    problems
+}
+
 /// The validated bootstrap config.
 #[derive(Debug, Clone)]
 pub struct Bootstrap {
@@ -264,8 +321,13 @@ impl Database {
 impl Bootstrap {
     /// Reads and checks the process environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
-        let (vars, errors) = read_env();
-        Self::parse(&vars, errors)
+        Self::from_env_with(&[])
+    }
+
+    /// Reads and checks the process environment, accepting the `KN_*` variables `declared` lists.
+    pub fn from_env_with(declared: &[ServiceVars]) -> Result<Self, ConfigErrors> {
+        let (vars, errors) = read_env(declared);
+        Self::parse(&vars, errors, declared)
     }
 
     /// Reads and checks the given variables instead of the process environment.
@@ -275,7 +337,17 @@ impl Bootstrap {
         K: Into<String>,
         V: Into<String>,
     {
-        Self::parse(&collect_vars(vars), Vec::new())
+        Self::from_vars_with(vars, &[])
+    }
+
+    /// Reads and checks the given variables, accepting the `KN_*` variables `declared` lists.
+    pub fn from_vars_with<I, K, V>(vars: I, declared: &[ServiceVars]) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        Self::parse(&collect_vars(vars), Vec::new(), declared)
     }
 
     /// `false` when `KELTA_MODULE_SIGNING_KEY` is blank: external modules cannot be installed.
@@ -283,7 +355,11 @@ impl Bootstrap {
         !self.module_signing_keys.is_empty()
     }
 
-    fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
+    fn parse(
+        vars: &BTreeMap<String, String>,
+        mut errors: Vec<ConfigError>,
+        declared: &[ServiceVars],
+    ) -> Result<Self, ConfigErrors> {
         let mut r = Reader {
             vars,
             errors: &mut errors,
@@ -297,7 +373,7 @@ impl Bootstrap {
         let assertion_public_keys = r.required("KN_ASSERTION_PUBLIC_KEYS", parse_assertion_public_keys);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
         let telemetry = r.telemetry();
-        r.unknown_kn_variables();
+        r.unknown_kn_variables(declared);
 
         match (
             database,
@@ -335,8 +411,15 @@ impl DatabaseBootstrap {
     /// Reads and checks the `DATABASE_*`, `OTEL_*` and `KN_*` variables of the process
     /// environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
-        let (vars, errors) = read_env();
-        Self::parse(&vars, errors)
+        Self::from_env_with(&[])
+    }
+
+    /// Like [`DatabaseBootstrap::from_env`], accepting the `KN_*` variables `declared` lists: a
+    /// one-shot job in a container that also holds a service's own variables (the all-in-one
+    /// `kn migrate` next to kn-identity's) starts.
+    pub fn from_env_with(declared: &[ServiceVars]) -> Result<Self, ConfigErrors> {
+        let (vars, errors) = read_env(declared);
+        Self::parse(&vars, errors, declared)
     }
 
     /// Reads and checks the given variables instead of the process environment.
@@ -346,17 +429,31 @@ impl DatabaseBootstrap {
         K: Into<String>,
         V: Into<String>,
     {
-        Self::parse(&collect_vars(vars), Vec::new())
+        Self::from_vars_with(vars, &[])
     }
 
-    fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
+    /// Reads and checks the given variables, accepting the `KN_*` variables `declared` lists.
+    pub fn from_vars_with<I, K, V>(vars: I, declared: &[ServiceVars]) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        Self::parse(&collect_vars(vars), Vec::new(), declared)
+    }
+
+    fn parse(
+        vars: &BTreeMap<String, String>,
+        mut errors: Vec<ConfigError>,
+        declared: &[ServiceVars],
+    ) -> Result<Self, ConfigErrors> {
         let mut r = Reader {
             vars,
             errors: &mut errors,
         };
         let database = r.database();
         let telemetry = r.telemetry();
-        r.unknown_kn_variables();
+        r.unknown_kn_variables(declared);
         match (database, telemetry) {
             (Some(database), Some(telemetry)) if errors.is_empty() => Ok(Self { database, telemetry }),
             _ => Err(ConfigErrors(errors)),
@@ -367,7 +464,7 @@ impl DatabaseBootstrap {
 impl NatsBootstrap {
     /// Reads and checks `NATS_URL` and `NATS_CREDS_FILE` of the process environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
-        let (vars, errors) = read_env();
+        let (vars, errors) = read_env(&[]);
         Self::parse(&vars, errors)
     }
 
@@ -395,7 +492,9 @@ impl NatsBootstrap {
 }
 
 /// The variables of the process environment this crate reads, and the ones that are not UTF-8.
-fn read_env() -> (BTreeMap<String, String>, Vec<ConfigError>) {
+/// A declared variable is the service's to read: its value is left out and its encoding not
+/// judged here.
+fn read_env(declared: &[ServiceVars]) -> (BTreeMap<String, String>, Vec<ConfigError>) {
     let mut vars = BTreeMap::new();
     let mut errors = Vec::new();
     for (name, value) in std::env::vars_os() {
@@ -403,6 +502,9 @@ fn read_env() -> (BTreeMap<String, String>, Vec<ConfigError>) {
             continue;
         };
         if !is_ours(&name) {
+            continue;
+        }
+        if declared.iter().any(|s| s.declares(&name)) {
             continue;
         }
         match value.into_string() {
@@ -550,11 +652,15 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// One error per `KN_*` variable that is not in [`SCHEMA`], in name order.
-    fn unknown_kn_variables(&mut self) {
+    /// One error per `KN_*` variable that is neither in [`SCHEMA`] nor in `declared`, in name
+    /// order.
+    fn unknown_kn_variables(&mut self, declared: &[ServiceVars]) {
         let vars: &'a BTreeMap<String, String> = self.vars;
         for name in vars.keys() {
-            if name.starts_with("KN_") && !SCHEMA.iter().any(|s| s.name == name.as_str()) {
+            if name.starts_with("KN_")
+                && !SCHEMA.iter().any(|s| s.name == name.as_str())
+                && !declared.iter().any(|s| s.declares(name))
+            {
                 self.errors.push(ConfigError::new(
                     name.clone(),
                     "is not a known KN_ variable (check the spelling)",

@@ -37,7 +37,7 @@ pub use internal::is_internal_caller;
 pub use process::{BuildInfo, Exit, Process};
 pub use request_id::{REQUEST_ID_HEADER, RequestId};
 pub use routes::{DuplicateRoute, RouteEntry, Routes, check_no_wildcard_under_api};
-pub use serve::{ServeOptions, read_bootstrap, serve, serve_with};
+pub use serve::{ServeOptions, read_bootstrap, read_bootstrap_with, serve, serve_with};
 pub use service::Service;
 pub use shutdown::{ShutdownPhase, ShutdownStep, SignalSender, Signals};
 pub use startup::StartupTask;

@@ -16,7 +16,14 @@ const TELEMETRY_FLUSH: Duration = Duration::from_secs(5);
 /// Reads the bootstrap config (lifecycle step 2). On any problem, prints one line per variable
 /// to stderr, never a value, and returns exit code 78.
 pub fn read_bootstrap() -> Result<Bootstrap, ExitCode> {
-    Bootstrap::from_env().map_err(|errors| {
+    read_bootstrap_with(&[])
+}
+
+/// [`read_bootstrap`] for a binary whose services read variables of their own: it accepts the
+/// `KN_*` variables `declared` lists (each service's [`kn_config::ServiceVars`]) and still
+/// refuses every other unknown one.
+pub fn read_bootstrap_with(declared: &[kn_config::ServiceVars]) -> Result<Bootstrap, ExitCode> {
+    Bootstrap::from_env_with(declared).map_err(|errors| {
         for line in errors.to_string().lines() {
             eprintln!("config error: {line}");
         }
