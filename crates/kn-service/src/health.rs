@@ -86,6 +86,12 @@ impl Readiness {
         self.0.load(Ordering::Acquire) == READY
     }
 
+    /// `true` once a shutdown signal arrived: readiness answers `503` and the listeners still
+    /// serve for the drain delay. kn-edge answers `Connection: close` then (spec p1/10).
+    pub fn is_draining(&self) -> bool {
+        self.0.load(Ordering::Acquire) == DRAINING
+    }
+
     pub(crate) fn mark_ready(&self) {
         // Only a starting process becomes ready; a draining one stays draining.
         let _ = self

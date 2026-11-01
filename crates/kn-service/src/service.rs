@@ -1,6 +1,7 @@
 use kn_config::Live;
 
 use crate::health::HealthCheck;
+use crate::intake::Intake;
 use crate::routes::Routes;
 use crate::shutdown::ShutdownStep;
 use crate::startup::StartupTask;
@@ -19,6 +20,7 @@ pub struct Service {
     pub(crate) background_tasks: Vec<BackgroundTask>,
     pub(crate) health_checks: Vec<HealthCheck>,
     pub(crate) shutdown_steps: Vec<ShutdownStep>,
+    pub(crate) intakes: Vec<Intake>,
     pub(crate) timings: Option<Live<Timings>>,
 }
 
@@ -32,6 +34,7 @@ impl Service {
             background_tasks: Vec::new(),
             health_checks: Vec::new(),
             shutdown_steps: Vec::new(),
+            intakes: Vec::new(),
             timings: None,
         }
     }
@@ -65,6 +68,13 @@ impl Service {
     /// Adds a step to graceful shutdown (close NATS, close the DB pool).
     pub fn shutdown_step(mut self, step: ShutdownStep) -> Self {
         self.shutdown_steps.push(step);
+        self
+    }
+
+    /// Adds a listener the service runs itself, beside the process's HTTP listeners (kn-edge's
+    /// public listener). See [`Intake`].
+    pub fn intake(mut self, intake: Intake) -> Self {
+        self.intakes.push(intake);
         self
     }
 

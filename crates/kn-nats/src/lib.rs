@@ -6,6 +6,7 @@
 //! [`kn_outbox::Publisher`] for the relay, and nothing else publishes to a stream subject.
 
 mod broadcast;
+pub mod buckets;
 pub mod config;
 mod connection;
 mod consumer;

@@ -11,6 +11,7 @@
 
 pub mod assertion;
 mod health;
+mod intake;
 mod internal;
 mod process;
 mod router;
@@ -30,10 +31,11 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use health::{HealthCheck, HealthStatus, Readiness};
+pub use intake::{Intake, IntakeContext};
 pub use internal::is_internal_caller;
 pub use process::{BuildInfo, Exit, Process};
 pub use routes::{DuplicateRoute, RouteEntry, Routes, check_no_wildcard_under_api};
-pub use serve::{read_bootstrap, serve};
+pub use serve::{ServeOptions, read_bootstrap, serve, serve_with};
 pub use service::Service;
 pub use shutdown::{ShutdownPhase, ShutdownStep, SignalSender, Signals};
 pub use startup::StartupTask;

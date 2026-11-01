@@ -13,10 +13,12 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 |---|---|---|
 | `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
-| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`) | p1/01, p1/04, p1/06 |
+| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads) | p1/01, p1/04, p1/06, p1/10 |
 | `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |
-| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04 |
+| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04, p1/10 |
+| `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation) | p1/10 |
+| `crates/kn-revocation` | revocation markers in `KN_REVOCATIONS` (`Marker`, `jwt_key`, `pat_key`) and the edge's `RevocationView` (`replay`, then `Follower::run`; entries end at `expiresAtMs` on the edge's clock; `staleness`) | p1/09b, p1/10 |
 | `crates/kn-settings` | `Settings` (registry, tenant snapshot cache, `apply` config handler, `load`), `View` (`get`, `effective`, `chain`, `tier`), `Registry`, `TenantSnapshot`, the layers wire types, `LayerSource`, `HttpLayers` (client of core's `/internal/settings/layers`), `testing` (`StaticLayers`) | p1/04 |
 
 ## Idioms
@@ -58,7 +60,13 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 - **Assertion key rotation**, in this order: list the new public key in every service's
   `KN_ASSERTION_PUBLIC_KEYS` and roll them out; switch the edge's signing key; remove the old
   public key. The `kid` is the RFC 7638 thumbprint, so nothing else is configured.
-- **tokio stays below 1.54** for Pingora (ROADMAP → Library picks). Do not widen the range.
+- **tokio has no cap.** kn-edge's Pingora fork carries the tokio 1.54 fix (spec p1/10 → Pingora
+  M1); libraries keep `tokio = "1.48"`.
+- **Buckets are declared like streams.** A KV bucket is a `kn_nats::buckets::KvDecl` const with its
+  values fixed in code; `kn-core migrate` provisions `CORE_BUCKETS`, `serve` only checks them.
+- **Route rules live in `kn-routes`.** A new route rule goes into `validate` with a case in
+  `tests/it.rs`; `kn migrate` and the edge then refuse the same tables. Copy kn-protocol's
+  `cedar/edge-route.cedarschema` and the package `routes.json` fixtures when they change.
 - **Every statement in a `TenantTx` or `PlatformTx`.** `Db` never hands out its pool; the only
   `Executor`s are `TenantConn`/`PlatformConn` from `tx.conn()`. The trybuild fixtures in
   `crates/kn-db/tests/ui` pin that; add one when a new type must not cross. Regenerate the

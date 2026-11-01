@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -27,6 +27,8 @@ kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }
+kn-revocation = { path = "crates/kn-revocation" }
+kn-routes = { path = "crates/kn-routes" }
 kn-settings = { path = "crates/kn-settings" }
 kn-telemetry = { path = "crates/kn-telemetry" }
 
@@ -34,6 +36,8 @@ kn-telemetry = { path = "crates/kn-telemetry" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
+# The route check (spec p1/10; spike b): in-process Cedar, strict validation.
+cedar-policy = { version = "4.14", default-features = false }
 bytes = "1"
 futures = "0.3"
 http = "1"
@@ -51,8 +55,8 @@ sha2 = "0.11"
 # kn-db's executors then always implement.
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
 thiserror = "2"
-# Held below 1.54 for Pingora (ROADMAP → Library picks; spike i §5.1). Every kn binary links one tokio.
-tokio = { version = ">=1.48, <1.54", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# No cap: kn-edge's Pingora fork carries the tokio 1.54 fix (spec p1/10 → Pingora M1).
+tokio = { version = "1.48", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.7", features = ["trace"] }

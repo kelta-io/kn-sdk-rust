@@ -8,13 +8,14 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::health::{self, HealthState, Readiness};
+use crate::intake::IntakeContext;
 use crate::routes::{RouteEntry, Routes};
 use crate::service::Service;
 use crate::shutdown::{self, ShutdownStep, Signals};
 use kn_config::Live;
 
 use crate::timings::Timings;
-use crate::{router, startup, tasks};
+use crate::{BoxError, router, startup, tasks};
 
 /// Name and version of the binary, served by `/actuator/info`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -132,6 +133,7 @@ impl Process {
         let mut background_tasks = Vec::new();
         let mut checks = Vec::new();
         let mut service_steps = Vec::new();
+        let mut intakes = Vec::new();
         for service in services {
             routes = match routes.merge(service.routes) {
                 Ok(routes) => routes,
@@ -144,6 +146,7 @@ impl Process {
             background_tasks.extend(service.background_tasks);
             checks.extend(service.health_checks);
             service_steps.extend(service.shutdown_steps);
+            intakes.extend(service.intakes);
         }
         // Service steps first, so process steps (telemetry) run last within their phase.
         service_steps.append(&mut shutdown_steps);
@@ -154,10 +157,11 @@ impl Process {
             check_timeout: timings.map(|t| t.health_check_timeout),
             build,
         });
+        let health_router = health::routes().with_state(health.clone()).into_router();
         let app = router::listener_router(routes, health);
 
         let http_stop = CancellationToken::new();
-        let mut servers = JoinSet::new();
+        let mut servers: JoinSet<Result<(), BoxError>> = JoinSet::new();
         for listener in listeners {
             let app = app.clone();
             let stop = http_stop.clone();
@@ -165,6 +169,22 @@ impl Process {
                 axum::serve(listener, app)
                     .with_graceful_shutdown(stop.cancelled_owned())
                     .await
+                    .map_err(BoxError::from)
+            });
+        }
+        for intake in intakes {
+            let name = intake.name();
+            let run = intake.start(IntakeContext {
+                readiness: readiness.clone(),
+                stop: http_stop.clone(),
+                health: health_router.clone(),
+            });
+            servers.spawn(async move {
+                let ended = run.await;
+                if let Err(e) = &ended {
+                    tracing::error!(intake = name, error = %e, "intake ended with an error");
+                }
+                ended
             });
         }
 
