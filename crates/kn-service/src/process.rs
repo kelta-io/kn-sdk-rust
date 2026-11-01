@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use crate::body_limit::Limits;
 use crate::health::{self, HealthState, Readiness};
 use crate::intake::IntakeContext;
 use crate::routes::{RouteEntry, Routes};
@@ -130,6 +131,8 @@ impl Process {
 
         let mut routes = Routes::new();
         let mut fallback = None;
+        let mut body_limit = None;
+        let mut payload_too_large = None;
         let mut startup_tasks = Vec::new();
         let mut background_tasks = Vec::new();
         let mut checks = Vec::new();
@@ -146,6 +149,12 @@ impl Process {
             };
             if fallback.is_none() {
                 fallback = service.fallback;
+            }
+            if body_limit.is_none() {
+                body_limit = service.body_limit;
+            }
+            if payload_too_large.is_none() {
+                payload_too_large = service.payload_too_large;
             }
             startup_tasks.extend(service.startup_tasks);
             background_tasks.extend(service.background_tasks);
@@ -169,7 +178,11 @@ impl Process {
             info,
         });
         let health_router = health::routes().with_state(health.clone()).into_router();
-        let app = router::listener_router(routes, fallback, health);
+        let limits = Limits {
+            limit: body_limit.unwrap_or_default(),
+            answer: payload_too_large,
+        };
+        let app = router::listener_router(routes, fallback, limits, health);
 
         let http_stop = CancellationToken::new();
         let mut servers: JoinSet<Result<(), BoxError>> = JoinSet::new();

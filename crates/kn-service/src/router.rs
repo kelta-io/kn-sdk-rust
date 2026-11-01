@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{MatchedPath, Request};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Level, Span};
 
 use axum::routing::MethodRouter;
 
+use crate::body_limit::{self, Limits};
 use crate::health::{self, HealthState};
 use crate::request_id::{self, RequestId};
 use crate::routes::Routes;
@@ -17,14 +18,28 @@ use crate::routes::Routes;
 /// after the layers, so probes are never traced, logged or counted (spec 01, R10). Later
 /// per-request layers (tenant resolution, concurrency limits, request metrics) go on the
 /// services' routes in the same place.
-pub(crate) fn listener_router(services: Routes, fallback: Option<MethodRouter>, health: Arc<HealthState>) -> Router {
+///
+/// axum's fixed body limit is off; the body-limit layer bounds every service route's body at the
+/// process's live limit instead and answers over it with the service's answer (spec p1/10 X13).
+pub(crate) fn listener_router(
+    services: Routes,
+    fallback: Option<MethodRouter>,
+    limits: Limits,
+    health: Arc<HealthState>,
+) -> Router {
     let router = services.into_router();
     let router = match fallback {
         Some(fallback) => router.fallback_service(fallback),
         None => router,
     };
-    // The request-id layer wraps the trace layer, so the span sees the id (spec p1/08 C4).
+    // The request-id layer wraps the trace layer, so the span sees the id (spec p1/08 C4), and
+    // both wrap the body limit, so its answer carries the id and is traced.
     let traced = router
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(limits),
+            body_limit::layer,
+        ))
+        .layer(DefaultBodyLimit::disable())
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(request_span)
@@ -94,7 +109,7 @@ mod tests {
         let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let state = Arc::new(HealthState::default());
         state.readiness.mark_ready();
-        let router = listener_router(testing::routes(), None, state);
+        let router = listener_router(testing::routes(), None, Limits::default(), state);
 
         let call = |path: &'static str| {
             let router = router.clone();
@@ -131,7 +146,7 @@ mod tests {
             .get("/api/echo", |id: RequestId| async move { id.to_string() })
             .method_not_allowed_fallback(|| async { (axum::http::StatusCode::METHOD_NOT_ALLOWED, "custom 405") });
         let fallback = axum::routing::any(|| async { (axum::http::StatusCode::NOT_FOUND, "custom 404") });
-        let router = listener_router(routes, Some(fallback), state);
+        let router = listener_router(routes, Some(fallback), Limits::default(), state);
         let call = |method: Method, path: &'static str, id: Option<&'static str>| {
             let router = router.clone();
             async move {

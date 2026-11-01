@@ -78,6 +78,10 @@ impl TestProcess {
         }
     }
 
+    pub(crate) fn address(&self) -> SocketAddr {
+        self.address
+    }
+
     pub(crate) async fn get(&self, path: &str) -> (u16, String) {
         request(&self.client, self.address, path).await
     }
