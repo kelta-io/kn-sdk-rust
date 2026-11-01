@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    with:
+      semver-checks: true
+    secrets: inherit

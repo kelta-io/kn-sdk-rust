@@ -1,0 +1,292 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use p256::pkcs8::EncodePrivateKey as _;
+use p256::pkcs8::LineEnding;
+
+use super::*;
+
+const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+fn minimal() -> Vec<(&'static str, String)> {
+    vec![
+        ("DATABASE_URL", "postgres://kelta@db.internal:5432/kelta".into()),
+        ("NATS_URL", "nats://nats.internal:4222".into()),
+        ("KELTA_ENCRYPTION_KEY", KEY.into()),
+    ]
+}
+
+fn with(extra: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+    let mut vars = minimal();
+    for (k, v) in extra {
+        vars.retain(|(name, _)| name != k);
+        vars.push((k, (*v).to_owned()));
+    }
+    vars
+}
+
+fn errors(vars: Vec<(&'static str, String)>) -> Vec<ConfigError> {
+    Bootstrap::from_vars(vars).expect_err("config should be refused").0
+}
+
+fn problem_for(vars: Vec<(&'static str, String)>, name: &str) -> String {
+    errors(vars)
+        .into_iter()
+        .find(|e| e.variable == name)
+        .map(|e| e.problem)
+        .unwrap_or_else(|| panic!("no error for {name}"))
+}
+
+/// A deterministic test-only P-256 key (scalar 1…1), as PKCS#8 PEM.
+fn pkcs8_key(byte: u8) -> String {
+    let key = p256::SecretKey::from_slice(&[byte; 32]).unwrap();
+    key.to_pkcs8_pem(LineEnding::LF).unwrap().to_string()
+}
+
+fn sec1_key() -> String {
+    let key = p256::SecretKey::from_slice(&[7; 32]).unwrap();
+    key.to_sec1_pem(LineEnding::LF).unwrap().to_string()
+}
+
+#[test]
+fn minimal_config_takes_the_defaults() {
+    let b = Bootstrap::from_vars(minimal()).unwrap();
+    assert_eq!(b.database.pool_max, 10);
+    assert_eq!(b.server_port, 8080);
+    assert_eq!(b.telemetry.log_filter, "info");
+    assert_eq!(b.telemetry.otlp_endpoint, None);
+    assert_eq!(b.telemetry.service_name, None);
+    assert_eq!(b.encryption_key.expose()[31], 31);
+    assert_eq!(b.nats.servers.len(), 1);
+}
+
+#[test]
+fn bootstrap_schema() {
+    let table: Vec<String> = SCHEMA
+        .iter()
+        .map(|s| {
+            format!(
+                "{:<28} {:<8} default={:<6} secret={:<5} {}",
+                s.name,
+                if s.required { "required" } else { "optional" },
+                s.default.unwrap_or("-"),
+                s.secret,
+                s.format
+            )
+        })
+        .collect();
+    insta::assert_snapshot!(table.join("\n"));
+}
+
+#[test]
+fn required_values_have_no_default() {
+    for spec in SCHEMA.iter().filter(|s| s.required) {
+        assert_eq!(spec.default, None, "{} is required and must have no default", spec.name);
+    }
+    let found = errors(vec![]);
+    let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["DATABASE_URL", "NATS_URL", "KELTA_ENCRYPTION_KEY"]);
+    assert!(found.iter().all(|e| e.problem == "is required"));
+}
+
+#[test]
+fn no_secret_has_a_default() {
+    for spec in SCHEMA.iter().filter(|s| s.secret) {
+        assert_eq!(spec.default, None, "{} is a secret and must have no default", spec.name);
+    }
+}
+
+#[test]
+fn encryption_key_must_be_32_bytes_base64() {
+    assert_eq!(
+        problem_for(with(&[("KELTA_ENCRYPTION_KEY", "")]), "KELTA_ENCRYPTION_KEY"),
+        "is required"
+    );
+    assert_eq!(
+        problem_for(with(&[("KELTA_ENCRYPTION_KEY", "   ")]), "KELTA_ENCRYPTION_KEY"),
+        "is required"
+    );
+    let wrong_length = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg=="; // 31 bytes
+    let not_base64 = "this is not base64 at all!!";
+    for value in [wrong_length, not_base64] {
+        assert_eq!(
+            problem_for(with(&[("KELTA_ENCRYPTION_KEY", value)]), "KELTA_ENCRYPTION_KEY"),
+            "must be Base64 that decodes to exactly 32 bytes"
+        );
+    }
+    assert!(Bootstrap::from_vars(minimal()).is_ok());
+}
+
+#[test]
+fn blank_module_signing_key_disables_install() {
+    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", "")])).unwrap();
+    assert!(b.module_signing_keys.is_empty());
+    assert!(!b.can_install_external_modules());
+}
+
+#[test]
+fn module_signing_keys_accept_pkcs8_p256_blocks() {
+    let two = format!("{}{}", pkcs8_key(1), pkcs8_key(2));
+    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", &two)])).unwrap();
+    assert_eq!(b.module_signing_keys.len(), 2);
+    assert!(b.can_install_external_modules());
+
+    // Today's manifests pass the PEM on one line with literal `\n`.
+    let one_line = pkcs8_key(3).replace('\n', "\\n");
+    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", &one_line)])).unwrap();
+    assert_eq!(b.module_signing_keys.len(), 1);
+    assert_eq!(b.module_signing_keys[0].expose(), &pkcs8_key(3));
+}
+
+#[test]
+fn module_signing_keys_refuse_sec1_and_garbage() {
+    let problem = problem_for(
+        with(&[("KELTA_MODULE_SIGNING_KEY", &sec1_key())]),
+        "KELTA_MODULE_SIGNING_KEY",
+    );
+    assert!(problem.starts_with("SEC1 keys are refused"), "{problem}");
+    let problem = problem_for(
+        with(&[("KELTA_MODULE_SIGNING_KEY", "not a key")]),
+        "KELTA_MODULE_SIGNING_KEY",
+    );
+    assert_eq!(problem, "must be one or more PKCS#8 PEM blocks");
+}
+
+#[test]
+fn all_errors_reported_together() {
+    let found = errors(vec![
+        ("DATABASE_URL", "jdbc:postgresql://db/kelta".into()),
+        ("DATABASE_POOL_MAX", "0".into()),
+        ("SERVER_PORT", "70000".into()),
+        ("KELTA_ENCRYPTION_KEY", "short".into()),
+        ("KN_LOOG", "debug".into()),
+    ]);
+    let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "DATABASE_URL",
+            "DATABASE_POOL_MAX",
+            "NATS_URL",
+            "KELTA_ENCRYPTION_KEY",
+            "SERVER_PORT",
+            "KN_LOOG"
+        ]
+    );
+    let shown = ConfigErrors(found).to_string();
+    assert_eq!(shown.lines().count(), 6);
+    assert!(shown.lines().all(|l| l.contains(": ")));
+}
+
+#[test]
+fn secrets_redacted_in_debug_and_display() {
+    let signing = pkcs8_key(4);
+    let b = Bootstrap::from_vars(with(&[
+        ("DATABASE_URL", "postgres://kelta:url-pass-123@db/kelta"),
+        ("DATABASE_PASSWORD", "env-pass-456"),
+        ("NATS_URL", "nats://user:nats-pass-789@nats:4222"),
+        ("KELTA_MODULE_SIGNING_KEY", &signing),
+    ]))
+    .unwrap();
+    let signing_body = signing.lines().nth(1).unwrap();
+    for shown in [format!("{b:?}"), b.to_string()] {
+        for secret in ["url-pass-123", "env-pass-456", "nats-pass-789", KEY, signing_body] {
+            assert!(!shown.contains(secret), "printed a secret: {shown}");
+        }
+        assert!(shown.contains("<redacted>"));
+    }
+    assert!(format!("{:?}", b.encryption_key).contains("<redacted>"));
+}
+
+#[test]
+fn errors_never_print_the_value() {
+    let values = [
+        ("DATABASE_URL", "jdbc:postgresql://db/sekrit-db"),
+        ("NATS_URL", "http://sekrit-nats"),
+        ("KELTA_ENCRYPTION_KEY", "sekrit-key"),
+        ("KELTA_MODULE_SIGNING_KEY", "sekrit-pem"),
+        ("SERVER_PORT", "sekrit-port"),
+        ("DATABASE_POOL_MAX", "sekrit-pool"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "sekrit-endpoint"),
+    ];
+    let shown = ConfigErrors(errors(values.iter().map(|(k, v)| (*k, (*v).to_owned())).collect())).to_string();
+    assert_eq!(shown.lines().count(), values.len());
+    assert!(!shown.contains("sekrit"), "printed a value: {shown}");
+}
+
+#[test]
+fn unknown_kn_variable_is_an_error() {
+    assert_eq!(
+        problem_for(with(&[("KN_LGO", "debug")]), "KN_LGO"),
+        "is not a known KN_ variable (check the spelling)"
+    );
+    // Variables outside the KN_ prefix that are not in the schema are not ours to judge.
+    assert!(Bootstrap::from_vars(with(&[("PATH", "/usr/bin"), ("RUST_LOG", "debug")])).is_ok());
+}
+
+#[test]
+fn database_password_overrides_url_password() {
+    let b = Bootstrap::from_vars(with(&[
+        ("DATABASE_URL", "postgres://kelta:old@db:5432/kelta?sslmode=require"),
+        ("DATABASE_PASSWORD", "n3w/p@ss"),
+    ]))
+    .unwrap();
+    let url = b.database.connect_url();
+    assert_eq!(url.expose().username(), "kelta");
+    assert_eq!(url.expose().password(), Some("n3w%2Fp%40ss"));
+    assert_eq!(url.expose().query(), Some("sslmode=require"));
+
+    let b = Bootstrap::from_vars(with(&[("DATABASE_URL", "postgres://kelta:kept@db/kelta")])).unwrap();
+    assert_eq!(b.database.connect_url().expose().password(), Some("kept"));
+}
+
+#[test]
+fn rejects_jdbc_urls() {
+    let problem = problem_for(
+        with(&[("DATABASE_URL", "jdbc:postgresql://db:5432/kelta")]),
+        "DATABASE_URL",
+    );
+    assert!(problem.contains("JDBC URLs are not accepted"), "{problem}");
+    for (value, expected) in [
+        ("mysql://db/kelta", "scheme must be postgres or postgresql"),
+        ("postgres://db", "must name a database"),
+        ("postgres:///kelta", "must name a host"),
+    ] {
+        assert_eq!(
+            problem_for(with(&[("DATABASE_URL", value)]), "DATABASE_URL"),
+            expected,
+            "{value}"
+        );
+    }
+    assert!(Bootstrap::from_vars(with(&[("DATABASE_URL", "postgresql://db/kelta")])).is_ok());
+}
+
+#[test]
+fn nats_urls_are_comma_separated_nats_or_tls() {
+    let b = Bootstrap::from_vars(with(&[("NATS_URL", "nats://a:4222, tls://b:4222")])).unwrap();
+    assert_eq!(b.nats.servers.len(), 2);
+    assert_eq!(
+        problem_for(with(&[("NATS_URL", "nats://a:4222,http://b")]), "NATS_URL"),
+        "every URL must use nats:// or tls://"
+    );
+}
+
+#[test]
+fn log_filter_and_otlp_endpoint_are_checked() {
+    let problem = problem_for(with(&[("KN_LOG", "info,kn_core=loud")]), "KN_LOG");
+    assert!(problem.starts_with("is not a valid filter"), "{problem}");
+    assert_eq!(
+        problem_for(
+            with(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "grpc://collector:4317")]),
+            "OTEL_EXPORTER_OTLP_ENDPOINT"
+        ),
+        "must be an http:// or https:// URL"
+    );
+    let b = Bootstrap::from_vars(with(&[
+        ("KN_LOG", "info,kn_core=debug"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://alloy:4318"),
+        ("OTEL_SERVICE_NAME", "kn-core-staging"),
+    ]))
+    .unwrap();
+    assert_eq!(b.telemetry.log_filter, "info,kn_core=debug");
+    assert_eq!(b.telemetry.service_name.as_deref(), Some("kn-core-staging"));
+}
