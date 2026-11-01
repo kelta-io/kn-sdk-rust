@@ -1,0 +1,250 @@
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use serde::Serialize;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+use crate::health::{self, HealthState, Readiness};
+use crate::routes::{RouteEntry, Routes};
+use crate::service::Service;
+use crate::shutdown::{self, ShutdownStep, Signals};
+use crate::timings::Timings;
+use crate::{router, startup, tasks};
+
+/// Name and version of the binary, served by `/actuator/info`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct BuildInfo {
+    /// Binary name, e.g. `kn-core`.
+    pub name: &'static str,
+    /// Semver of the binary.
+    pub version: &'static str,
+}
+
+/// How a process ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// Shut down on a signal and every step finished inside the deadline: exit 0.
+    Clean,
+    /// A fatal error, a stopped critical task, a missed deadline or a second signal: exit 1.
+    Failed,
+}
+
+impl Exit {
+    /// The process exit code.
+    pub fn code(self) -> u8 {
+        match self {
+            Exit::Clean => 0,
+            Exit::Failed => 1,
+        }
+    }
+}
+
+impl From<Exit> for ExitCode {
+    fn from(exit: Exit) -> Self {
+        ExitCode::from(exit.code())
+    }
+}
+
+/// One OS process: the services it runs, on the listeners it is given.
+///
+/// Every listener serves the routes of every service plus the health routes, and reports the
+/// same process-wide readiness (spec 01, C16).
+#[derive(Debug)]
+pub struct Process {
+    build: BuildInfo,
+    services: Vec<Service>,
+    timings: Timings,
+    shutdown_steps: Vec<ShutdownStep>,
+    readiness: Readiness,
+}
+
+enum Reason {
+    Signal,
+    Fatal,
+}
+
+impl Process {
+    /// A process with no services yet and the default timings.
+    pub fn new(build: BuildInfo) -> Self {
+        Self {
+            build,
+            services: Vec::new(),
+            timings: Timings::default(),
+            shutdown_steps: Vec::new(),
+            readiness: Readiness::default(),
+        }
+    }
+
+    /// Adds a service.
+    pub fn service(mut self, service: Service) -> Self {
+        self.services.push(service);
+        self
+    }
+
+    /// Replaces the timings.
+    pub fn timings(mut self, timings: Timings) -> Self {
+        self.timings = timings;
+        self
+    }
+
+    /// Adds a process-level shutdown step, such as the telemetry flush.
+    pub fn shutdown_step(mut self, step: ShutdownStep) -> Self {
+        self.shutdown_steps.push(step);
+        self
+    }
+
+    /// Names of the services, in the order added.
+    pub fn service_names(&self) -> Vec<&'static str> {
+        self.services.iter().map(Service::name).collect()
+    }
+
+    /// Every route a listener of this process serves, sorted.
+    pub fn route_table(&self) -> Vec<RouteEntry> {
+        listener_route_table(self.services.iter().map(Service::routes))
+    }
+
+    /// A handle on the process readiness.
+    pub fn readiness(&self) -> Readiness {
+        self.readiness.clone()
+    }
+
+    /// Serves until shutdown and reports how it ended.
+    pub async fn run(self, listeners: Vec<TcpListener>, mut signals: Signals) -> Exit {
+        let Process {
+            build,
+            services,
+            timings,
+            mut shutdown_steps,
+            readiness,
+        } = self;
+
+        let mut routes = Routes::new();
+        let mut startup_tasks = Vec::new();
+        let mut background_tasks = Vec::new();
+        let mut checks = Vec::new();
+        let mut service_steps = Vec::new();
+        for service in services {
+            routes = match routes.merge(service.routes) {
+                Ok(routes) => routes,
+                Err(e) => {
+                    tracing::error!(error = %e, "cannot combine the services' routes");
+                    return Exit::Failed;
+                }
+            };
+            startup_tasks.extend(service.startup_tasks);
+            background_tasks.extend(service.background_tasks);
+            checks.extend(service.health_checks);
+            service_steps.extend(service.shutdown_steps);
+        }
+        // Service steps first, so process steps (telemetry) run last within their phase.
+        service_steps.append(&mut shutdown_steps);
+
+        let health = Arc::new(HealthState {
+            readiness: readiness.clone(),
+            checks,
+            check_timeout: timings.health_check_timeout,
+            build,
+        });
+        let app = router::listener_router(routes, health);
+
+        let http_stop = CancellationToken::new();
+        let mut servers = JoinSet::new();
+        for listener in listeners {
+            let app = app.clone();
+            let stop = http_stop.clone();
+            servers.spawn(async move {
+                axum::serve(listener, app)
+                    .with_graceful_shutdown(stop.cancelled_owned())
+                    .await
+            });
+        }
+
+        let background_stop = CancellationToken::new();
+        let (fatal_tx, mut fatal_rx) = mpsc::unbounded_channel();
+        let mut background_tasks = Some(background_tasks);
+        let mut background = None;
+        let mut startup = Box::pin(startup::run_all(startup_tasks, timings));
+        let mut started = false;
+
+        let reason = loop {
+            tokio::select! {
+                () = &mut startup, if !started => {
+                    started = true;
+                    background = Some(tasks::start(
+                        background_tasks.take().unwrap_or_default(),
+                        &background_stop,
+                        &fatal_tx,
+                        timings,
+                    ));
+                    readiness.mark_ready();
+                    tracing::info!("ready");
+                }
+                () = signals.next() => break Reason::Signal,
+                Some(task) = fatal_rx.recv() => {
+                    tracing::error!(task, "stopping after a critical task stopped");
+                    break Reason::Fatal;
+                }
+                Some(ended) = servers.join_next() => {
+                    tracing::error!(?ended, "a listener stopped unexpectedly");
+                    break Reason::Fatal;
+                }
+            }
+        };
+        drop(startup);
+
+        readiness.mark_draining();
+        tracing::info!(
+            drain_ms = u64::try_from(timings.drain_delay.as_millis()).unwrap_or(u64::MAX),
+            deadline_ms = u64::try_from(timings.shutdown_deadline.as_millis()).unwrap_or(u64::MAX),
+            "shutting down"
+        );
+        let deadline = tokio::time::Instant::now() + timings.shutdown_deadline;
+        let graceful = async {
+            // 1. Readiness already answers 503; keep serving while the endpoints are removed.
+            tokio::time::sleep(timings.drain_delay).await;
+            // 2. Stop accepting, close idle connections, let in-flight requests finish.
+            http_stop.cancel();
+            while let Some(ended) = servers.join_next().await {
+                if let Ok(Err(e)) = ended {
+                    tracing::warn!(error = %e, "listener ended with an error");
+                }
+            }
+            // 3. Cancel background tasks and await them.
+            background_stop.cancel();
+            if let Some(mut set) = background {
+                while set.join_next().await.is_some() {}
+            }
+            // 4–6. NATS, then the DB pool, then telemetry.
+            shutdown::run_steps(service_steps).await;
+        };
+
+        tokio::select! {
+            () = graceful => {
+                tracing::info!("shutdown complete");
+                match reason {
+                    Reason::Signal => Exit::Clean,
+                    Reason::Fatal => Exit::Failed,
+                }
+            }
+            () = tokio::time::sleep_until(deadline) => {
+                tracing::error!("shutdown deadline passed; abandoning the remaining steps");
+                Exit::Failed
+            }
+            () = signals.next() => {
+                tracing::warn!("second signal during shutdown; exiting now");
+                Exit::Failed
+            }
+        }
+    }
+}
+
+/// The routes every listener serves: the services' routes plus the health routes, sorted.
+pub(crate) fn listener_route_table<'a>(services: impl Iterator<Item = &'a Routes>) -> Vec<RouteEntry> {
+    let mut table: Vec<RouteEntry> = services.flat_map(|r| r.table().iter().copied()).collect();
+    table.extend(health::routes().table().iter().copied());
+    table.sort();
+    table
+}
