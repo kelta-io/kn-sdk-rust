@@ -125,9 +125,13 @@ The spec 01 test map names each test; keep the names when moving code.
 kn-outbox's integration tests (`crates/kn-outbox/tests/it.rs`) use `TestOutbox` and a publisher
 double, or a real NATS server; kn-nats' tests start `NatsServer` (Docker, `nats-server -js`,
 published on the network gateway like the CI databases). kn-outbox's dev-dependency on kn-nats
-is a cycle Cargo allows. `tests/crash.rs` is the crash suite: `#[ignore]`, run nightly with
-`-- --ignored --test-threads=1`; its child processes are the test binary itself
-(`KN_OUTBOX_CRASH_ROLE`). The queue tables' shape is the insta snapshot
+is a cycle Cargo allows. `tests/crash.rs` is the crash suite (spec p1/05 C1–C3): `#[ignore]`, so
+pull requests skip it. `.github/workflows/nightly.yml` runs it every night at 03:37 UTC and on
+demand (`gh workflow run nightly.yml`): the org template with `run-ignored: only` runs every
+ignored test of the workspace, and `.config/nextest.toml` runs each crash scenario alone. Locally,
+after `test-db.sh up`: `cargo nextest run -p kn-outbox --test crash --run-ignored only`. Its child
+processes are the test binary itself (`KN_OUTBOX_CRASH_ROLE`). A new `#[ignore]`d test runs in
+the nightly job too. The queue tables' shape is the insta snapshot
 `it__queue_tables.snap`, which `testing::check_queue_tables` also reads: a DDL change updates
 the snapshot (review it) and kn-core's migration together.
 

@@ -1,0 +1,22 @@
+name: Nightly
+
+# The #[ignore]d tests: the kn-outbox crash suite (spec p1/05 §6: C1, C2, C3). The org template
+# with `run-ignored: only`, so the test cluster is the same one CI uses (spec p1/02 §6), on
+# kn-runner only. `.config/nextest.toml` runs each crash scenario alone. Not a required check.
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    with:
+      run-ignored: only
+      # The crash suite needs Postgres and PgBouncer (spec p1/02 §6); NATS it starts itself.
+      postgres: true
+      sql-guard-allow: crates/kn-db
+    secrets: inherit
