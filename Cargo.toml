@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/kelta-io/kn-sdk-rust"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[workspace.dependencies]
+kn-config = { path = "crates/kn-config" }
+kn-telemetry = { path = "crates/kn-telemetry" }
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
+base64 = "0.22"
+futures = "0.3"
+http = "1"
+opentelemetry = "0.33"
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+p256 = { version = "0.13", features = ["pkcs8", "pem"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Held below 1.54 for Pingora (ROADMAP → Library picks; spike i §5.1). Every kn binary links one tokio.
+tokio = { version = ">=1.48, <1.54", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.7", features = ["trace"] }
+tracing = "0.1.44"
+tracing-opentelemetry = "0.34"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
+url = "2.5"
+
+# Tests only.
+insta = "1.49"
+reqwest = { version = "0.13", default-features = false }
