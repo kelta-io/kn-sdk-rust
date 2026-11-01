@@ -10,6 +10,7 @@
 //! lifecycle contract.
 
 pub mod assertion;
+pub mod body_limit;
 mod health;
 mod intake;
 mod internal;
@@ -31,6 +32,7 @@ mod testing;
 use std::future::Future;
 use std::pin::Pin;
 
+pub use body_limit::{BodyLimit, PayloadTooLarge};
 pub use health::{HealthCheck, HealthStatus, InfoEntry, Readiness};
 pub use intake::{Intake, IntakeContext};
 pub use internal::is_internal_caller;

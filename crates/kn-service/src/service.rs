@@ -2,6 +2,7 @@ use axum::handler::Handler;
 use axum::routing::{MethodRouter, any};
 use kn_config::Live;
 
+use crate::body_limit::{BodyLimit, TooLargeAnswer};
 use crate::health::{HealthCheck, InfoEntry};
 use crate::intake::Intake;
 use crate::routes::Routes;
@@ -26,6 +27,8 @@ pub struct Service {
     pub(crate) intakes: Vec<Intake>,
     pub(crate) timings: Option<Live<Timings>>,
     pub(crate) fallback: Option<MethodRouter>,
+    pub(crate) body_limit: Option<BodyLimit>,
+    pub(crate) payload_too_large: Option<TooLargeAnswer>,
 }
 
 impl Service {
@@ -42,6 +45,8 @@ impl Service {
             intakes: Vec::new(),
             timings: None,
             fallback: None,
+            body_limit: None,
+            payload_too_large: None,
         }
     }
 
@@ -62,6 +67,29 @@ impl Service {
         T: 'static,
     {
         self.fallback = Some(any(handler));
+        self
+    }
+
+    /// The most bytes a request body may have, read for each request (spec p1/10 X13): a fixed
+    /// value, a [`Live`] setting or a [`BodyLimit::per_request`]. The process takes the first
+    /// service's; a process with none uses [`crate::body_limit::MAX_BODY_BYTES`]. axum's own
+    /// default limit is off on every service route.
+    pub fn body_limit(mut self, limit: impl Into<BodyLimit>) -> Self {
+        self.body_limit = Some(limit.into());
+        self
+    }
+
+    /// The answer to a request whose body passes the [`Service::body_limit`] (core's
+    /// `PAYLOAD_TOO_LARGE` envelope); the handler takes
+    /// [`PayloadTooLarge`](crate::PayloadTooLarge) for the limit and gets the request's head
+    /// with an empty body. The process takes the first service's; a process with none answers a
+    /// bare `413`. It runs inside the request-id and trace layers.
+    pub fn payload_too_large<H, T>(mut self, handler: H) -> Self
+    where
+        H: Handler<T, ()>,
+        T: 'static,
+    {
+        self.payload_too_large = Some(TooLargeAnswer::new(handler));
         self
     }
 
