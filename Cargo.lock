@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "futures",
  "kn-config",
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "axum",
  "futures",
@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "kn-config",
  "opentelemetry",
