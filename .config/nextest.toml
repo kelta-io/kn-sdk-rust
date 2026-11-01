@@ -2,3 +2,9 @@
 [[profile.default.overrides]]
 filter = 'package(kn-outbox) & test(=lag_p99_at_1k_per_second)'
 threads-required = "num-test-threads"
+
+# The crash suite (#[ignore]d, nightly) kills relays, writers and NATS under load: each scenario
+# runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'binary_id(kn-outbox::crash)'
+threads-required = "num-test-threads"

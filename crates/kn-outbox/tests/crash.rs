@@ -4,8 +4,9 @@
 //! stream against the committed writes: every committed write exactly once, none of a
 //! rolled-back one, and per-record order.
 //!
-//! Slow and Docker-bound, so `#[ignore]`: the nightly job runs
-//! `cargo test -p kn-outbox --features testing --test crash -- --ignored --test-threads=1`.
+//! Slow and Docker-bound, so `#[ignore]`: `.github/workflows/nightly.yml` runs it with
+//! `--run-ignored only`, each scenario alone (`.config/nextest.toml`). Locally:
+//! `cargo nextest run -p kn-outbox --test crash --run-ignored only`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
