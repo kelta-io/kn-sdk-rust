@@ -1,0 +1,533 @@
+//! The bootstrap config: the values a kn binary needs before the settings service is reachable.
+//!
+//! `main()` calls [`Bootstrap::from_env`] once, before anything else starts. Every value is
+//! checked up front and every problem is reported together, one line per variable, never with
+//! the value itself. Everything that is not in [`SCHEMA`] is a runtime setting, not an
+//! environment variable. Contract: `kn-dev/specs/p1/01-workspace-skeleton.md` → Bootstrap
+//! config contract.
+
+mod secret;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use p256::pkcs8::DecodePrivateKey as _;
+use url::Url;
+
+pub use secret::Secret;
+
+/// Exit code for a bad bootstrap config (`EX_CONFIG` from `sysexits.h`).
+pub const EXIT_CONFIG: u8 = 78;
+
+/// One environment variable the bootstrap config reads.
+#[derive(Debug, Clone, Copy)]
+pub struct VarSpec {
+    /// Variable name.
+    pub name: &'static str,
+    /// The process refuses to start without it.
+    pub required: bool,
+    /// Value used when the variable is unset or blank.
+    pub default: Option<&'static str>,
+    /// Printed as `<redacted>` by `Debug` and `Display`.
+    pub secret: bool,
+    /// Accepted format, as shown to operators.
+    pub format: &'static str,
+}
+
+/// Every variable any kn service reads at startup. One env file serves the split and all-in-one
+/// topologies. A `KN_*` variable that is not listed here is an error.
+pub const SCHEMA: &[VarSpec] = &[
+    VarSpec {
+        name: "DATABASE_URL",
+        required: true,
+        default: None,
+        secret: false,
+        format: "libpq URI, postgres:// or postgresql://, with host and database (password redacted)",
+    },
+    VarSpec {
+        name: "DATABASE_PASSWORD",
+        required: false,
+        default: None,
+        secret: true,
+        format: "text; replaces the password in DATABASE_URL",
+    },
+    VarSpec {
+        name: "DATABASE_POOL_MAX",
+        required: false,
+        default: Some("10"),
+        secret: false,
+        format: "integer 1-200",
+    },
+    VarSpec {
+        name: "NATS_URL",
+        required: true,
+        default: None,
+        secret: false,
+        format: "one or more nats:// or tls:// URLs, comma-separated (passwords redacted)",
+    },
+    VarSpec {
+        name: "KELTA_ENCRYPTION_KEY",
+        required: true,
+        default: None,
+        secret: true,
+        format: "Base64 of exactly 32 bytes",
+    },
+    VarSpec {
+        name: "KELTA_MODULE_SIGNING_KEY",
+        required: false,
+        default: None,
+        secret: true,
+        format: "blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed",
+    },
+    VarSpec {
+        name: "SERVER_PORT",
+        required: false,
+        default: Some("8080"),
+        secret: false,
+        format: "integer 1-65535",
+    },
+    VarSpec {
+        name: "OTEL_EXPORTER_OTLP_ENDPOINT",
+        required: false,
+        default: None,
+        secret: false,
+        format: "http:// or https:// URL; unset = no export",
+    },
+    VarSpec {
+        name: "OTEL_SERVICE_NAME",
+        required: false,
+        default: None,
+        secret: false,
+        format: "text; unset = the binary name",
+    },
+    VarSpec {
+        name: "KN_LOG",
+        required: false,
+        default: Some("info"),
+        secret: false,
+        format: "tracing EnvFilter directives",
+    },
+];
+
+/// The validated bootstrap config.
+#[derive(Debug, Clone)]
+pub struct Bootstrap {
+    /// Postgres connection values (read by `kn-db`).
+    pub database: Database,
+    /// NATS servers (read by `kn-nats`).
+    pub nats: Nats,
+    /// The AES-256 master key (`KELTA_ENCRYPTION_KEY`).
+    pub encryption_key: Secret<[u8; 32]>,
+    /// PKCS#8 PEM P-256 keys that sign external-module assertions; the first one signs.
+    pub module_signing_keys: Vec<Secret<String>>,
+    /// Port of the public listener.
+    pub server_port: u16,
+    /// Logging and OTLP export.
+    pub telemetry: Telemetry,
+}
+
+/// Postgres connection values.
+#[derive(Debug, Clone)]
+pub struct Database {
+    url: RedactedUrl,
+    password: Option<Secret<String>>,
+    /// Upper bound of the connection pool.
+    pub pool_max: u32,
+}
+
+/// NATS connection values.
+#[derive(Debug, Clone)]
+pub struct Nats {
+    /// Server URLs, in the order given.
+    pub servers: Vec<RedactedUrl>,
+}
+
+/// Logging and OTLP export values.
+#[derive(Debug, Clone)]
+pub struct Telemetry {
+    /// OTLP/HTTP endpoint; `None` = no export.
+    pub otlp_endpoint: Option<Url>,
+    /// `service.name` resource attribute; `None` = the binary name.
+    pub service_name: Option<String>,
+    /// `tracing` EnvFilter directives, already checked.
+    pub log_filter: String,
+}
+
+/// A URL whose `Debug` and `Display` hide the password.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RedactedUrl(Url);
+
+impl RedactedUrl {
+    /// The URL with its password. Pass it to a client; never log it.
+    pub fn expose(&self) -> &Url {
+        &self.0
+    }
+}
+
+impl fmt::Display for RedactedUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.password().is_none() {
+            return self.0.fmt(f);
+        }
+        let mut shown = self.0.clone();
+        // A URL with a password has a host, so setting a password cannot fail.
+        let _ = shown.set_password(Some("<redacted>"));
+        shown.fmt(f)
+    }
+}
+
+impl fmt::Debug for RedactedUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "\"{self}\"")
+    }
+}
+
+impl Database {
+    /// The configured URL, password hidden when printed.
+    pub fn url(&self) -> &RedactedUrl {
+        &self.url
+    }
+
+    /// The URL to connect with: `DATABASE_URL` with its password replaced by
+    /// `DATABASE_PASSWORD` when that is set.
+    pub fn connect_url(&self) -> Secret<Url> {
+        let mut url = self.url.0.clone();
+        if let Some(password) = &self.password {
+            // DATABASE_URL was checked to have a host, so setting a password cannot fail.
+            let _ = url.set_password(Some(password.expose()));
+        }
+        Secret::new(url)
+    }
+}
+
+impl Bootstrap {
+    /// Reads and checks the process environment.
+    pub fn from_env() -> Result<Self, ConfigErrors> {
+        let mut vars = BTreeMap::new();
+        let mut errors = Vec::new();
+        for (name, value) in std::env::vars_os() {
+            let Some(name) = name.to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !is_ours(&name) {
+                continue;
+            }
+            match value.into_string() {
+                Ok(value) => {
+                    vars.insert(name, value);
+                }
+                Err(_) => errors.push(ConfigError::new(name, "is not valid UTF-8")),
+            }
+        }
+        Self::parse(&vars, errors)
+    }
+
+    /// Reads and checks the given variables instead of the process environment.
+    pub fn from_vars<I, K, V>(vars: I) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        let vars = vars
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .filter(|(k, _)| is_ours(k))
+            .collect();
+        Self::parse(&vars, Vec::new())
+    }
+
+    /// `false` when `KELTA_MODULE_SIGNING_KEY` is blank: external modules cannot be installed.
+    pub fn can_install_external_modules(&self) -> bool {
+        !self.module_signing_keys.is_empty()
+    }
+
+    fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
+        let mut r = Reader {
+            vars,
+            errors: &mut errors,
+        };
+
+        let database_url = r.required("DATABASE_URL", parse_database_url);
+        let database_password = r.optional("DATABASE_PASSWORD", |v| Ok(Secret::new(v.to_owned())));
+        let pool_max = r.with_default("DATABASE_POOL_MAX", |v| parse_int::<u32>(v, 1, 200));
+        let nats = r.required("NATS_URL", parse_nats_urls);
+        let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
+        let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
+        let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
+        let otlp_endpoint = r.optional("OTEL_EXPORTER_OTLP_ENDPOINT", parse_otlp_endpoint);
+        let service_name = r.optional("OTEL_SERVICE_NAME", |v| Ok(v.to_owned()));
+        let log_filter = r.with_default("KN_LOG", parse_log_filter);
+
+        let mut unknown: Vec<&String> = vars
+            .keys()
+            .filter(|name| name.starts_with("KN_") && !SCHEMA.iter().any(|s| s.name == name.as_str()))
+            .collect();
+        unknown.sort();
+        for name in unknown {
+            errors.push(ConfigError::new(
+                name.clone(),
+                "is not a known KN_ variable (check the spelling)",
+            ));
+        }
+
+        match (database_url, pool_max, nats, encryption_key, server_port, log_filter) {
+            (Some(url), Some(pool_max), Some(servers), Some(encryption_key), Some(port), Some(log_filter))
+                if errors.is_empty() =>
+            {
+                Ok(Self {
+                    database: Database {
+                        url: RedactedUrl(url),
+                        password: database_password.flatten(),
+                        pool_max,
+                    },
+                    nats: Nats {
+                        servers: servers.into_iter().map(RedactedUrl).collect(),
+                    },
+                    encryption_key: Secret::new(encryption_key),
+                    module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
+                    server_port: port,
+                    telemetry: Telemetry {
+                        otlp_endpoint: otlp_endpoint.flatten(),
+                        service_name: service_name.flatten(),
+                        log_filter,
+                    },
+                })
+            }
+            _ => Err(ConfigErrors(errors)),
+        }
+    }
+}
+
+impl fmt::Display for Bootstrap {
+    /// One `NAME=value` line per variable, secrets as `<redacted>`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted_or_unset = |set: bool| if set { "<redacted>" } else { "(unset)" };
+        writeln!(f, "DATABASE_URL={}", self.database.url)?;
+        writeln!(
+            f,
+            "DATABASE_PASSWORD={}",
+            redacted_or_unset(self.database.password.is_some())
+        )?;
+        writeln!(f, "DATABASE_POOL_MAX={}", self.database.pool_max)?;
+        let nats: Vec<String> = self.nats.servers.iter().map(ToString::to_string).collect();
+        writeln!(f, "NATS_URL={}", nats.join(","))?;
+        writeln!(f, "KELTA_ENCRYPTION_KEY=<redacted>")?;
+        writeln!(
+            f,
+            "KELTA_MODULE_SIGNING_KEY={}",
+            redacted_or_unset(!self.module_signing_keys.is_empty())
+        )?;
+        writeln!(f, "SERVER_PORT={}", self.server_port)?;
+        match &self.telemetry.otlp_endpoint {
+            Some(url) => writeln!(f, "OTEL_EXPORTER_OTLP_ENDPOINT={url}")?,
+            None => writeln!(f, "OTEL_EXPORTER_OTLP_ENDPOINT=(unset)")?,
+        }
+        match &self.telemetry.service_name {
+            Some(name) => writeln!(f, "OTEL_SERVICE_NAME={name}")?,
+            None => writeln!(f, "OTEL_SERVICE_NAME=(unset)")?,
+        }
+        write!(f, "KN_LOG={}", self.telemetry.log_filter)
+    }
+}
+
+/// One problem with one variable. Never carries the value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    /// Variable name.
+    pub variable: String,
+    /// What is wrong, without the value.
+    pub problem: String,
+}
+
+impl ConfigError {
+    fn new(variable: impl Into<String>, problem: impl Into<String>) -> Self {
+        Self {
+            variable: variable.into(),
+            problem: problem.into(),
+        }
+    }
+}
+
+/// Every problem found in one read of the environment.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub struct ConfigErrors(pub Vec<ConfigError>);
+
+impl fmt::Display for ConfigErrors {
+    /// One line per problem: `NAME: problem`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, e) in self.0.iter().enumerate() {
+            if i > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "{}: {}", e.variable, e.problem)?;
+        }
+        Ok(())
+    }
+}
+
+fn is_ours(name: &str) -> bool {
+    name.starts_with("KN_") || SCHEMA.iter().any(|s| s.name == name)
+}
+
+struct Reader<'a> {
+    vars: &'a BTreeMap<String, String>,
+    errors: &'a mut Vec<ConfigError>,
+}
+
+impl<'a> Reader<'a> {
+    /// The trimmed value, or `None` when unset or blank.
+    fn raw(&self, name: &str) -> Option<&'a str> {
+        let vars: &'a BTreeMap<String, String> = self.vars;
+        vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty())
+    }
+
+    fn check<T>(
+        &mut self,
+        name: &'static str,
+        value: &str,
+        parse: impl FnOnce(&str) -> Result<T, String>,
+    ) -> Option<T> {
+        match parse(value) {
+            Ok(v) => Some(v),
+            Err(problem) => {
+                self.errors.push(ConfigError::new(name, problem));
+                None
+            }
+        }
+    }
+
+    fn required<T>(&mut self, name: &'static str, parse: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+        match self.raw(name) {
+            Some(v) => self.check(name, v, parse),
+            None => {
+                self.errors.push(ConfigError::new(name, "is required"));
+                None
+            }
+        }
+    }
+
+    /// `Some(None)` when unset; `None` when set and invalid.
+    fn optional<T>(&mut self, name: &'static str, parse: impl FnOnce(&str) -> Result<T, String>) -> Option<Option<T>> {
+        match self.raw(name) {
+            Some(v) => self.check(name, v, parse).map(Some),
+            None => Some(None),
+        }
+    }
+
+    fn with_default<T>(&mut self, name: &'static str, parse: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+        let default = SCHEMA.iter().find(|s| s.name == name).and_then(|s| s.default);
+        match self.raw(name).or(default) {
+            Some(v) => self.check(name, v, parse),
+            None => {
+                self.errors.push(ConfigError::new(name, "is required"));
+                None
+            }
+        }
+    }
+}
+
+fn parse_int<T>(value: &str, min: T, max: T) -> Result<T, String>
+where
+    T: std::str::FromStr + PartialOrd + fmt::Display,
+{
+    match value.parse::<T>() {
+        Ok(n) if n >= min && n <= max => Ok(n),
+        _ => Err(format!("must be an integer from {min} to {max}")),
+    }
+}
+
+fn parse_database_url(value: &str) -> Result<Url, String> {
+    if value.to_ascii_lowercase().starts_with("jdbc:") {
+        return Err("must be a libpq URI (postgres://user@host:port/database); JDBC URLs are not accepted".into());
+    }
+    let url = Url::parse(value).map_err(|_| "must be a libpq URI (postgres://user@host:port/database)".to_owned())?;
+    if !matches!(url.scheme(), "postgres" | "postgresql") {
+        return Err("scheme must be postgres or postgresql".into());
+    }
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err("must name a host".into());
+    }
+    if url.path().trim_start_matches('/').is_empty() {
+        return Err("must name a database".into());
+    }
+    Ok(url)
+}
+
+fn parse_nats_urls(value: &str) -> Result<Vec<Url>, String> {
+    let mut urls = Vec::new();
+    for part in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let url = Url::parse(part).map_err(|_| "must be nats:// or tls:// URLs, comma-separated".to_owned())?;
+        if !matches!(url.scheme(), "nats" | "tls") {
+            return Err("every URL must use nats:// or tls://".into());
+        }
+        if url.host_str().is_none_or(str::is_empty) {
+            return Err("every URL must name a host".into());
+        }
+        urls.push(url);
+    }
+    if urls.is_empty() {
+        return Err("is required".into());
+    }
+    Ok(urls)
+}
+
+fn parse_encryption_key(value: &str) -> Result<[u8; 32], String> {
+    let problem = || "must be Base64 that decodes to exactly 32 bytes".to_owned();
+    let bytes = BASE64.decode(value).map_err(|_| problem())?;
+    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| problem())
+}
+
+fn parse_module_signing_keys(value: &str) -> Result<Vec<Secret<String>>, String> {
+    const BEGIN: &str = "-----BEGIN ";
+    const END: &str = "-----END PRIVATE KEY-----";
+    // Today's deployments pass the PEM on one line with literal `\n` separators.
+    let text = value.replace("\\n", "\n");
+    let mut rest = text.trim();
+    let mut keys = Vec::new();
+    while !rest.is_empty() {
+        let Some(label) = rest
+            .strip_prefix(BEGIN)
+            .and_then(|r| r.split_once("-----"))
+            .map(|(l, _)| l)
+        else {
+            return Err("must be one or more PKCS#8 PEM blocks".into());
+        };
+        if label == "EC PRIVATE KEY" {
+            return Err("SEC1 keys are refused; convert to PKCS#8 (openssl pkcs8 -topk8 -nocrypt)".into());
+        }
+        if label != "PRIVATE KEY" {
+            return Err("every block must be a PKCS#8 PRIVATE KEY".into());
+        }
+        let Some(end) = rest.find(END) else {
+            return Err("a PEM block has no END line".into());
+        };
+        let block = &rest[..end + END.len()];
+        if p256::SecretKey::from_pkcs8_pem(block).is_err() {
+            return Err(format!("key {} is not a P-256 PKCS#8 private key", keys.len() + 1));
+        }
+        keys.push(Secret::new(format!("{block}\n")));
+        rest = rest[end + END.len()..].trim_start();
+    }
+    Ok(keys)
+}
+
+fn parse_otlp_endpoint(value: &str) -> Result<Url, String> {
+    let url = Url::parse(value).map_err(|_| "must be an http:// or https:// URL".to_owned())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("must be an http:// or https:// URL".into());
+    }
+    Ok(url)
+}
+
+fn parse_log_filter(value: &str) -> Result<String, String> {
+    tracing_subscriber::EnvFilter::builder()
+        .parse(value)
+        .map(|_| value.to_owned())
+        .map_err(|e| format!("is not a valid filter: {e}"))
+}
+
+#[cfg(test)]
+mod tests;
