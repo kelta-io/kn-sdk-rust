@@ -1,15 +1,15 @@
-error[E0423]: cannot initialize a tuple struct which contains private fields
+error[E0423]: cannot find function, tuple struct or tuple variant `TenantConn` in this scope
  --> tests/ui/fail/tenant_conn_is_private.rs:7:14
   |
 7 |     let _t = TenantConn(conn);
-  |              ^^^^^^^^^^
+  |              ^^^^^^^^^^^^^^^^
+  |
+ ::: src/tx.rs
+  |
+  | pub struct TenantConn<'c> {
+  | ------------------------- `TenantConn` defined here
   |
   = note: a struct named `TenantConn` exists in another namespace
-note: constructor is not visible here due to private fields
- --> src/tx.rs
-  |
-  | pub struct TenantConn<'c>(&'c mut PgConnection);
-  |                           ^^^^^^^^^^^^^^^^^^^^ private field
 
 error[E0423]: cannot initialize a tuple struct which contains private fields
  --> tests/ui/fail/tenant_conn_is_private.rs:8:14

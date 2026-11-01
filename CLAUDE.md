@@ -50,15 +50,25 @@ Read it first. This file adds what is specific to this repo.
 - **Tenant SQL stays in kn-db.** `AssertSqlSafe`, `set_config`, `app.current_tenant_id` and
   `SET ROLE` appear only under `crates/kn-db` (CI's sql guard, `sql-guard-allow: crates/kn-db`).
   Interpolate only validated values (`TenantId`, `SchemaName`, numbers, constants).
+- **DDL only through `TenantTx::ddl`** (spec p1/07 Q4). The session is the one scoped
+  elevation: `SET LOCAL ROLE kn_platform` for the session, the tenant's advisory lock, only the
+  transaction's own data schema, only the closed `DdlOp` set rendered here (`ddl::render`). No
+  DML and no free SQL in a session; `finish()` gives the app role back, and a session dropped
+  unfinished poisons the transaction (every statement and the commit fail). A new op is a new
+  `DdlOp` variant with a `render` case, a `ddl::tests` case and an integration test.
 - **One message per `begin_*`.** Both `BEGIN` messages are in the README and pinned by
   `begin_is_one_message`; every setting in them is transaction-local (`set_config(…, true)`,
   `SET LOCAL`). Never add a session-level `SET`.
 - **Schema conventions** (spec 02 → Schema conventions) are checked by
-  `kn_db::testing::check_catalog`; a new rule goes there with a case in
-  `check_catalog_names_every_violation`. kn-db holds no table list: a deliberate exception is an
+  `kn_db::testing::check_catalog` over a list of schemas (`public`, and a tenant's data schema
+  for user tables, named `<schema>.<table>`); a new rule goes there with a case in
+  `check_catalog_names_every_violation`. Convention 2 includes `UNIQUE (tenant_id, id)` on every
+  tenant table keyed by `id` (spec p1/07 Q8). kn-db holds no table list: a deliberate exception is an
   `Exception` (table, convention, reason) that the owning repo passes in.
 - **Timeouts come from `TxTimeouts`**, asked at every `BEGIN`; never fix them at connect.
-- **Steps open their own transactions.** A `migrate::Step` gets `&Db`; keep it rerunnable.
+- **Steps open their own transactions.** A `migrate::Step` gets `&Db`: `PlatformTx`s, or one
+  `TenantTx` per tenant for per-tenant work under RLS (spec p1/02 §9, Q9). Keep it rerunnable;
+  its stdout report lines carry `"step"`.
 - **Publish an event only through the outbox.** Enqueue it in the write's own transaction
   (`outbox.enqueue(&mut tenant_tx, msg)`, or `enqueue_platform` with an explicit `EventScope`)
   and commit with `outbox.commit(tx, pending)`; the `OutboxReceipt` it returns is the only proof

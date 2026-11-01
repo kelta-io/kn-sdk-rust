@@ -1,0 +1,5 @@
+error[E0451]: field `tx` of struct `DdlSession` is private
+ --> tests/ui/fail/ddl_session_literal.rs:7:29
+  |
+7 |     let _ddl = DdlSession { tx: &mut tx };
+  |                             ^^ private field

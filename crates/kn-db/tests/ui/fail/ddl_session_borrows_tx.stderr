@@ -1,0 +1,9 @@
+error[E0499]: cannot borrow `tx` as mutable more than once at a time
+  --> tests/ui/fail/ddl_session_borrows_tx.rs:10:45
+   |
+ 9 |     let ddl = tx.ddl(Duration::from_secs(1)).await.unwrap();
+   |               -- first mutable borrow occurs here
+10 |     sqlx::query("DELETE FROM item").execute(tx.conn()).await.unwrap();
+   |                                             ^^ second mutable borrow occurs here
+11 |     ddl.finish().await.unwrap();
+   |     --- first borrow later used here

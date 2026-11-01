@@ -1,0 +1,1125 @@
+//! The DDL session (spec p1/07 Q4, spec p1/02 §9): the one scoped way to change a tenant's data
+//! schema, inside the tenant's own transaction.
+//!
+//! [`crate::TenantTx::ddl`] sets `lock_timeout`, switches to `kn_platform` with `SET LOCAL ROLE`
+//! and takes a transaction-scoped advisory lock keyed by the tenant, so a tenant's DDL is
+//! serialized and never waits longer than the timeout. While the session lives it borrows the
+//! transaction, so nothing else runs as `kn_platform`. It offers only [`DdlSession::catalog`]
+//! (what the data schema holds) and [`DdlSession::apply`] of a closed [`DdlOp`]: `kn-db` renders
+//! every statement, validates every identifier and names only the transaction's own data schema
+//! (plus a `public` table as a reference target). No DML, no free SQL. [`DdlSession::finish`]
+//! switches back to the app role; a session dropped unfinished poisons the transaction, which
+//! then refuses every statement and its commit.
+//!
+//! Every user table has the template of spec p1/07 (Storage contract, item 3): `id`,
+//! `tenant_id`, the audit columns, its primary key, `UNIQUE (tenant_id, id)`, the tenant foreign
+//! key, row-level security forced and the one `tenant_isolation` policy. Object names are
+//! deterministic ([`names`]), so a catalog read finds them again.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::Duration;
+
+use sha2::{Digest as _, Sha256};
+use sqlx::{AssertSqlSafe, Executor as _, Row as _};
+use tracing::Instrument as _;
+
+use crate::error::{DbError, Result};
+use crate::options::millis;
+use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, check_identifier, quote_identifier};
+use crate::tx::{BINDING, PLATFORM_ROLE, TenantTx};
+
+/// The first key of the per-tenant advisory lock every DDL session takes ("kndd" in ASCII); the
+/// second is folded from the tenant id.
+pub const DDL_LOCK_CLASS: i32 = 0x6B6E_6464;
+
+/// The contract's policy expression on `column` (spec p1/02, policy contract).
+pub(crate) fn policy_expression(column: &str) -> String {
+    format!(
+        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
+         NULLIF(current_setting('{BINDING}', true), '')::uuid))"
+    )
+}
+
+/// The second advisory-lock key of `tenant`: its 128 bits folded into 32.
+pub fn ddl_lock_key(tenant: TenantId) -> i32 {
+    let bytes = tenant.as_uuid().into_bytes();
+    let (words, _) = bytes.as_chunks::<4>();
+    let folded = words
+        .iter()
+        .map(|w| u32::from_be_bytes(*w))
+        .fold(0u32, |acc, word| acc ^ word);
+    i32::from_be_bytes(folded.to_be_bytes())
+}
+
+/// Deterministic object names of a user table (spec p1/07, Storage contract item 9). With `<t>`
+/// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `fk_<t>_tenant`, `fk_<t>_<c>`,
+/// `ix_<t>_<c>`, `uq_<t>_<c>`. A name over 63 bytes is bounded by [`names::bounded`].
+pub mod names {
+    use super::*;
+
+    /// The policy every user table has.
+    pub const POLICY: &str = "tenant_isolation";
+
+    /// `name`, or, when it is over 63 bytes, its first 54 bytes, `_` and the first 8 hex digits
+    /// of the SHA-256 of the whole name: 63 bytes, the same on every platform.
+    pub fn bounded(name: &str) -> String {
+        if name.len() <= PG_IDENT_MAX_LEN {
+            return name.to_owned();
+        }
+        let digest = Sha256::digest(name.as_bytes());
+        let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        let keep = PG_IDENT_MAX_LEN - 1 - hex.len();
+        // Identifiers are ASCII (validated), so any byte is a char boundary; stay safe anyway.
+        let mut cut = keep;
+        while !name.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!("{}_{hex}", &name[..cut])
+    }
+
+    /// The primary key.
+    pub fn primary_key(table: &str) -> String {
+        bounded(&format!("pk_{table}"))
+    }
+
+    /// The `(tenant_id, id)` key.
+    pub fn tenant_key(table: &str) -> String {
+        bounded(&format!("tk_{table}"))
+    }
+
+    /// The foreign key `tenant_id` → `public.tenant (id)`.
+    pub fn tenant_foreign_key(table: &str) -> String {
+        bounded(&format!("fk_{table}_tenant"))
+    }
+
+    /// The foreign key of a reference column.
+    pub fn reference(table: &str, column: &str) -> String {
+        bounded(&format!("fk_{table}_{column}"))
+    }
+
+    /// The index of a reference column.
+    pub fn index(table: &str, column: &str) -> String {
+        bounded(&format!("ix_{table}_{column}"))
+    }
+
+    /// The unique index of a unique field's column.
+    pub fn unique(table: &str, column: &str) -> String {
+        bounded(&format!("uq_{table}_{column}"))
+    }
+}
+
+/// The column type of a field column: the Phase 1 storage types (spec p1/07, Storage contract
+/// item 5). A closed set: there is no free type text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ColumnType {
+    /// `text`.
+    Text,
+    /// `integer`.
+    Integer,
+    /// `bigint`.
+    BigInt,
+    /// `double precision`.
+    DoublePrecision,
+    /// `boolean`.
+    Boolean,
+    /// `date`.
+    Date,
+    /// `timestamptz`.
+    Timestamptz,
+    /// `jsonb`.
+    Jsonb,
+    /// `uuid`.
+    Uuid,
+}
+
+impl ColumnType {
+    /// Every column type.
+    pub const ALL: [ColumnType; 9] = [
+        ColumnType::Text,
+        ColumnType::Integer,
+        ColumnType::BigInt,
+        ColumnType::DoublePrecision,
+        ColumnType::Boolean,
+        ColumnType::Date,
+        ColumnType::Timestamptz,
+        ColumnType::Jsonb,
+        ColumnType::Uuid,
+    ];
+
+    /// The type as `format_type` names it, which is also how a statement writes it.
+    pub fn sql(self) -> &'static str {
+        match self {
+            ColumnType::Text => "text",
+            ColumnType::Integer => "integer",
+            ColumnType::BigInt => "bigint",
+            ColumnType::DoublePrecision => "double precision",
+            ColumnType::Boolean => "boolean",
+            ColumnType::Date => "date",
+            ColumnType::Timestamptz => "timestamp with time zone",
+            ColumnType::Jsonb => "jsonb",
+            ColumnType::Uuid => "uuid",
+        }
+    }
+
+    /// The type a catalog column has, if it is one of these.
+    pub fn from_catalog(data_type: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.sql() == data_type)
+    }
+}
+
+impl fmt::Display for ColumnType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.sql())
+    }
+}
+
+/// A system column of the user-table template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SystemColumn {
+    /// `id uuid NOT NULL`, set by the application (UUIDv7).
+    Id,
+    /// `tenant_id uuid NOT NULL`.
+    TenantId,
+    /// `created_at timestamptz NOT NULL DEFAULT now()`.
+    CreatedAt,
+    /// `created_by uuid`, no foreign key.
+    CreatedBy,
+    /// `updated_at timestamptz NOT NULL`.
+    UpdatedAt,
+    /// `updated_by uuid`, no foreign key.
+    UpdatedBy,
+}
+
+impl SystemColumn {
+    /// The template's columns, in table order.
+    pub const ALL: [SystemColumn; 6] = [
+        SystemColumn::Id,
+        SystemColumn::TenantId,
+        SystemColumn::CreatedAt,
+        SystemColumn::CreatedBy,
+        SystemColumn::UpdatedAt,
+        SystemColumn::UpdatedBy,
+    ];
+
+    /// The column name.
+    pub fn name(self) -> &'static str {
+        match self {
+            SystemColumn::Id => "id",
+            SystemColumn::TenantId => "tenant_id",
+            SystemColumn::CreatedAt => "created_at",
+            SystemColumn::CreatedBy => "created_by",
+            SystemColumn::UpdatedAt => "updated_at",
+            SystemColumn::UpdatedBy => "updated_by",
+        }
+    }
+
+    /// The column type.
+    pub fn column_type(self) -> ColumnType {
+        match self {
+            SystemColumn::CreatedAt | SystemColumn::UpdatedAt => ColumnType::Timestamptz,
+            _ => ColumnType::Uuid,
+        }
+    }
+
+    /// Whether the column is `NOT NULL`.
+    pub fn not_null(self) -> bool {
+        !matches!(self, SystemColumn::CreatedBy | SystemColumn::UpdatedBy)
+    }
+
+    /// The default expression as the catalog shows it, if any.
+    pub fn default(self) -> Option<&'static str> {
+        (self == SystemColumn::CreatedAt).then_some("now()")
+    }
+
+    /// The system column named `name`.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    fn definition(self) -> String {
+        let mut text = format!("{} {}", quote_identifier(self.name()), self.column_type().sql());
+        if self.not_null() {
+            text.push_str(" NOT NULL");
+        }
+        if let Some(default) = self.default() {
+            text.push_str(" DEFAULT ");
+            text.push_str(default);
+        }
+        text
+    }
+}
+
+/// A key of the user-table template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TableKey {
+    /// `pk_<t>`: `PRIMARY KEY (id)`.
+    Primary,
+    /// `tk_<t>`: `UNIQUE (tenant_id, id)`, the target of composite references.
+    Tenant,
+    /// `fk_<t>_tenant`: `FOREIGN KEY (tenant_id) REFERENCES public.tenant (id) ON DELETE RESTRICT`.
+    TenantForeign,
+}
+
+impl TableKey {
+    /// The template's keys.
+    pub const ALL: [TableKey; 3] = [TableKey::Primary, TableKey::Tenant, TableKey::TenantForeign];
+
+    /// The key's name on `table`.
+    pub fn name(self, table: &str) -> String {
+        match self {
+            TableKey::Primary => names::primary_key(table),
+            TableKey::Tenant => names::tenant_key(table),
+            TableKey::TenantForeign => names::tenant_foreign_key(table),
+        }
+    }
+
+    fn definition(self, table: &str) -> String {
+        let name = quote_identifier(&self.name(table));
+        match self {
+            TableKey::Primary => format!("CONSTRAINT {name} PRIMARY KEY (\"id\")"),
+            TableKey::Tenant => format!("CONSTRAINT {name} UNIQUE (\"tenant_id\", \"id\")"),
+            TableKey::TenantForeign => format!(
+                "CONSTRAINT {name} FOREIGN KEY (\"tenant_id\") REFERENCES \"public\".\"tenant\" (\"id\") ON DELETE RESTRICT"
+            ),
+        }
+    }
+}
+
+/// What deleting a referenced row does to a reference column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OnDelete {
+    /// `ON DELETE SET NULL (<column>)`: a `LOOKUP`.
+    SetNull,
+    /// `ON DELETE CASCADE`: a `MASTER_DETAIL`.
+    Cascade,
+}
+
+/// The table a reference column points at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ReferenceTarget {
+    /// A user table in the same data schema.
+    UserTable(String),
+    /// A tenant table in `public` (a system collection's), never `tenant`.
+    PublicTable(String),
+}
+
+/// One DDL operation on the transaction's own data schema. A closed set: every statement is
+/// rendered by `kn-db` from these values.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DdlOp {
+    /// `CREATE SCHEMA IF NOT EXISTS <schema> AUTHORIZATION kn_platform`.
+    CreateSchema,
+    /// `CREATE TABLE` with the template's system columns and keys. Row-level security and the
+    /// policy are [`DdlOp::EnableRls`] and [`DdlOp::CreatePolicy`].
+    CreateTable {
+        /// The table.
+        table: String,
+    },
+    /// One template column on a table that lacks it.
+    AddSystemColumn {
+        /// The table.
+        table: String,
+        /// The column.
+        column: SystemColumn,
+    },
+    /// One template key on a table that lacks it.
+    AddKey {
+        /// The table.
+        table: String,
+        /// The key.
+        key: TableKey,
+    },
+    /// A field column: nullable, no default, no `CHECK`.
+    AddColumn {
+        /// The table.
+        table: String,
+        /// The column (snake_case, not a system column).
+        column: String,
+        /// Its type.
+        column_type: ColumnType,
+    },
+    /// Drops a field column; its foreign key and indexes go with it.
+    DropColumn {
+        /// The table.
+        table: String,
+        /// The column (not a system column).
+        column: String,
+    },
+    /// `fk_<t>_<c>`: `FOREIGN KEY (tenant_id, <column>) REFERENCES <target> (tenant_id, id)`.
+    AddReference {
+        /// The table.
+        table: String,
+        /// The reference column.
+        column: String,
+        /// The referenced table.
+        target: ReferenceTarget,
+        /// `SET NULL (<column>)` or `CASCADE`.
+        on_delete: OnDelete,
+    },
+    /// `ix_<t>_<c>` or, when `unique`, `uq_<t>_<c>` on `(tenant_id, <column>)`.
+    CreateIndex {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// A unique index.
+        unique: bool,
+    },
+    /// Drops the index [`DdlOp::CreateIndex`] made.
+    DropIndex {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// The unique index.
+        unique: bool,
+    },
+    /// `DROP TABLE` (no `CASCADE`: a reference from another table refuses it).
+    DropTable {
+        /// The table.
+        table: String,
+    },
+    /// Enables and forces row-level security.
+    EnableRls {
+        /// The table.
+        table: String,
+    },
+    /// The one `tenant_isolation` policy, in the contract form.
+    CreatePolicy {
+        /// The table.
+        table: String,
+    },
+}
+
+/// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
+/// [`crate::UserTable`]).
+fn table_name(table: &str) -> Result<String> {
+    check_identifier("table", table, &['-'])?;
+    Ok(table.to_owned())
+}
+
+/// Checks a field column: lower-case snake_case, at most 63 bytes, not a system column.
+fn field_column(column: &str) -> Result<String> {
+    check_identifier("column", column, &[])?;
+    if column.chars().any(|c| c.is_ascii_uppercase()) {
+        return Err(DbError::InvalidName {
+            kind: "column",
+            reason: "must be lower case",
+        });
+    }
+    if SystemColumn::named(column).is_some() {
+        return Err(DbError::InvalidName {
+            kind: "column",
+            reason: "is a system column",
+        });
+    }
+    Ok(column.to_owned())
+}
+
+/// Checks a `public` reference target: a lower-case snake_case table other than `tenant`.
+fn public_table(table: &str) -> Result<String> {
+    check_identifier("table", table, &[])?;
+    if table.chars().any(|c| c.is_ascii_uppercase()) {
+        return Err(DbError::InvalidName {
+            kind: "table",
+            reason: "must be lower case",
+        });
+    }
+    if table == "tenant" {
+        return Err(DbError::InvalidName {
+            kind: "table",
+            reason: "tenant has no tenant_id to compose a reference key with",
+        });
+    }
+    Ok(table.to_owned())
+}
+
+/// The statements of `op` on `schema`. Pure: [`DdlSession::apply`] runs exactly these.
+pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
+    let qualified = |table: &str| format!("{}.{}", schema.quoted(), quote_identifier(table));
+    let q = quote_identifier;
+    Ok(match op {
+        DdlOp::CreateSchema => vec![format!(
+            "CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {PLATFORM_ROLE}",
+            schema.quoted()
+        )],
+        DdlOp::CreateTable { table } => {
+            let table = table_name(table)?;
+            let mut parts: Vec<String> = SystemColumn::ALL.iter().map(|c| c.definition()).collect();
+            parts.extend(TableKey::ALL.iter().map(|k| k.definition(&table)));
+            vec![format!("CREATE TABLE {} ({})", qualified(&table), parts.join(", "))]
+        }
+        DdlOp::AddSystemColumn { table, column } => {
+            let table = table_name(table)?;
+            vec![format!(
+                "ALTER TABLE {} ADD COLUMN {}",
+                qualified(&table),
+                column.definition()
+            )]
+        }
+        DdlOp::AddKey { table, key } => {
+            let table = table_name(table)?;
+            vec![format!(
+                "ALTER TABLE {} ADD {}",
+                qualified(&table),
+                key.definition(&table)
+            )]
+        }
+        DdlOp::AddColumn {
+            table,
+            column,
+            column_type,
+        } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!(
+                "ALTER TABLE {} ADD COLUMN {} {}",
+                qualified(&table),
+                q(&column),
+                column_type.sql()
+            )]
+        }
+        DdlOp::DropColumn { table, column } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!("ALTER TABLE {} DROP COLUMN {}", qualified(&table), q(&column))]
+        }
+        DdlOp::AddReference {
+            table,
+            column,
+            target,
+            on_delete,
+        } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            let target = match target {
+                ReferenceTarget::UserTable(t) => qualified(&table_name(t)?),
+                ReferenceTarget::PublicTable(t) => format!("\"public\".{}", q(&public_table(t)?)),
+            };
+            let action = match on_delete {
+                OnDelete::SetNull => format!("SET NULL ({})", q(&column)),
+                OnDelete::Cascade => "CASCADE".to_owned(),
+            };
+            vec![format!(
+                "ALTER TABLE {} ADD CONSTRAINT {} FOREIGN KEY (\"tenant_id\", {}) REFERENCES {target} (\"tenant_id\", \"id\") ON DELETE {action}",
+                qualified(&table),
+                q(&names::reference(&table, &column)),
+                q(&column),
+            )]
+        }
+        DdlOp::CreateIndex { table, column, unique } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            let (kind, name) = if *unique {
+                ("UNIQUE INDEX", names::unique(&table, &column))
+            } else {
+                ("INDEX", names::index(&table, &column))
+            };
+            vec![format!(
+                "CREATE {kind} {} ON {} (\"tenant_id\", {})",
+                q(&name),
+                qualified(&table),
+                q(&column)
+            )]
+        }
+        DdlOp::DropIndex { table, column, unique } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            let name = if *unique {
+                names::unique(&table, &column)
+            } else {
+                names::index(&table, &column)
+            };
+            vec![format!("DROP INDEX {}.{}", schema.quoted(), q(&name))]
+        }
+        DdlOp::DropTable { table } => {
+            let table = table_name(table)?;
+            vec![format!("DROP TABLE {}", qualified(&table))]
+        }
+        DdlOp::EnableRls { table } => {
+            let table = qualified(&table_name(table)?);
+            vec![
+                format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"),
+                format!("ALTER TABLE ONLY {table} FORCE ROW LEVEL SECURITY"),
+            ]
+        }
+        DdlOp::CreatePolicy { table } => {
+            let table = qualified(&table_name(table)?);
+            let expression = policy_expression("tenant_id");
+            vec![format!(
+                "CREATE POLICY {} ON {table} FOR ALL USING {expression} WITH CHECK {expression}",
+                names::POLICY
+            )]
+        }
+    })
+}
+
+/// What a data schema holds, read by [`DdlSession::catalog`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DataCatalog {
+    /// Whether the schema exists.
+    pub schema_exists: bool,
+    /// Its tables, by name.
+    pub tables: BTreeMap<String, CatalogTable>,
+}
+
+/// One table of a data schema.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogTable {
+    /// The owner role.
+    pub owner: String,
+    /// Row-level security is enabled.
+    pub rls_enabled: bool,
+    /// Row-level security is forced.
+    pub rls_forced: bool,
+    /// The columns, in table order.
+    pub columns: Vec<CatalogColumn>,
+    /// The constraints, by name.
+    pub constraints: Vec<CatalogConstraint>,
+    /// The indexes, by name, those that back a constraint included.
+    pub indexes: Vec<CatalogIndex>,
+    /// The policies, by name.
+    pub policies: Vec<CatalogPolicy>,
+}
+
+impl CatalogTable {
+    /// The column named `name`.
+    pub fn column(&self, name: &str) -> Option<&CatalogColumn> {
+        self.columns.iter().find(|c| c.name == name)
+    }
+
+    /// The constraint named `name`.
+    pub fn constraint(&self, name: &str) -> Option<&CatalogConstraint> {
+        self.constraints.iter().find(|c| c.name == name)
+    }
+
+    /// The index named `name`.
+    pub fn index(&self, name: &str) -> Option<&CatalogIndex> {
+        self.indexes.iter().find(|i| i.name == name)
+    }
+
+    /// The policy named `name`.
+    pub fn policy(&self, name: &str) -> Option<&CatalogPolicy> {
+        self.policies.iter().find(|p| p.name == name)
+    }
+}
+
+/// One column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogColumn {
+    /// The name.
+    pub name: String,
+    /// The type as `format_type` names it (compare with [`ColumnType::sql`]).
+    pub data_type: String,
+    /// `NOT NULL`.
+    pub not_null: bool,
+    /// The default expression.
+    pub default: Option<String>,
+}
+
+/// A constraint's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConstraintKind {
+    /// `PRIMARY KEY`.
+    PrimaryKey,
+    /// `UNIQUE`.
+    Unique,
+    /// `FOREIGN KEY`.
+    ForeignKey,
+    /// `CHECK`.
+    Check,
+    /// Anything else (exclusion, trigger).
+    Other,
+}
+
+/// A foreign key's `ON DELETE` action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogOnDelete {
+    /// `NO ACTION`.
+    NoAction,
+    /// `RESTRICT`.
+    Restrict,
+    /// `CASCADE`.
+    Cascade,
+    /// `SET NULL`, on the columns of [`CatalogConstraint::set_null_columns`] (all when empty).
+    SetNull,
+    /// `SET DEFAULT`.
+    SetDefault,
+}
+
+/// One constraint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogConstraint {
+    /// The name.
+    pub name: String,
+    /// The kind.
+    pub kind: ConstraintKind,
+    /// Its columns, in key order.
+    pub columns: Vec<String>,
+    /// A foreign key's referenced `(schema, table)`.
+    pub references: Option<(String, String)>,
+    /// A foreign key's referenced columns, in key order.
+    pub referenced_columns: Vec<String>,
+    /// A foreign key's `ON DELETE`.
+    pub on_delete: Option<CatalogOnDelete>,
+    /// The columns of `ON DELETE SET NULL (…)`.
+    pub set_null_columns: Vec<String>,
+}
+
+/// One index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogIndex {
+    /// The name.
+    pub name: String,
+    /// A unique index.
+    pub unique: bool,
+    /// Its key columns, in order (empty for an expression index).
+    pub columns: Vec<String>,
+    /// Whether it backs a constraint (a primary key or unique constraint).
+    pub backs_constraint: bool,
+}
+
+/// One policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogPolicy {
+    /// The name.
+    pub name: String,
+    /// Whether it is the contract's form on `tenant_id`: `FOR ALL TO PUBLIC`, permissive,
+    /// `USING` and `WITH CHECK` the contract expression.
+    pub contract_form: bool,
+}
+
+/// A DDL session on a tenant's data schema. [`crate::TenantTx::ddl`] is the only way to get
+/// one; it borrows the transaction until [`DdlSession::finish`].
+#[must_use = "a DdlSession dropped unfinished poisons its transaction; call finish()"]
+pub struct DdlSession<'t, 'db> {
+    tx: &'t mut TenantTx<'db>,
+}
+
+impl fmt::Debug for DdlSession<'_, '_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DdlSession")
+            .field("schema", self.tx.data_schema())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'t, 'db> DdlSession<'t, 'db> {
+    /// Opens the session: `SET LOCAL lock_timeout`, `SET LOCAL ROLE kn_platform`, then the
+    /// tenant's advisory lock, in one message. The transaction is poisoned until
+    /// [`DdlSession::finish`]: an open that fails leaves it so.
+    pub(crate) async fn open(tx: &'t mut TenantTx<'db>, lock_timeout: Duration) -> Result<Self> {
+        tx.set_poisoned(true);
+        // Only numbers and a constant are interpolated.
+        let sql = format!(
+            "SET LOCAL lock_timeout = '{}'; SET LOCAL ROLE {PLATFORM_ROLE}; \
+             SELECT pg_advisory_xact_lock({DDL_LOCK_CLASS}, {})",
+            millis(lock_timeout),
+            ddl_lock_key(tx.tenant()),
+        );
+        let span = tx.span().clone();
+        tx.raw().execute(AssertSqlSafe(sql)).instrument(span).await?;
+        Ok(Self { tx })
+    }
+
+    /// The data schema this session changes.
+    pub fn schema(&self) -> &SchemaName {
+        self.tx.data_schema()
+    }
+
+    /// Runs `op` on the data schema.
+    pub async fn apply(&mut self, op: &DdlOp) -> Result<()> {
+        let statements = render(self.tx.data_schema(), op)?;
+        let span = self.tx.span().clone();
+        for statement in statements {
+            tracing::debug!(parent: &span, statement = %statement, "ddl");
+            self.tx
+                .raw()
+                .execute(AssertSqlSafe(statement))
+                .instrument(span.clone())
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// What the data schema holds: every table with its columns, constraints, indexes,
+    /// row-level security and policies.
+    pub async fn catalog(&mut self) -> Result<DataCatalog> {
+        let schema = self.tx.data_schema().as_str().to_owned();
+        let span = self.tx.span().clone();
+        read_catalog(self.tx, &schema).instrument(span).await
+    }
+
+    /// Ends the session: back to the app role and the default `lock_timeout`. The transaction
+    /// is usable again.
+    pub async fn finish(self) -> Result<()> {
+        let span = self.tx.span().clone();
+        self.tx
+            .raw()
+            .execute("SET LOCAL ROLE NONE; SET LOCAL lock_timeout TO DEFAULT")
+            .instrument(span)
+            .await?;
+        self.tx.set_poisoned(false);
+        Ok(())
+    }
+}
+
+fn on_delete(code: &str) -> Option<CatalogOnDelete> {
+    Some(match code {
+        "a" => CatalogOnDelete::NoAction,
+        "r" => CatalogOnDelete::Restrict,
+        "c" => CatalogOnDelete::Cascade,
+        "n" => CatalogOnDelete::SetNull,
+        "d" => CatalogOnDelete::SetDefault,
+        _ => return None,
+    })
+}
+
+async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog> {
+    let conn = tx.raw();
+    let schema_exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)")
+        .bind(schema)
+        .fetch_one(&mut *conn)
+        .await?;
+    let mut catalog = DataCatalog {
+        schema_exists,
+        tables: BTreeMap::new(),
+    };
+    if !schema_exists {
+        return Ok(catalog);
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS name, pg_get_userbyid(c.relowner)::text AS owner, \
+                c.relrowsecurity AS rls, c.relforcerowsecurity AS forced \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        catalog.tables.insert(
+            row.try_get("name")?,
+            CatalogTable {
+                owner: row.try_get("owner")?,
+                rls_enabled: row.try_get("rls")?,
+                rls_forced: row.try_get("forced")?,
+                ..CatalogTable::default()
+            },
+        );
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, a.attname::text AS name, \
+                format_type(a.atttypid, a.atttypmod) AS data_type, a.attnotnull AS not_null, \
+                pg_get_expr(d.adbin, d.adrelid) AS default_value \
+         FROM pg_attribute a \
+         JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+         ORDER BY c.relname, a.attnum",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.columns.push(CatalogColumn {
+                name: row.try_get("name")?,
+                data_type: row.try_get("data_type")?,
+                not_null: row.try_get("not_null")?,
+                default: row.try_get("default_value")?,
+            });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, k.conname::text AS name, k.contype::text AS kind, \
+                ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY u(n, i) \
+                      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i) AS columns, \
+                fn.nspname::text AS references_schema, f.relname::text AS references_table, \
+                ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confkey, '{}')) WITH ORDINALITY u(n, i) \
+                      JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i) \
+                    AS referenced_columns, \
+                ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confdelsetcols, '{}')) WITH ORDINALITY u(n, i) \
+                      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i) \
+                    AS set_null_columns, \
+                k.confdeltype::text AS on_delete \
+         FROM pg_constraint k \
+         JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         LEFT JOIN pg_class f ON f.oid = k.confrelid \
+         LEFT JOIN pg_namespace fn ON fn.oid = f.relnamespace \
+         WHERE n.nspname = $1 \
+         ORDER BY c.relname, k.conname",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        let kind: String = row.try_get("kind")?;
+        let references_schema: Option<String> = row.try_get("references_schema")?;
+        let references_table: Option<String> = row.try_get("references_table")?;
+        let on_delete_code: Option<String> = row.try_get("on_delete")?;
+        let kind = match kind.as_str() {
+            "p" => ConstraintKind::PrimaryKey,
+            "u" => ConstraintKind::Unique,
+            "f" => ConstraintKind::ForeignKey,
+            "c" => ConstraintKind::Check,
+            _ => ConstraintKind::Other,
+        };
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.constraints.push(CatalogConstraint {
+                name: row.try_get("name")?,
+                kind,
+                columns: row.try_get("columns")?,
+                references: references_schema.zip(references_table),
+                referenced_columns: row.try_get("referenced_columns")?,
+                on_delete: if kind == ConstraintKind::ForeignKey {
+                    on_delete_code.as_deref().and_then(on_delete)
+                } else {
+                    None
+                },
+                set_null_columns: row.try_get("set_null_columns")?,
+            });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT t.relname::text AS table_name, i.relname::text AS name, x.indisunique AS is_unique, \
+                ARRAY(SELECT a.attname::text FROM unnest(x.indkey::int2[]) WITH ORDINALITY u(n, o) \
+                      JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = u.n ORDER BY u.o) AS columns, \
+                EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = x.indexrelid \
+                        AND k.contype IN ('p', 'u', 'x')) AS backs_constraint \
+         FROM pg_index x \
+         JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid \
+         JOIN pg_namespace n ON n.oid = t.relnamespace \
+         WHERE n.nspname = $1 \
+         ORDER BY t.relname, i.relname",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.indexes.push(CatalogIndex {
+                name: row.try_get("name")?,
+                unique: row.try_get("is_unique")?,
+                columns: row.try_get("columns")?,
+                backs_constraint: row.try_get("backs_constraint")?,
+            });
+        }
+    }
+    let contract = contract_policy(conn).await?;
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, p.polname::text AS name, p.polcmd::text AS command, \
+                p.polpermissive AS permissive, p.polroles = '{0}'::oid[] AS public, \
+                pg_get_expr(p.polqual, p.polrelid) AS using_expr, \
+                pg_get_expr(p.polwithcheck, p.polrelid) AS check_expr \
+         FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 ORDER BY c.relname, p.polname",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        let command: String = row.try_get("command")?;
+        let permissive: bool = row.try_get("permissive")?;
+        let public: bool = row.try_get("public")?;
+        let using: Option<String> = row.try_get("using_expr")?;
+        let check: Option<String> = row.try_get("check_expr")?;
+        let contract_form =
+            command == "*" && permissive && public && contract.is_some() && using == contract && check == contract;
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.policies.push(CatalogPolicy {
+                name: row.try_get("name")?,
+                contract_form,
+            });
+        }
+    }
+    Ok(catalog)
+}
+
+/// The contract policy on `tenant_id` as this server deparses it: written on a scratch temp
+/// table inside a savepoint that is rolled back. `None` when `kn_pinned_tenant()` is missing.
+pub(crate) async fn contract_policy(conn: &mut sqlx::PgConnection) -> std::result::Result<Option<String>, sqlx::Error> {
+    conn.execute("SAVEPOINT kn_policy_probe").await?;
+    let expression = policy_expression("tenant_id");
+    let probe = format!(
+        "CREATE TEMP TABLE kn_policy_probe (tenant_id uuid) ON COMMIT DROP; \
+         CREATE POLICY probe ON pg_temp.kn_policy_probe USING {expression} WITH CHECK {expression}"
+    );
+    let expected = if conn.execute(AssertSqlSafe(probe)).await.is_ok() {
+        sqlx::query_scalar(
+            "SELECT pg_get_expr(polqual, polrelid) FROM pg_policy \
+             WHERE polrelid = 'pg_temp.kn_policy_probe'::regclass",
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+    } else {
+        None
+    };
+    conn.execute("ROLLBACK TO SAVEPOINT kn_policy_probe; RELEASE SAVEPOINT kn_policy_probe")
+        .await?;
+    Ok(expected)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn schema() -> SchemaName {
+        SchemaName::parse("t_0192f1a2b3c4d5e6f708192a3b4c5d6e").unwrap()
+    }
+
+    #[test]
+    fn statements_are_rendered_from_the_op() {
+        let s = schema();
+        let one = |op: DdlOp| render(&s, &op).unwrap().join(";\n");
+        assert_eq!(
+            one(DdlOp::CreateSchema),
+            r#"CREATE SCHEMA IF NOT EXISTS "t_0192f1a2b3c4d5e6f708192a3b4c5d6e" AUTHORIZATION kn_platform"#
+        );
+        assert_eq!(
+            one(DdlOp::CreateTable {
+                table: "work-orders".into()
+            }),
+            "CREATE TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"work-orders\" (\"id\" uuid NOT NULL, \
+             \"tenant_id\" uuid NOT NULL, \"created_at\" timestamp with time zone NOT NULL DEFAULT now(), \
+             \"created_by\" uuid, \"updated_at\" timestamp with time zone NOT NULL, \"updated_by\" uuid, \
+             CONSTRAINT \"pk_work-orders\" PRIMARY KEY (\"id\"), \
+             CONSTRAINT \"tk_work-orders\" UNIQUE (\"tenant_id\", \"id\"), \
+             CONSTRAINT \"fk_work-orders_tenant\" FOREIGN KEY (\"tenant_id\") REFERENCES \"public\".\"tenant\" (\"id\") ON DELETE RESTRICT)"
+        );
+        assert_eq!(
+            one(DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "due_on".into(),
+                column_type: ColumnType::Date,
+            }),
+            r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "due_on" date"#
+        );
+        assert_eq!(
+            one(DdlOp::AddReference {
+                table: "lines".into(),
+                column: "order_id".into(),
+                target: ReferenceTarget::UserTable("orders".into()),
+                on_delete: OnDelete::Cascade,
+            }),
+            "ALTER TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" ADD CONSTRAINT \"fk_lines_order_id\" \
+             FOREIGN KEY (\"tenant_id\", \"order_id\") REFERENCES \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\" \
+             (\"tenant_id\", \"id\") ON DELETE CASCADE"
+        );
+        assert_eq!(
+            one(DdlOp::AddReference {
+                table: "lines".into(),
+                column: "owner".into(),
+                target: ReferenceTarget::PublicTable("platform_user".into()),
+                on_delete: OnDelete::SetNull,
+            }),
+            "ALTER TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" ADD CONSTRAINT \"fk_lines_owner\" \
+             FOREIGN KEY (\"tenant_id\", \"owner\") REFERENCES \"public\".\"platform_user\" (\"tenant_id\", \"id\") \
+             ON DELETE SET NULL (\"owner\")"
+        );
+        assert_eq!(
+            one(DdlOp::CreateIndex {
+                table: "lines".into(),
+                column: "sku".into(),
+                unique: true,
+            }),
+            r#"CREATE UNIQUE INDEX "uq_lines_sku" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" ("tenant_id", "sku")"#
+        );
+        assert_eq!(
+            one(DdlOp::DropIndex {
+                table: "lines".into(),
+                column: "sku".into(),
+                unique: false,
+            }),
+            r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."ix_lines_sku""#
+        );
+        assert_eq!(
+            one(DdlOp::EnableRls { table: "lines".into() }),
+            "ALTER TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" ENABLE ROW LEVEL SECURITY;\n\
+             ALTER TABLE ONLY \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" FORCE ROW LEVEL SECURITY"
+        );
+        assert!(one(DdlOp::CreatePolicy { table: "lines".into() }).starts_with(
+            "CREATE POLICY tenant_isolation ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" FOR ALL USING \
+             (tenant_id = COALESCE((SELECT kn_pinned_tenant())"
+        ));
+    }
+
+    #[test]
+    fn identifiers_are_validated() {
+        let s = schema();
+        for op in [
+            DdlOp::CreateTable {
+                table: "x\".\"public\".\"tenant".into(),
+            },
+            DdlOp::CreateTable { table: String::new() },
+            DdlOp::CreateTable { table: "t".repeat(64) },
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "Name".into(),
+                column_type: ColumnType::Text,
+            },
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "tenant_id".into(),
+                column_type: ColumnType::Uuid,
+            },
+            DdlOp::DropColumn {
+                table: "orders".into(),
+                column: "id".into(),
+            },
+            DdlOp::AddReference {
+                table: "orders".into(),
+                column: "tenant_ref".into(),
+                target: ReferenceTarget::PublicTable("tenant".into()),
+                on_delete: OnDelete::SetNull,
+            },
+            DdlOp::AddReference {
+                table: "orders".into(),
+                column: "x".into(),
+                target: ReferenceTarget::PublicTable("pg_catalog\".\"pg_class".into()),
+                on_delete: OnDelete::SetNull,
+            },
+        ] {
+            assert!(render(&s, &op).is_err(), "{op:?} must be refused");
+        }
+    }
+
+    /// Spec p1/07, Storage contract item 9: a long name keeps its first bytes and a hash.
+    #[test]
+    fn object_names_are_bounded() {
+        assert_eq!(names::primary_key("orders"), "pk_orders");
+        assert_eq!(names::reference("orders", "owner_id"), "fk_orders_owner_id");
+        let table = "a".repeat(63);
+        let name = names::unique(&table, "customer_reference_number");
+        assert_eq!(name.len(), 63);
+        assert!(name.starts_with(&format!("uq_{}", "a".repeat(51))), "{name}");
+        let digest = Sha256::digest(format!("uq_{table}_customer_reference_number").as_bytes());
+        let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        assert!(name.ends_with(&format!("_{hex}")), "{name}");
+        assert_ne!(name, names::unique(&table, "customer_reference_numbe2"));
+        assert_eq!(names::bounded(&"x".repeat(63)), "x".repeat(63));
+    }
+
+    #[test]
+    fn lock_key_is_stable_per_tenant() {
+        let a = TenantId::parse("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").unwrap();
+        let b = TenantId::parse("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d7").unwrap();
+        assert_eq!(ddl_lock_key(a), ddl_lock_key(a));
+        assert_ne!(ddl_lock_key(a), ddl_lock_key(b));
+    }
+
+    #[test]
+    fn column_types_round_trip_through_the_catalog_name() {
+        for t in ColumnType::ALL {
+            assert_eq!(ColumnType::from_catalog(t.sql()), Some(t));
+        }
+        assert_eq!(ColumnType::from_catalog("character varying(36)"), None);
+    }
+}

@@ -1,0 +1,64 @@
+error[E0277]: the trait bound `&mut DdlSession<'_, '_>: Executor<'_>` is not satisfied
+ --> tests/ui/fail/ddl_session_not_executor.rs:9:45
+  |
+9 |     sqlx::query("DELETE FROM item").execute(&mut ddl).await.unwrap();
+  |                                     ------- ^^^^^^^^ the trait `Executor<'_>` is not implemented for `&mut DdlSession<'_, '_>`
+  |                                     |
+  |                                     required by a bound introduced by this call
+  |
+  = help: the following other types implement trait `Executor<'c>`:
+            `&'c mut PgConnection` implements `Executor<'c>`
+            `&'c mut PgListener` implements `Executor<'c>`
+            `&Pool<DB>` implements `Executor<'p>`
+            `PlatformConn<'c>` implements `Executor<'c>`
+            `TenantConn<'c>` implements `Executor<'c>`
+note: required by a bound in `Query::<'q, DB, A>::execute`
+ --> $CARGO/sqlx-core-$VERSION/src/query.rs
+  |
+  |     pub async fn execute<'e, 'c: 'e, E>(self, executor: E) -> Result<DB::QueryResult, Error>
+  |                  ------- required by a bound in this associated function
+...
+  |         E: Executor<'c, Database = DB>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Query::<'q, DB, A>::execute`
+
+error[E0277]: the trait bound `&mut DdlSession<'_, '_>: Executor<'_>` is not satisfied
+ --> tests/ui/fail/ddl_session_not_executor.rs:9:5
+  |
+9 |     sqlx::query("DELETE FROM item").execute(&mut ddl).await.unwrap();
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Executor<'_>` is not implemented for `&mut DdlSession<'_, '_>`
+  |
+  = help: the following other types implement trait `Executor<'c>`:
+            `&'c mut PgConnection` implements `Executor<'c>`
+            `&'c mut PgListener` implements `Executor<'c>`
+            `&Pool<DB>` implements `Executor<'p>`
+            `PlatformConn<'c>` implements `Executor<'c>`
+            `TenantConn<'c>` implements `Executor<'c>`
+note: required by a bound in `Query::<'q, DB, A>::execute`
+ --> $CARGO/sqlx-core-$VERSION/src/query.rs
+  |
+  |     pub async fn execute<'e, 'c: 'e, E>(self, executor: E) -> Result<DB::QueryResult, Error>
+  |                  ------- required by a bound in this associated function
+...
+  |         E: Executor<'c, Database = DB>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Query::<'q, DB, A>::execute`
+
+error[E0277]: the trait bound `&mut DdlSession<'_, '_>: Executor<'_>` is not satisfied
+ --> tests/ui/fail/ddl_session_not_executor.rs:9:55
+  |
+9 |     sqlx::query("DELETE FROM item").execute(&mut ddl).await.unwrap();
+  |                                                       ^^^^^ the trait `Executor<'_>` is not implemented for `&mut DdlSession<'_, '_>`
+  |
+  = help: the following other types implement trait `Executor<'c>`:
+            `&'c mut PgConnection` implements `Executor<'c>`
+            `&'c mut PgListener` implements `Executor<'c>`
+            `&Pool<DB>` implements `Executor<'p>`
+            `PlatformConn<'c>` implements `Executor<'c>`
+            `TenantConn<'c>` implements `Executor<'c>`
+note: required by a bound in `Query::<'q, DB, A>::execute`
+ --> $CARGO/sqlx-core-$VERSION/src/query.rs
+  |
+  |     pub async fn execute<'e, 'c: 'e, E>(self, executor: E) -> Result<DB::QueryResult, Error>
+  |                  ------- required by a bound in this associated function
+...
+  |         E: Executor<'c, Database = DB>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Query::<'q, DB, A>::execute`
