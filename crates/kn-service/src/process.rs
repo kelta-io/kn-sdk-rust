@@ -129,6 +129,7 @@ impl Process {
             .unwrap_or_else(|| Timings::default().into());
 
         let mut routes = Routes::new();
+        let mut fallback = None;
         let mut startup_tasks = Vec::new();
         let mut background_tasks = Vec::new();
         let mut checks = Vec::new();
@@ -142,6 +143,9 @@ impl Process {
                     return Exit::Failed;
                 }
             };
+            if fallback.is_none() {
+                fallback = service.fallback;
+            }
             startup_tasks.extend(service.startup_tasks);
             background_tasks.extend(service.background_tasks);
             checks.extend(service.health_checks);
@@ -158,7 +162,7 @@ impl Process {
             build,
         });
         let health_router = health::routes().with_state(health.clone()).into_router();
-        let app = router::listener_router(routes, health);
+        let app = router::listener_router(routes, fallback, health);
 
         let http_stop = CancellationToken::new();
         let mut servers: JoinSet<Result<(), BoxError>> = JoinSet::new();

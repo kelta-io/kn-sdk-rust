@@ -7,7 +7,19 @@ use sea_query::{Alias, PostgresQueryBuilder, Query};
 async fn run(db: &Db, scope: &TenantScope) -> kn_db::Result<()> {
     let mut p = db.begin_platform("intended usage").await?;
     sqlx::query("SELECT count(*) FROM tenant").execute(p.conn()).await?;
+    // Provisioning inserts a new tenant's rows through its create scope.
+    let mut create = p.create_scope(scope.id());
+    let tenant = create.tenant().as_uuid();
+    sqlx::query("INSERT INTO item (id, tenant_id, name) VALUES (gen_random_uuid(), $1, 'x')")
+        .bind(tenant)
+        .execute(create.conn())
+        .await?;
     p.commit().await?;
+
+    // A read snapshot: one snapshot for every statement, writes refused by the database.
+    let mut read = db.begin_tenant_read(scope).await?;
+    sqlx::query("SELECT 1").execute(read.conn()).await?;
+    read.commit().await?;
 
     let mut tx = db.begin_tenant(scope).await?;
     let predicate = tx.tenant_predicate(TableTenancy::Tenant);

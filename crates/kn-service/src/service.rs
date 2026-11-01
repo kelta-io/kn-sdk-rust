@@ -1,3 +1,5 @@
+use axum::handler::Handler;
+use axum::routing::{MethodRouter, any};
 use kn_config::Live;
 
 use crate::health::HealthCheck;
@@ -22,6 +24,7 @@ pub struct Service {
     pub(crate) shutdown_steps: Vec<ShutdownStep>,
     pub(crate) intakes: Vec<Intake>,
     pub(crate) timings: Option<Live<Timings>>,
+    pub(crate) fallback: Option<MethodRouter>,
 }
 
 impl Service {
@@ -36,6 +39,7 @@ impl Service {
             shutdown_steps: Vec::new(),
             intakes: Vec::new(),
             timings: None,
+            fallback: None,
         }
     }
 
@@ -45,6 +49,23 @@ impl Service {
     pub fn timings(mut self, timings: impl Into<Live<Timings>>) -> Self {
         self.timings = Some(timings.into());
         self
+    }
+
+    /// The answer to a request no route of the process matches (spec p1/08 R3: core's `404`
+    /// envelope). The process takes the first service's; a process with none answers axum's
+    /// empty `404`. It runs inside the request-id and trace layers.
+    pub fn fallback<H, T>(mut self, handler: H) -> Self
+    where
+        H: Handler<T, ()>,
+        T: 'static,
+    {
+        self.fallback = Some(any(handler));
+        self
+    }
+
+    /// Whether the service answers unmatched requests ([`Service::fallback`]).
+    pub fn has_fallback(&self) -> bool {
+        self.fallback.is_some()
     }
 
     /// Adds work that must succeed before the process is ready.

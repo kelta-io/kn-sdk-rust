@@ -1,0 +1,11 @@
+error[E0599]: no method named `tenant_predicate` found for struct `CreateScope<'t, 'db>` in the current scope
+ --> tests/ui/fail/create_scope_cannot_update_or_delete.rs:9:19
+  |
+9 |     let _ = scope.tenant_predicate(TableTenancy::Tenant);
+  |                   ^^^^^^^^^^^^^^^^ method not found in `CreateScope<'_, '_>`
+
+error[E0599]: no method named `user_table` found for struct `CreateScope<'t, 'db>` in the current scope
+  --> tests/ui/fail/create_scope_cannot_update_or_delete.rs:10:19
+   |
+10 |     let _ = scope.user_table("orders");
+   |                   ^^^^^^^^^^ method not found in `CreateScope<'_, '_>`

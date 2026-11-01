@@ -844,6 +844,18 @@ async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
     tx.commit().await.unwrap();
 
     proxy.take();
+    let tx = db.begin_tenant_read(&f.a).await.unwrap();
+    let expected = format!(
+        "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; \
+         SELECT set_config('app.current_tenant_id', '{}', true), \
+         set_config('statement_timeout', '30000', true), \
+         set_config('idle_in_transaction_session_timeout', '60000', true)",
+        f.a.id()
+    );
+    assert_eq!(sent(&proxy), [('Q', expected)]);
+    tx.commit().await.unwrap();
+
+    proxy.take();
     let tx = db.begin_platform("test: one message").await.unwrap();
     let expected = "BEGIN; SET LOCAL ROLE kn_platform; \
                     SELECT set_config('statement_timeout', '120000', true), \
@@ -1593,4 +1605,139 @@ async fn ddl_sessions_of_one_tenant_serialize(pool: PgPoolOptions, connect: PgCo
         .await
         .unwrap();
     again.commit().await.unwrap();
+}
+
+/// Spec p1/08 C30, X10 item 2: a read snapshot sees one snapshot for every statement, is bound
+/// to its tenant, and refuses writes in the database (`25006`).
+#[sqlx::test(migrations = false)]
+async fn read_snapshot_is_repeatable_and_read_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 2).await;
+    items(&f.db, &f.b, 1).await;
+
+    let mut read = f.db.begin_tenant_read(&f.a).await.unwrap();
+    assert_eq!(count(read.conn(), "item").await, 2, "only the bound tenant's rows");
+    // A concurrent commit after the snapshot's first statement is not seen.
+    items(&f.db, &f.a, 3).await;
+    assert_eq!(count(read.conn(), "item").await, 2, "one snapshot for every statement");
+    let tenant = read.tenant_predicate(TableTenancy::Tenant).value();
+    let error = insert_item(read.conn(), tenant, "write").await.unwrap_err();
+    assert_eq!(sqlstate(&error), "25006", "{error:?}");
+    drop(read);
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(count(tx.conn(), "item").await, 5);
+    tx.commit().await.unwrap();
+}
+
+/// Spec p1/08 X10 item 1: the SQLSTATEs slice 08 maps get their own variants.
+#[sqlx::test(migrations = false)]
+async fn db_error_variants_per_sqlstate(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let id = items(&f.db, &f.a, 1).await[0];
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
+    let error: DbError = sqlx::query("INSERT INTO item (id, tenant_id, name, updated_at) VALUES ($1, $2, 'x', now())")
+        .bind(id)
+        .bind(tenant)
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(
+        matches!(&error, DbError::UniqueViolation { constraint } if constraint == "item_pkey"),
+        "{error:?}"
+    );
+    assert_eq!(error.sqlstate().as_deref(), Some("23505"));
+    tx.rollback().await.unwrap();
+
+    type Case = (&'static str, fn(&DbError) -> bool, &'static str);
+    let cases: [Case; 8] = [
+        (
+            "SELECT nope FROM item",
+            |e| matches!(e, DbError::UndefinedColumn(_)),
+            "42703",
+        ),
+        (
+            "SELECT 1 FROM nope",
+            |e| matches!(e, DbError::UndefinedTable(_)),
+            "42P01",
+        ),
+        ("SELECT 'x'::uuid", |e| matches!(e, DbError::DataError { .. }), "22P02"),
+        (
+            "SELECT 'x'::timestamptz",
+            |e| matches!(e, DbError::DataError { .. }),
+            "22007",
+        ),
+        (
+            "SELECT '2026-13-45'::date",
+            |e| matches!(e, DbError::DataError { .. }),
+            "22008",
+        ),
+        (
+            "SELECT true < now()",
+            |e| matches!(e, DbError::DataError { .. }),
+            "42883",
+        ),
+        (
+            "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40P01'; END $$",
+            |e| matches!(e, DbError::Deadlock),
+            "40P01",
+        ),
+        (
+            "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001'; END $$",
+            |e| matches!(e, DbError::SerializationFailure),
+            "40001",
+        ),
+    ];
+    for (sql, is_variant, code) in cases {
+        let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+        let error: DbError = sqlx::query(AssertSqlSafe(sql))
+            .execute(tx.conn())
+            .await
+            .unwrap_err()
+            .into();
+        assert!(is_variant(&error), "{sql}: {error:?}");
+        assert_eq!(error.sqlstate().as_deref(), Some(code), "{sql}");
+        tx.rollback().await.unwrap();
+    }
+}
+
+/// Spec p1/08 X10 item 3: `migrate` and the schema check refuse a database whose collation or
+/// ctype is not `C`.
+#[sqlx::test(migrations = false)]
+async fn refuses_a_database_with_another_collation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::migrate::{MigrateError, SchemaCheckError, check_schema, run};
+
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let dir = MigrationsDir::new(&[WIDGET]);
+    let set = dir.set("test").await;
+    let other = format!("kn_collation_{}", Uuid::new_v4().simple());
+    let mut admin = tdb.admin().await;
+    let sql = format!(
+        "CREATE DATABASE {db} OWNER kn_platform TEMPLATE template0 ENCODING 'UTF8' \
+         LC_COLLATE 'en_US.utf8' LC_CTYPE 'en_US.utf8'",
+        db = quote_identifier(&other)
+    );
+    admin.execute(AssertSqlSafe(sql)).await.unwrap();
+    let database = tdb.database_named(&other);
+
+    let error = run(&database, std::slice::from_ref(&set), &[], &DbOptions::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, MigrateError::RoleContract(_)), "{error:?}");
+    assert_eq!(
+        error.lines(),
+        [format!(
+            "role contract: the database {other} has collation en_US.utf8 and ctype en_US.utf8; both must be C \
+             (create it with TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C')"
+        )]
+    );
+    let db = tdb.db_for(&database);
+    let error = check_schema(&db, &set, "kn-test migrate").await.unwrap_err();
+    assert!(matches!(error, SchemaCheckError::Collation(_)), "{error:?}");
+    db.close().await;
+
+    let sql = format!("DROP DATABASE {} WITH (FORCE)", quote_identifier(&other));
+    admin.execute(AssertSqlSafe(sql)).await.unwrap();
 }
