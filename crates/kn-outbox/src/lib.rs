@@ -12,7 +12,10 @@
 //!   [`Publisher`]; this crate has no NATS dependency.
 //! - [`dead`] lists, replays and discards the rows the relay could not publish.
 //!
-//! The tables are in `sql/outbox.sql` (kn-core's outbox migration) and `docs/schema.md`.
+//! The tables are in `sql/outbox.sql` (kn-core's outbox migration) and `docs/schema.md`. A
+//! module that keeps its own outbox holds the same tables in its own schema and builds its
+//! [`Outbox`] with [`Outbox::in_schema`] and a [`QueueSchema`] (spec p1/09b X3); its relay,
+//! [`dead`] and [`testing::check_queue_tables_in`] take the same schema.
 //! Contract: `kn-dev/specs/p1/05-outbox-events.md` → Outbox contract and Headers contract.
 
 pub mod dead;
@@ -22,6 +25,7 @@ mod message;
 mod metrics;
 mod outbox;
 mod relay;
+mod schema;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -34,3 +38,4 @@ pub use relay::{
     AckFuture, MAX_RELAY_TASKS, OutgoingMessage, PublishAck, PublishFailure, Publisher, RELAY_LABEL, Relay,
     RelaySettings,
 };
+pub use schema::QueueSchema;
