@@ -639,6 +639,11 @@ async fn transient_error_blocks_only_its_partition(pool: PgPoolOptions, connect:
 
     fake.fail("kn.test.bad", false);
     until("the recovered partition", Duration::from_secs(5), || fake.count() == 6).await;
+    // The relay deletes a batch after its acks: wait for the delete, not only the publish.
+    until_async("the recovered rows deleted", Duration::from_secs(5), || async {
+        t.depth().await == (0, 0)
+    })
+    .await;
     relay.stop().await;
     let bad_bodies: Vec<String> = fake
         .sent()

@@ -220,7 +220,8 @@ pub struct Report {
 }
 
 /// A binary's `migrate` command: reads only the `DATABASE_*` values (exit 78 on a problem),
-/// starts telemetry, runs [`run`], and returns exit `0` when everything succeeded and `1`
+/// starts telemetry with its logs on stderr (stdout carries only the steps' reports, spec p1/03
+/// → Report format), runs [`run`], and returns exit `0` when everything succeeded and `1`
 /// otherwise. `sets` are in dependency order (core first).
 pub fn main(binary: &'static str, version: &'static str, sets: Vec<Migrations>, steps: Vec<Step>) -> ExitCode {
     let config = match DatabaseBootstrap::from_env() {
@@ -232,7 +233,7 @@ pub fn main(binary: &'static str, version: &'static str, sets: Vec<Migrations>, 
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    let telemetry = match kn_telemetry::init(&config.telemetry, binary, version) {
+    let telemetry = match kn_telemetry::init_to(&config.telemetry, binary, version, kn_telemetry::LogTarget::Stderr) {
         Ok(telemetry) => telemetry,
         Err(e) => {
             eprintln!("telemetry: {e}");
