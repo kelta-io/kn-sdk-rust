@@ -503,9 +503,13 @@ async fn relay_drains_both_queues_per_partition(pool: PgPoolOptions, connect: Pg
             ..fast()
         },
     ));
-    until("both queues drained", Duration::from_secs(5), || fake.count() == 6).await;
+    // A batch's rows are deleted after its publishes, so wait for the delete too: a relay stopped
+    // between the two leaves the rows for the next process to re-publish.
+    until_async("both queues drained", Duration::from_secs(5), || async {
+        fake.count() == 6 && t.depth().await == (0, 0)
+    })
+    .await;
     relay.stop().await;
-    assert_eq!(t.depth().await, (0, 0));
     let subjects: Vec<String> = fake.sent().iter().map(|m| m.subject.clone()).collect();
     // One task, batches of 4: the tenant queue's three rows first, then the platform queue's
     // rows of the same partition, in seq order.
@@ -975,8 +979,10 @@ async fn lag_p99_at_1k_per_second(pool: PgPoolOptions, connect: PgConnectOptions
     runtime.shutdown_background();
     eprintln!("lag p99 {p99:?} at {rate:.0} writes/s");
     assert!(rate > 800.0, "the writers reached only {rate:.0} writes/s");
-    // The outbox-to-stream half of the 1 s commit-to-handler budget (spike j: p99 under 5 ms).
-    assert!(p99 < Duration::from_millis(100), "lag p99 {p99:?}");
+    // At most half of the 1 s commit-to-handler budget (spec p1/05 Q26). Spike j measured
+    // p99 under 5 ms; a shared CI runner has measured up to 200 ms. `.config/nextest.toml` runs
+    // this test alone.
+    assert!(p99 < Duration::from_millis(500), "lag p99 {p99:?}");
 }
 
 /// 1000 writes per second for 5 seconds; returns the p99 of commit to stream delivery and the
