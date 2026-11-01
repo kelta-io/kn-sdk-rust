@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
+use kn_config::Live;
 use kn_db::TenantId;
 use kn_outbox::OutboxReceipt;
 use serde::{Deserialize, Serialize};
@@ -104,8 +105,14 @@ impl ConfigDelivery {
         }
     }
 
-    fn reloaded() -> Self {
+    pub(crate) fn reloaded() -> Self {
         Self { kind: Kind::Reloaded }
+    }
+
+    /// A broadcast delivery of `event` from `owner`, for tests (feature `testing`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn received(event: PlatformEvent<ConfigChanged>, owner: Owner) -> Self {
+        Self::event(event, owner, Source::Broadcast)
     }
 
     /// What happened; [`ConfigChange::Reloaded`] means rebuild from the database.
@@ -345,7 +352,7 @@ impl ConfigDispatcher {
         self,
         nats: &Nats,
         consumer: &str,
-        settings: BroadcastSettings,
+        settings: impl Into<Live<BroadcastSettings>>,
         cancel: &CancellationToken,
     ) -> Result<ConfigSubscription> {
         let filters = self.collections().map(|c| format!("kn.config.{c}.>")).collect();
@@ -353,6 +360,7 @@ impl ConfigDispatcher {
         Ok(ConfigSubscription {
             broadcast,
             dispatcher: self,
+            backstop: None,
         })
     }
 
@@ -384,25 +392,56 @@ impl ConfigDispatcher {
 pub struct ConfigSubscription {
     broadcast: Broadcast,
     dispatcher: ConfigDispatcher,
+    backstop: Option<Live<Duration>>,
 }
 
 impl ConfigSubscription {
+    /// Also hands every handler a `reloaded` delivery every `period` (the setting
+    /// `cache.backstop-ttl-seconds`, spec p1/04 C11), so an event that was lost without a
+    /// reconnect leaves a cache stale for at most that long. The period is read before each
+    /// wait.
+    #[must_use]
+    pub fn with_backstop(self, period: impl Into<Live<Duration>>) -> Self {
+        Self {
+            backstop: Some(period.into()),
+            ..self
+        }
+    }
+
     /// Delivers until `cancel` fires. Run it as a critical background task.
     pub async fn run(self, cancel: CancellationToken) {
-        let dispatcher = self.dispatcher;
-        self.broadcast
-            .run(cancel, |delivery| {
-                let dispatcher = &dispatcher;
-                async move {
-                    match ConfigDispatcher::received(delivery) {
-                        Some(delivery) => dispatcher.deliver(delivery).await,
-                        None => Ok(()),
-                    }
+        let Self {
+            broadcast,
+            dispatcher,
+            backstop,
+        } = self;
+        let dispatcher = &dispatcher;
+        let deliveries = broadcast.run(cancel.clone(), |delivery| async move {
+            match ConfigDispatcher::received(delivery) {
+                Some(delivery) => dispatcher.deliver(delivery).await,
+                None => Ok(()),
+            }
+        });
+        let backstop = async {
+            let Some(period) = backstop else {
+                return;
+            };
+            loop {
+                tokio::select! {
+                    () = tokio::time::sleep(period.get().max(MIN_BACKSTOP)) => {}
+                    () = cancel.cancelled() => return,
                 }
-            })
-            .await;
+                if let Err(error) = dispatcher.deliver(ConfigDelivery::reloaded()).await {
+                    tracing::warn!(%error, "config backstop reload failed; the next one retries");
+                }
+            }
+        };
+        tokio::join!(deliveries, backstop);
     }
 }
+
+/// The shortest backstop period, whatever the setting says.
+const MIN_BACKSTOP: Duration = Duration::from_secs(1);
 
 /// Checks a config message the same way the dispatcher does, for tests of emitters.
 pub fn check_config_message(subject: &str, tenant_header: Option<&str>, payload: &[u8]) -> Verdict {

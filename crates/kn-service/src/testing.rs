@@ -50,16 +50,21 @@ impl TestProcess {
     }
 
     pub(crate) async fn start_with(service: Service, timings: Timings, extra: impl FnOnce(Process) -> Process) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let process = extra(
+        Self::launch(extra(
             Process::new(BuildInfo {
                 name: "test",
                 version: "0.0.0",
             })
             .timings(timings)
             .service(service),
-        );
+        ))
+        .await
+    }
+
+    /// Runs `process` as it is: its timings come from its services.
+    pub(crate) async fn launch(process: Process) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
         let readiness = process.readiness();
         let (signals, rx) = Signals::channel();
         let exit = tokio::spawn(process.run(vec![listener], rx));

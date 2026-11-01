@@ -30,4 +30,7 @@ pub use error::{OutboxError, Result};
 pub use message::{EventScope, Headers, OutboxMessage, PartitionKey, Subject};
 pub use metrics::Metrics;
 pub use outbox::{Outbox, OutboxReceipt, PendingReceipt, Queue};
-pub use relay::{AckFuture, OutgoingMessage, PublishAck, PublishFailure, Publisher, RELAY_LABEL, Relay, RelaySettings};
+pub use relay::{
+    AckFuture, MAX_RELAY_TASKS, OutgoingMessage, PublishAck, PublishFailure, Publisher, RELAY_LABEL, Relay,
+    RelaySettings,
+};

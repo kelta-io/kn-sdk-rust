@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use tokio::task::JoinSet;
 
+use kn_config::Live;
+
 use crate::timings::{Backoff, Timings};
 use crate::{BoxError, BoxFuture};
 
@@ -46,12 +48,12 @@ impl StartupTask {
 
 /// Runs every task concurrently until each has succeeded once. Dropping the future cancels the
 /// tasks still running.
-pub(crate) async fn run_all(tasks: Vec<StartupTask>, timings: Timings) {
-    futures::future::join_all(tasks.into_iter().map(|t| run_one(t, timings))).await;
+pub(crate) async fn run_all(tasks: Vec<StartupTask>, timings: Live<Timings>) {
+    futures::future::join_all(tasks.into_iter().map(|t| run_one(t, timings.clone()))).await;
 }
 
-async fn run_one(task: StartupTask, timings: Timings) {
-    let mut backoff = Backoff::new(&timings);
+async fn run_one(task: StartupTask, timings: Live<Timings>) {
+    let mut backoff = Backoff::new(timings);
     let mut attempt: u32 = 1;
     loop {
         // Each attempt runs in its own task so a panic is an ordinary failure; the JoinSet
@@ -129,7 +131,7 @@ mod tests {
             backoff_max: Duration::from_secs(4),
             ..Timings::default()
         };
-        run_all(vec![task], timings).await;
+        run_all(vec![task], timings.into()).await;
         let attempts = attempts.lock().unwrap();
         let gaps: Vec<u64> = attempts.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
         assert_eq!(gaps, [1, 2, 4, 4]);
@@ -151,7 +153,7 @@ mod tests {
                 Ok(())
             }
         });
-        run_all(vec![task], Timings::default()).await;
+        run_all(vec![task], Timings::default().into()).await;
         assert_eq!(*attempts.lock().unwrap(), 2);
     }
 }

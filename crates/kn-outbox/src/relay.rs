@@ -4,7 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use kn_db::{Db, DbOptions, TenantScope, Timeouts, TxTimeouts};
+use kn_config::Live;
+use kn_db::{Db, TenantScope, Timeouts, TxTimeouts};
 use sqlx::Row as _;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -24,10 +25,12 @@ pub const RELAY_LABEL: &str = "outbox-relay";
 const STATS_LABEL: &str = "outbox-stats";
 
 /// The relay's tunables. The defaults are the seeded values of the settings named on each
-/// field (spec p1/05 → Settings); slice p1/04 serves them.
+/// field (spec p1/05 → Settings); slice p1/04 serves them, and [`Relay::new`] takes them as a
+/// [`Live`] value read at each use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelaySettings {
-    /// Drain tasks in this process (`events.outbox.relay.tasks`, 4).
+    /// Drain tasks in this process (`events.outbox.relay.tasks`, 4; 1–64). A change starts or
+    /// stops drain tasks within one poll interval.
     pub tasks: usize,
     /// Rows per drain iteration, both queues together (`events.outbox.relay.batch-size`, 500).
     pub batch_size: u32,
@@ -119,6 +122,9 @@ pub trait Publisher: Send + Sync + 'static {
     fn send(&self, msg: OutgoingMessage) -> BoxFuture<'_, std::result::Result<AckFuture, PublishFailure>>;
 }
 
+/// Most drain tasks one process runs (the maximum of `events.outbox.relay.tasks`).
+pub const MAX_RELAY_TASKS: usize = 64;
+
 /// The relay of one process: [`RelaySettings::tasks`] drain tasks and the stats task. Run it
 /// as one critical background task (spec p1/01 C18): [`Relay::run`] returns an error only when
 /// a task ended on its own, which must stop the process.
@@ -127,7 +133,7 @@ pub struct Relay {
     db: Db,
     outbox: Outbox,
     publisher: Arc<dyn Publisher>,
-    settings: RelaySettings,
+    settings: Live<RelaySettings>,
     metrics: Metrics,
 }
 
@@ -139,20 +145,23 @@ impl fmt::Debug for Relay {
     }
 }
 
-/// The relay's transaction timeouts: the pool's platform statement timeout and the relay's own
-/// idle-in-transaction timeout.
+/// The relay's transaction timeouts: the pool's own, with the relay's idle-in-transaction
+/// timeout on its platform transactions.
 struct RelayTimeouts {
-    options: DbOptions,
-    platform: Timeouts,
+    inner: Arc<dyn TxTimeouts>,
+    settings: Live<RelaySettings>,
 }
 
 impl TxTimeouts for RelayTimeouts {
     fn tenant(&self, scope: &TenantScope) -> Timeouts {
-        self.options.tenant(scope)
+        self.inner.tenant(scope)
     }
 
-    fn platform(&self, _label: &'static str) -> Timeouts {
-        self.platform
+    fn platform(&self, label: &'static str) -> Timeouts {
+        Timeouts {
+            idle_in_transaction: self.settings.get().idle_in_transaction_timeout,
+            ..self.inner.platform(label)
+        }
     }
 }
 
@@ -209,15 +218,19 @@ const CLAIM_PLATFORM_ROWS: &str = "SELECT seq, id, NULL::uuid AS tenant_id, kind
      FROM platform_outbox WHERE partition = $1 ORDER BY seq LIMIT $2";
 
 impl Relay {
-    /// A relay over `db`'s pool. Its transactions take the pool's platform statement timeout
-    /// and `settings.idle_in_transaction_timeout`.
-    pub fn new(db: &Db, outbox: Outbox, publisher: Arc<dyn Publisher>, settings: RelaySettings) -> Self {
-        let options = db.options().clone();
-        let platform = Timeouts {
-            statement: options.platform_statement_timeout,
-            idle_in_transaction: settings.idle_in_transaction_timeout,
-        };
-        let db = db.clone().with_timeouts(Arc::new(RelayTimeouts { options, platform }));
+    /// A relay over `db`'s pool. Its transactions take the pool's timeouts, with
+    /// `settings.idle_in_transaction_timeout` as the idle-in-transaction timeout.
+    pub fn new(
+        db: &Db,
+        outbox: Outbox,
+        publisher: Arc<dyn Publisher>,
+        settings: impl Into<Live<RelaySettings>>,
+    ) -> Self {
+        let settings = settings.into();
+        let db = db.clone().with_timeouts(Arc::new(RelayTimeouts {
+            inner: db.timeouts(),
+            settings: settings.clone(),
+        }));
         Self {
             db,
             outbox,
@@ -233,9 +246,14 @@ impl Relay {
         Self { metrics, ..self }
     }
 
-    /// The settings it runs with.
-    pub fn settings(&self) -> &RelaySettings {
-        &self.settings
+    /// The settings it runs with now.
+    pub fn settings(&self) -> RelaySettings {
+        self.settings.get()
+    }
+
+    /// The drain tasks wanted now.
+    fn wanted_tasks(&self) -> usize {
+        self.settings.get().tasks.clamp(1, MAX_RELAY_TASKS)
     }
 
     /// Runs the drain tasks and the stats task until `cancel` fires, then waits for them.
@@ -244,20 +262,46 @@ impl Relay {
         let count = self.outbox.partitions().ok_or(OutboxError::NotLoaded)?;
         let stop = cancel.child_token();
         let mut tasks = JoinSet::new();
-        let drainers = self.settings.tasks.max(1);
-        for i in 0..drainers {
-            let relay = self.clone();
-            let stop = stop.clone();
-            // Spread the starting partitions so the tasks do not all scan from 0.
-            let start = i16::try_from(i * usize::from(count) / drainers).unwrap_or(0);
-            tasks.spawn(async move { relay.drain_loop(start, count, stop).await });
-        }
+        // One stop token per running drain task, newest last; the ids of those told to stop.
+        let mut drainers: Vec<CancellationToken> = Vec::new();
+        let mut retiring = std::collections::HashSet::new();
+        let mut ids = Vec::new();
         let relay = self.clone();
         let stats_stop = stop.clone();
         tasks.spawn(async move { relay.stats_loop(count, stats_stop).await });
-        let ended_early = tokio::select! {
-            () = cancel.cancelled() => false,
-            _ = tasks.join_next() => !cancel.is_cancelled(),
+        let ended_early = loop {
+            // Match the running drain tasks to the setting.
+            let wanted = self.wanted_tasks();
+            while drainers.len() < wanted {
+                let i = drainers.len();
+                let relay = self.clone();
+                let own = stop.child_token();
+                drainers.push(own.clone());
+                // Spread the starting partitions so the tasks do not all scan from 0.
+                let start = i16::try_from(i * usize::from(count) / wanted).unwrap_or(0);
+                ids.push(
+                    tasks
+                        .spawn(async move { relay.drain_loop(start, count, own).await })
+                        .id(),
+                );
+            }
+            while drainers.len() > wanted {
+                if let (Some(own), Some(id)) = (drainers.pop(), ids.pop()) {
+                    own.cancel();
+                    retiring.insert(id);
+                }
+            }
+            tokio::select! {
+                () = cancel.cancelled() => break false,
+                () = tokio::time::sleep(self.settings.get().poll.max(Duration::from_millis(10))) => {}
+                ended = tasks.join_next_with_id() => {
+                    match ended {
+                        Some(Ok((id, ()))) if retiring.remove(&id) => {}
+                        Some(Err(e)) if retiring.remove(&e.id()) => {}
+                        _ => break !cancel.is_cancelled(),
+                    }
+                }
+            }
         };
         stop.cancel();
         while tasks.join_next().await.is_some() {}
@@ -287,7 +331,7 @@ impl Relay {
                 }
                 Ok(Drained::Idle) => {
                     backoff = first_backoff;
-                    wait_for_work(&mut wake, self.settings.poll, &cancel).await;
+                    wait_for_work(&mut wake, self.settings.get().poll, &cancel).await;
                     continue;
                 }
                 Err(error) => {
@@ -322,7 +366,7 @@ impl Relay {
             tx.rollback().await?;
             return Ok(Drained::Idle);
         };
-        let batch = i64::from(self.settings.batch_size.max(1));
+        let batch = i64::from(self.settings.get().batch_size.max(1));
         let mut rows = claim(&mut tx, CLAIM_TENANT_ROWS, Queue::Tenant, partition, batch).await?;
         let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
         if room > 0 {
@@ -338,7 +382,7 @@ impl Relay {
 
         // Send the whole batch in order on one connection, so the stream stores it in this
         // order, then await the acks in order.
-        let timeout = self.settings.ack_timeout;
+        let timeout = self.settings.get().ack_timeout;
         let mut acks = Vec::with_capacity(rows.len());
         let mut failure: Option<(usize, PublishFailure)> = None;
         for (i, row) in rows.iter().enumerate() {
@@ -422,7 +466,7 @@ impl Relay {
                 tracing::warn!(%error, "outbox stats failed");
             }
             tokio::select! {
-                () = tokio::time::sleep(self.settings.stats_interval) => {}
+                () = tokio::time::sleep(self.settings.get().stats_interval) => {}
                 () = cancel.cancelled() => return,
             }
         }

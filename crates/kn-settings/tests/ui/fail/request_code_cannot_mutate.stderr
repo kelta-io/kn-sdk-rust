@@ -1,0 +1,29 @@
+error[E0624]: associated function `reloaded` is private
+ --> tests/ui/fail/request_code_cannot_mutate.rs:9:49
+  |
+9 |     let fake = kn_nats::config::ConfigDelivery::reloaded();
+  |                                                 ^^^^^^^^ private associated function
+  |
+ ::: $WORKSPACE/crates/kn-nats/src/config.rs
+  |
+  |     pub(crate) fn reloaded() -> Self {
+  |     -------------------------------- private associated function defined here
+
+error[E0615]: attempted to take value of method `registry` on type `&Settings`
+  --> tests/ui/fail/request_code_cannot_mutate.rs:10:14
+   |
+10 |     settings.registry = registry;
+   |              ^^^^^^^^ method, not a field
+   |
+   = help: methods are immutable and cannot be assigned to
+
+error[E0616]: field `definitions` of struct `Registry` is private
+  --> tests/ui/fail/request_code_cannot_mutate.rs:11:21
+   |
+11 |     view.registry().definitions.clear();
+   |                     ^^^^^^^^^^^ private field
+   |
+help: a method `definitions` also exists, call it with parentheses
+   |
+11 |     view.registry().definitions().clear();
+   |                                ++

@@ -11,6 +11,8 @@ use crate::health::{self, HealthState, Readiness};
 use crate::routes::{RouteEntry, Routes};
 use crate::service::Service;
 use crate::shutdown::{self, ShutdownStep, Signals};
+use kn_config::Live;
+
 use crate::timings::Timings;
 use crate::{router, startup, tasks};
 
@@ -56,7 +58,7 @@ impl From<Exit> for ExitCode {
 pub struct Process {
     build: BuildInfo,
     services: Vec<Service>,
-    timings: Timings,
+    timings: Option<Live<Timings>>,
     shutdown_steps: Vec<ShutdownStep>,
     readiness: Readiness,
 }
@@ -67,12 +69,13 @@ enum Reason {
 }
 
 impl Process {
-    /// A process with no services yet and the default timings.
+    /// A process with no services yet. Its timings are the first service's
+    /// ([`Service::timings`]), else the defaults.
     pub fn new(build: BuildInfo) -> Self {
         Self {
             build,
             services: Vec::new(),
-            timings: Timings::default(),
+            timings: None,
             shutdown_steps: Vec::new(),
             readiness: Readiness::default(),
         }
@@ -84,9 +87,9 @@ impl Process {
         self
     }
 
-    /// Replaces the timings.
-    pub fn timings(mut self, timings: Timings) -> Self {
-        self.timings = timings;
+    /// Replaces the timings, whatever the services hand in. Each value is read when used.
+    pub fn timings(mut self, timings: impl Into<Live<Timings>>) -> Self {
+        self.timings = Some(timings.into());
         self
     }
 
@@ -120,6 +123,9 @@ impl Process {
             mut shutdown_steps,
             readiness,
         } = self;
+        let timings = timings
+            .or_else(|| services.iter().find_map(|s| s.timings.clone()))
+            .unwrap_or_else(|| Timings::default().into());
 
         let mut routes = Routes::new();
         let mut startup_tasks = Vec::new();
@@ -145,7 +151,7 @@ impl Process {
         let health = Arc::new(HealthState {
             readiness: readiness.clone(),
             checks,
-            check_timeout: timings.health_check_timeout,
+            check_timeout: timings.map(|t| t.health_check_timeout),
             build,
         });
         let app = router::listener_router(routes, health);
@@ -166,7 +172,7 @@ impl Process {
         let (fatal_tx, mut fatal_rx) = mpsc::unbounded_channel();
         let mut background_tasks = Some(background_tasks);
         let mut background = None;
-        let mut startup = Box::pin(startup::run_all(startup_tasks, timings));
+        let mut startup = Box::pin(startup::run_all(startup_tasks, timings.clone()));
         let mut started = false;
 
         let reason = loop {
@@ -177,7 +183,7 @@ impl Process {
                         background_tasks.take().unwrap_or_default(),
                         &background_stop,
                         &fatal_tx,
-                        timings,
+                        &timings,
                     ));
                     readiness.mark_ready();
                     tracing::info!("ready");
@@ -196,6 +202,8 @@ impl Process {
         drop(startup);
 
         readiness.mark_draining();
+        // Read once, when shutdown starts: the deadline cannot move under a running shutdown.
+        let timings = timings.get();
         tracing::info!(
             drain_ms = u64::try_from(timings.drain_delay.as_millis()).unwrap_or(u64::MAX),
             deadline_ms = u64::try_from(timings.shutdown_deadline.as_millis()).unwrap_or(u64::MAX),

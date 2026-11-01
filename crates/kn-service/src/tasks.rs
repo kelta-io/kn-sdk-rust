@@ -6,6 +6,8 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use kn_config::Live;
+
 use crate::timings::{Backoff, Timings};
 use crate::{BoxError, BoxFuture};
 
@@ -79,11 +81,11 @@ pub(crate) fn start(
     tasks: Vec<BackgroundTask>,
     token: &CancellationToken,
     fatal: &mpsc::UnboundedSender<&'static str>,
-    timings: Timings,
+    timings: &Live<Timings>,
 ) -> JoinSet<()> {
     let mut set = JoinSet::new();
     for task in tasks {
-        set.spawn(supervise(task, token.clone(), fatal.clone(), timings));
+        set.spawn(supervise(task, token.clone(), fatal.clone(), timings.clone()));
     }
     set
 }
@@ -92,9 +94,9 @@ async fn supervise(
     task: BackgroundTask,
     token: CancellationToken,
     fatal: mpsc::UnboundedSender<&'static str>,
-    timings: Timings,
+    timings: Live<Timings>,
 ) {
-    let mut backoff = Backoff::new(&timings);
+    let mut backoff = Backoff::new(timings);
     loop {
         let started = Instant::now();
         // The task runs in its own tokio task so a panic is an ordinary end.

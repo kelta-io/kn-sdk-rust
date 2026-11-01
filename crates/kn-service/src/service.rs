@@ -1,8 +1,11 @@
+use kn_config::Live;
+
 use crate::health::HealthCheck;
 use crate::routes::Routes;
 use crate::shutdown::ShutdownStep;
 use crate::startup::StartupTask;
 use crate::tasks::BackgroundTask;
+use crate::timings::Timings;
 
 /// One deployable unit (core, identity, edge, a first-party module), as a value.
 ///
@@ -16,6 +19,7 @@ pub struct Service {
     pub(crate) background_tasks: Vec<BackgroundTask>,
     pub(crate) health_checks: Vec<HealthCheck>,
     pub(crate) shutdown_steps: Vec<ShutdownStep>,
+    pub(crate) timings: Option<Live<Timings>>,
 }
 
 impl Service {
@@ -28,7 +32,16 @@ impl Service {
             background_tasks: Vec::new(),
             health_checks: Vec::new(),
             shutdown_steps: Vec::new(),
+            timings: None,
         }
+    }
+
+    /// Hands the process its lifecycle timings, read from this service's settings at each use
+    /// (spec p1/04 C17). The process takes the first service's; a process with none uses the
+    /// defaults.
+    pub fn timings(mut self, timings: impl Into<Live<Timings>>) -> Self {
+        self.timings = Some(timings.into());
+        self
     }
 
     /// Adds work that must succeed before the process is ready.

@@ -1,10 +1,14 @@
 //! Lifecycle timings.
 //!
-//! The defaults below are the seeded values from spec 01 (Q4). Slice 04 turns them into settings
-//! with these defaults; until then they live here and nowhere else. A pod's
+//! The defaults below are the seeded values from spec 01 (Q4), and the defaults of the settings
+//! `service.shutdown.*`, `service.health.check-timeout-ms` and `service.startup.backoff-*`
+//! (spec p1/04). A service hands its live timings to the process with
+//! [`crate::Service::timings`]; each value is read when it is used. A pod's
 //! `terminationGracePeriodSeconds` must stay above [`SHUTDOWN_DEADLINE`] (40 s for 30 s).
 
 use std::time::Duration;
+
+use kn_config::Live;
 
 /// After SIGTERM, listeners keep serving this long while readiness answers 503.
 pub const DRAIN_DELAY: Duration = Duration::from_secs(5);
@@ -44,35 +48,31 @@ impl Default for Timings {
     }
 }
 
-/// Exponential backoff: `initial`, doubling, capped at `max`.
-#[derive(Debug, Clone, Copy)]
+/// Exponential backoff: `initial`, doubling, capped at `max`, both read at each delay.
+#[derive(Debug, Clone)]
 pub(crate) struct Backoff {
-    next: Duration,
-    initial: Duration,
-    max: Duration,
+    last: Option<Duration>,
+    timings: Live<Timings>,
 }
 
 impl Backoff {
-    pub(crate) fn new(timings: &Timings) -> Self {
-        Self {
-            next: timings.backoff_initial,
-            initial: timings.backoff_initial,
-            max: timings.backoff_max,
-        }
+    pub(crate) fn new(timings: Live<Timings>) -> Self {
+        Self { last: None, timings }
     }
 
     /// The delay to wait now; the following one doubles.
     pub(crate) fn next_delay(&mut self) -> Duration {
-        let delay = self.next;
-        self.next = (self.next * 2).min(self.max);
+        let t = self.timings.get();
+        let delay = self.last.map_or(t.backoff_initial, |last| last * 2).min(t.backoff_max);
+        self.last = Some(delay);
         delay
     }
 
     pub(crate) fn reset(&mut self) {
-        self.next = self.initial;
+        self.last = None;
     }
 
     pub(crate) fn max(&self) -> Duration {
-        self.max
+        self.timings.get().backoff_max
     }
 }

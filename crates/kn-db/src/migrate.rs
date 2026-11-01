@@ -224,6 +224,28 @@ pub struct Report {
 /// → Report format), runs [`run`], and returns exit `0` when everything succeeded and `1`
 /// otherwise. `sets` are in dependency order (core first).
 pub fn main(binary: &'static str, version: &'static str, sets: Vec<Migrations>, steps: Vec<Step>) -> ExitCode {
+    main_with(
+        binary,
+        version,
+        sets,
+        steps,
+        Box::new(|_| Box::pin(async { DbOptions::default() })),
+    )
+}
+
+/// Decides a migrate run's [`DbOptions`] from the database before anything else runs, e.g. the
+/// lock timeout from a setting (spec p1/04, `db.migrate.lock-timeout-ms`). It must fall back to
+/// the defaults on its own: the database may be empty.
+pub type OptionsFn = Box<dyn FnOnce(Database) -> BoxFuture<'static, DbOptions> + Send>;
+
+/// [`main`] with the run's options from `options`.
+pub fn main_with(
+    binary: &'static str,
+    version: &'static str,
+    sets: Vec<Migrations>,
+    steps: Vec<Step>,
+    options: OptionsFn,
+) -> ExitCode {
     let config = match DatabaseBootstrap::from_env() {
         Ok(config) => config,
         Err(errors) => {
@@ -247,7 +269,11 @@ pub fn main(binary: &'static str, version: &'static str, sets: Vec<Migrations>, 
             return ExitCode::FAILURE;
         }
     };
-    let result = runtime.block_on(run(&config.database, &sets, &steps, &DbOptions::default()));
+    let database = config.database.clone();
+    let result = runtime.block_on(async move {
+        let options = options(database.clone()).await;
+        run(&database, &sets, &steps, &options).await
+    });
     drop(runtime);
     let code = match result {
         Ok(report) => {
