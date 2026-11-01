@@ -503,9 +503,13 @@ async fn relay_drains_both_queues_per_partition(pool: PgPoolOptions, connect: Pg
             ..fast()
         },
     ));
-    until("both queues drained", Duration::from_secs(5), || fake.count() == 6).await;
+    // A batch's rows are deleted after its publishes, so wait for the delete too: a relay stopped
+    // between the two leaves the rows for the next process to re-publish.
+    until_async("both queues drained", Duration::from_secs(5), || async {
+        fake.count() == 6 && t.depth().await == (0, 0)
+    })
+    .await;
     relay.stop().await;
-    assert_eq!(t.depth().await, (0, 0));
     let subjects: Vec<String> = fake.sent().iter().map(|m| m.subject.clone()).collect();
     // One task, batches of 4: the tenant queue's three rows first, then the platform queue's
     // rows of the same partition, in seq order.
