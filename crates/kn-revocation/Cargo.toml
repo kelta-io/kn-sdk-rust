@@ -1,6 +1,6 @@
 [package]
 name = "kn-revocation"
-description = "The revocation markers in the NATS KV bucket KN_REVOCATIONS: key grammar, marker body and the edge's view."
+description = "The revocation markers in the NATS KV bucket KN_REVOCATIONS: key grammar, marker body, the outbox writer and the edge's view."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,15 +14,21 @@ workspace = true
 [dependencies]
 async-nats.workspace = true
 futures.workspace = true
+kn-db.workspace = true
 kn-nats.workspace = true
+kn-outbox.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+sqlx.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 kn-nats = { workspace = true, features = ["testing"] }

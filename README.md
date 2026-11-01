@@ -17,13 +17,13 @@ Planned: `kn-jsonapi`, `kn-module`.
 Consumers depend on a release tag:
 
 ```toml
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.0" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
 
 [dev-dependencies]
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.0", features = ["testing"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1", features = ["testing"] }
 ```
 
 ## Bootstrap config (`kn-config`)
