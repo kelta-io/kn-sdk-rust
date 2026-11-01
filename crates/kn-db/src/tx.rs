@@ -101,6 +101,11 @@ impl Db {
         Self { timeouts, ..self }
     }
 
+    /// The provider later transactions take their timeouts from.
+    pub fn timeouts(&self) -> Arc<dyn TxTimeouts> {
+        self.timeouts.clone()
+    }
+
     /// The options this pool was built with.
     pub fn options(&self) -> &DbOptions {
         &self.options
@@ -122,6 +127,7 @@ impl Db {
         let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id());
         async move {
             let Timeouts {
+                acquire,
                 statement,
                 idle_in_transaction,
             } = self.timeouts.tenant(&scope);
@@ -134,11 +140,10 @@ impl Db {
                 millis(statement),
                 millis(idle_in_transaction),
             );
-            let tx = self
-                .pool
-                .begin_with(AssertSqlSafe(sql))
+            let tx = tokio::time::timeout(acquire, self.pool.begin_with(AssertSqlSafe(sql)))
                 .instrument(span.clone())
-                .await?;
+                .await
+                .map_err(|_| DbError::PoolTimeout)??;
             Ok(TenantTx::new(
                 tx,
                 scope,
@@ -161,6 +166,7 @@ impl Db {
         let span = tracing::info_span!("db.platform_tx", label);
         async move {
             let Timeouts {
+                acquire,
                 statement,
                 idle_in_transaction,
             } = self.timeouts.platform(label);
@@ -172,11 +178,10 @@ impl Db {
                 millis(statement),
                 millis(idle_in_transaction),
             );
-            let tx = self
-                .pool
-                .begin_with(AssertSqlSafe(sql))
+            let tx = tokio::time::timeout(acquire, self.pool.begin_with(AssertSqlSafe(sql)))
                 .instrument(span.clone())
-                .await?;
+                .await
+                .map_err(|_| DbError::PoolTimeout)??;
             Ok(PlatformTx {
                 tx,
                 id: TxId::next(),

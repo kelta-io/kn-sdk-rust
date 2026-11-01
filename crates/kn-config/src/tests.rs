@@ -6,12 +6,14 @@ use p256::pkcs8::LineEnding;
 use super::*;
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const TOKEN: &str = "internal-token-0123456789abcdefghij";
 
 fn minimal() -> Vec<(&'static str, String)> {
     vec![
         ("DATABASE_URL", "postgres://kelta@db.internal:5432/kelta".into()),
         ("NATS_URL", "nats://nats.internal:4222".into()),
         ("KELTA_ENCRYPTION_KEY", KEY.into()),
+        ("KN_INTERNAL_TOKEN", TOKEN.into()),
     ]
 }
 
@@ -53,6 +55,8 @@ fn minimal_config_takes_the_defaults() {
     assert_eq!(b.database.pool_max, 10);
     assert_eq!(b.server_port, 8080);
     assert_eq!(b.telemetry.log_filter, "info");
+    assert!(!b.telemetry.log_filter_override);
+    assert_eq!(b.internal_token.expose(), TOKEN);
     assert_eq!(b.telemetry.otlp_endpoint, None);
     assert_eq!(b.telemetry.service_name, None);
     assert_eq!(b.encryption_key.expose()[31], 31);
@@ -84,7 +88,10 @@ fn required_values_have_no_default() {
     }
     let found = errors(vec![]);
     let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
-    assert_eq!(names, ["DATABASE_URL", "NATS_URL", "KELTA_ENCRYPTION_KEY"]);
+    assert_eq!(
+        names,
+        ["DATABASE_URL", "NATS_URL", "KELTA_ENCRYPTION_KEY", "KN_INTERNAL_TOKEN"]
+    );
     assert!(found.iter().all(|e| e.problem == "is required"));
 }
 
@@ -158,6 +165,7 @@ fn all_errors_reported_together() {
         ("DATABASE_POOL_MAX", "0".into()),
         ("SERVER_PORT", "70000".into()),
         ("KELTA_ENCRYPTION_KEY", "short".into()),
+        ("KN_INTERNAL_TOKEN", TOKEN.into()),
         ("KN_LOOG", "debug".into()),
     ]);
     let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
@@ -189,7 +197,14 @@ fn secrets_redacted_in_debug_and_display() {
     .unwrap();
     let signing_body = signing.lines().nth(1).unwrap();
     for shown in [format!("{b:?}"), b.to_string()] {
-        for secret in ["url-pass-123", "env-pass-456", "nats-pass-789", KEY, signing_body] {
+        for secret in [
+            "url-pass-123",
+            "env-pass-456",
+            "nats-pass-789",
+            KEY,
+            TOKEN,
+            signing_body,
+        ] {
             assert!(!shown.contains(secret), "printed a secret: {shown}");
         }
         assert!(shown.contains("<redacted>"));
@@ -204,6 +219,7 @@ fn errors_never_print_the_value() {
         ("NATS_URL", "http://sekrit-nats"),
         ("KELTA_ENCRYPTION_KEY", "sekrit-key"),
         ("KELTA_MODULE_SIGNING_KEY", "sekrit-pem"),
+        ("KN_INTERNAL_TOKEN", "sekrit-token"),
         ("SERVER_PORT", "sekrit-port"),
         ("DATABASE_POOL_MAX", "sekrit-pool"),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "sekrit-endpoint"),
@@ -364,4 +380,28 @@ fn nats_bootstrap_reads_only_the_nats_values() {
     .0;
     let variables: Vec<&str> = errors.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(variables, ["NATS_URL", "NATS_CREDS_FILE"]);
+}
+
+#[test]
+fn internal_token_is_long_and_has_no_whitespace() {
+    for value in [
+        "too-short",
+        &"x".repeat(513),
+        "an internal token with spaces in it, long enough",
+    ] {
+        assert_eq!(
+            problem_for(with(&[("KN_INTERNAL_TOKEN", value)]), "KN_INTERNAL_TOKEN"),
+            "must be 32-512 characters without whitespace"
+        );
+    }
+    let b = Bootstrap::from_vars(with(&[("KN_INTERNAL_TOKEN", &"t".repeat(32))])).unwrap();
+    assert_eq!(b.internal_token.expose().len(), 32);
+    assert!(format!("{:?}", b.internal_token).contains("<redacted>"));
+}
+
+#[test]
+fn kn_log_set_is_an_override() {
+    let b = Bootstrap::from_vars(with(&[("KN_LOG", "debug")])).unwrap();
+    assert_eq!(b.telemetry.log_filter, "debug");
+    assert!(b.telemetry.log_filter_override);
 }

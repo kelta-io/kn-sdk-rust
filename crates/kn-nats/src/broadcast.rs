@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
 use futures::StreamExt as _;
+use kn_config::Live;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -22,8 +23,8 @@ use crate::error::{NatsError, Result};
 use crate::metrics::ConsumerMetrics;
 use crate::streams::StreamDecl;
 
-/// The broadcast consumer's tunables; the defaults are the seeded values of the settings named
-/// on each field (spec p1/05 → Settings).
+/// The broadcast consumer's tunables, read at each (re)subscribe and retry; the defaults are the
+/// seeded values of the settings named on each field (spec p1/05 → Settings, spec p1/04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BroadcastSettings {
     /// The idle heartbeat; two missed ones recreate the consumer
@@ -78,7 +79,7 @@ pub struct Broadcast {
     decl: StreamDecl,
     filters: Vec<String>,
     name: String,
-    settings: BroadcastSettings,
+    settings: Live<BroadcastSettings>,
     metrics: ConsumerMetrics,
     messages: Option<pull::Stream>,
     consumer_name: Option<String>,
@@ -108,7 +109,7 @@ impl Broadcast {
         decl: StreamDecl,
         filters: Vec<String>,
         name: impl Into<String>,
-        settings: BroadcastSettings,
+        settings: impl Into<Live<BroadcastSettings>>,
         cancel: &CancellationToken,
     ) -> Result<Self> {
         let connects = nats.connects();
@@ -117,7 +118,7 @@ impl Broadcast {
             decl,
             filters,
             name: name.into(),
-            settings,
+            settings: settings.into(),
             metrics: ConsumerMetrics::global(),
             messages: None,
             consumer_name: None,
@@ -148,7 +149,7 @@ impl Broadcast {
                 Err(error) => {
                     tracing::warn!(consumer = %self.name, stream = self.decl.name, %error, "broadcast subscribe failed; retrying");
                     tokio::select! {
-                        () = tokio::time::sleep(self.settings.subscribe_retry) => {}
+                        () = tokio::time::sleep(self.settings.get().subscribe_retry) => {}
                         () = cancel.cancelled() => {
                             return Err(NatsError::Consumer(format!("{}: cancelled before subscribing", self.name)));
                         }
@@ -172,7 +173,7 @@ impl Broadcast {
             let info = stream.info().await.map_err(|e| stream_err(&e))?;
             self.next_stream_seq = info.state.last_sequence + 1;
         }
-        let heartbeat = self.settings.idle_heartbeat;
+        let heartbeat = self.settings.get().idle_heartbeat;
         let config = pull::Config {
             deliver_policy: DeliverPolicy::ByStartSequence {
                 start_sequence: self.next_stream_seq,
@@ -294,7 +295,7 @@ impl Broadcast {
             if let Err(error) = outcome {
                 tracing::error!(consumer = %self.name, %error, "broadcast handler failed; it reloads next");
                 tokio::select! {
-                    () = tokio::time::sleep(self.settings.subscribe_retry) => {}
+                    () = tokio::time::sleep(self.settings.get().subscribe_retry) => {}
                     () = cancel.cancelled() => return,
                 }
                 self.reload_pending = true;

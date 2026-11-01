@@ -6,6 +6,7 @@
 //! environment variable. Contract: `kn-dev/specs/p1/01-workspace-skeleton.md` → Bootstrap
 //! config contract.
 
+mod live;
 mod secret;
 
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use p256::pkcs8::DecodePrivateKey as _;
 use url::Url;
 
+pub use live::Live;
 pub use secret::Secret;
 
 /// Exit code for a bad bootstrap config (`EX_CONFIG` from `sysexits.h`).
@@ -90,6 +92,13 @@ pub const SCHEMA: &[VarSpec] = &[
         format: "blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed",
     },
     VarSpec {
+        name: "KN_INTERNAL_TOKEN",
+        required: true,
+        default: None,
+        secret: true,
+        format: "32-512 characters without whitespace, the same in every process of one deployment",
+    },
+    VarSpec {
         name: "SERVER_PORT",
         required: false,
         default: Some("8080"),
@@ -130,6 +139,9 @@ pub struct Bootstrap {
     pub encryption_key: Secret<[u8; 32]>,
     /// PKCS#8 PEM P-256 keys that sign external-module assertions; the first one signs.
     pub module_signing_keys: Vec<Secret<String>>,
+    /// The shared secret of internal calls between kn processes (`KN_INTERNAL_TOKEN`, spec
+    /// p1/04 Q6): sent and checked as `Authorization: Bearer` on `/internal/**`.
+    pub internal_token: Secret<String>,
     /// Port of the public listener.
     pub server_port: u16,
     /// Logging and OTLP export.
@@ -186,6 +198,9 @@ pub struct Telemetry {
     pub service_name: Option<String>,
     /// `tracing` EnvFilter directives, already checked.
     pub log_filter: String,
+    /// `true` when `KN_LOG` was set: the startup filter then wins over the runtime setting
+    /// `service.log-filter` (spec p1/04 seeded definitions), for debugging one process.
+    pub log_filter_override: bool,
 }
 
 /// A URL whose `Debug` and `Display` hide the password.
@@ -267,17 +282,21 @@ impl Bootstrap {
         let nats = r.nats();
         let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
         let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
+        let internal_token = r.required("KN_INTERNAL_TOKEN", parse_internal_token);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
         let telemetry = r.telemetry();
         r.unknown_kn_variables();
 
-        match (database, nats, encryption_key, server_port, telemetry) {
-            (Some(database), Some(nats), Some(encryption_key), Some(port), Some(telemetry)) if errors.is_empty() => {
+        match (database, nats, encryption_key, internal_token, server_port, telemetry) {
+            (Some(database), Some(nats), Some(encryption_key), Some(internal_token), Some(port), Some(telemetry))
+                if errors.is_empty() =>
+            {
                 Ok(Self {
                     database,
                     nats,
                     encryption_key: Secret::new(encryption_key),
                     module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
+                    internal_token: Secret::new(internal_token),
                     server_port: port,
                     telemetry,
                 })
@@ -406,6 +425,7 @@ impl fmt::Display for Bootstrap {
             "KELTA_MODULE_SIGNING_KEY={}",
             redacted_or_unset(!self.module_signing_keys.is_empty())
         )?;
+        writeln!(f, "KN_INTERNAL_TOKEN=<redacted>")?;
         writeln!(f, "SERVER_PORT={}", self.server_port)?;
         match &self.telemetry.otlp_endpoint {
             Some(url) => writeln!(f, "OTEL_EXPORTER_OTLP_ENDPOINT={url}")?,
@@ -490,11 +510,13 @@ impl<'a> Reader<'a> {
     fn telemetry(&mut self) -> Option<Telemetry> {
         let otlp_endpoint = self.optional("OTEL_EXPORTER_OTLP_ENDPOINT", parse_otlp_endpoint);
         let service_name = self.optional("OTEL_SERVICE_NAME", |v| Ok(v.to_owned()));
+        let log_filter_override = self.raw("KN_LOG").is_some();
         let log_filter = self.with_default("KN_LOG", parse_log_filter);
         Some(Telemetry {
             otlp_endpoint: otlp_endpoint?,
             service_name: service_name?,
             log_filter: log_filter?,
+            log_filter_override,
         })
     }
 
@@ -622,6 +644,14 @@ fn parse_encryption_key(value: &str) -> Result<[u8; 32], String> {
     let problem = || "must be Base64 that decodes to exactly 32 bytes".to_owned();
     let bytes = BASE64.decode(value).map_err(|_| problem())?;
     <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| problem())
+}
+
+fn parse_internal_token(value: &str) -> Result<String, String> {
+    let length = value.chars().count();
+    if !(32..=512).contains(&length) || value.chars().any(char::is_whitespace) {
+        return Err("must be 32-512 characters without whitespace".into());
+    }
+    Ok(value.to_owned())
 }
 
 fn parse_module_signing_keys(value: &str) -> Result<Vec<Secret<String>>, String> {

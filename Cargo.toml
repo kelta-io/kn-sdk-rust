@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -27,6 +27,7 @@ kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }
+kn-settings = { path = "crates/kn-settings" }
 kn-telemetry = { path = "crates/kn-telemetry" }
 
 # JetStream, KV and the client; NATS server >= 2.11 (ROADMAP → Library picks, spike h).
@@ -59,7 +60,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "jso
 url = "2.5"
 uuid = { version = "1.18", features = ["v4", "v7"] }
 
+# The settings client of core's internal endpoint (kn-settings); tests elsewhere.
+reqwest = { version = "0.13", default-features = false }
+
 # Tests only.
 insta = "1.49"
-reqwest = { version = "0.13", default-features = false }
 trybuild = "1.0"

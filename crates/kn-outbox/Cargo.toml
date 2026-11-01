@@ -20,6 +20,7 @@ testing = ["kn-db/testing"]
 bytes.workspace = true
 futures.workspace = true
 jiff.workspace = true
+kn-config.workspace = true
 kn-db.workspace = true
 opentelemetry.workspace = true
 serde_json.workspace = true

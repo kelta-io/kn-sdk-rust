@@ -1,5 +1,6 @@
 ---
 source: crates/kn-config/src/tests.rs
+assertion_line: 81
 expression: "table.join(\"\\n\")"
 ---
 DATABASE_URL                 required default=-      secret=false libpq URI, postgres:// or postgresql://, with host and database (password redacted)
@@ -9,6 +10,7 @@ NATS_URL                     required default=-      secret=false one or more na
 NATS_CREDS_FILE              optional default=-      secret=false path to a readable NATS credentials file (user JWT and NKey seed); unset = no NATS authentication
 KELTA_ENCRYPTION_KEY         required default=-      secret=true  Base64 of exactly 32 bytes
 KELTA_MODULE_SIGNING_KEY     optional default=-      secret=true  blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed
+KN_INTERNAL_TOKEN            required default=-      secret=true  32-512 characters without whitespace, the same in every process of one deployment
 SERVER_PORT                  optional default=8080   secret=false integer 1-65535
 OTEL_EXPORTER_OTLP_ENDPOINT  optional default=-      secret=false http:// or https:// URL; unset = no export
 OTEL_SERVICE_NAME            optional default=-      secret=false text; unset = the binary name

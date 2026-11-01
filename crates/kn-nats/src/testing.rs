@@ -12,7 +12,46 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use kn_config::{Nats as NatsConfig, NatsBootstrap};
+use kn_db::TenantId;
 use uuid::Uuid;
+
+use crate::config::{ConfigChange, ConfigChanged, ConfigDelivery};
+use crate::consumer::Owner;
+use crate::envelope::{EventContext, PlatformEvent, event_types};
+
+/// A config delivery as the broadcast hands it to a handler: a tenant event when `tenant` is
+/// set, else a platform event. For tests of config handlers.
+pub fn config_delivery(
+    collection: &str,
+    tenant: Option<TenantId>,
+    record_id: Uuid,
+    change: ConfigChange,
+) -> ConfigDelivery {
+    let payload = ConfigChanged {
+        collection: collection.to_owned(),
+        record_id,
+        change,
+        version: None,
+        changed_fields: Vec::new(),
+        parents: Default::default(),
+    };
+    let event = PlatformEvent::new(
+        event_types::CONFIG_CHANGED,
+        tenant.map(|t| t.as_uuid()),
+        &EventContext::default(),
+        payload,
+    );
+    let owner = match tenant {
+        Some(t) => Owner::Tenant(t),
+        None => Owner::Platform,
+    };
+    ConfigDelivery::received(event, owner)
+}
+
+/// The `reloaded` delivery a reconnect or the backstop produces.
+pub fn reloaded_delivery() -> ConfigDelivery {
+    ConfigDelivery::reloaded()
+}
 
 /// The image the tests run; the same one `kn-dev/compose.yaml` runs.
 pub const NATS_IMAGE: &str =

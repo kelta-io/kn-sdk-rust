@@ -10,6 +10,7 @@
 //! lifecycle contract.
 
 mod health;
+mod internal;
 mod process;
 mod router;
 mod routes;
@@ -27,6 +28,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use health::{HealthCheck, HealthStatus, Readiness};
+pub use internal::is_internal_caller;
 pub use process::{BuildInfo, Exit, Process};
 pub use routes::{DuplicateRoute, RouteEntry, Routes, check_no_wildcard_under_api};
 pub use serve::{read_bootstrap, serve};

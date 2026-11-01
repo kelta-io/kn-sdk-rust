@@ -11,6 +11,8 @@ use serde::Serialize;
 
 use crate::process::BuildInfo;
 use crate::routes::Routes;
+use kn_config::Live;
+
 use crate::{BoxFuture, timings};
 
 pub(crate) const HEALTH: &str = "/actuator/health";
@@ -99,7 +101,7 @@ impl Readiness {
 pub(crate) struct HealthState {
     pub(crate) readiness: Readiness,
     pub(crate) checks: Vec<HealthCheck>,
-    pub(crate) check_timeout: Duration,
+    pub(crate) check_timeout: Live<Duration>,
     pub(crate) build: BuildInfo,
 }
 
@@ -160,7 +162,7 @@ async fn readiness(State(state): State<Arc<HealthState>>) -> Response {
 }
 
 async fn aggregate(State(state): State<Arc<HealthState>>) -> Response {
-    let status = if state.readiness.is_ready() && run_checks(&state.checks, state.check_timeout).await {
+    let status = if state.readiness.is_ready() && run_checks(&state.checks, state.check_timeout.get()).await {
         HealthStatus::Up
     } else {
         HealthStatus::Down
@@ -196,7 +198,7 @@ impl Default for HealthState {
         Self {
             readiness: Readiness::default(),
             checks: Vec::new(),
-            check_timeout: timings::HEALTH_CHECK_TIMEOUT,
+            check_timeout: timings::HEALTH_CHECK_TIMEOUT.into(),
             build: BuildInfo {
                 name: "test",
                 version: "0.0.0",

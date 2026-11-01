@@ -7,12 +7,13 @@ Read it first. This file adds what is specific to this repo.
 
 | Crate | Owns | Spec |
 |---|---|---|
-| `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads), `Secret<T>`, `SCHEMA` | p1/01 |
-| `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export | p1/01, p1/03 |
-| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` | p1/01 |
+| `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04 |
+| `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
+| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller` | p1/01, p1/04 |
 | `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |
-| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `local_echo`), `testing` (`NatsServer`) | p1/05 |
+| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04 |
+| `crates/kn-settings` | `Settings` (registry, tenant snapshot cache, `apply` config handler, `load`), `View` (`get`, `effective`, `chain`, `tier`), `Registry`, `TenantSnapshot`, the layers wire types, `LayerSource`, `HttpLayers` (client of core's `/internal/settings/layers`), `testing` (`StaticLayers`) | p1/04 |
 
 ## Idioms
 
@@ -26,7 +27,21 @@ Read it first. This file adds what is specific to this repo.
   that changes wiring. `deny.toml` bans the crates; CI greps for the attributes.
 - **Routes through `Routes`.** Add routes with `Routes::get/post/put/patch/delete` so the table
   can be snapshot-tested; no catch-all under `/api` (`check_no_wildcard_under_api`).
-- **Timings** stay in `kn_service::timings` until slice 04 turns them into settings.
+- **Knobs are settings, read live.** A library that takes a runtime knob takes it as
+  `impl Into<kn_config::Live<T>>` and reads it at each use (`RelaySettings`,
+  `BroadcastSettings`, `Timings`, `TxTimeouts`); a fixed value converts with `.into()`. Only
+  the service's `main()` builds a `Live` from `kn_settings::Settings`, so no library depends on
+  kn-settings. `kn_service::timings` keeps the seeded defaults.
+- **Settings (kn-settings).** Bind `Settings::apply` to every name in `CONFIG_NAMES` on the
+  config dispatcher, subscribe (with `with_backstop`), then `load()` in a startup task. Read
+  platform knobs with `settings.platform()`, a tenant's with `settings.tenant(id).await` (or
+  the memory-only `cached_tenant`). Only `apply` and the read-through tenant load change the
+  caches (agent guide rule 3; `tests/ui/fail/request_code_cannot_mutate.rs`). kn-edge and
+  kn-identity load with `HttpLayers` (bootstrap `KN_CORE_URL` and `KN_INTERNAL_TOKEN`, their
+  own prefixes) and resolve with the same code as core. A warm lookup stays under 2 µs p99
+  (`bench::resolve_warm`, gated in release builds).
+- **Internal calls** carry `Authorization: Bearer <KN_INTERNAL_TOKEN>`; an `/internal/**`
+  handler calls `kn_service::is_internal_caller` first.
 - **tokio stays below 1.54** for Pingora (ROADMAP → Library picks). Do not widen the range.
 - **Every statement in a `TenantTx` or `PlatformTx`.** `Db` never hands out its pool; the only
   `Executor`s are `TenantConn`/`PlatformConn` from `tx.conn()`. The trybuild fixtures in

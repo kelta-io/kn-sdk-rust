@@ -183,6 +183,36 @@ mod tests {
         );
     }
 
+    /// The drain delay is read when shutdown starts, from the service's live timings
+    /// (spec p1/04 C17, `service.shutdown.drain-delay-ms`).
+    #[tokio::test]
+    async fn drain_delay_follows_setting() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let drain_ms = Arc::new(AtomicU64::new(30_000));
+        let read = drain_ms.clone();
+        let live = kn_config::Live::from_fn(move || timings(read.load(Ordering::Relaxed), 60_000));
+        let service = Service::new("test", testing::routes()).timings(live);
+        let p = TestProcess::launch(
+            crate::Process::new(crate::BuildInfo {
+                name: "test",
+                version: "0.0.0",
+            })
+            .service(service),
+        )
+        .await;
+        p.wait_ready().await;
+        drain_ms.store(50, Ordering::Relaxed);
+        let started = Instant::now();
+        p.signal();
+        assert_eq!(p.wait_exit().await, Exit::Clean);
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(50) && took < Duration::from_secs(5),
+            "the changed drain delay applies: {took:?}"
+        );
+    }
+
     #[tokio::test]
     async fn in_flight_request_finishes_before_exit() {
         let p = TestProcess::start(Service::new("test", testing::routes()), timings(50, 5_000)).await;

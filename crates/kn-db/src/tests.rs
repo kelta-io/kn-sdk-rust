@@ -920,6 +920,7 @@ impl TxTimeouts for TestTimeouts {
         let ms = *self.statement_ms.lock().unwrap();
         let ms = if scope.id() == self.b { ms * 2 } else { ms };
         Timeouts {
+            acquire: Duration::from_secs(5),
             statement: Duration::from_millis(ms),
             idle_in_transaction: Duration::from_millis(ms + 1),
         }
@@ -928,6 +929,7 @@ impl TxTimeouts for TestTimeouts {
     fn platform(&self, label: &'static str) -> Timeouts {
         assert_eq!(label, "test: timeouts");
         Timeouts {
+            acquire: Duration::from_secs(5),
             statement: Duration::from_millis(*self.statement_ms.lock().unwrap() * 3),
             idle_in_transaction: Duration::ZERO,
         }
