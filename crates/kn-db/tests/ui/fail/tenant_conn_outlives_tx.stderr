@@ -1,0 +1,11 @@
+error[E0505]: cannot move out of `tx` because it is borrowed
+ --> tests/ui/fail/tenant_conn_outlives_tx.rs:7:5
+  |
+5 |     let mut tx = db.begin_tenant(scope).await.unwrap();
+  |         ------ binding `tx` declared here
+6 |     let conn = tx.conn();
+  |                -- borrow of `tx` occurs here
+7 |     tx.commit().await.unwrap();
+  |     ^^ move out of `tx` occurs here
+8 |     sqlx::query("SELECT 1").execute(conn).await.unwrap();
+  |                                     ---- borrow later used here

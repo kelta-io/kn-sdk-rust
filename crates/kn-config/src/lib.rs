@@ -128,6 +128,17 @@ pub struct Bootstrap {
     pub telemetry: Telemetry,
 }
 
+/// The part of the bootstrap config a one-shot database job reads (`kn-core migrate`, spec p1/02
+/// C15): the `DATABASE_*` values and telemetry. `NATS_URL` and the keys are neither needed nor
+/// checked, so the job runs with the database secret alone.
+#[derive(Debug, Clone)]
+pub struct DatabaseBootstrap {
+    /// Postgres connection values.
+    pub database: Database,
+    /// Logging and OTLP export.
+    pub telemetry: Telemetry,
+}
+
 /// Postgres connection values.
 #[derive(Debug, Clone)]
 pub struct Database {
@@ -205,22 +216,7 @@ impl Database {
 impl Bootstrap {
     /// Reads and checks the process environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
-        let mut vars = BTreeMap::new();
-        let mut errors = Vec::new();
-        for (name, value) in std::env::vars_os() {
-            let Some(name) = name.to_str().map(str::to_owned) else {
-                continue;
-            };
-            if !is_ours(&name) {
-                continue;
-            }
-            match value.into_string() {
-                Ok(value) => {
-                    vars.insert(name, value);
-                }
-                Err(_) => errors.push(ConfigError::new(name, "is not valid UTF-8")),
-            }
-        }
+        let (vars, errors) = read_env();
         Self::parse(&vars, errors)
     }
 
@@ -231,12 +227,7 @@ impl Bootstrap {
         K: Into<String>,
         V: Into<String>,
     {
-        let vars = vars
-            .into_iter()
-            .map(|(k, v)| (k.into(), v.into()))
-            .filter(|(k, _)| is_ours(k))
-            .collect();
-        Self::parse(&vars, Vec::new())
+        Self::parse(&collect_vars(vars), Vec::new())
     }
 
     /// `false` when `KELTA_MODULE_SIGNING_KEY` is blank: external modules cannot be installed.
@@ -250,55 +241,96 @@ impl Bootstrap {
             errors: &mut errors,
         };
 
-        let database_url = r.required("DATABASE_URL", parse_database_url);
-        let database_password = r.optional("DATABASE_PASSWORD", |v| Ok(Secret::new(v.to_owned())));
-        let pool_max = r.with_default("DATABASE_POOL_MAX", |v| parse_int::<u32>(v, 1, 200));
+        let database = r.database();
         let nats = r.required("NATS_URL", parse_nats_urls);
         let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
         let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
-        let otlp_endpoint = r.optional("OTEL_EXPORTER_OTLP_ENDPOINT", parse_otlp_endpoint);
-        let service_name = r.optional("OTEL_SERVICE_NAME", |v| Ok(v.to_owned()));
-        let log_filter = r.with_default("KN_LOG", parse_log_filter);
+        let telemetry = r.telemetry();
+        r.unknown_kn_variables();
 
-        let mut unknown: Vec<&String> = vars
-            .keys()
-            .filter(|name| name.starts_with("KN_") && !SCHEMA.iter().any(|s| s.name == name.as_str()))
-            .collect();
-        unknown.sort();
-        for name in unknown {
-            errors.push(ConfigError::new(
-                name.clone(),
-                "is not a known KN_ variable (check the spelling)",
-            ));
-        }
-
-        match (database_url, pool_max, nats, encryption_key, server_port, log_filter) {
-            (Some(url), Some(pool_max), Some(servers), Some(encryption_key), Some(port), Some(log_filter))
-                if errors.is_empty() =>
-            {
+        match (database, nats, encryption_key, server_port, telemetry) {
+            (Some(database), Some(servers), Some(encryption_key), Some(port), Some(telemetry)) if errors.is_empty() => {
                 Ok(Self {
-                    database: Database {
-                        url: RedactedUrl(url),
-                        password: database_password.flatten(),
-                        pool_max,
-                    },
+                    database,
                     nats: Nats {
                         servers: servers.into_iter().map(RedactedUrl).collect(),
                     },
                     encryption_key: Secret::new(encryption_key),
                     module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
                     server_port: port,
-                    telemetry: Telemetry {
-                        otlp_endpoint: otlp_endpoint.flatten(),
-                        service_name: service_name.flatten(),
-                        log_filter,
-                    },
+                    telemetry,
                 })
             }
             _ => Err(ConfigErrors(errors)),
         }
     }
+}
+
+impl DatabaseBootstrap {
+    /// Reads and checks the `DATABASE_*`, `OTEL_*` and `KN_*` variables of the process
+    /// environment.
+    pub fn from_env() -> Result<Self, ConfigErrors> {
+        let (vars, errors) = read_env();
+        Self::parse(&vars, errors)
+    }
+
+    /// Reads and checks the given variables instead of the process environment.
+    pub fn from_vars<I, K, V>(vars: I) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        Self::parse(&collect_vars(vars), Vec::new())
+    }
+
+    fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
+        let mut r = Reader {
+            vars,
+            errors: &mut errors,
+        };
+        let database = r.database();
+        let telemetry = r.telemetry();
+        r.unknown_kn_variables();
+        match (database, telemetry) {
+            (Some(database), Some(telemetry)) if errors.is_empty() => Ok(Self { database, telemetry }),
+            _ => Err(ConfigErrors(errors)),
+        }
+    }
+}
+
+/// The variables of the process environment this crate reads, and the ones that are not UTF-8.
+fn read_env() -> (BTreeMap<String, String>, Vec<ConfigError>) {
+    let mut vars = BTreeMap::new();
+    let mut errors = Vec::new();
+    for (name, value) in std::env::vars_os() {
+        let Some(name) = name.to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !is_ours(&name) {
+            continue;
+        }
+        match value.into_string() {
+            Ok(value) => {
+                vars.insert(name, value);
+            }
+            Err(_) => errors.push(ConfigError::new(name, "is not valid UTF-8")),
+        }
+    }
+    (vars, errors)
+}
+
+fn collect_vars<I, K, V>(vars: I) -> BTreeMap<String, String>
+where
+    I: IntoIterator<Item = (K, V)>,
+    K: Into<String>,
+    V: Into<String>,
+{
+    vars.into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .filter(|(k, _)| is_ours(k))
+        .collect()
 }
 
 impl fmt::Display for Bootstrap {
@@ -378,6 +410,43 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// `DATABASE_URL`, `DATABASE_PASSWORD` and `DATABASE_POOL_MAX`.
+    fn database(&mut self) -> Option<Database> {
+        let url = self.required("DATABASE_URL", parse_database_url);
+        let password = self.optional("DATABASE_PASSWORD", |v| Ok(Secret::new(v.to_owned())));
+        let pool_max = self.with_default("DATABASE_POOL_MAX", |v| parse_int::<u32>(v, 1, 200));
+        Some(Database {
+            url: RedactedUrl(url?),
+            password: password?,
+            pool_max: pool_max?,
+        })
+    }
+
+    /// `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and `KN_LOG`.
+    fn telemetry(&mut self) -> Option<Telemetry> {
+        let otlp_endpoint = self.optional("OTEL_EXPORTER_OTLP_ENDPOINT", parse_otlp_endpoint);
+        let service_name = self.optional("OTEL_SERVICE_NAME", |v| Ok(v.to_owned()));
+        let log_filter = self.with_default("KN_LOG", parse_log_filter);
+        Some(Telemetry {
+            otlp_endpoint: otlp_endpoint?,
+            service_name: service_name?,
+            log_filter: log_filter?,
+        })
+    }
+
+    /// One error per `KN_*` variable that is not in [`SCHEMA`], in name order.
+    fn unknown_kn_variables(&mut self) {
+        let vars: &'a BTreeMap<String, String> = self.vars;
+        for name in vars.keys() {
+            if name.starts_with("KN_") && !SCHEMA.iter().any(|s| s.name == name.as_str()) {
+                self.errors.push(ConfigError::new(
+                    name.clone(),
+                    "is not a known KN_ variable (check the spelling)",
+                ));
+            }
+        }
+    }
+
     /// The trimmed value, or `None` when unset or blank.
     fn raw(&self, name: &str) -> Option<&'a str> {
         let vars: &'a BTreeMap<String, String> = self.vars;

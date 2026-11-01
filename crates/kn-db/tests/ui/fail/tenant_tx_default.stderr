@@ -1,0 +1,17 @@
+error[E0277]: the trait bound `TenantTx<'_>: Clone` is not satisfied
+ --> tests/ui/fail/tenant_tx_default.rs:5:17
+  |
+5 |     let _copy = TenantTx::clone(tx);
+  |                 ^^^^^^^^ the trait `Clone` is not implemented for `TenantTx<'_>`
+
+error[E0599]: no associated function or constant named `default` found for struct `TenantTx<'db>` in the current scope
+ --> tests/ui/fail/tenant_tx_default.rs:6:16
+  |
+6 |     (TenantTx::default(), PlatformTx::new())
+  |                ^^^^^^^ associated function or constant not found in `TenantTx<'_>`
+
+error[E0599]: no associated function or constant named `new` found for struct `PlatformTx<'db>` in the current scope
+ --> tests/ui/fail/tenant_tx_default.rs:6:39
+  |
+6 |     (TenantTx::default(), PlatformTx::new())
+  |                                       ^^^ associated function or constant not found in `PlatformTx<'_>`

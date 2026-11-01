@@ -1,0 +1,54 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/ui/fail/tenant_id_unvalidated.rs:6:14
+  |
+6 |     let _a = TenantId(uuid::Uuid::nil());
+  |              ^^^^^^^^
+  |
+  = note: a struct named `TenantId` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/tenant.rs
+  |
+  | pub struct TenantId(Uuid);
+  |                     ^^^^ private field
+help: you might have meant to use the `generate` associated function
+  |
+6 -     let _a = TenantId(uuid::Uuid::nil());
+6 +     let _a = TenantId::generate();
+  |
+
+error[E0599]: no associated function or constant named `default` found for struct `TenantId` in the current scope
+ --> tests/ui/fail/tenant_id_unvalidated.rs:7:24
+  |
+7 |     let _b = TenantId::default();
+  |                        ^^^^^^^ associated function or constant not found in `TenantId`
+  |
+note: if you're trying to build a new `TenantId` consider using one of the following associated functions:
+      TenantId::parse
+      TenantId::from_uuid
+      TenantId::generate
+ --> src/tenant.rs
+  |
+  |     pub fn parse(value: &str) -> Result<Self> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn from_uuid(uuid: Uuid) -> Result<Self> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn generate() -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: the trait bound `TenantId: From<Uuid>` is not satisfied
+ --> tests/ui/fail/tenant_id_unvalidated.rs:8:42
+  |
+8 |     let _c: TenantId = uuid::Uuid::nil().into();
+  |                                          ^^^^ the trait `From<Uuid>` is not implemented for `TenantId`
+  |
+  = note: required for `Uuid` to implement `Into<TenantId>`
+
+error[E0277]: the trait bound `TenantId: From<&str>` is not satisfied
+ --> tests/ui/fail/tenant_id_unvalidated.rs:9:27
+  |
+9 |     let _d: TenantId = "".into();
+  |                           ^^^^ the trait `From<&str>` is not implemented for `TenantId`
+  |
+  = note: required for `&str` to implement `Into<TenantId>`

@@ -1,0 +1,475 @@
+use std::fmt;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::panic::Location;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+use kn_config::Database;
+use sqlx::postgres::{PgConnectOptions, PgPool, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
+use sqlx::{AssertSqlSafe, Describe, Either, Execute, Executor, PgConnection, Postgres, SqlStr, Transaction};
+use tracing::{Instrument as _, Span};
+
+use crate::error::{DbError, Result};
+use crate::options::{DbOptions, millis};
+use crate::predicate::{Predicate, TableTenancy, UserTable};
+use crate::tenant::{SchemaName, TenantId, TenantScope};
+
+/// The NOLOGIN, BYPASSRLS role that owns the database and every kn table. A platform
+/// transaction switches to it with `SET LOCAL ROLE` (spec p1/02, role contract).
+pub const PLATFORM_ROLE: &str = "kn_platform";
+
+/// The setting every `tenant_isolation` policy reads.
+pub(crate) const BINDING: &str = "app.current_tenant_id";
+
+/// The database handle. It owns the pool and never hands it out: the only ways to a connection
+/// are [`Db::begin_tenant`] and [`Db::begin_platform`]. Cloning is cheap.
+#[derive(Clone)]
+pub struct Db {
+    pool: PgPool,
+    options: DbOptions,
+    /// `BEGIN; SET LOCAL ROLE kn_platform; …` for [`Db::begin_platform`]; fixed per pool.
+    platform_begin: String,
+}
+
+impl fmt::Debug for Db {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Db")
+            .field("pool_size", &self.pool.size())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The driver's connect options for the configured database: `DATABASE_URL` with
+/// `DATABASE_PASSWORD` applied.
+pub(crate) fn connect_options(database: &Database) -> Result<PgConnectOptions> {
+    database
+        .connect_url()
+        .expose()
+        .as_str()
+        .parse::<PgConnectOptions>()
+        .map_err(|e| DbError::Config(e.to_string()))
+}
+
+impl Db {
+    /// A pool of at most `DATABASE_POOL_MAX` connections. Nothing connects yet: a database that
+    /// is down delays the first transaction, not the process (spec p1/01, C10). Call it inside
+    /// a tokio runtime.
+    pub fn connect(database: &Database, options: DbOptions) -> Result<Self> {
+        let connect = connect_options(database)?.statement_cache_capacity(options.statement_cache_capacity);
+        Ok(Self::with_pool(
+            options.pool_options(database.pool_max).connect_lazy_with(connect),
+            options,
+        ))
+    }
+
+    pub(crate) fn with_pool(pool: PgPool, options: DbOptions) -> Self {
+        let platform_begin = format!(
+            "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; \
+             SELECT set_config('statement_timeout', '{}', true), \
+             set_config('idle_in_transaction_session_timeout', '{}', true)",
+            millis(options.platform_statement_timeout),
+            millis(options.idle_in_transaction_timeout),
+        );
+        Self {
+            pool,
+            options,
+            platform_begin,
+        }
+    }
+
+    /// The options this pool was built with.
+    pub fn options(&self) -> &DbOptions {
+        &self.options
+    }
+
+    /// Begins a transaction bound to `scope`'s tenant, with the tenant timeouts.
+    ///
+    /// One simple-query message, so one round trip:
+    /// `BEGIN; SELECT set_config('app.current_tenant_id', '<tenant>', true), set_config('statement_timeout', …), set_config('idle_in_transaction_session_timeout', …)`.
+    /// Every setting is transaction-local: it ends with the transaction, whatever ends it.
+    #[track_caller]
+    pub fn begin_tenant<'db>(
+        &'db self,
+        scope: &TenantScope,
+    ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
+        let began_at = Location::caller();
+        let scope = scope.clone();
+        let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id());
+        async move {
+            // Only validated values are interpolated: a TenantId renders as [0-9a-f-]{36}.
+            let sql = format!(
+                "BEGIN; SELECT set_config('{BINDING}', '{}', true), \
+                 set_config('statement_timeout', '{}', true), \
+                 set_config('idle_in_transaction_session_timeout', '{}', true)",
+                scope.id(),
+                millis(self.options.tenant_statement_timeout),
+                millis(self.options.idle_in_transaction_timeout),
+            );
+            let tx = self
+                .pool
+                .begin_with(AssertSqlSafe(sql))
+                .instrument(span.clone())
+                .await?;
+            Ok(TenantTx::new(
+                tx,
+                scope,
+                span,
+                began_at,
+                self.options.long_transaction_warning,
+            ))
+        }
+    }
+
+    /// Begins a platform transaction: `SET LOCAL ROLE kn_platform` (BYPASSRLS), with the
+    /// platform timeouts, in one message. `label` names the platform path on the transaction's
+    /// span, so every one shows in traces.
+    #[track_caller]
+    pub fn begin_platform<'db>(
+        &'db self,
+        label: &'static str,
+    ) -> impl Future<Output = Result<PlatformTx<'db>>> + Send + 'db {
+        let began_at = Location::caller();
+        let span = tracing::info_span!("db.platform_tx", label);
+        async move {
+            // Fixed text built from the options.
+            let tx = self
+                .pool
+                .begin_with(AssertSqlSafe(self.platform_begin.clone()))
+                .instrument(span.clone())
+                .await?;
+            Ok(PlatformTx {
+                tx,
+                label,
+                watchdog: Watchdog::start(
+                    "platform",
+                    label,
+                    began_at,
+                    self.options.long_transaction_warning,
+                    &span,
+                ),
+                span,
+                _db: PhantomData,
+            })
+        }
+    }
+
+    /// Closes the pool: waits for checked-out connections to come back, then closes them.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    /// Crate-internal: a transaction bound to a tenant as `kn_platform`, for
+    /// [`crate::testing::predicate_only_tx`].
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) async fn begin_tenant_as_platform(&self, scope: &TenantScope) -> Result<TenantTx<'_>> {
+        let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id(), rls = "off");
+        let sql = format!(
+            "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT set_config('{BINDING}', '{}', true)",
+            scope.id()
+        );
+        let tx = self.pool.begin_with(AssertSqlSafe(sql)).await?;
+        Ok(TenantTx::new(
+            tx,
+            scope.clone(),
+            span,
+            Location::caller(),
+            self.options.long_transaction_warning,
+        ))
+    }
+
+    /// Crate-internal: the pool, for white-box tests that inspect what a session carries.
+    #[cfg(test)]
+    pub(crate) fn raw_pool(&self) -> &PgPool {
+        &self.pool
+    }
+}
+
+/// A transaction bound to one tenant. Every statement in it runs under that tenant's
+/// row-level security, with the tenant's statement timeout. [`Db::begin_tenant`] is the only
+/// way to get one.
+///
+/// No `Default`, `Clone`, `Deref`, `From` or `sqlx::Executor` impl and no public constructor:
+/// statements go through [`TenantTx::conn`]. Dropping it rolls back.
+#[must_use = "a TenantTx rolls back when dropped; call commit()"]
+pub struct TenantTx<'db> {
+    tx: Transaction<'static, Postgres>,
+    scope: TenantScope,
+    span: Span,
+    _watchdog: Watchdog,
+    _db: PhantomData<&'db Db>,
+}
+
+impl fmt::Debug for TenantTx<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TenantTx")
+            .field("scope", &self.scope)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'db> TenantTx<'db> {
+    fn new(
+        tx: Transaction<'static, Postgres>,
+        scope: TenantScope,
+        span: Span,
+        began_at: &'static Location<'static>,
+        warn_after: Duration,
+    ) -> Self {
+        Self {
+            tx,
+            _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
+            scope,
+            span,
+            _db: PhantomData,
+        }
+    }
+
+    /// The bound tenant.
+    pub fn tenant(&self) -> TenantId {
+        self.scope.id()
+    }
+
+    /// The bound tenant and its data schema.
+    pub fn scope(&self) -> &TenantScope {
+        &self.scope
+    }
+
+    /// The tenant's data schema.
+    pub fn data_schema(&self) -> &SchemaName {
+        self.scope.data_schema()
+    }
+
+    /// The executor for statements in this transaction. Static SQL through it must carry
+    /// [`TenantTx::tenant_predicate`] (spec p1/02, R9).
+    pub fn conn(&mut self) -> TenantConn<'_> {
+        TenantConn(&mut self.tx)
+    }
+
+    /// The explicit tenant predicate for a table of the given tenancy (R9): `tenant_id = $t`,
+    /// or `id = $t` on `tenant`.
+    pub fn tenant_predicate(&self, tenancy: TableTenancy) -> Predicate {
+        Predicate::new(self.scope.id(), tenancy)
+    }
+
+    /// A table in the tenant's data schema. There is no way to name one without a scope, so a
+    /// user collection never resolves to `public` (C7).
+    pub fn user_table(&self, table: &str) -> Result<UserTable> {
+        UserTable::new(self.scope.data_schema(), table)
+    }
+
+    /// Commits.
+    pub async fn commit(self) -> Result<()> {
+        let span = self.span.clone();
+        self.tx.commit().instrument(span).await?;
+        Ok(())
+    }
+
+    /// Rolls back.
+    pub async fn rollback(self) -> Result<()> {
+        let span = self.span.clone();
+        self.tx.rollback().instrument(span).await?;
+        Ok(())
+    }
+}
+
+/// A platform transaction: the session runs as `kn_platform` (BYPASSRLS) until it ends, so it
+/// sees every tenant's rows and the platform tables. [`Db::begin_platform`] is the only way to
+/// get one. Cross-tenant work uses this or loops tenants with [`Db::begin_tenant`]; there is no
+/// third way. Dropping it rolls back.
+#[must_use = "a PlatformTx rolls back when dropped; call commit()"]
+pub struct PlatformTx<'db> {
+    tx: Transaction<'static, Postgres>,
+    label: &'static str,
+    span: Span,
+    watchdog: Watchdog,
+    _db: PhantomData<&'db Db>,
+}
+
+impl fmt::Debug for PlatformTx<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlatformTx")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'db> PlatformTx<'db> {
+    /// The label given to [`Db::begin_platform`].
+    pub fn label(&self) -> &'static str {
+        self.label
+    }
+
+    /// The executor for statements in this transaction.
+    pub fn conn(&mut self) -> PlatformConn<'_> {
+        PlatformConn(&mut self.tx)
+    }
+
+    /// Commits.
+    pub async fn commit(self) -> Result<()> {
+        let Self { tx, span, watchdog, .. } = self;
+        tx.commit().instrument(span).await?;
+        drop(watchdog);
+        Ok(())
+    }
+
+    /// Rolls back.
+    pub async fn rollback(self) -> Result<()> {
+        let Self { tx, span, watchdog, .. } = self;
+        tx.rollback().instrument(span).await?;
+        drop(watchdog);
+        Ok(())
+    }
+
+    pub(crate) fn raw(&mut self) -> &mut PgConnection {
+        &mut self.tx
+    }
+}
+
+/// The statement executor of a [`TenantTx`]. It forwards statements to the transaction's
+/// connection and does nothing else. Only `kn-db` can make one.
+#[derive(Debug)]
+pub struct TenantConn<'c>(&'c mut PgConnection);
+
+/// The statement executor of a [`PlatformTx`]. It forwards statements to the transaction's
+/// connection and does nothing else. Only `kn-db` can make one.
+#[derive(Debug)]
+pub struct PlatformConn<'c>(&'c mut PgConnection);
+
+macro_rules! forward_executor {
+    ($conn:ident) => {
+        impl<'c> Executor<'c> for $conn<'c> {
+            type Database = Postgres;
+
+            fn fetch_many<'e, 'q: 'e, E>(
+                self,
+                query: E,
+            ) -> BoxStream<'e, Result<Either<PgQueryResult, PgRow>, sqlx::Error>>
+            where
+                'c: 'e,
+                E: 'q + Execute<'q, Postgres>,
+            {
+                self.0.fetch_many(query)
+            }
+
+            fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, sqlx::Error>>
+            where
+                'c: 'e,
+                E: 'q + Execute<'q, Postgres>,
+            {
+                self.0.fetch_optional(query)
+            }
+
+            fn prepare_with<'e>(
+                self,
+                sql: SqlStr,
+                parameters: &'e [PgTypeInfo],
+            ) -> BoxFuture<'e, Result<PgStatement, sqlx::Error>>
+            where
+                'c: 'e,
+            {
+                self.0.prepare_with(sql, parameters)
+            }
+
+            fn describe<'e>(self, sql: SqlStr) -> BoxFuture<'e, Result<Describe<Postgres>, sqlx::Error>>
+            where
+                'c: 'e,
+            {
+                self.0.describe(sql)
+            }
+        }
+    };
+}
+
+forward_executor!(TenantConn);
+forward_executor!(PlatformConn);
+
+/// Logs one warning if a transaction is still open after the threshold (C21). Replaces Hikari's
+/// leak detection; ends with the transaction.
+pub(crate) struct Watchdog(tokio::task::AbortHandle);
+
+impl Watchdog {
+    pub(crate) fn start(
+        kind: &'static str,
+        label: &'static str,
+        began_at: &'static Location<'static>,
+        after: Duration,
+        span: &Span,
+    ) -> Self {
+        let span = span.clone();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            tracing::warn!(
+                parent: &span,
+                kind,
+                label,
+                began_at = %began_at,
+                open_for_ms = u64::try_from(after.as_millis()).unwrap_or(u64::MAX),
+                "transaction still open"
+            );
+        });
+        Self(task.abort_handle())
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Captured {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_transaction_logs_warning() {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let at = Location::caller();
+        let span = Span::none();
+
+        let short = Watchdog::start("tenant", "tenant", at, Duration::from_secs(30), &span);
+        tokio::time::sleep(Duration::from_secs(29)).await;
+        drop(short);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(captured.text(), "", "a transaction that ended in time logs nothing");
+
+        let _long = Watchdog::start("platform", "nightly cleanup", at, Duration::from_secs(30), &span);
+        tokio::time::sleep(Duration::from_secs(31)).await;
+        let text = captured.text();
+        assert!(text.contains("transaction still open"), "{text}");
+        assert!(text.contains("nightly cleanup"), "{text}");
+        assert!(text.contains(&format!("{}:{}", at.file(), at.line())), "{text}");
+    }
+}

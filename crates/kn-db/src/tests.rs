@@ -1,0 +1,1164 @@
+//! Integration tests (spec p1/02 §6). Each runs on its own `sqlx::test` database provisioned
+//! with the role contract ([`TestDatabase::provision`]); [`FIXTURE`] creates a tenant table and a
+//! child table that follow the conventions, as a migration would (app role, `SET ROLE
+//! kn_platform`). White-box: some tests reach past the typed API (the crate-private pool) to
+//! inspect what an idle session carries.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{AssertSqlSafe, Connection as _, Executor, PgConnection, Postgres, Row as _};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream};
+use uuid::Uuid;
+
+use crate::tenant::quote_identifier;
+use crate::testing::{TestDatabase, check_catalog, predicate_only_tx};
+use crate::tx::connect_options;
+use crate::{Db, DbError, DbOptions, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx};
+
+/// The conventions as a migration writes them: `tenant`, `tenant_db_role` and
+/// `kn_pinned_tenant()` as kn-core's `0001` has them, a tenant table `item`, its child
+/// `item_line` and a platform table `platform_note`.
+const FIXTURE: &str = r#"
+DO $$ BEGIN
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', session_user);
+END $$;
+
+CREATE TABLE tenant (
+    id uuid PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL
+);
+ALTER TABLE tenant ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY tenant FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE tenant_db_role (
+    id uuid PRIMARY KEY,
+    role_name text NOT NULL UNIQUE,
+    pinned_tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE tenant_db_role ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY tenant_db_role FORCE ROW LEVEL SECURITY;
+
+CREATE FUNCTION kn_pinned_tenant() RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public
+    AS $$ SELECT pinned_tenant_id FROM public.tenant_db_role WHERE role_name = session_user $$;
+REVOKE ALL ON FUNCTION kn_pinned_tenant() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION kn_pinned_tenant() TO PUBLIC;
+
+CREATE POLICY tenant_isolation ON tenant FOR ALL
+    USING (id = COALESCE((SELECT kn_pinned_tenant()),
+                         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+    WITH CHECK (id = COALESCE((SELECT kn_pinned_tenant()),
+                              NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+
+CREATE TABLE item (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    name text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL,
+    UNIQUE (tenant_id, id)
+);
+CREATE INDEX item_tenant_name ON item (tenant_id, name);
+ALTER TABLE item ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY item FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON item FOR ALL
+    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+
+CREATE TABLE item_line (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    item_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (tenant_id, item_id) REFERENCES item (tenant_id, id)
+);
+ALTER TABLE item_line ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY item_line FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON item_line FOR ALL
+    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+
+CREATE TABLE platform_note (
+    id uuid PRIMARY KEY,
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE platform_note ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY platform_note FORCE ROW LEVEL SECURITY;
+"#;
+
+struct Fixture {
+    tdb: TestDatabase,
+    db: Db,
+    a: TenantScope,
+    b: TenantScope,
+}
+
+async fn fixture(pool: PgPoolOptions, connect: PgConnectOptions) -> Fixture {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    tdb.run_as_platform(FIXTURE).await;
+    let db = tdb.db();
+    let a = tenant(&db, "a").await;
+    let b = tenant(&db, "b").await;
+    Fixture { tdb, db, a, b }
+}
+
+impl Fixture {
+    /// A pool of one connection, so the next transaction reuses the last one's session.
+    fn single(&self) -> Db {
+        let mut database = self.tdb.database();
+        database.pool_max = 1;
+        self.tdb.db_for(&database)
+    }
+
+    /// A pool of one connection through PgBouncer in transaction mode.
+    fn single_via_pgbouncer(&self) -> Db {
+        let mut database = self.tdb.database_via_pgbouncer();
+        database.pool_max = 1;
+        self.tdb.db_for(&database)
+    }
+}
+
+async fn tenant(db: &Db, slug: &str) -> TenantScope {
+    let id = TenantId::generate();
+    let mut tx = db.begin_platform("test: create tenant").await.unwrap();
+    sqlx::query("INSERT INTO tenant (id, slug, updated_at) VALUES ($1, $2, now())")
+        .bind(id.as_uuid())
+        .bind(slug)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let schema = SchemaName::parse(&format!("t_{}", id.as_uuid().simple())).unwrap();
+    TenantScope::new(id, schema)
+}
+
+async fn insert_item<'c>(
+    conn: impl Executor<'c, Database = Postgres>,
+    tenant: Uuid,
+    name: &str,
+) -> Result<Uuid, DbError> {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO item (id, tenant_id, name, updated_at) VALUES ($1, $2, $3, now())")
+        .bind(id)
+        .bind(tenant)
+        .bind(name)
+        .execute(conn)
+        .await?;
+    Ok(id)
+}
+
+/// Inserts `count` items for `scope` in its own tenant transaction; returns their ids.
+async fn items(db: &Db, scope: &TenantScope, count: usize) -> Vec<Uuid> {
+    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
+    let mut ids = Vec::new();
+    for i in 0..count {
+        ids.push(insert_item(tx.conn(), tenant, &format!("item {i}")).await.unwrap());
+    }
+    tx.commit().await.unwrap();
+    ids
+}
+
+async fn item_tenants<'c>(conn: impl Executor<'c, Database = Postgres>) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT DISTINCT tenant_id FROM item ORDER BY 1")
+        .fetch_all(conn)
+        .await
+        .unwrap()
+}
+
+async fn count<'c>(conn: impl Executor<'c, Database = Postgres>, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {}", quote_identifier(table));
+    sqlx::query_scalar(AssertSqlSafe(sql)).fetch_one(conn).await.unwrap()
+}
+
+/// What a session carries right now.
+#[derive(Debug)]
+struct Session {
+    pid: i32,
+    user: String,
+    tenant: Option<String>,
+    statement_timeout: String,
+    idle_timeout: String,
+}
+
+async fn session<'c>(conn: impl Executor<'c, Database = Postgres>) -> Session {
+    let row = sqlx::query(
+        "SELECT pg_backend_pid() AS pid, current_user::text AS user_name, \
+                current_setting('app.current_tenant_id', true) AS tenant, \
+                current_setting('statement_timeout') AS statement_timeout, \
+                current_setting('idle_in_transaction_session_timeout') AS idle_timeout",
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap();
+    Session {
+        pid: row.get("pid"),
+        user: row.get("user_name"),
+        tenant: row.get("tenant"),
+        statement_timeout: row.get("statement_timeout"),
+        idle_timeout: row.get("idle_timeout"),
+    }
+}
+
+/// What an unbound statement on a pooled connection sees: the session between transactions.
+async fn idle(db: &Db) -> Session {
+    let mut conn = db.raw_pool().acquire().await.unwrap();
+    session(&mut *conn).await
+}
+
+#[track_caller]
+fn assert_clean(session: &Session, app_role: &str) {
+    assert!(
+        matches!(session.tenant.as_deref(), None | Some("")),
+        "an idle session carries no tenant: {session:?}"
+    );
+    assert_eq!(session.user, app_role, "an idle session is the app role: {session:?}");
+    assert_eq!(session.statement_timeout, "0", "{session:?}");
+    assert_eq!(session.idle_timeout, "0", "{session:?}");
+}
+
+fn sqlstate(error: &DbError) -> String {
+    error.sqlstate().unwrap_or_default()
+}
+
+/// A plain connection as `role`, outside any kn transaction.
+async fn connect_as(tdb: &TestDatabase, role: &str, password: &str) -> PgConnection {
+    let options = connect_options(&tdb.database_as(role, password)).unwrap();
+    PgConnection::connect_with(&options).await.unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    check_catalog(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+
+    f.tdb
+        .run_as_platform(
+            r#"
+            CREATE TABLE no_force (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+            ALTER TABLE no_force ENABLE ROW LEVEL SECURITY;
+
+            CREATE TABLE no_policy (
+                id uuid PRIMARY KEY,
+                tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
+            ALTER TABLE no_policy ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY no_policy FORCE ROW LEVEL SECURITY;
+
+            CREATE TABLE platform_with_policy (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+            ALTER TABLE platform_with_policy ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY platform_with_policy FORCE ROW LEVEL SECURITY;
+            CREATE POLICY admin_bypass ON platform_with_policy USING (true);
+
+            CREATE TABLE varchar_id (id varchar(36) PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+            ALTER TABLE varchar_id ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY varchar_id FORCE ROW LEVEL SECURITY;
+
+            CREATE TABLE loose_line (
+                id uuid PRIMARY KEY,
+                tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+                item_id uuid NOT NULL REFERENCES item (id),
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
+            ALTER TABLE loose_line ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY loose_line FORCE ROW LEVEL SECURITY;
+            CREATE POLICY tenant_isolation ON loose_line FOR ALL
+                USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+                WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+            "#,
+        )
+        .await;
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    let violations = check_catalog(&mut tx).await.unwrap_err();
+    tx.rollback().await.unwrap();
+
+    let found: BTreeSet<(&str, u8)> = violations.0.iter().map(|v| (v.table.as_str(), v.convention)).collect();
+    let expected = BTreeSet::from([
+        ("loose_line", 3),
+        ("no_force", 4),
+        ("no_policy", 4),
+        ("platform_with_policy", 4),
+        ("varchar_id", 1),
+        ("varchar_id", 6),
+    ]);
+    assert_eq!(found, expected, "{violations}");
+    let text = violations.to_string();
+    for line in [
+        "loose_line: foreign key loose_line_item_id_fkey → item is not composite",
+        "no_force: row-level security is not enabled and forced",
+        "no_policy: has no tenant_isolation policy",
+        "platform_with_policy: platform table has policy admin_bypass",
+        "varchar_id: key column id is character varying(36); ids are uuid",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in:\n{text}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn bound_read_returns_only_own_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 3).await;
+    items(&f.db, &f.b, 2).await;
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(item_tenants(tx.conn()).await, [f.a.id().as_uuid()]);
+    assert_eq!(count(tx.conn(), "item").await, 3);
+    let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenant")
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(tenants, [f.a.id().as_uuid()], "tenant is self-scoped");
+    tx.commit().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    assert_eq!(item_tenants(tx.conn()).await, [f.b.id().as_uuid()]);
+    assert_eq!(count(tx.conn(), "item").await, 2);
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn cross_tenant_update_delete_affect_zero_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let b_item = items(&f.db, &f.b, 1).await[0];
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let updated = sqlx::query("UPDATE item SET name = 'taken' WHERE id = $1")
+        .bind(b_item)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 0);
+    let deleted = sqlx::query("DELETE FROM item WHERE id = $1")
+        .bind(b_item)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(deleted.rows_affected(), 0);
+    tx.commit().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT name FROM item WHERE id = $1")
+        .bind(b_item)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(name, "item 0");
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn cross_tenant_insert_fails_42501(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let a_item = items(&f.db, &f.a, 1).await[0];
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let error = insert_item(tx.conn(), f.b.id().as_uuid(), "foreign").await.unwrap_err();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+    assert_eq!(sqlstate(&error), "42501");
+    tx.rollback().await.unwrap();
+
+    // Moving an own row to another tenant is refused by the same WITH CHECK.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let error: DbError = sqlx::query("UPDATE item SET tenant_id = $1 WHERE id = $2")
+        .bind(f.b.id().as_uuid())
+        .bind(a_item)
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn child_of_other_tenants_parent_fails_23503(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let b_item = items(&f.db, &f.b, 1).await[0];
+    let line = "INSERT INTO item_line (id, tenant_id, item_id, quantity) VALUES ($1, $2, $3, 1)";
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let error: DbError = sqlx::query(line)
+        .bind(Uuid::now_v7())
+        .bind(f.a.id().as_uuid())
+        .bind(b_item)
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::ForeignKey { .. }), "{error:?}");
+    assert_eq!(sqlstate(&error), "23503");
+    tx.rollback().await.unwrap();
+
+    // RLS does not apply to a platform transaction; the composite key still refuses.
+    let mut tx = f.db.begin_platform("test: child of another tenant").await.unwrap();
+    let error: DbError = sqlx::query(line)
+        .bind(Uuid::now_v7())
+        .bind(f.a.id().as_uuid())
+        .bind(b_item)
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::ForeignKey { .. }), "{error:?}");
+    tx.rollback().await.unwrap();
+}
+
+/// Every way a tenant transaction ends leaves the session as the app role, unbound, with the
+/// server's default timeouts.
+async fn binding_cleared(db: &Db, a: &TenantScope, app_role: &str, direct: bool) {
+    let bound = a.id().to_string();
+
+    let mut tx = db.begin_tenant(a).await.unwrap();
+    let inside = session(tx.conn()).await;
+    assert_eq!(inside.tenant.as_deref(), Some(bound.as_str()));
+    assert_eq!(inside.statement_timeout, "30s");
+    assert_eq!(inside.idle_timeout, "1min");
+    tx.commit().await.unwrap();
+    let after = idle(db).await;
+    if direct {
+        assert_eq!(after.pid, inside.pid, "a pool of one reuses the session");
+    }
+    assert_clean(&after, app_role);
+
+    let mut tx = db.begin_tenant(a).await.unwrap();
+    session(tx.conn()).await;
+    tx.rollback().await.unwrap();
+    assert_clean(&idle(db).await, app_role);
+
+    {
+        let mut tx = db.begin_tenant(a).await.unwrap();
+        session(tx.conn()).await;
+    }
+    assert_clean(&idle(db).await, app_role);
+
+    let (db2, a2) = (db.clone(), a.clone());
+    let panicked = tokio::spawn(async move {
+        let mut tx = db2.begin_tenant(&a2).await.unwrap();
+        session(tx.conn()).await;
+        panic!("a request handler panics with the transaction open");
+    })
+    .await;
+    assert!(panicked.unwrap_err().is_panic());
+    assert_clean(&idle(db).await, app_role);
+
+    let cancelled = tokio::time::timeout(Duration::from_millis(200), async {
+        let mut tx = db.begin_tenant(a).await.unwrap();
+        sqlx::query("SELECT pg_sleep(1)").execute(tx.conn()).await.unwrap();
+        tx.commit().await.unwrap();
+    })
+    .await;
+    assert!(cancelled.is_err(), "the future is dropped mid-statement");
+    assert_clean(&idle(db).await, app_role);
+
+    let mut tx = db.begin_tenant(a).await.unwrap();
+    assert_eq!(session(tx.conn()).await.tenant.as_deref(), Some(bound.as_str()));
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn binding_cleared_after_commit_rollback_drop_panic_cancel(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let direct = f.single();
+    binding_cleared(&direct, &f.a, f.tdb.app_role(), true).await;
+    direct.close().await;
+    let pgbouncer = f.single_via_pgbouncer();
+    binding_cleared(&pgbouncer, &f.a, f.tdb.app_role(), false).await;
+    pgbouncer.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn unbound_statement_reads_zero_rows_on_recycled_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    items(&db, &f.a, 2).await;
+
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(count(tx.conn(), "item").await, 2);
+    let pid = session(tx.conn()).await.pid;
+    tx.commit().await.unwrap();
+
+    let mut conn = db.raw_pool().acquire().await.unwrap();
+    assert_eq!(session(&mut *conn).await.pid, pid, "the same session, recycled");
+    assert_eq!(count(&mut *conn, "item").await, 0);
+    assert_eq!(count(&mut *conn, "tenant").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn non_uuid_binding_errors(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 1).await;
+    let mut conn = f.tdb.app_connection().await;
+    let mut tx = conn.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.current_tenant_id', 'not-a-uuid', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let error: DbError = sqlx::query("SELECT count(*) FROM item")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_err()
+        .into();
+    assert_eq!(
+        sqlstate(&error),
+        "22P02",
+        "the cast fails, so nothing is read: {error:?}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_tx_sees_every_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 2).await;
+    items(&f.db, &f.b, 3).await;
+
+    let mut tx = f.db.begin_platform("test: every tenant").await.unwrap();
+    assert_eq!(tx.label(), "test: every tenant");
+    let mut expected = vec![f.a.id().as_uuid(), f.b.id().as_uuid()];
+    expected.sort();
+    assert_eq!(item_tenants(tx.conn()).await, expected);
+    assert_eq!(count(tx.conn(), "item").await, 5);
+    assert_eq!(count(tx.conn(), "tenant").await, 2);
+    sqlx::query("INSERT INTO platform_note (id, body) VALUES ($1, 'platform rows')")
+        .bind(Uuid::now_v7())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(count(tx.conn(), "platform_note").await, 1);
+    tx.commit().await.unwrap();
+
+    // Platform tables have no policy: a tenant transaction reads nothing from them.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(count(tx.conn(), "platform_note").await, 0);
+    assert_eq!(count(tx.conn(), "tenant_db_role").await, 0);
+    tx.commit().await.unwrap();
+}
+
+/// A login role pinned to `scope`'s tenant, with DML on every table, as a tenant's own database
+/// login would have.
+async fn pinned_role(f: &Fixture, scope: &TenantScope) -> (String, String) {
+    let (role, password) = f.tdb.create_login_role("pinned").await;
+    let mut admin = f.tdb.admin().await;
+    let grant = format!(
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}",
+        quote_identifier(&role)
+    );
+    admin.execute(AssertSqlSafe(grant)).await.unwrap();
+    let mut tx = f.db.begin_platform("test: pin role").await.unwrap();
+    sqlx::query("INSERT INTO tenant_db_role (id, role_name, pinned_tenant_id) VALUES ($1, $2, $3)")
+        .bind(Uuid::now_v7())
+        .bind(&role)
+        .bind(scope.id().as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (role, password)
+}
+
+#[sqlx::test(migrations = false)]
+async fn pinned_role_sees_only_its_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 2).await;
+    items(&f.db, &f.b, 2).await;
+    let (role, password) = pinned_role(&f, &f.a).await;
+    let only_a = [f.a.id().as_uuid()];
+
+    // No binding.
+    let mut conn = connect_as(&f.tdb, &role, &password).await;
+    assert_eq!(item_tenants(&mut conn).await, only_a);
+    let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenant")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(tenants, only_a);
+
+    // Empty binding.
+    let mut tx = conn.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.current_tenant_id', '', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(item_tenants(&mut *tx).await, only_a);
+    tx.rollback().await.unwrap();
+
+    // Another tenant's binding: the pin wins, for reads and writes.
+    let pinned = f.tdb.db_for(&f.tdb.database_as(&role, &password));
+    let mut tx = pinned.begin_tenant(&f.b).await.unwrap();
+    assert_eq!(item_tenants(tx.conn()).await, only_a);
+    let error = insert_item(tx.conn(), f.b.id().as_uuid(), "through the pin")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn pinned_role_cannot_read_platform_tables(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_platform("test: platform row").await.unwrap();
+    sqlx::query("INSERT INTO platform_note (id, body) VALUES ($1, 'operational state')")
+        .bind(Uuid::now_v7())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (role, password) = pinned_role(&f, &f.a).await;
+
+    let mut conn = connect_as(&f.tdb, &role, &password).await;
+    assert_eq!(count(&mut conn, "platform_note").await, 0);
+    assert_eq!(count(&mut conn, "tenant_db_role").await, 0);
+    let error: DbError = sqlx::query("SET ROLE kn_platform")
+        .execute(&mut conn)
+        .await
+        .unwrap_err()
+        .into();
+    assert_eq!(
+        sqlstate(&error),
+        "42501",
+        "a pinned role is not a member of kn_platform"
+    );
+
+    let pinned = f.tdb.db_for(&f.tdb.database_as(&role, &password));
+    let error = pinned.begin_platform("test: pinned platform").await.unwrap_err();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn empty_binding_reads_and_writes_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let a_item = items(&f.db, &f.a, 2).await[0];
+
+    for binding in ["", "unset"] {
+        let mut conn = f.tdb.app_connection().await;
+        let mut tx = conn.begin().await.unwrap();
+        if binding.is_empty() {
+            sqlx::query("SELECT set_config('app.current_tenant_id', '', true)")
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        assert_eq!(count(&mut *tx, "item").await, 0, "binding {binding:?}");
+        assert_eq!(count(&mut *tx, "tenant").await, 0, "binding {binding:?}");
+        let updated = sqlx::query("UPDATE item SET name = 'x' WHERE id = $1")
+            .bind(a_item)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(updated.rows_affected(), 0, "binding {binding:?}");
+        let deleted = sqlx::query("DELETE FROM item").execute(&mut *tx).await.unwrap();
+        assert_eq!(deleted.rows_affected(), 0, "binding {binding:?}");
+        let error = insert_item(&mut *tx, f.a.id().as_uuid(), "unbound").await.unwrap_err();
+        assert_eq!(sqlstate(&error), "42501", "binding {binding:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_tx_leaves_no_session_state(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let app_role = f.tdb.app_role();
+
+    let mut tx = db.begin_platform("test: session state").await.unwrap();
+    let inside = session(tx.conn()).await;
+    assert_eq!(inside.user, "kn_platform");
+    assert_eq!(inside.statement_timeout, "2min");
+    assert_eq!(inside.idle_timeout, "1min");
+    assert!(matches!(inside.tenant.as_deref(), None | Some("")), "{inside:?}");
+    tx.commit().await.unwrap();
+    let after = idle(&db).await;
+    assert_eq!(after.pid, inside.pid, "a pool of one reuses the session");
+    assert_clean(&after, app_role);
+
+    let tx = db.begin_platform("test: rollback").await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_clean(&idle(&db).await, app_role);
+
+    {
+        let mut tx = db.begin_platform("test: drop").await.unwrap();
+        session(tx.conn()).await;
+    }
+    assert_clean(&idle(&db).await, app_role);
+}
+
+/// Frontend messages as (type byte, body).
+type Messages = Arc<Mutex<Vec<(u8, Vec<u8>)>>>;
+
+/// A TCP proxy that records every frontend message after the startup packet.
+struct Proxy {
+    addr: SocketAddr,
+    seen: Messages,
+}
+
+impl Proxy {
+    async fn start(upstream: (String, u16)) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let Ok(server) = TcpStream::connect((upstream.0.as_str(), upstream.1)).await else {
+                    return;
+                };
+                let (mut from_client, mut to_client) = client.into_split();
+                let (mut from_server, to_server) = server.into_split();
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy(&mut from_server, &mut to_client).await;
+                });
+                let log = Arc::clone(&log);
+                tokio::spawn(async move {
+                    let _ = frontend(&mut from_client, to_server, log).await;
+                });
+            }
+        });
+        Self { addr, seen }
+    }
+
+    fn take(&self) -> Vec<(u8, Vec<u8>)> {
+        std::mem::take(&mut *self.seen.lock().unwrap())
+    }
+}
+
+async fn frontend(from: &mut OwnedReadHalf, mut to: OwnedWriteHalf, log: Messages) -> std::io::Result<()> {
+    // The startup packet, and an SSLRequest or GSSENCRequest before it, have no type byte.
+    loop {
+        let mut length = [0_u8; 4];
+        from.read_exact(&mut length).await?;
+        let mut body = vec![0_u8; (u32::from_be_bytes(length) as usize).saturating_sub(4)];
+        from.read_exact(&mut body).await?;
+        to.write_all(&length).await?;
+        to.write_all(&body).await?;
+        if !matches!(body.get(..4), Some([0x04, 0xd2, 0x16, 0x2f | 0x30])) {
+            break;
+        }
+    }
+    loop {
+        let mut head = [0_u8; 5];
+        from.read_exact(&mut head).await?;
+        let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        let mut body = vec![0_u8; length.saturating_sub(4)];
+        from.read_exact(&mut body).await?;
+        log.lock().unwrap().push((head[0], body.clone()));
+        to.write_all(&head).await?;
+        to.write_all(&body).await?;
+    }
+}
+
+/// The messages a `begin_*` sent, without the pool's `Sync` ping (`test_before_acquire`).
+fn sent(proxy: &Proxy) -> Vec<(char, String)> {
+    proxy
+        .take()
+        .into_iter()
+        .filter(|(kind, _)| *kind != b'S')
+        .map(|(kind, body)| {
+            (
+                char::from(kind),
+                String::from_utf8_lossy(&body).trim_end_matches('\0').to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let proxy = Proxy::start(f.tdb.server()).await;
+    let mut database = f.tdb.database_via("127.0.0.1", proxy.addr.port());
+    database.pool_max = 1;
+    let db = f.tdb.db_for(&database);
+    db.begin_tenant(&f.a).await.unwrap().commit().await.unwrap();
+
+    proxy.take();
+    let tx = db.begin_tenant(&f.a).await.unwrap();
+    let expected = format!(
+        "BEGIN; SELECT set_config('app.current_tenant_id', '{}', true), \
+         set_config('statement_timeout', '30000', true), \
+         set_config('idle_in_transaction_session_timeout', '60000', true)",
+        f.a.id()
+    );
+    assert_eq!(sent(&proxy), [('Q', expected)]);
+    tx.commit().await.unwrap();
+
+    proxy.take();
+    let tx = db.begin_platform("test: one message").await.unwrap();
+    let expected = "BEGIN; SET LOCAL ROLE kn_platform; \
+                    SELECT set_config('statement_timeout', '120000', true), \
+                    set_config('idle_in_transaction_session_timeout', '60000', true)";
+    assert_eq!(sent(&proxy), [('Q', expected.to_owned())]);
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn statement_timeout_cancels_and_frees_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut database = f.tdb.database();
+    database.pool_max = 1;
+    let options = DbOptions {
+        min_idle: 0,
+        tenant_statement_timeout: Duration::from_millis(300),
+        acquire_timeout: Duration::from_secs(5),
+        ..DbOptions::default()
+    };
+    let db = Db::connect(&database, options).unwrap();
+
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let started = Instant::now();
+    let error: DbError = sqlx::query("SELECT pg_sleep(30)")
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::StatementTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(5), "cancelled at the limit");
+    drop(tx);
+
+    let started = Instant::now();
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the connection is free again"
+    );
+    assert_eq!(count(tx.conn(), "item").await, 0);
+    tx.commit().await.unwrap();
+
+    // Waiting for a pooled connection past acquire_timeout is its own error.
+    let options = DbOptions {
+        min_idle: 0,
+        acquire_timeout: Duration::from_millis(200),
+        ..DbOptions::default()
+    };
+    let db = Db::connect(&database, options).unwrap();
+    let held = db.begin_tenant(&f.a).await.unwrap();
+    let error = db.begin_tenant(&f.b).await.unwrap_err();
+    assert!(matches!(error, DbError::PoolTimeout), "{error:?}");
+    drop(held);
+}
+
+/// The plan of a by-tenant read in `tx`, with sequential scans priced out.
+async fn plan(tx: &mut TenantTx<'_>) -> String {
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    let predicate = tx.tenant_predicate(TableTenancy::Tenant);
+    let sql = format!(
+        "EXPLAIN (COSTS OFF) SELECT name FROM item WHERE {} ORDER BY name",
+        predicate.sql(1)
+    );
+    let rows: Vec<String> = sqlx::query_scalar(AssertSqlSafe(sql))
+        .bind(predicate.value())
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+    rows.join("\n")
+}
+
+#[sqlx::test(migrations = false)]
+async fn predicate_gives_index_scan(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_platform("test: seed").await.unwrap();
+    for scope in [&f.a, &f.b] {
+        sqlx::query(
+            "INSERT INTO item (id, tenant_id, name, updated_at) \
+             SELECT gen_random_uuid(), $1, 'item ' || g, now() FROM generate_series(1, 2000) g",
+        )
+        .bind(scope.id().as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    sqlx::query("ANALYZE item").execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let index_cond = |plan: &str| {
+        plan.lines()
+            .any(|line| line.contains("Index Cond") && line.contains("tenant_id = "))
+    };
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let with_rls = plan(&mut tx).await;
+    tx.rollback().await.unwrap();
+    assert!(index_cond(&with_rls), "RLS and the predicate:\n{with_rls}");
+
+    let mut tx = predicate_only_tx(&f.db, &f.a).await.unwrap();
+    let predicate_only = plan(&mut tx).await;
+    tx.rollback().await.unwrap();
+    assert!(index_cond(&predicate_only), "the predicate alone:\n{predicate_only}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn predicate_only_tx_isolates_by_the_predicate_alone(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 2).await;
+    items(&f.db, &f.b, 3).await;
+
+    let mut tx = predicate_only_tx(&f.db, &f.a).await.unwrap();
+    assert_eq!(tx.tenant(), f.a.id());
+    assert_eq!(count(tx.conn(), "item").await, 5, "RLS does not apply");
+    let predicate = tx.tenant_predicate(TableTenancy::Tenant);
+    let sql = format!("SELECT count(*) FROM item WHERE {}", predicate.sql(1));
+    let own: i64 = sqlx::query_scalar(AssertSqlSafe(sql))
+        .bind(predicate.value())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(own, 2, "only the predicate isolates");
+    tx.rollback().await.unwrap();
+}
+
+/// A migrations directory with `files` (name, SQL), for [`crate::migrate::Migrations`].
+struct MigrationsDir(std::path::PathBuf);
+
+impl MigrationsDir {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("kn-db-migrations-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, sql) in files {
+            std::fs::write(dir.join(name), sql).unwrap();
+        }
+        Self(dir)
+    }
+
+    async fn set(&self, repo: &'static str) -> crate::migrate::Migrations {
+        let migrator = crate::migrate::Migrator::new(self.0.as_path()).await.unwrap();
+        crate::migrate::Migrations::new(repo, migrator)
+    }
+}
+
+impl Drop for MigrationsDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const WIDGET: (&str, &str) = (
+    "0001_widget.sql",
+    "CREATE TABLE widget (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+     ALTER TABLE widget ENABLE ROW LEVEL SECURITY;
+     ALTER TABLE ONLY widget FORCE ROW LEVEL SECURITY;",
+);
+
+const GADGET: (&str, &str) = (
+    "0002_gadget.sql",
+    "CREATE TABLE gadget (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
+     ALTER TABLE gadget ENABLE ROW LEVEL SECURITY;
+     ALTER TABLE ONLY gadget FORCE ROW LEVEL SECURITY;",
+);
+
+#[sqlx::test(migrations = false)]
+async fn migrate_applies_as_platform_then_schema_is_current(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::migrate::{SchemaCheckError, check_schema, run};
+
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let dir = MigrationsDir::new(&[WIDGET]);
+    let set = dir.set("test").await;
+    let options = DbOptions::default();
+    let db = tdb.db();
+    let error = check_schema(&db, &set, "kn-test migrate").await.unwrap_err();
+    assert_eq!(error.to_string(), "schema behind: run `kn-test migrate` (missing 0001)");
+
+    let report = run(&tdb.database(), std::slice::from_ref(&set), &[], &options)
+        .await
+        .unwrap();
+    assert_eq!(report.applied, [("test", 1, "widget".to_owned())]);
+    let again = run(&tdb.database(), std::slice::from_ref(&set), &[], &options)
+        .await
+        .unwrap();
+    assert!(again.applied.is_empty(), "a second run applies nothing: {again:?}");
+    check_schema(&db, &set, "kn-test migrate").await.unwrap();
+
+    let mut admin = tdb.admin().await;
+    let owners: Vec<String> = sqlx::query_scalar(
+        "SELECT pg_get_userbyid(relowner)::text FROM pg_class \
+         WHERE relname IN ('widget', '_kn_migrations_test') ORDER BY relname",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(owners, ["kn_platform", "kn_platform"], "migrations run as kn_platform");
+    let mut tx = db.begin_platform("test: catalog").await.unwrap();
+    check_catalog(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+
+    // The history is a platform table: outside a platform transaction the app role reads
+    // nothing from it (no rows under RLS, or no grant at all: sqlx creates it before any
+    // migration sets default privileges).
+    let mut conn = tdb.app_connection().await;
+    let read: Result<i64, DbError> = sqlx::query_scalar("SELECT count(*) FROM _kn_migrations_test")
+        .fetch_one(&mut conn)
+        .await
+        .map_err(DbError::from);
+    assert!(
+        matches!(&read, Ok(0)) || read.as_ref().is_err_and(|e| sqlstate(e) == "42501"),
+        "{read:?}"
+    );
+
+    // A newer binary embeds 0002: its check fails until migrate runs; the older one's passes.
+    let newer_dir = MigrationsDir::new(&[WIDGET, GADGET]);
+    let newer = newer_dir.set("test").await;
+    let error = check_schema(&db, &newer, "kn-test migrate").await.unwrap_err();
+    assert!(
+        matches!(&error, SchemaCheckError::Behind(b) if b.missing == [2]),
+        "{error:?}"
+    );
+    let report = run(&tdb.database(), std::slice::from_ref(&newer), &[], &options)
+        .await
+        .unwrap();
+    assert_eq!(report.applied, [("test", 2, "gadget".to_owned())]);
+    check_schema(&db, &newer, "kn-test migrate").await.unwrap();
+    check_schema(&db, &set, "kn-test migrate").await.unwrap();
+    run(&tdb.database(), std::slice::from_ref(&set), &[], &options)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn concurrent_migrate_runs_apply_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let dir = MigrationsDir::new(&[WIDGET, GADGET]);
+    let (one, two) = (dir.set("test").await, dir.set("test").await);
+    let options = DbOptions::default();
+    let database = tdb.database();
+    let (a, b) = tokio::join!(
+        crate::migrate::run(&database, std::slice::from_ref(&one), &[], &options),
+        crate::migrate::run(&database, std::slice::from_ref(&two), &[], &options),
+    );
+    let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
+    assert_eq!(applied, 2, "each migration applied once");
+    let mut admin = tdb.admin().await;
+    assert_eq!(count(&mut admin, "_kn_migrations_test").await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_checks_the_role_contract(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::migrate::{MigrateError, run};
+
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let dir = MigrationsDir::new(&[WIDGET]);
+    let set = dir.set("test").await;
+    let options = DbOptions::default();
+
+    let error = run(&tdb.superuser_database(), std::slice::from_ref(&set), &[], &options)
+        .await
+        .unwrap_err();
+    let lines = error.lines();
+    assert!(matches!(error, MigrateError::RoleContract(_)), "{error:?}");
+    assert!(lines.iter().any(|l| l.contains("is a superuser")), "{lines:?}");
+
+    let (role, password) = tdb.create_login_role("plain").await;
+    let error = run(
+        &tdb.database_as(&role, &password),
+        std::slice::from_ref(&set),
+        &[],
+        &options,
+    )
+    .await
+    .unwrap_err();
+    let lines = error.lines();
+    assert!(
+        lines.iter().any(|l| l.contains("is not a member of kn_platform")),
+        "{lines:?}"
+    );
+
+    let mut admin = tdb.admin().await;
+    let sql = format!("ALTER ROLE {} INHERIT", quote_identifier(tdb.app_role()));
+    admin.execute(AssertSqlSafe(sql)).await.unwrap();
+    let error = run(&tdb.database(), std::slice::from_ref(&set), &[], &options)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.lines(),
+        [format!(
+            "role contract: the app role {} inherits kn_platform's privileges; it must be NOINHERIT",
+            tdb.app_role()
+        )]
+    );
+    let exists: bool = sqlx::query_scalar("SELECT to_regclass('widget') IS NOT NULL")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(!exists, "nothing is migrated when the contract is broken");
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_steps_run_in_order_and_collect_failures(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::migrate::{Failures, MigrateError, Step, run};
+
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let dir = MigrationsDir::new(&[WIDGET]);
+    let set = dir.set("test").await;
+    let options = DbOptions::default();
+    let insert = Step::new("insert a widget", |tx| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO widget (id) VALUES ($1)")
+                .bind(Uuid::now_v7())
+                .execute(tx.conn())
+                .await
+                .map_err(DbError::from)?;
+            Ok(())
+        })
+    });
+    let check = Step::new("check every tenant", |tx| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO widget (id) VALUES ($1)")
+                .bind(Uuid::now_v7())
+                .execute(tx.conn())
+                .await
+                .map_err(DbError::from)?;
+            let mut failures = Failures::new();
+            failures.push("tenant a: package missing");
+            failures.push("tenant b: package missing");
+            failures.into_result()
+        })
+    });
+
+    let error = run(&tdb.database(), std::slice::from_ref(&set), &[insert, check], &options)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            MigrateError::Step {
+                step: "check every tenant",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.lines(),
+        [
+            "step check every tenant: tenant a: package missing",
+            "step check every tenant: tenant b: package missing",
+        ]
+    );
+    let mut admin = tdb.admin().await;
+    assert_eq!(
+        count(&mut admin, "widget").await,
+        1,
+        "the first step committed, the failed one rolled back"
+    );
+}

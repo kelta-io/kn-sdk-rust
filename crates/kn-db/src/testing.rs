@@ -1,0 +1,681 @@
+//! Test support: databases provisioned like production, the schema conventions check and the
+//! RLS-off test double (spec p1/02 §6). Behind the `testing` feature; enable it in
+//! `[dev-dependencies]` only.
+//!
+//! A `#[sqlx::test(migrations = false)]` function that takes `(PgPoolOptions, PgConnectOptions)`
+//! gets a fresh database as the `DATABASE_URL` superuser. [`TestDatabase::provision`] gives it
+//! the rest of the role contract (owner `kn_platform`, its own NOINHERIT app role), so every
+//! statement under test runs as an app role, as in production. Start the cluster with kn-dev's
+//! `eval "$(scripts/test-db.sh up)"`; CI's `postgres: true` does the same.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use kn_config::{Database, DatabaseBootstrap};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection, Row as _};
+
+use crate::error::Result;
+use crate::migrate::HISTORY_TABLE_PREFIX;
+use crate::options::DbOptions;
+use crate::tenant::{TenantScope, check_identifier, quote_identifier};
+use crate::tx::{BINDING, Db, PLATFORM_ROLE, PlatformTx, TenantTx};
+
+/// The contract's policy expression on `column` (spec p1/02, policy contract).
+fn policy_expression(column: &str) -> String {
+    format!(
+        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
+         NULLIF(current_setting('{BINDING}', true), '')::uuid))"
+    )
+}
+
+/// A `sqlx::test` database with the role contract.
+#[derive(Debug, Clone)]
+pub struct TestDatabase {
+    name: String,
+    admin: PgConnectOptions,
+    app_role: String,
+    app_password: String,
+}
+
+/// Panics with a pointer to the harness: these are test helpers, a failure is a broken setup.
+#[track_caller]
+fn setup<T, E: fmt::Display>(result: std::result::Result<T, E>, what: &str) -> T {
+    match result {
+        Ok(value) => value,
+        Err(e) => panic!("test database setup: {what}: {e}"),
+    }
+}
+
+impl TestDatabase {
+    /// Provisions the database `sqlx::test` created: `kn_platform` becomes its owner, and a new
+    /// LOGIN NOINHERIT app role, member of `kn_platform`, is created for it.
+    ///
+    /// # Panics
+    ///
+    /// When `DATABASE_URL` is not a superuser or the cluster has no `kn_platform`.
+    pub async fn provision(_pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        let name = setup(
+            connect.get_database().map(str::to_owned).ok_or("no database"),
+            "sqlx::test database",
+        );
+        let mut admin = setup(PgConnection::connect_with(&connect).await, "connect as DATABASE_URL");
+        let (superuser, platform): (bool, bool) = setup(
+            sqlx::query_as(
+                "SELECT rolsuper, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kn_platform') \
+                 FROM pg_roles WHERE rolname = current_user",
+            )
+            .fetch_one(&mut admin)
+            .await,
+            "read the DATABASE_URL role",
+        );
+        assert!(
+            superuser,
+            "DATABASE_URL must name a superuser (kn-dev scripts/test-db.sh)"
+        );
+        assert!(
+            platform,
+            "the test cluster has no kn_platform role; start it with kn-dev scripts/test-db.sh"
+        );
+        let app_role = role_name(&name, "app");
+        let app_password = uuid::Uuid::new_v4().simple().to_string();
+        let sql = format!(
+            "DROP ROLE IF EXISTS {role}; \
+             CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{app_password}'; \
+             GRANT {PLATFORM_ROLE} TO {role}; \
+             ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
+            role = quote_identifier(&app_role),
+            db = quote_identifier(&name),
+        );
+        setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
+        setup(admin.close().await, "close");
+        Self {
+            name,
+            admin: connect,
+            app_role,
+            app_password,
+        }
+    }
+
+    /// The database's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The app role every statement under test runs as.
+    pub fn app_role(&self) -> &str {
+        &self.app_role
+    }
+
+    /// `DATABASE_*` values for the app role, connecting directly.
+    pub fn database(&self) -> Database {
+        self.database_as(&self.app_role, &self.app_password)
+    }
+
+    /// `DATABASE_*` values for the app role through PgBouncer in transaction mode
+    /// (`PGBOUNCER_URL`, host and port).
+    ///
+    /// # Panics
+    ///
+    /// When `PGBOUNCER_URL` is not set.
+    pub fn database_via_pgbouncer(&self) -> Database {
+        let pgbouncer = setup(
+            std::env::var("PGBOUNCER_URL"),
+            "PGBOUNCER_URL (kn-dev scripts/test-db.sh exports it)",
+        );
+        let url = format!("{}/{}", pgbouncer.trim_end_matches('/'), self.name).replacen(
+            "://",
+            &format!("://{}:{}@", self.app_role, self.app_password),
+            1,
+        );
+        database_from_url(&url)
+    }
+
+    /// `DATABASE_*` values for another role of this cluster.
+    pub fn database_as(&self, role: &str, password: &str) -> Database {
+        let host = self.admin.get_host();
+        let url = format!(
+            "postgres://{role}:{password}@{host}:{port}/{db}",
+            port = self.admin.get_port(),
+            db = self.name
+        );
+        database_from_url(&url)
+    }
+
+    /// `DATABASE_*` values for the app role through `host:port` (a test proxy in front of
+    /// [`TestDatabase::server`]), without TLS.
+    pub fn database_via(&self, host: &str, port: u16) -> Database {
+        let url = format!(
+            "postgres://{role}:{password}@{host}:{port}/{db}?sslmode=disable",
+            role = self.app_role,
+            password = self.app_password,
+            db = self.name
+        );
+        database_from_url(&url)
+    }
+
+    /// `DATABASE_*` values for the `DATABASE_URL` superuser on this database: the wrong shape
+    /// for an app role, for tests of the role-contract check.
+    pub fn superuser_database(&self) -> Database {
+        let master = setup(std::env::var("DATABASE_URL"), "DATABASE_URL");
+        let base = master.split('?').next().unwrap_or_default();
+        let (server, _) = setup(base.rsplit_once('/').ok_or("no database"), "DATABASE_URL");
+        database_from_url(&format!("{server}/{}", self.name))
+    }
+
+    /// The server's host and port, as `DATABASE_URL` names them.
+    pub fn server(&self) -> (String, u16) {
+        (self.admin.get_host().to_owned(), self.admin.get_port())
+    }
+
+    /// A pool for the app role, connecting directly, with no idle floor.
+    pub fn db(&self) -> Db {
+        self.db_for(&self.database())
+    }
+
+    /// A pool for the given database values, with no idle floor.
+    pub fn db_for(&self, database: &Database) -> Db {
+        let options = DbOptions {
+            min_idle: 0,
+            ..DbOptions::default()
+        };
+        setup(Db::connect(database, options), "Db::connect")
+    }
+
+    /// A superuser connection to this database, for setup and inspection.
+    pub async fn admin(&self) -> PgConnection {
+        setup(
+            PgConnection::connect_with(&self.admin).await,
+            "connect as the superuser",
+        )
+    }
+
+    /// Ends every other session on this database. PgBouncer keeps its server connections open
+    /// after a test; call this at the end of one that used [`TestDatabase::database_via_pgbouncer`]
+    /// so the next run of the test can drop and recreate the database.
+    pub async fn disconnect_others(&self) {
+        let mut admin = self.admin().await;
+        setup(
+            sqlx::query(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND pid <> pg_backend_pid()",
+            )
+            .execute(&mut admin)
+            .await,
+            "end the other sessions",
+        );
+        setup(admin.close().await, "close");
+    }
+
+    /// Runs `sql` as `migrate` does: the app role after `SET ROLE kn_platform`. Objects it
+    /// creates belong to `kn_platform`, and `session_user` is the app role.
+    pub async fn run_as_platform(&self, sql: &str) {
+        let mut conn = self.app_connection().await;
+        let sql = format!("SET ROLE {PLATFORM_ROLE}; {sql}");
+        setup(conn.execute(AssertSqlSafe(sql)).await, "run SQL as kn_platform");
+        setup(conn.close().await, "close");
+    }
+
+    /// A plain connection as the app role, for probes that must run outside a transaction.
+    pub async fn app_connection(&self) -> PgConnection {
+        let options = setup(crate::tx::connect_options(&self.database()), "app role connect options");
+        setup(PgConnection::connect_with(&options).await, "connect as the app role")
+    }
+
+    /// Creates a LOGIN role for this database (no other attribute, no membership) and returns
+    /// its name and password. `suffix` tells the roles of one database apart.
+    pub async fn create_login_role(&self, suffix: &str) -> (String, String) {
+        let role = role_name(&self.name, suffix);
+        let password = uuid::Uuid::new_v4().simple().to_string();
+        let mut admin = self.admin().await;
+        let sql = format!(
+            "DROP ROLE IF EXISTS {r}; CREATE ROLE {r} LOGIN PASSWORD '{password}'",
+            r = quote_identifier(&role)
+        );
+        setup(admin.execute(AssertSqlSafe(sql)).await, "create a login role");
+        setup(admin.close().await, "close");
+        (role, password)
+    }
+}
+
+/// A role name unique to the database: its name is 63 bytes (sqlx's hash of the test path), the
+/// identifier limit, so the role takes its first 40 and the suffix.
+fn role_name(database: &str, suffix: &str) -> String {
+    let prefix: String = database.chars().take(40).collect();
+    let role = format!("{prefix}_{suffix}");
+    setup(check_identifier("role", &role, &[]), "role name");
+    role
+}
+
+fn database_from_url(url: &str) -> Database {
+    setup(DatabaseBootstrap::from_vars([("DATABASE_URL", url)]), "DATABASE_URL").database
+}
+
+/// The RLS-off test double (§6): a transaction bound to `scope`'s tenant, but running as
+/// `kn_platform`, so row-level security does not apply and only the explicit tenant predicate
+/// isolates. Every repository test runs once normally and once under this.
+pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<TenantTx<'db>> {
+    db.begin_tenant_as_platform(scope).await
+}
+
+/// One table that breaks a schema convention.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Violation {
+    /// The table.
+    pub table: String,
+    /// The convention it breaks (spec p1/02, schema conventions 1–7).
+    pub convention: u8,
+    /// What is wrong.
+    pub problem: String,
+}
+
+impl fmt::Display for Violation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {} (convention {})", self.table, self.problem, self.convention)
+    }
+}
+
+/// Every violation [`check_catalog`] found, one per line.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub struct CatalogViolations(pub Vec<Violation>);
+
+impl fmt::Display for CatalogViolations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, v) in self.0.iter().enumerate() {
+            if i > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "{v}")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Column {
+    name: String,
+    data_type: String,
+    is_enum: bool,
+    not_null: bool,
+    default: Option<String>,
+}
+
+#[derive(Debug)]
+struct Key {
+    name: String,
+    kind: char,
+    columns: Vec<String>,
+    references: Option<String>,
+    referenced_columns: Vec<String>,
+    on_delete: char,
+}
+
+#[derive(Debug)]
+struct Policy {
+    name: String,
+    command: char,
+    permissive: bool,
+    public: bool,
+    using: Option<String>,
+    check: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct Table {
+    rls: bool,
+    forced: bool,
+    columns: Vec<Column>,
+    keys: Vec<Key>,
+    policies: Vec<Policy>,
+}
+
+/// Checks every table in `public` against schema conventions 1–4, 6 and 7 and names every
+/// violation. Run it on a migrated test database. History tables (`_kn_migrations_*`, sqlx's
+/// shape) are checked for convention 4 only.
+pub async fn check_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<(), CatalogViolations> {
+    let tables = setup(read_catalog(tx).await, "read the catalog");
+    let expected = setup(expected_policies(tx).await, "deparse the contract policy");
+    let tenant_tables: BTreeSet<&str> = tables
+        .iter()
+        .filter(|(_, t)| t.columns.iter().any(|c| c.name == "tenant_id"))
+        .map(|(name, _)| name.as_str())
+        .collect();
+
+    let mut found = Vec::new();
+    for (name, table) in &tables {
+        let mut violation = |convention: u8, problem: String| {
+            found.push(Violation {
+                table: name.clone(),
+                convention,
+                problem,
+            });
+        };
+        let history = name.starts_with(HISTORY_TABLE_PREFIX);
+        if !(table.rls && table.forced) {
+            violation(4, "row-level security is not enabled and forced".into());
+        }
+        let scoped_on = if name == "tenant" {
+            Some("id")
+        } else if tenant_tables.contains(name.as_str()) {
+            Some("tenant_id")
+        } else {
+            None
+        };
+        match scoped_on {
+            Some(column) => check_policy(table, column, &expected, &mut violation),
+            None => {
+                for policy in &table.policies {
+                    violation(
+                        4,
+                        format!("platform table has policy {}; platform tables have none", policy.name),
+                    );
+                }
+            }
+        }
+        if history {
+            continue;
+        }
+        check_names(name, table, &mut violation);
+        check_ids(table, &mut violation);
+        check_types(table, &mut violation);
+        if scoped_on == Some("tenant_id") {
+            check_tenant_table(table, &tenant_tables, &mut violation);
+        }
+    }
+    found.sort();
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(CatalogViolations(found))
+    }
+}
+
+fn check_policy(
+    table: &Table,
+    column: &str,
+    expected: &BTreeMap<&str, String>,
+    violation: &mut impl FnMut(u8, String),
+) {
+    let Some(policy) = table.policies.iter().find(|p| p.name == "tenant_isolation") else {
+        violation(4, "has no tenant_isolation policy".into());
+        return;
+    };
+    for other in table.policies.iter().filter(|p| p.name != "tenant_isolation") {
+        violation(
+            4,
+            format!("has policy {}; a tenant table has only tenant_isolation", other.name),
+        );
+    }
+    let form = expected.get(column);
+    let contract = policy.command == '*'
+        && policy.permissive
+        && policy.public
+        && form.is_some()
+        && policy.using.as_ref() == form
+        && policy.check.as_ref() == form;
+    if !contract {
+        violation(
+            4,
+            format!(
+                "tenant_isolation is not the contract form: FOR ALL TO PUBLIC USING and WITH CHECK {}",
+                policy_expression(column)
+            ),
+        );
+    }
+}
+
+fn check_names(name: &str, table: &Table, violation: &mut impl FnMut(u8, String)) {
+    let snake = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    if !snake(name) {
+        violation(7, "table name is not snake_case".into());
+    }
+    if name.starts_with("kn_") || name.starts_with("kelta_") {
+        violation(7, "table name has a kn_ or kelta_ prefix".into());
+    }
+    for column in table.columns.iter().filter(|c| !snake(&c.name)) {
+        violation(7, format!("column {} is not snake_case", column.name));
+    }
+}
+
+fn check_ids(table: &Table, violation: &mut impl FnMut(u8, String)) {
+    let Some(primary) = table.keys.iter().find(|k| k.kind == 'p') else {
+        violation(1, "has no primary key".into());
+        return;
+    };
+    let mut key_columns: BTreeSet<&str> = primary.columns.iter().map(String::as_str).collect();
+    for column in table.columns.iter().filter(|c| primary.columns.contains(&c.name)) {
+        if column.default.is_some() {
+            violation(
+                1,
+                format!(
+                    "primary key column {} has a default; the application generates ids (UUIDv7)",
+                    column.name
+                ),
+            );
+        }
+    }
+    for key in table.keys.iter().filter(|k| k.kind == 'f') {
+        key_columns.extend(key.columns.iter().map(String::as_str));
+    }
+    for column in table.columns.iter().filter(|c| key_columns.contains(c.name.as_str())) {
+        if column.data_type != "uuid" {
+            violation(
+                1,
+                format!("key column {} is {}; ids are uuid", column.name, column.data_type),
+            );
+        }
+    }
+}
+
+fn check_types(table: &Table, violation: &mut impl FnMut(u8, String)) {
+    for column in &table.columns {
+        let t = column.data_type.as_str();
+        let refused = if t.starts_with("character") {
+            Some("use text, with a CHECK where a length limit matters")
+        } else if t.starts_with("timestamp without time zone") || t.starts_with("time without time zone") {
+            Some("use timestamptz")
+        } else if t == "json" {
+            Some("use jsonb")
+        } else if t == "money" {
+            Some("use numeric")
+        } else if column.is_enum {
+            Some("no ENUM types: catalog data instead")
+        } else {
+            None
+        };
+        if let Some(instead) = refused {
+            violation(6, format!("column {} is {t}; {instead}", column.name));
+        }
+    }
+    match table.columns.iter().find(|c| c.name == "created_at") {
+        Some(c) if c.data_type == "timestamp with time zone" && c.not_null && c.default.as_deref() == Some("now()") => {
+        }
+        _ => violation(6, "needs created_at timestamptz NOT NULL DEFAULT now()".into()),
+    }
+    if let Some(c) = table.columns.iter().find(|c| c.name == "updated_at")
+        && !(c.data_type == "timestamp with time zone" && c.not_null)
+    {
+        violation(6, "updated_at must be timestamptz NOT NULL".into());
+    }
+}
+
+fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: &mut impl FnMut(u8, String)) {
+    if let Some(c) = table.columns.iter().find(|c| c.name == "tenant_id")
+        && (c.data_type != "uuid" || !c.not_null)
+    {
+        violation(2, format!("tenant_id is {}; it must be uuid NOT NULL", c.data_type));
+    }
+    let foreign = || table.keys.iter().filter(|k| k.kind == 'f');
+    match foreign().find(|k| k.columns == ["tenant_id"] && k.references.as_deref() == Some("tenant")) {
+        None => violation(2, "has no foreign key tenant_id → tenant(id)".into()),
+        Some(key) if key.on_delete != 'r' => violation(
+            2,
+            format!("foreign key {} to tenant must be ON DELETE RESTRICT", key.name),
+        ),
+        Some(_) => {}
+    }
+    for key in foreign() {
+        let Some(parent) = key.references.as_deref() else {
+            continue;
+        };
+        if parent == "tenant" || !tenant_tables.contains(parent) {
+            continue;
+        }
+        let composite = key
+            .columns
+            .iter()
+            .zip(&key.referenced_columns)
+            .any(|(c, r)| c == "tenant_id" && r == "tenant_id");
+        if !composite {
+            violation(
+                3,
+                format!(
+                    "foreign key {} → {parent} is not composite; a child references its parent by (tenant_id, …)",
+                    key.name
+                ),
+            );
+        }
+    }
+}
+
+async fn read_catalog(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<String, Table>, sqlx::Error> {
+    let conn = tx.raw();
+    let mut tables: BTreeMap<String, Table> = BTreeMap::new();
+    for row in sqlx::query(
+        "SELECT c.relname::text AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')",
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        tables.insert(
+            row.try_get("name")?,
+            Table {
+                rls: row.try_get("rls")?,
+                forced: row.try_get("forced")?,
+                ..Table::default()
+            },
+        );
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, a.attname::text AS name, \
+                format_type(a.atttypid, a.atttypmod) AS data_type, t.typtype = 'e' AS is_enum, \
+                a.attnotnull AS not_null, pg_get_expr(d.adbin, d.adrelid) AS default_value \
+         FROM pg_attribute a \
+         JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         JOIN pg_type t ON t.oid = a.atttypid \
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+         ORDER BY c.relname, a.attnum",
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        if let Some(t) = tables.get_mut(&table) {
+            t.columns.push(Column {
+                name: row.try_get("name")?,
+                data_type: row.try_get("data_type")?,
+                is_enum: row.try_get("is_enum")?,
+                not_null: row.try_get("not_null")?,
+                default: row.try_get("default_value")?,
+            });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, k.conname::text AS name, k.contype::text AS kind, \
+                ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY u(n, i) \
+                      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i) AS columns, \
+                f.relname::text AS references_table, \
+                ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confkey, '{}')) WITH ORDINALITY u(n, i) \
+                      JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i) \
+                    AS referenced_columns, \
+                k.confdeltype::text AS on_delete \
+         FROM pg_constraint k \
+         JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         LEFT JOIN pg_class f ON f.oid = k.confrelid \
+         WHERE n.nspname = 'public' AND k.contype IN ('p', 'f') \
+         ORDER BY c.relname, k.conname",
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        let kind: String = row.try_get("kind")?;
+        let on_delete: String = row.try_get("on_delete")?;
+        if let Some(t) = tables.get_mut(&table) {
+            t.keys.push(Key {
+                name: row.try_get("name")?,
+                kind: kind.chars().next().unwrap_or(' '),
+                columns: row.try_get("columns")?,
+                references: row.try_get("references_table")?,
+                referenced_columns: row.try_get("referenced_columns")?,
+                on_delete: on_delete.chars().next().unwrap_or(' '),
+            });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, p.polname::text AS name, p.polcmd::text AS command, \
+                p.polpermissive AS permissive, p.polroles = '{0}'::oid[] AS public, \
+                pg_get_expr(p.polqual, p.polrelid) AS using_expr, \
+                pg_get_expr(p.polwithcheck, p.polrelid) AS check_expr \
+         FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = 'public' ORDER BY c.relname, p.polname",
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        let command: String = row.try_get("command")?;
+        if let Some(t) = tables.get_mut(&table) {
+            t.policies.push(Policy {
+                name: row.try_get("name")?,
+                command: command.chars().next().unwrap_or(' '),
+                permissive: row.try_get("permissive")?,
+                public: row.try_get("public")?,
+                using: row.try_get("using_expr")?,
+                check: row.try_get("check_expr")?,
+            });
+        }
+    }
+    Ok(tables)
+}
+
+/// The contract policy on `tenant_id` and on `id`, as this server deparses it: written on a
+/// scratch temp table inside a savepoint that is rolled back. Empty when `kn_pinned_tenant()`
+/// is missing (every tenant table then fails the policy check).
+async fn expected_policies(
+    tx: &mut PlatformTx<'_>,
+) -> std::result::Result<BTreeMap<&'static str, String>, sqlx::Error> {
+    let conn = tx.raw();
+    conn.execute("SAVEPOINT kn_catalog_probe").await?;
+    let probe = format!(
+        "CREATE TEMP TABLE kn_catalog_probe (id uuid, tenant_id uuid); \
+         CREATE POLICY on_tenant_id ON pg_temp.kn_catalog_probe USING {t} WITH CHECK {t}; \
+         CREATE POLICY on_id ON pg_temp.kn_catalog_probe USING {i} WITH CHECK {i}",
+        t = policy_expression("tenant_id"),
+        i = policy_expression("id"),
+    );
+    let mut expected = BTreeMap::new();
+    if conn.execute(AssertSqlSafe(probe)).await.is_ok() {
+        for row in sqlx::query(
+            "SELECT polname::text AS name, pg_get_expr(polqual, polrelid) AS expr FROM pg_policy \
+             WHERE polrelid = 'pg_temp.kn_catalog_probe'::regclass",
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            let name: String = row.try_get("name")?;
+            let column = if name == "on_id" { "id" } else { "tenant_id" };
+            expected.insert(column, row.try_get("expr")?);
+        }
+    }
+    conn.execute("ROLLBACK TO SAVEPOINT kn_catalog_probe; RELEASE SAVEPOINT kn_catalog_probe")
+        .await?;
+    Ok(expected)
+}

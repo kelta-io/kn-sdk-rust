@@ -290,3 +290,34 @@ fn log_filter_and_otlp_endpoint_are_checked() {
     assert_eq!(b.telemetry.log_filter, "info,kn_core=debug");
     assert_eq!(b.telemetry.service_name.as_deref(), Some("kn-core-staging"));
 }
+
+#[test]
+fn database_bootstrap_needs_only_the_database_values() {
+    let b = DatabaseBootstrap::from_vars([
+        ("DATABASE_URL", "postgres://kn_app@db.internal:5432/kn"),
+        ("DATABASE_PASSWORD", "url-secret"),
+    ])
+    .unwrap();
+    assert_eq!(b.database.pool_max, 10);
+    assert_eq!(b.database.connect_url().expose().password(), Some("url-secret"));
+    assert_eq!(b.telemetry.log_filter, "info");
+    let missing = DatabaseBootstrap::from_vars([("NATS_URL", "nats://a:4222")])
+        .unwrap_err()
+        .0;
+    assert_eq!(missing, [ConfigError::new("DATABASE_URL", "is required")]);
+}
+
+#[test]
+fn database_bootstrap_checks_what_it_reads_and_ignores_the_rest() {
+    let errors = DatabaseBootstrap::from_vars([
+        ("DATABASE_URL", "jdbc:postgresql://db/kn"),
+        ("DATABASE_POOL_MAX", "0"),
+        ("KN_LOOG", "debug"),
+        ("NATS_URL", "not a url"),
+        ("KELTA_ENCRYPTION_KEY", "short"),
+    ])
+    .unwrap_err()
+    .0;
+    let variables: Vec<&str> = errors.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(variables, ["DATABASE_URL", "DATABASE_POOL_MAX", "KN_LOOG"]);
+}

@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui/fail/tenant_tx_into_platform_repo.rs:10:18
+   |
+10 |     every_tenant(&mut tx).await.unwrap();
+   |     ------------ ^^^^^^^ expected `&mut PlatformTx<'_>`, found `&mut TenantTx<'_>`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut PlatformTx<'_>`
+              found mutable reference `&mut TenantTx<'_>`
+note: function defined here
+  --> tests/ui/fail/tenant_tx_into_platform_repo.rs:4:10
+   |
+ 4 | async fn every_tenant(_tx: &mut PlatformTx<'_>) -> kn_db::Result<()> {
+   |          ^^^^^^^^^^^^ ------------------------

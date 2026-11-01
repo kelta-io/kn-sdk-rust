@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui/fail/platform_tx_into_tenant_repo.rs:10:16
+   |
+10 |     list_items(&mut p).await.unwrap();
+   |     ---------- ^^^^^^ expected `&mut TenantTx<'_>`, found `&mut PlatformTx<'_>`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut TenantTx<'_>`
+              found mutable reference `&mut PlatformTx<'_>`
+note: function defined here
+  --> tests/ui/fail/platform_tx_into_tenant_repo.rs:4:10
+   |
+ 4 | async fn list_items(_tx: &mut TenantTx<'_>) -> kn_db::Result<()> {
+   |          ^^^^^^^^^^ ----------------------
