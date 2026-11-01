@@ -5,3 +5,6 @@
 # kn-config's lib.rs parses the key material: KN_ASSERTION_PUBLIC_KEYS, KN_INTERNAL_TOKEN and the
 # module signing keys.
 /crates/kn-config/src/lib.rs           @cklinker
+# kn-revocation is on the edge's authorization path: the marker grammar, the writer's TTL rule
+# and the view that refuses revoked tokens (spec p1/09b, spec p1/10).
+/crates/kn-revocation/                 @cklinker

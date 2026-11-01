@@ -5,6 +5,11 @@
 //! [`Marker`] (`kn-protocol` `schemas/internal/revocation-marker.v1.schema.json`). The outbox
 //! relay writes markers; the edge reads them through one [`RevocationView`].
 //!
+//! Writers enqueue a marker on their own outbox in the revoking transaction with
+//! [`enqueue_access_revoked`] (spec p1/09b → The revoke procedure): the marker outlives its
+//! token by 120 s ([`kn_nats::buckets::REVOCATION_MARGIN`]), and its `Nats-TTL` is
+//! [`marker_ttl`]: whole seconds, rounded up, at least one, at most the bucket's `max_age`.
+//!
 //! The view replays the last value of every key, then applies live changes. It recreates its
 //! watch from the last revision on any error and on every NATS reconnect (spike h run 1). An
 //! entry lives until its `expiresAtMs`, or `revokedAtMs` plus the bucket's `max_age` if that is
@@ -22,6 +27,10 @@ use kn_nats::Nats;
 use kn_nats::buckets::KN_REVOCATIONS;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
+
+mod writer;
+
+pub use writer::{TTL_HEADER, access_marker, access_revoked_message, enqueue_access_revoked, marker_ttl};
 
 /// The value of a marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
