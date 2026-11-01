@@ -11,21 +11,31 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `kn_service::assertion::testing`: the test signer of Kn-Assertion (spec p1/06). Enable it in
+# [dev-dependencies] only.
+testing = ["p256/getrandom"]
+
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 futures.workspace = true
 http.workspace = true
 kn-config.workspace = true
 kn-telemetry.workspace = true
+p256.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+p256 = { workspace = true, features = ["getrandom"] }
 reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

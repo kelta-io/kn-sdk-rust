@@ -7,7 +7,7 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 |---|---|---|
 | [`kn-config`](crates/kn-config) | The typed bootstrap config every binary reads once in `main()` | p1/01 |
 | [`kn-telemetry`](crates/kn-telemetry) | stdout logs (`KN_LOG`) and OTLP/HTTP trace export | p1/01 |
-| [`kn-service`](crates/kn-service) | The `Service` value, health endpoints, startup and background tasks, graceful shutdown | p1/01 |
+| [`kn-service`](crates/kn-service) | The `Service` value, health endpoints, startup and background tasks, graceful shutdown, the `Kn-Assertion` verifier | p1/01, p1/06 |
 | [`kn-db`](crates/kn-db) | Typed tenant and platform transactions over Postgres RLS, the migrate job, the schema conventions check | p1/02 |
 | [`kn-outbox`](crates/kn-outbox) | The transactional outbox: enqueue in the write's transaction, the relay, dead rows | p1/05 |
 | [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
@@ -41,6 +41,8 @@ runtime setting. A `KN_*` variable not listed here is an error, so a typo fails 
 | `NATS_CREDS_FILE` | no | unset = no NATS authentication | path of a readable NATS credentials file (JWT and NKey seed), read once at connect; a rotated file takes effect on restart |
 | `KELTA_ENCRYPTION_KEY` | yes | — | Base64 of exactly 32 bytes |
 | `KELTA_MODULE_SIGNING_KEY` | no | blank | blank, or one or more PKCS#8 PEM P-256 private keys (literal `\n` allowed); blank = external modules cannot be installed |
+| `KN_INTERNAL_TOKEN` | yes | — | 32–512 characters without whitespace, the same in every process of one deployment; `Authorization: Bearer` on `/internal/**` |
+| `KN_ASSERTION_PUBLIC_KEYS` | yes | — | one or more SPKI PEM P-256 public keys (`PUBLIC KEY` blocks, literal `\n` allowed): the keys kn-edge signs `Kn-Assertion` with. Not secret. List a new key here before the edge signs with it |
 | `SERVER_PORT` | no | `8080` | integer 1–65535 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset = no export | `http://` or `https://` base URL; spans go to `<url>/v1/traces`, metrics to `<url>/v1/metrics` every 60 s |
 | `OTEL_SERVICE_NAME` | no | the binary name | text |
@@ -79,6 +81,21 @@ The timings live in `kn_service::timings` until slice 04 makes them settings. Ke
 
 `serve(build, &bootstrap, services)` builds the services inside the runtime; `services` returns
 `Result<Vec<Service>, BoxError>`, and an error exits `1` before anything binds.
+
+## Caller identity (`kn_service::assertion`)
+
+Contract: [`kn-dev/specs/p1/06-tenants-users-me.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/06-tenants-users-me.md)
+→ Caller identity contract. The edge signs a short-lived ES256 JWT for every request it forwards
+and sends it in `Kn-Assertion`; a service learns its caller only from it. `Verifier::verify`
+checks, in order, and every failure is `401`: one header value; a compact JWS with `alg`
+`ES256` and a `kid`; a listed `kid`; the signature; `iss` = `kn-edge`; `aud` = the service's
+name; `exp - iat` ≤ 60 s; `exp` and `iat` within 5 s of skew; `tid` a UUID; `sub` and `amr`
+(`oidc` or `pat`) together or not at all; `htm` = the request method; `htu` = the request's
+path and query, exactly. The `kid` is the RFC 7638 thumbprint of the public key.
+
+Rotate a key in three steps: list the new public key in `KN_ASSERTION_PUBLIC_KEYS` everywhere,
+switch the edge's signing key, then remove the old public key. Tests sign with
+`kn_service::assertion::testing::TestSigner` (feature `testing`, dev-dependencies only).
 
 ## Database access (`kn-db`)
 

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use p256::pkcs8::EncodePrivateKey as _;
+use p256::pkcs8::EncodePublicKey as _;
 use p256::pkcs8::LineEnding;
 
 use super::*;
@@ -14,6 +15,7 @@ fn minimal() -> Vec<(&'static str, String)> {
         ("NATS_URL", "nats://nats.internal:4222".into()),
         ("KELTA_ENCRYPTION_KEY", KEY.into()),
         ("KN_INTERNAL_TOKEN", TOKEN.into()),
+        ("KN_ASSERTION_PUBLIC_KEYS", public_key(9)),
     ]
 }
 
@@ -44,6 +46,20 @@ fn pkcs8_key(byte: u8) -> String {
     key.to_pkcs8_pem(LineEnding::LF).unwrap().to_string()
 }
 
+/// The public half of [`pkcs8_key`]'s key, as SPKI PEM.
+fn public_key(byte: u8) -> String {
+    let key = p256::SecretKey::from_slice(&[byte; 32]).unwrap();
+    key.public_key().to_public_key_pem(LineEnding::LF).unwrap()
+}
+
+/// A P-384 public key (generated once with `openssl ecparam -name secp384r1`).
+const P384_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----
+MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAElFzlWA2tqP+WACvWXVp7kf0sg5VhG4OP
+ZYUhcZF73KNDNcCW6Bumu/l1uXeFlAAjetv9mom8+JSmXh3cEYQ6nCZQEVFtwkTl
+/zlJY+dWFBTU+gJczLSLO/WSY0iJqAo9
+-----END PUBLIC KEY-----
+";
+
 fn sec1_key() -> String {
     let key = p256::SecretKey::from_slice(&[7; 32]).unwrap();
     key.to_sec1_pem(LineEnding::LF).unwrap().to_string()
@@ -61,6 +77,7 @@ fn minimal_config_takes_the_defaults() {
     assert_eq!(b.telemetry.service_name, None);
     assert_eq!(b.encryption_key.expose()[31], 31);
     assert_eq!(b.nats.servers.len(), 1);
+    assert_eq!(b.assertion_public_keys, [public_key(9)]);
 }
 
 #[test]
@@ -90,7 +107,13 @@ fn required_values_have_no_default() {
     let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(
         names,
-        ["DATABASE_URL", "NATS_URL", "KELTA_ENCRYPTION_KEY", "KN_INTERNAL_TOKEN"]
+        [
+            "DATABASE_URL",
+            "NATS_URL",
+            "KELTA_ENCRYPTION_KEY",
+            "KN_INTERNAL_TOKEN",
+            "KN_ASSERTION_PUBLIC_KEYS"
+        ]
     );
     assert!(found.iter().all(|e| e.problem == "is required"));
 }
@@ -159,6 +182,50 @@ fn module_signing_keys_refuse_sec1_and_garbage() {
 }
 
 #[test]
+fn assertion_public_keys_accept_p256_spki_blocks() {
+    let two = format!("{}{}", public_key(1), public_key(2));
+    let b = Bootstrap::from_vars(with(&[("KN_ASSERTION_PUBLIC_KEYS", &two)])).unwrap();
+    assert_eq!(b.assertion_public_keys, [public_key(1), public_key(2)]);
+    assert!(b.to_string().contains("KN_ASSERTION_PUBLIC_KEYS=2 key(s)\n"));
+
+    // One line with literal `\n`, as an env var in a manifest.
+    let one_line = public_key(3).replace('\n', "\\n");
+    let b = Bootstrap::from_vars(with(&[("KN_ASSERTION_PUBLIC_KEYS", &one_line)])).unwrap();
+    assert_eq!(b.assertion_public_keys, [public_key(3)]);
+}
+
+#[test]
+fn assertion_public_keys_refuse_anything_but_p256_public_keys() {
+    let refused = |value: &str| problem_for(with(&[("KN_ASSERTION_PUBLIC_KEYS", value)]), "KN_ASSERTION_PUBLIC_KEYS");
+    let good = public_key(1);
+    let private = pkcs8_key(5);
+    let cases = [
+        (
+            format!("{good}{private}"),
+            "block 2 is a private key; list only the public key (openssl pkey -pubout)",
+        ),
+        (
+            sec1_key(),
+            "block 1 is a private key; list only the public key (openssl pkey -pubout)",
+        ),
+        (format!("{good}{P384_PUBLIC_KEY}"), "block 2 is not a P-256 public key"),
+        ("not a key".to_owned(), "block 1 is not a PEM block"),
+        (
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".to_owned(),
+            "block 1 must be an SPKI PUBLIC KEY",
+        ),
+        (good.replace("-----END PUBLIC KEY-----", ""), "block 1 has no END line"),
+    ];
+    for (value, expected) in cases {
+        let problem = refused(&value);
+        assert_eq!(problem, expected);
+    }
+    // The problem names the block, never its text.
+    let private_body = private.lines().nth(1).unwrap();
+    assert!(!refused(&private).contains(private_body));
+}
+
+#[test]
 fn all_errors_reported_together() {
     let found = errors(vec![
         ("DATABASE_URL", "jdbc:postgresql://db/kelta".into()),
@@ -166,6 +233,7 @@ fn all_errors_reported_together() {
         ("SERVER_PORT", "70000".into()),
         ("KELTA_ENCRYPTION_KEY", "short".into()),
         ("KN_INTERNAL_TOKEN", TOKEN.into()),
+        ("KN_ASSERTION_PUBLIC_KEYS", public_key(9)),
         ("KN_LOOG", "debug".into()),
     ]);
     let names: Vec<&str> = found.iter().map(|e| e.variable.as_str()).collect();
@@ -220,6 +288,7 @@ fn errors_never_print_the_value() {
         ("KELTA_ENCRYPTION_KEY", "sekrit-key"),
         ("KELTA_MODULE_SIGNING_KEY", "sekrit-pem"),
         ("KN_INTERNAL_TOKEN", "sekrit-token"),
+        ("KN_ASSERTION_PUBLIC_KEYS", "sekrit-keys"),
         ("SERVER_PORT", "sekrit-port"),
         ("DATABASE_POOL_MAX", "sekrit-pool"),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "sekrit-endpoint"),
