@@ -70,6 +70,45 @@ impl HealthCheck {
     }
 }
 
+/// One service's member of `/actuator/info`: a top-level key whose value is built at each
+/// request, so a value read from a live setting shows its current state. The value is served
+/// with no token on every listener: it must never hold a secret.
+#[derive(Clone)]
+pub struct InfoEntry {
+    key: &'static str,
+    value: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
+}
+
+impl std::fmt::Debug for InfoEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InfoEntry")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InfoEntry {
+    /// The member `key`, valued by `value` at each request. `build` is the process's own member
+    /// and two entries of a process may not share a key ([`crate::Process::run`] refuses both).
+    pub fn new<F>(key: &'static str, value: F) -> Self
+    where
+        F: Fn() -> serde_json::Value + Send + Sync + 'static,
+    {
+        Self {
+            key,
+            value: Arc::new(value),
+        }
+    }
+
+    /// The member's key.
+    pub fn key(&self) -> &'static str {
+        self.key
+    }
+}
+
+/// The member every `/actuator/info` answer carries: the binary's name and version.
+pub(crate) const BUILD_KEY: &str = "build";
+
 const STARTING: u8 = 0;
 const READY: u8 = 1;
 const DRAINING: u8 = 2;
@@ -109,6 +148,7 @@ pub(crate) struct HealthState {
     pub(crate) checks: Vec<HealthCheck>,
     pub(crate) check_timeout: Live<Duration>,
     pub(crate) build: BuildInfo,
+    pub(crate) info: Vec<InfoEntry>,
 }
 
 #[derive(Serialize)]
@@ -120,11 +160,6 @@ struct Probe {
 struct Aggregate {
     status: HealthStatus,
     groups: [&'static str; 2],
-}
-
-#[derive(Serialize)]
-struct Info {
-    build: BuildInfo,
 }
 
 /// The health and info routes. Every listener of the process serves them, with no token, no
@@ -181,7 +216,28 @@ async fn aggregate(State(state): State<Arc<HealthState>>) -> Response {
 }
 
 async fn info(State(state): State<Arc<HealthState>>) -> Response {
-    (StatusCode::OK, Json(Info { build: state.build })).into_response()
+    let mut body = serde_json::Map::new();
+    body.insert(
+        BUILD_KEY.to_owned(),
+        serde_json::to_value(state.build).unwrap_or(serde_json::Value::Null),
+    );
+    for entry in &state.info {
+        body.insert(entry.key.to_owned(), (entry.value)());
+    }
+    (StatusCode::OK, Json(serde_json::Value::Object(body))).into_response()
+}
+
+/// The first problem of `entries`: a key that is `build` or that an earlier entry holds.
+pub(crate) fn info_key_problem(entries: &[InfoEntry]) -> Option<String> {
+    entries.iter().enumerate().find_map(|(i, entry)| {
+        if entry.key == BUILD_KEY {
+            Some(format!("the /actuator/info key {BUILD_KEY} is the process's own"))
+        } else if entries[..i].iter().any(|e| e.key == entry.key) {
+            Some(format!("the /actuator/info key {} is registered twice", entry.key))
+        } else {
+            None
+        }
+    })
 }
 
 /// Runs every check concurrently; `true` when all are UP within the timeout.
@@ -209,6 +265,7 @@ impl Default for HealthState {
                 name: "test",
                 version: "0.0.0",
             },
+            info: Vec::new(),
         }
     }
 }
@@ -410,5 +467,38 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type, "application/json");
         assert_eq!(body, r#"{"build":{"name":"kn-core","version":"0.1.0"}}"#);
+    }
+
+    /// A service's info entry joins `build` and is built at each request.
+    #[tokio::test]
+    async fn info_entries_join_build_and_are_live() {
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let read = flag.clone();
+        let router = router(HealthState {
+            info: vec![InfoEntry::new(
+                "identity",
+                move || serde_json::json!({ "directLogin": { "enabled": read.load(Ordering::Acquire) } }),
+            )],
+            ..HealthState::default()
+        });
+        let (_, _, body) = get(&router, INFO).await;
+        assert_eq!(
+            body,
+            r#"{"build":{"name":"test","version":"0.0.0"},"identity":{"directLogin":{"enabled":false}}}"#
+        );
+        flag.store(true, Ordering::Release);
+        let (_, _, body) = get(&router, INFO).await;
+        assert!(
+            body.ends_with(r#""identity":{"directLogin":{"enabled":true}}}"#),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn info_keys_are_unique_and_never_build() {
+        let entry = |key| InfoEntry::new(key, || serde_json::Value::Null);
+        assert_eq!(info_key_problem(&[entry("a"), entry("b")]), None);
+        assert!(info_key_problem(&[entry("a"), entry("a")]).unwrap().contains("twice"));
+        assert!(info_key_problem(&[entry("build")]).unwrap().contains("process's own"));
     }
 }

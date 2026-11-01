@@ -133,6 +133,7 @@ impl Process {
         let mut startup_tasks = Vec::new();
         let mut background_tasks = Vec::new();
         let mut checks = Vec::new();
+        let mut info = Vec::new();
         let mut service_steps = Vec::new();
         let mut intakes = Vec::new();
         for service in services {
@@ -149,8 +150,13 @@ impl Process {
             startup_tasks.extend(service.startup_tasks);
             background_tasks.extend(service.background_tasks);
             checks.extend(service.health_checks);
+            info.extend(service.info);
             service_steps.extend(service.shutdown_steps);
             intakes.extend(service.intakes);
+        }
+        if let Some(problem) = health::info_key_problem(&info) {
+            tracing::error!(%problem, "cannot combine the services' info entries");
+            return Exit::Failed;
         }
         // Service steps first, so process steps (telemetry) run last within their phase.
         service_steps.append(&mut shutdown_steps);
@@ -160,6 +166,7 @@ impl Process {
             checks,
             check_timeout: timings.map(|t| t.health_check_timeout),
             build,
+            info,
         });
         let health_router = health::routes().with_state(health.clone()).into_router();
         let app = router::listener_router(routes, fallback, health);
