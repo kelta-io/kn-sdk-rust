@@ -1,0 +1,4 @@
+# Timing tests measure the code, not the runner: each runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'package(kn-outbox) & test(=lag_p99_at_1k_per_second)'
+threads-required = "num-test-threads"

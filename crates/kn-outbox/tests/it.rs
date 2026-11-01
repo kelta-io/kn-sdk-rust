@@ -975,8 +975,10 @@ async fn lag_p99_at_1k_per_second(pool: PgPoolOptions, connect: PgConnectOptions
     runtime.shutdown_background();
     eprintln!("lag p99 {p99:?} at {rate:.0} writes/s");
     assert!(rate > 800.0, "the writers reached only {rate:.0} writes/s");
-    // The outbox-to-stream half of the 1 s commit-to-handler budget (spike j: p99 under 5 ms).
-    assert!(p99 < Duration::from_millis(100), "lag p99 {p99:?}");
+    // At most half of the 1 s commit-to-handler budget (spec p1/05 Q26). Spike j measured
+    // p99 under 5 ms; a shared CI runner has measured up to 200 ms. `.config/nextest.toml` runs
+    // this test alone.
+    assert!(p99 < Duration::from_millis(500), "lag p99 {p99:?}");
 }
 
 /// 1000 writes per second for 5 seconds; returns the p99 of commit to stream delivery and the

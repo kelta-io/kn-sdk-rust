@@ -89,6 +89,9 @@ is a cycle Cargo allows. `tests/crash.rs` is the crash suite: `#[ignore]`, run n
 `it__queue_tables.snap`, which `testing::check_queue_tables` also reads: a DDL change updates
 the snapshot (review it) and kn-core's migration together.
 
+Timing tests (`lag_p99_at_1k_per_second`) run alone: `.config/nextest.toml` gives them every
+test thread. A new timing test joins that filter.
+
 ## Releases
 
 Consumers pin a tag (`vX.Y.Z`). Tag after a merge to `main`; CI runs `cargo semver-checks`
