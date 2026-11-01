@@ -31,7 +31,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 - **Explicit wiring.** A service crate exports one function that returns its `Service`. Nothing
   registers itself: no `inventory`, `linkme`, `ctor`, `#[distributed_slice]`, no Cargo feature
   that changes wiring. `deny.toml` bans the crates; CI greps for the attributes.
-- **Routes through `Routes`.** Add routes with `Routes::get/post/put/patch/delete` so the table
+- **Routes through `Routes`.** Add routes with `Routes::get/post/put/patch/delete/options` so the table
   can be snapshot-tested; no catch-all under `/api` (`check_no_wildcard_under_api`). An
   unmatched path is the first service's `Service::fallback`, a wrong method its routes'
   `method_not_allowed_fallback` (call it after the last route). Every service route and the

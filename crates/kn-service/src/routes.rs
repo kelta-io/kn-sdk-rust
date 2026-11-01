@@ -113,6 +113,12 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         delete,
         "DELETE"
     );
+    method!(
+        /// Adds `OPTIONS path`: a CORS preflight answer for the routes of `path` (spec p1/09a,
+        /// kn-identity's token and userinfo endpoints). Without it a preflight gets `405`.
+        options,
+        "OPTIONS"
+    );
 
     fn add(mut self, method: &'static str, path: &'static str, method_router: MethodRouter<S>) -> Self {
         let entry = RouteEntry { method, path };
@@ -225,6 +231,45 @@ mod tests {
             .delete("/api/a/{id}", ok);
         let shown: Vec<String> = routes.table().iter().map(ToString::to_string).collect();
         assert_eq!(shown, ["GET /api/a", "POST /api/a", "DELETE /api/a/{id}"]);
+    }
+
+    /// An `OPTIONS` route sits next to the other methods of its path, is listed in the table,
+    /// and answers the preflight; the path's other methods still answer.
+    #[tokio::test]
+    async fn options_answers_next_to_the_other_methods() {
+        use axum::body::Body;
+        use http::{Request, StatusCode};
+        use tower::ServiceExt as _;
+
+        async fn preflight() -> StatusCode {
+            StatusCode::NO_CONTENT
+        }
+
+        let routes = Routes::<()>::new()
+            .get("/t/userinfo", ok)
+            .options("/t/userinfo", preflight);
+        let shown: Vec<String> = routes.table().iter().map(ToString::to_string).collect();
+        assert_eq!(shown, ["GET /t/userinfo", "OPTIONS /t/userinfo"]);
+        let router = routes.into_router();
+        for (method, status) in [
+            ("OPTIONS", StatusCode::NO_CONTENT),
+            ("GET", StatusCode::OK),
+            ("POST", StatusCode::METHOD_NOT_ALLOWED),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri("/t/userinfo")
+                .body(Body::empty())
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status, "{method}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "already registered")]
+    fn options_twice_on_one_shape_panics() {
+        let _ = Routes::<()>::new().options("/a/{id}", ok).options("/a/{key}", ok);
     }
 
     #[test]
