@@ -218,6 +218,39 @@ async fn broadcast_recreates_after_nats_restart_and_reloads() {
     drop(server);
 }
 
+/// A failed handler is told to rebuild: after a handler error the next delivery is `reloaded`,
+/// then the messages after the failed one (build 2026-11-01).
+#[tokio::test(flavor = "multi_thread")]
+async fn handler_error_delivers_reloaded_next() {
+    let server = NatsServer::start();
+    let (reader, writer) = (connect(&server, "reader").await, connect(&server, "writer").await);
+    provision(&writer).await;
+    let cancel = CancellationToken::new();
+    let broadcast = Broadcast::subscribe(&reader, KN_CONFIG, vec!["kn.config.>".into()], "cfg", quick(), &cancel)
+        .await
+        .unwrap();
+    let (seen, mut deliveries) = tokio::sync::mpsc::unbounded_channel();
+    let running = tokio::spawn(broadcast.run(cancel.clone(), move |delivery: Delivery| {
+        let failed = matches!(delivery, Delivery::Message(_));
+        seen.send(message_id(&delivery)).unwrap();
+        async move { if failed { Err("apply failed") } else { Ok(()) } }
+    }));
+    let tenant = TenantId::generate();
+    let first = publish_config(&writer, tenant, "fields").await;
+    let mut next_seen = async || {
+        tokio::time::timeout(Duration::from_secs(15), deliveries.recv())
+            .await
+            .expect("a delivery")
+            .expect("the handler runs")
+    };
+    assert_eq!(next_seen().await, Some(first));
+    assert_eq!(next_seen().await, None, "a reloaded delivery follows the failure");
+    let second = publish_config(&writer, tenant, "fields").await;
+    assert_eq!(next_seen().await, Some(second));
+    cancel.cancel();
+    running.await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn provision_creates_updates_and_checks() {
     let server = NatsServer::start();
