@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ci:
-    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@feature/p1-01-ci-template # TEMP: revert to @main before merge
     with:
       semver-checks: true
     secrets: inherit
