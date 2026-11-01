@@ -13,16 +13,19 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use kn_db::TenantScope;
 use kn_db::testing::check_catalog;
+use kn_db::{SchemaName, TenantScope};
 use kn_nats::config::{ConfigChange, ConfigChanged, ConfigDispatcher, ConfigRegistry, HandlerError};
 use kn_nats::streams::{CORE_STREAMS, KN_CONFIG, StreamDecl};
 use kn_nats::testing::NatsServer;
 use kn_nats::{BroadcastSettings, CacheInvalidated, EventContext, Nats, NatsOptions, Owner, PlatformEvent, Verdict};
-use kn_outbox::testing::{TestOutbox, catalog_exceptions, check_queue_tables, describe_queue_tables};
+use kn_outbox::testing::{
+    TestOutbox, catalog_exceptions, catalog_exceptions_in, check_queue_tables, check_queue_tables_in,
+    describe_queue_tables,
+};
 use kn_outbox::{
     AckFuture, EventScope, Headers, OutboxError, OutboxMessage, OutboxReceipt, OutgoingMessage, PartitionKey,
-    PublishAck, PublishFailure, Publisher, Queue, Relay, RelaySettings, Subject, dead,
+    PublishAck, PublishFailure, Publisher, Queue, QueueSchema, Relay, RelaySettings, Subject, dead,
 };
 use sqlx::Connection as _;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPoolOptions};
@@ -44,6 +47,7 @@ struct Fake {
 struct FakeState {
     sent: Vec<(Instant, OutgoingMessage)>,
     failing: HashSet<String>,
+    too_big: HashSet<String>,
     hang_acks: usize,
     slow_acks: Vec<Duration>,
 }
@@ -53,6 +57,9 @@ impl Publisher for Fake {
         let mut state = self.state.lock().unwrap();
         if state.failing.contains(&msg.subject) {
             return futures::future::ready(Err(PublishFailure::Transient("test: failing subject".into()))).boxed();
+        }
+        if state.too_big.contains(&msg.subject) {
+            return futures::future::ready(Err(PublishFailure::MaxPayloadExceeded("test: too big".into()))).boxed();
         }
         state.sent.push((Instant::now(), msg));
         let ack: AckFuture = if state.hang_acks > 0 {
@@ -426,6 +433,98 @@ async fn catalog_accepts_only_declared_queue_tables(pool: PgPoolOptions, connect
         .to_string();
     tx.rollback().await.unwrap();
     assert!(error.contains("queue_entry"), "{error}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// A module's own outbox (spec p1/09b X3)
+// ---------------------------------------------------------------------------------------------
+
+#[sqlx::test(migrations = false)]
+async fn queue_tables_in_another_schema(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let schema = SchemaName::parse("mod_q").unwrap();
+    let module = t.module_outbox(&schema).await;
+    assert_eq!(module.schema(), QueueSchema::named(&schema));
+    assert_eq!(module.schema().name(), "mod_q");
+    assert_eq!(t.outbox.schema(), QueueSchema::core());
+    assert_eq!(module.partitions(), Some(16));
+
+    // The module's tables have the expected shape and pass the catalog with the same
+    // exceptions, named by schema; kn-core's tables are untouched.
+    let mut tx = t.db.begin_platform("test: module tables").await.unwrap();
+    check_queue_tables_in(&mut tx, module.schema()).await.unwrap();
+    check_queue_tables(&mut tx).await.unwrap();
+    let mut exceptions = catalog_exceptions();
+    exceptions.extend(catalog_exceptions_in(module.schema()));
+    check_catalog(&mut tx, &["public", "mod_q"], &exceptions).await.unwrap();
+    let without = check_catalog(&mut tx, &["public", "mod_q"], &catalog_exceptions())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(without.contains("mod_q.outbox_partition"), "{without}");
+    tx.rollback().await.unwrap();
+
+    // Enqueue goes to the module's queues only, tenant and platform alike.
+    let fake = Arc::new(Fake::default());
+    fake.state.lock().unwrap().too_big.insert("kn.test.big".to_owned());
+    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let pending = vec![
+        module.enqueue(&mut tx, message("kn.test.a", "k", "a")).await.unwrap(),
+        module
+            .enqueue(&mut tx, message("kn.test.big", "k", "big"))
+            .await
+            .unwrap(),
+    ];
+    let receipts = module.commit(tx, pending).await.unwrap();
+    let big = receipts[1].id();
+    let mut tx = t.db.begin_platform("test: platform enqueue").await.unwrap();
+    let pending = module
+        .enqueue_platform(&mut tx, EventScope::Platform, message("kn.test.p", "k", "p"))
+        .await
+        .unwrap();
+    module.commit_platform(tx, vec![pending]).await.unwrap();
+    assert_eq!(t.depth().await, (0, 0));
+    assert_eq!(t.depth_in(module.schema()).await, (2, 1));
+
+    // A relay over the module's outbox drains its queues; the oversized row dies in its own
+    // dead table, which only the module's dead-letter calls see.
+    let relay = run(Relay::new(&t.db, module.clone(), fake.clone(), fast()));
+    until_async("the module queues drained", Duration::from_secs(5), || async {
+        t.depth_in(module.schema()).await == (0, 0)
+    })
+    .await;
+    relay.stop().await;
+    let subjects: HashSet<String> = fake.sent().into_iter().map(|m| m.subject).collect();
+    assert_eq!(
+        subjects,
+        HashSet::from(["kn.test.a".to_owned(), "kn.test.p".to_owned()])
+    );
+
+    let mut tx = t.db.begin_platform("test: dead rows").await.unwrap();
+    assert!(dead::list(&mut tx, 10).await.unwrap().is_empty());
+    let rows = dead::list_in(&mut tx, module.schema(), 10).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, big);
+    assert_eq!(rows[0].tenant, Some(scope.id()));
+    assert!(!dead::replay(&mut tx, big).await.unwrap(), "core has no such dead row");
+    assert!(dead::replay_in(&mut tx, module.schema(), big).await.unwrap());
+    tx.commit().await.unwrap();
+    assert_eq!(t.depth_in(module.schema()).await, (1, 0));
+    assert_eq!(t.depth().await, (0, 0));
+
+    // The replayed row dies again (still too big); discard removes it from the module's table.
+    let relay = run(Relay::new(&t.db, module.clone(), fake.clone(), fast()));
+    until_async("dead again", Duration::from_secs(5), || async {
+        t.depth_in(module.schema()).await == (0, 0)
+    })
+    .await;
+    relay.stop().await;
+    let mut tx = t.db.begin_platform("test: discard").await.unwrap();
+    assert!(!dead::discard(&mut tx, big).await.unwrap(), "core has no such dead row");
+    assert!(dead::discard_in(&mut tx, module.schema(), big).await.unwrap());
+    assert!(dead::list_in(&mut tx, module.schema(), 10).await.unwrap().is_empty());
+    tx.commit().await.unwrap();
 }
 
 // ---------------------------------------------------------------------------------------------

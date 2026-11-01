@@ -203,20 +203,6 @@ impl Claimed {
     }
 }
 
-const CLAIM_PARTITION: &str = "SELECT p.partition FROM outbox_partition p \
-     WHERE EXISTS (SELECT 1 FROM outbox o WHERE o.partition = p.partition) \
-        OR EXISTS (SELECT 1 FROM platform_outbox o WHERE o.partition = p.partition) \
-     ORDER BY (p.partition::int - $1::int + $2::int) % $2::int \
-     LIMIT 1 FOR UPDATE OF p SKIP LOCKED";
-
-const CLAIM_TENANT_ROWS: &str = "SELECT seq, id, tenant_id, kind, headers::text AS headers, payload, \
-            (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
-     FROM outbox WHERE partition = $1 ORDER BY seq LIMIT $2";
-
-const CLAIM_PLATFORM_ROWS: &str = "SELECT seq, id, NULL::uuid AS tenant_id, kind, headers::text AS headers, payload, \
-            (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
-     FROM platform_outbox WHERE partition = $1 ORDER BY seq LIMIT $2";
-
 impl Relay {
     /// A relay over `db`'s pool. Its transactions take the pool's timeouts, with
     /// `settings.idle_in_transaction_timeout` as the idle-in-transaction timeout.
@@ -231,18 +217,20 @@ impl Relay {
             inner: db.timeouts(),
             settings: settings.clone(),
         }));
+        let metrics = Metrics::global().for_outbox(outbox.schema());
         Self {
             db,
             outbox,
             publisher,
             settings,
-            metrics: Metrics::global(),
+            metrics,
         }
     }
 
-    /// The same relay, recording into `metrics`.
+    /// The same relay, recording into `metrics` (named after its outbox's schema).
     #[must_use]
     pub fn with_metrics(self, metrics: Metrics) -> Self {
+        let metrics = metrics.for_outbox(self.outbox.schema());
         Self { metrics, ..self }
     }
 
@@ -335,7 +323,7 @@ impl Relay {
                     continue;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "outbox relay iteration failed; retrying");
+                    tracing::warn!(outbox = self.outbox.schema().name(), %error, "outbox relay iteration failed; retrying");
                     true
                 }
             };
@@ -357,7 +345,8 @@ impl Relay {
     /// commit, in one `PlatformTx`.
     async fn drain_once(&self, start: i16, count: u16) -> Result<Drained> {
         let mut tx = self.db.begin_platform(RELAY_LABEL).await?;
-        let partition: Option<i16> = sqlx::query_scalar(CLAIM_PARTITION)
+        let sql = self.outbox.schema().sql();
+        let partition: Option<i16> = sqlx::query_scalar(sql.claim_partition)
             .bind(i32::from(start))
             .bind(i32::from(count))
             .fetch_optional(tx.conn())
@@ -367,10 +356,10 @@ impl Relay {
             return Ok(Drained::Idle);
         };
         let batch = i64::from(self.settings.get().batch_size.max(1));
-        let mut rows = claim(&mut tx, CLAIM_TENANT_ROWS, Queue::Tenant, partition, batch).await?;
+        let mut rows = claim(&mut tx, sql.claim_tenant_rows, Queue::Tenant, partition, batch).await?;
         let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
         if room > 0 {
-            rows.extend(claim(&mut tx, CLAIM_PLATFORM_ROWS, Queue::Platform, partition, room).await?);
+            rows.extend(claim(&mut tx, sql.claim_platform_rows, Queue::Platform, partition, room).await?);
         }
         if rows.is_empty() {
             tx.rollback().await?;
@@ -430,18 +419,24 @@ impl Relay {
             if seqs.is_empty() {
                 continue;
             }
-            let sql = match queue {
-                Queue::Tenant => "DELETE FROM outbox WHERE partition = $1 AND seq = ANY($2)",
-                Queue::Platform => "DELETE FROM platform_outbox WHERE partition = $1 AND seq = ANY($2)",
+            let delete = match queue {
+                Queue::Tenant => sql.delete_tenant,
+                Queue::Platform => sql.delete_platform,
             };
-            sqlx::query(sql).bind(partition).bind(seqs).execute(tx.conn()).await?;
+            sqlx::query(delete)
+                .bind(partition)
+                .bind(seqs)
+                .execute(tx.conn())
+                .await?;
         }
         let mut retry = false;
         match failure {
             Some((i, PublishFailure::MaxPayloadExceeded(reason))) if i == acked => {
                 let row = &rows[i];
-                crate::dead::move_to_dead(&mut tx, row.queue, partition, row.seq, &reason).await?;
+                crate::dead::move_to_dead(&mut tx, self.outbox.schema(), row.queue, partition, row.seq, &reason)
+                    .await?;
                 tracing::error!(
+                    outbox = self.outbox.schema().name(),
                     id = %row.id,
                     subject = %row.subject,
                     queue = row.queue.as_str(),
@@ -451,7 +446,12 @@ impl Relay {
                 self.metrics.dead_lettered(row.queue);
             }
             Some((_, failure)) => {
-                tracing::warn!(%failure, partition, "outbox publish failed; the partition is retried");
+                tracing::warn!(
+                    outbox = self.outbox.schema().name(),
+                    %failure,
+                    partition,
+                    "outbox publish failed; the partition is retried"
+                );
                 retry = true;
             }
             None => {}
@@ -463,7 +463,7 @@ impl Relay {
     async fn stats_loop(&self, count: u16, cancel: CancellationToken) {
         loop {
             if let Err(error) = self.record_stats(count).await {
-                tracing::warn!(%error, "outbox stats failed");
+                tracing::warn!(outbox = self.outbox.schema().name(), %error, "outbox stats failed");
             }
             tokio::select! {
                 () = tokio::time::sleep(self.settings.get().stats_interval) => {}
@@ -474,21 +474,9 @@ impl Relay {
 
     async fn record_stats(&self, count: u16) -> Result<()> {
         let mut tx = self.db.begin_platform(STATS_LABEL).await?;
-        let rows = sqlx::query(
-            "SELECT 'tenant' AS queue, partition, count(*)::bigint AS depth, \
-                    extract(epoch FROM now() - min(created_at))::float8 AS oldest \
-             FROM outbox GROUP BY partition \
-             UNION ALL \
-             SELECT 'platform', partition, count(*)::bigint, \
-                    extract(epoch FROM now() - min(created_at))::float8 \
-             FROM platform_outbox GROUP BY partition",
-        )
-        .fetch_all(tx.conn())
-        .await?;
-        let (dead_tenant, dead_platform): (i64, i64) =
-            sqlx::query_as("SELECT (SELECT count(*) FROM outbox_dead), (SELECT count(*) FROM platform_outbox_dead)")
-                .fetch_one(tx.conn())
-                .await?;
+        let sql = self.outbox.schema().sql();
+        let rows = sqlx::query(sql.stats_depth).fetch_all(tx.conn()).await?;
+        let (dead_tenant, dead_platform): (i64, i64) = sqlx::query_as(sql.stats_dead).fetch_one(tx.conn()).await?;
         tx.commit().await?;
         let parts = usize::from(count);
         let mut depth = [vec![0_u64; parts], vec![0_u64; parts]];

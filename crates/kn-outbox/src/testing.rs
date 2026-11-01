@@ -10,6 +10,7 @@ use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::outbox::Outbox;
+use crate::schema::QueueSchema;
 
 /// The outbox tables' DDL, the 16 partition rows included: kn-core's outbox migration is this
 /// text, written out once (spec p1/05 → Migration).
@@ -35,13 +36,26 @@ const EXPECTED_SNAPSHOT: &str = include_str!("../tests/snapshots/it__queue_table
 /// `kn_db::testing::check_catalog`: they are keyed by `(partition, seq)`, `seq` or `partition`,
 /// not by a `uuid` (spec p1/05 Q29). An explicit list, not a name pattern.
 pub fn catalog_exceptions() -> Vec<Exception> {
+    catalog_exceptions_in(QueueSchema::core())
+}
+
+/// [`catalog_exceptions`] for the queue tables in `schema`: a table outside `public` is named
+/// `<schema>.<table>`, as `check_catalog` names it (spec p1/09b X3).
+pub fn catalog_exceptions_in(schema: QueueSchema) -> Vec<Exception> {
     let reason = |key: &str| format!("queue table keyed by {key}, its only index (spec p1/05 Q29)");
+    let table = |name: &str| {
+        if schema == QueueSchema::core() {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", schema.name())
+        }
+    };
     vec![
-        Exception::new("outbox", Convention::Ids, reason("(partition, seq)")),
-        Exception::new("outbox_dead", Convention::Ids, reason("seq")),
-        Exception::new("outbox_partition", Convention::Ids, reason("partition")),
-        Exception::new("platform_outbox", Convention::Ids, reason("(partition, seq)")),
-        Exception::new("platform_outbox_dead", Convention::Ids, reason("seq")),
+        Exception::new(table("outbox"), Convention::Ids, reason("(partition, seq)")),
+        Exception::new(table("outbox_dead"), Convention::Ids, reason("seq")),
+        Exception::new(table("outbox_partition"), Convention::Ids, reason("partition")),
+        Exception::new(table("platform_outbox"), Convention::Ids, reason("(partition, seq)")),
+        Exception::new(table("platform_outbox_dead"), Convention::Ids, reason("seq")),
     ]
 }
 
@@ -73,7 +87,7 @@ impl fmt::Display for QueueTablesMismatch {
     }
 }
 
-/// Checks the queue tables of a migrated database against the shape this crate expects:
+/// Checks kn-core's queue tables of a migrated database against the shape this crate expects:
 /// columns, keys, indexes, reloptions, row-level security, policies and grants. Run it in the
 /// test of the repo whose migration creates them (kn-core).
 ///
@@ -81,7 +95,18 @@ impl fmt::Display for QueueTablesMismatch {
 ///
 /// When the catalog cannot be read.
 pub async fn check_queue_tables(tx: &mut PlatformTx<'_>) -> Result<(), QueueTablesMismatch> {
-    let found = describe_queue_tables(tx).await;
+    check_queue_tables_in(tx, QueueSchema::core()).await
+}
+
+/// [`check_queue_tables`] for the queue tables in `schema`: a module's own outbox has exactly
+/// kn-core's shape in its own schema (spec p1/09b X3). Run it in the test of the module whose
+/// migration creates them.
+///
+/// # Panics
+///
+/// When the catalog cannot be read.
+pub async fn check_queue_tables_in(tx: &mut PlatformTx<'_>, schema: QueueSchema) -> Result<(), QueueTablesMismatch> {
+    let found = describe_queue_tables_in(tx, schema).await;
     let expected = expected_shape();
     if found == expected {
         Ok(())
@@ -105,13 +130,22 @@ fn expected_shape() -> String {
 ///
 /// When the catalog cannot be read.
 pub async fn describe_queue_tables(tx: &mut PlatformTx<'_>) -> String {
-    match describe(tx).await {
+    describe_queue_tables_in(tx, QueueSchema::core()).await
+}
+
+/// [`describe_queue_tables`] for the queue tables in `schema`.
+///
+/// # Panics
+///
+/// When the catalog cannot be read.
+pub async fn describe_queue_tables_in(tx: &mut PlatformTx<'_>, schema: QueueSchema) -> String {
+    match describe(tx, schema.name()).await {
         Ok(text) => text,
         Err(e) => panic!("read the outbox tables from the catalog: {e}"),
     }
 }
 
-async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
+async fn describe(tx: &mut PlatformTx<'_>, schema: &str) -> Result<String, sqlx::Error> {
     let names: Vec<String> = QUEUE_TABLES.iter().map(|t| (*t).to_owned()).collect();
     let mut lines = Vec::new();
     for name in &names {
@@ -119,9 +153,10 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
             "SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced, \
                     COALESCE(array_to_string(c.reloptions, ', '), '') AS reloptions \
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-             WHERE n.nspname = 'public' AND c.relname = $1 AND c.relkind = 'r'",
+             WHERE n.nspname = $2 AND c.relname = $1 AND c.relkind = 'r'",
         )
         .bind(name)
+        .bind(schema)
         .fetch_optional(tx.conn())
         .await?;
         let Some(table) = table else {
@@ -141,10 +176,12 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
                     pg_get_expr(d.adbin, d.adrelid) AS default_value \
              FROM pg_attribute a \
              LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
-             WHERE a.attrelid = ('public.' || $1)::regclass AND a.attnum > 0 AND NOT a.attisdropped \
+             WHERE a.attrelid = format('%I.%I', $2::text, $1::text)::regclass AND a.attnum > 0 \
+               AND NOT a.attisdropped \
              ORDER BY a.attnum",
         )
         .bind(name)
+        .bind(schema)
         .fetch_all(tx.conn())
         .await?
         {
@@ -169,9 +206,10 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
         }
         for constraint in sqlx::query(
             "SELECT conname::text AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint \
-             WHERE conrelid = ('public.' || $1)::regclass ORDER BY conname",
+             WHERE conrelid = format('%I.%I', $2::text, $1::text)::regclass ORDER BY conname",
         )
         .bind(name)
+        .bind(schema)
         .fetch_all(tx.conn())
         .await?
         {
@@ -180,10 +218,11 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
             lines.push(format!("  constraint {con_name}: {def}"));
         }
         for index in sqlx::query_scalar::<_, String>(
-            "SELECT indexname::text FROM pg_indexes WHERE schemaname = 'public' AND tablename = $1 \
+            "SELECT indexname::text FROM pg_indexes WHERE schemaname = $2 AND tablename = $1 \
              ORDER BY indexname",
         )
         .bind(name)
+        .bind(schema)
         .fetch_all(tx.conn())
         .await?
         {
@@ -195,9 +234,10 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
         }
         for policy in sqlx::query(
             "SELECT polname::text AS name, polcmd::text AS command FROM pg_policy \
-             WHERE polrelid = ('public.' || $1)::regclass ORDER BY polname",
+             WHERE polrelid = format('%I.%I', $2::text, $1::text)::regclass ORDER BY polname",
         )
         .bind(name)
+        .bind(schema)
         .fetch_all(tx.conn())
         .await?
         {
@@ -211,10 +251,11 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
                          ELSE pg_get_userbyid(a.grantee)::text END AS grantee, \
                     string_agg(a.privilege_type, ', ' ORDER BY a.privilege_type) AS privileges \
              FROM pg_class c, aclexplode(c.relacl) a \
-             WHERE c.oid = ('public.' || $1)::regclass AND a.grantee <> c.relowner \
+             WHERE c.oid = format('%I.%I', $2::text, $1::text)::regclass AND a.grantee <> c.relowner \
              GROUP BY 1 ORDER BY 1",
         )
         .bind(name)
+        .bind(schema)
         .fetch_all(tx.conn())
         .await?
         {
@@ -228,6 +269,19 @@ async fn describe(tx: &mut PlatformTx<'_>) -> Result<String, sqlx::Error> {
 
 fn on(flag: bool) -> &'static str {
     if flag { "enabled" } else { "disabled" }
+}
+
+/// The queue tables' DDL in `schema`, the schema itself and the app role's `USAGE` on it
+/// included, for a test database that needs a module's outbox (run it with
+/// `TestDatabase::run_as_platform`). A module's real migration writes the same DDL out once.
+pub fn tables_sql_in(schema: &SchemaName) -> String {
+    let q = schema.quoted();
+    format!(
+        "CREATE SCHEMA {q}; \
+         DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', '{name}', session_user); END $$; \
+         SET search_path = {q}, public; {TABLES_SQL}; RESET search_path;",
+        name = schema.as_str()
+    )
 }
 
 /// A `sqlx::test` database with the role contract, the tenant fixture and the outbox tables,
@@ -290,18 +344,38 @@ impl TestOutbox {
         scope
     }
 
+    /// Adds the queue tables in `schema` ([`tables_sql_in`]) and answers that schema's loaded
+    /// outbox.
+    ///
+    /// # Panics
+    ///
+    /// When the tables cannot be created or the partitions loaded.
+    pub async fn module_outbox(&self, schema: &SchemaName) -> Outbox {
+        self.tdb.run_as_platform(&tables_sql_in(schema)).await;
+        match Outbox::connect_in(&self.db, QueueSchema::named(schema)).await {
+            Ok(outbox) => outbox,
+            Err(e) => panic!("load the partitions of {schema}: {e}"),
+        }
+    }
+
     /// Rows waiting in `(outbox, platform_outbox)`.
     ///
     /// # Panics
     ///
     /// When the count fails.
     pub async fn depth(&self) -> (i64, i64) {
+        self.depth_in(QueueSchema::core()).await
+    }
+
+    /// Rows waiting in the queues of `schema`, as `(tenant, platform)`.
+    ///
+    /// # Panics
+    ///
+    /// When the count fails.
+    pub async fn depth_in(&self, schema: QueueSchema) -> (i64, i64) {
         let result = async {
             let mut tx = self.db.begin_platform("test: outbox depth").await?;
-            let depth: (i64, i64) =
-                sqlx::query_as("SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM platform_outbox)")
-                    .fetch_one(tx.conn())
-                    .await?;
+            let depth: (i64, i64) = sqlx::query_as(schema.sql().depth).fetch_one(tx.conn()).await?;
             tx.commit().await?;
             Ok::<_, kn_db::DbError>(depth)
         }

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::error::{OutboxError, Result};
 use crate::message::{EventScope, Headers, OutboxMessage, Subject};
+use crate::schema::QueueSchema;
 
 /// Which queue a message is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,6 +41,7 @@ pub struct Outbox {
 }
 
 struct Inner {
+    schema: QueueSchema,
     partitions: OnceLock<u16>,
     wake: watch::Sender<u64>,
 }
@@ -47,6 +49,7 @@ struct Inner {
 impl fmt::Debug for Outbox {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Outbox")
+            .field("schema", &self.inner.schema)
             .field("partitions", &self.inner.partitions.get())
             .finish_non_exhaustive()
     }
@@ -59,14 +62,27 @@ impl Default for Outbox {
 }
 
 impl Outbox {
-    /// An outbox whose partitions are not loaded yet: run [`Outbox::load`] as a startup task.
+    /// kn-core's outbox, its partitions not loaded yet: run [`Outbox::load`] as a startup task.
     pub fn new() -> Self {
+        Self::in_schema(QueueSchema::core())
+    }
+
+    /// The outbox whose queue tables are in `schema` (a module's own outbox, spec p1/09b X3),
+    /// its partitions not loaded yet. Its enqueues, its [`crate::Relay`] and its partition count
+    /// all use that schema's tables.
+    pub fn in_schema(schema: QueueSchema) -> Self {
         Self {
             inner: Arc::new(Inner {
+                schema,
                 partitions: OnceLock::new(),
                 wake: watch::Sender::new(0),
             }),
         }
+    }
+
+    /// The schema of its queue tables.
+    pub fn schema(&self) -> QueueSchema {
+        self.inner.schema
     }
 
     /// Reads the partition count from `outbox_partition`. The rows must be exactly `0` to
@@ -74,7 +90,7 @@ impl Outbox {
     /// second load must find the same count.
     pub async fn load(&self, db: &Db) -> Result<u16> {
         let mut tx = db.begin_platform("outbox-partitions").await?;
-        let rows: Vec<i16> = sqlx::query_scalar("SELECT partition FROM outbox_partition ORDER BY partition")
+        let rows: Vec<i16> = sqlx::query_scalar(self.inner.schema.sql().partitions)
             .fetch_all(tx.conn())
             .await?;
         tx.commit().await?;
@@ -90,7 +106,12 @@ impl Outbox {
 
     /// A loaded outbox, for `migrate` steps and tests.
     pub async fn connect(db: &Db) -> Result<Self> {
-        let outbox = Self::new();
+        Self::connect_in(db, QueueSchema::core()).await
+    }
+
+    /// A loaded outbox over the queue tables in `schema`.
+    pub async fn connect_in(db: &Db, schema: QueueSchema) -> Result<Self> {
+        let outbox = Self::in_schema(schema);
         outbox.load(db).await?;
         Ok(outbox)
     }
@@ -110,7 +131,8 @@ impl Outbox {
     pub async fn enqueue(&self, tx: &mut TenantTx<'_>, msg: OutboxMessage) -> Result<PendingReceipt> {
         let partition = self.partition_of(&msg)?;
         let tenant = tx.tenant();
-        let seq = insert_tenant_row(tx.conn(), partition, tenant, &msg).await?;
+        let sql = self.inner.schema.sql().insert_tenant;
+        let seq = insert_tenant_row(tx.conn(), sql, partition, tenant, &msg).await?;
         Ok(PendingReceipt::new(
             tx.id(),
             msg,
@@ -133,22 +155,26 @@ impl Outbox {
         let partition = self.partition_of(&msg)?;
         let (seq, tenant, queue) = match scope {
             EventScope::Tenant(tenant) => (
-                insert_tenant_row(tx.conn(), partition, tenant, &msg).await?,
+                insert_tenant_row(
+                    tx.conn(),
+                    self.inner.schema.sql().insert_tenant,
+                    partition,
+                    tenant,
+                    &msg,
+                )
+                .await?,
                 Some(tenant),
                 Queue::Tenant,
             ),
             EventScope::Platform => {
-                let seq = sqlx::query_scalar(
-                    "INSERT INTO platform_outbox (partition, id, kind, headers, payload) \
-                     VALUES ($1, $2, $3, $4::jsonb, $5) RETURNING seq",
-                )
-                .bind(partition)
-                .bind(msg.id)
-                .bind(msg.subject.as_str())
-                .bind(msg.headers.to_json())
-                .bind(msg.payload.as_ref())
-                .fetch_one(tx.conn())
-                .await?;
+                let seq = sqlx::query_scalar(self.inner.schema.sql().insert_platform)
+                    .bind(partition)
+                    .bind(msg.id)
+                    .bind(msg.subject.as_str())
+                    .bind(msg.headers.to_json())
+                    .bind(msg.payload.as_ref())
+                    .fetch_one(tx.conn())
+                    .await?;
                 (seq, None, Queue::Platform)
             }
         };
@@ -212,27 +238,30 @@ impl Outbox {
     }
 }
 
-async fn insert_tenant_row<'c, E>(conn: E, partition: i16, tenant: TenantId, msg: &OutboxMessage) -> Result<i64>
+async fn insert_tenant_row<'c, E>(
+    conn: E,
+    sql: &'static str,
+    partition: i16,
+    tenant: TenantId,
+    msg: &OutboxMessage,
+) -> Result<i64>
 where
     E: sqlx::Executor<'c, Database = sqlx::Postgres>,
 {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO outbox (partition, id, tenant_id, kind, headers, payload) \
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6) RETURNING seq",
-    )
-    .bind(partition)
-    .bind(msg.id)
-    .bind(tenant.as_uuid())
-    .bind(msg.subject.as_str())
-    .bind(msg.headers.to_json())
-    .bind(msg.payload.as_ref())
-    .fetch_one(conn)
-    .await?)
+    Ok(sqlx::query_scalar(sql)
+        .bind(partition)
+        .bind(msg.id)
+        .bind(tenant.as_uuid())
+        .bind(msg.subject.as_str())
+        .bind(msg.headers.to_json())
+        .bind(msg.payload.as_ref())
+        .fetch_one(conn)
+        .await?)
 }
 
 fn check_partitions(rows: &[i16]) -> Result<u16> {
     if rows.is_empty() {
-        return Err(OutboxError::Partitions("no rows; run `kn-core migrate`".into()));
+        return Err(OutboxError::Partitions("no rows; run the migrate command".into()));
     }
     for (expected, found) in rows.iter().enumerate() {
         if usize::try_from(*found).ok() != Some(expected) {
