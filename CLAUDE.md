@@ -13,8 +13,8 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 |---|---|---|
 | `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
-| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads) | p1/01, p1/04, p1/06, p1/10 |
-| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
+| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes` (`method_not_allowed_fallback`), `Service::fallback`, `request_id` (`RequestId`: the `X-Request-Id` layer on every service route), `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads) | p1/01, p1/04, p1/06, p1/08, p1/10 |
+| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02, p1/08 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |
 | `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04, p1/10 |
 | `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation) | p1/10 |
@@ -32,7 +32,14 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   registers itself: no `inventory`, `linkme`, `ctor`, `#[distributed_slice]`, no Cargo feature
   that changes wiring. `deny.toml` bans the crates; CI greps for the attributes.
 - **Routes through `Routes`.** Add routes with `Routes::get/post/put/patch/delete` so the table
-  can be snapshot-tested; no catch-all under `/api` (`check_no_wildcard_under_api`).
+  can be snapshot-tested; no catch-all under `/api` (`check_no_wildcard_under_api`). An
+  unmatched path is the first service's `Service::fallback`, a wrong method its routes'
+  `method_not_allowed_fallback` (call it after the last route). Every service route and the
+  fallback run inside the request-id layer: take `RequestId` as an extractor, never read the
+  header (spec p1/08 C4).
+- **Collation `C`** (spec p1/08 X10). `migrate`'s role-contract check and `serve`'s schema check
+  refuse a database whose collation or ctype is not `C`; `TestDatabase::provision` refuses a
+  test cluster that is not (kn-dev `scripts/test-db.sh up` makes one).
 - **Knobs are settings, read live.** A library that takes a runtime knob takes it as
   `impl Into<kn_config::Live<T>>` and reads it at each use (`RelaySettings`,
   `BroadcastSettings`, `Timings`, `TxTimeouts`); a fixed value converts with `.into()`. Only

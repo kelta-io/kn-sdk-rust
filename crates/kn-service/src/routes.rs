@@ -129,6 +129,19 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
+    /// The answer to a request whose path one of these routes matches but whose method none
+    /// serves (spec p1/08 R3: core's `405` envelope), instead of axum's empty `405`. It applies
+    /// to the routes added so far, and to no other service's: call it after the last route.
+    #[must_use]
+    pub fn method_not_allowed_fallback<H, T>(mut self, handler: H) -> Self
+    where
+        H: Handler<T, S>,
+        T: 'static,
+    {
+        self.router = self.router.method_not_allowed_fallback(handler);
+        self
+    }
+
     /// Supplies the handler state.
     pub fn with_state<S2>(self, state: S) -> Routes<S2> {
         Routes {

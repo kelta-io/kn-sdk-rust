@@ -397,6 +397,8 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
         database: String,
         database_owner: String,
         public_owner: String,
+        collate: String,
+        ctype: String,
     }
     let shape: Shape = sqlx::query_as(
         "SELECT r.rolname::text AS app_role, r.rolsuper AS superuser, r.rolbypassrls AS bypassrls, \
@@ -408,7 +410,9 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
                 current_database()::text AS database, \
                 (SELECT pg_get_userbyid(datdba)::text FROM pg_database WHERE datname = current_database()) \
                     AS database_owner, \
-                (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public') AS public_owner \
+                (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public') AS public_owner, \
+                (SELECT datcollate::text FROM pg_database WHERE datname = current_database()) AS collate, \
+                (SELECT datctype::text FROM pg_database WHERE datname = current_database()) AS ctype \
          FROM pg_roles r LEFT JOIN pg_roles p ON p.rolname = 'kn_platform' \
          WHERE r.rolname = session_user",
     )
@@ -451,6 +455,9 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
             shape.database, shape.database_owner
         ));
     }
+    if let Some(problem) = collation_problem(&shape.database, &shape.collate, &shape.ctype) {
+        problems.push(problem);
+    }
     if shape.public_owner != PLATFORM_ROLE && shape.public_owner != "pg_database_owner" {
         problems.push(format!(
             "the schema public is owned by {}; it must be owned by {PLATFORM_ROLE} (pg_database_owner)",
@@ -458,6 +465,20 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
         ));
     }
     Ok(problems)
+}
+
+/// The collation and ctype every kn database has (spec p1/08 X10): byte order, so text sorts and
+/// compares the same on every install.
+pub const COLLATION: &str = "C";
+
+/// What is wrong with a database's collation, if anything (spec p1/08 X10).
+fn collation_problem(database: &str, collate: &str, ctype: &str) -> Option<String> {
+    (collate != COLLATION || ctype != COLLATION).then(|| {
+        format!(
+            "the database {database} has collation {collate} and ctype {ctype}; both must be {COLLATION} \
+             (create it with TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C')"
+        )
+    })
 }
 
 /// `(version, description)` of every successfully applied migration in `table`; empty before
@@ -533,17 +554,21 @@ impl SchemaBehind {
 
 /// Why the schema check could not pass.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SchemaCheckError {
     /// The schema is behind.
     #[error(transparent)]
     Behind(#[from] SchemaBehind),
+    /// The database's collation or ctype is not `C` (spec p1/08 X10).
+    #[error("{0}")]
+    Collation(String),
     /// The history could not be read.
     #[error(transparent)]
     Db(#[from] DbError),
 }
 
-/// `serve`'s startup check (C16): every embedded migration of `set` is applied with a matching
-/// checksum. Versions this binary does not know are fine: a newer release migrated (R19).
+/// `serve`'s startup check (C16): the database has collation and ctype `C` (spec p1/08 X10),
+/// and every embedded migration of `set` is applied with a matching checksum. Versions this binary does not know are fine: a newer release migrated (R19).
 /// `command` is the migrate command the error tells an operator to run.
 pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> Result<(), SchemaCheckError> {
     let table = set.history_table();
@@ -553,6 +578,17 @@ pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> R
         .fetch_one(tx.raw())
         .await
         .map_err(DbError::from)?;
+    let (database, collate, ctype): (String, String, String) = sqlx::query_as(
+        "SELECT datname::text, datcollate::text, datctype::text FROM pg_database \
+         WHERE datname = current_database()",
+    )
+    .fetch_one(tx.raw())
+    .await
+    .map_err(DbError::from)?;
+    if let Some(problem) = collation_problem(&database, &collate, &ctype) {
+        tx.commit().await?;
+        return Err(SchemaCheckError::Collation(problem));
+    }
     let applied: BTreeMap<i64, Vec<u8>> = if exists {
         // `table` is `_kn_migrations_<repo>`, checked by Migrations::new.
         sqlx::query_as::<_, (i64, Vec<u8>)>(AssertSqlSafe(format!(

@@ -41,6 +41,45 @@ pub enum DbError {
         constraint: String,
     },
 
+    /// SQLSTATE `23505`: a unique constraint or index refused the row (spec p1/08 C23:
+    /// `409 UNIQUE_VIOLATION`). The engine maps the constraint to its field by computing every
+    /// field's constraint name, never by parsing this one.
+    #[error("unique violation on {constraint}")]
+    UniqueViolation {
+        /// The constraint (or unique index) that refused the row.
+        constraint: String,
+    },
+
+    /// SQLSTATE `40P01`: the transaction was chosen as a deadlock victim (spec p1/08 C23:
+    /// `503 DATABASE_BUSY`).
+    #[error("deadlock detected")]
+    Deadlock,
+
+    /// SQLSTATE `40001`: a serialization failure (spec p1/08 C23: `503 DATABASE_BUSY`).
+    #[error("could not serialize access")]
+    SerializationFailure,
+
+    /// SQLSTATE `42703`: a column the statement names does not exist (spec p1/08 C21: a stale
+    /// definition).
+    #[error("undefined column: {0}")]
+    UndefinedColumn(String),
+
+    /// SQLSTATE `42P01`: a table the statement names does not exist (spec p1/08 C21: a stale
+    /// definition).
+    #[error("undefined table: {0}")]
+    UndefinedTable(String),
+
+    /// SQLSTATE `22P02`, `22007`, `22008` or `42883`: a value the column cannot take, or an
+    /// operator the type does not have. A checked list query never causes one (spec p1/08 C23:
+    /// a defect in the grammar check, `500`).
+    #[error("data error {sqlstate}: {message}")]
+    DataError {
+        /// The SQLSTATE.
+        sqlstate: String,
+        /// The database's message (logged, never served).
+        message: String,
+    },
+
     /// SQLSTATE `55P03`: a lock (a DDL session's advisory lock, or a table lock a DDL statement
     /// needs) was not granted within `lock_timeout` (spec p1/07: `503 SCHEMA_BUSY`).
     #[error("lock not granted within lock_timeout")]
@@ -72,6 +111,21 @@ impl From<sqlx::Error> for DbError {
                         constraint: db.constraint().unwrap_or("unknown").to_owned(),
                     };
                 }
+                Some("23505") => {
+                    return DbError::UniqueViolation {
+                        constraint: db.constraint().unwrap_or("unknown").to_owned(),
+                    };
+                }
+                Some("40P01") => return DbError::Deadlock,
+                Some("40001") => return DbError::SerializationFailure,
+                Some("42703") => return DbError::UndefinedColumn(db.message().to_owned()),
+                Some("42P01") => return DbError::UndefinedTable(db.message().to_owned()),
+                Some(code @ ("22P02" | "22007" | "22008" | "42883")) => {
+                    return DbError::DataError {
+                        sqlstate: code.to_owned(),
+                        message: db.message().to_owned(),
+                    };
+                }
                 _ => {}
             },
             _ => {}
@@ -88,6 +142,12 @@ impl DbError {
             DbError::LockTimeout => Some("55P03".to_owned()),
             DbError::PermissionDenied(_) => Some("42501".to_owned()),
             DbError::ForeignKey { .. } => Some("23503".to_owned()),
+            DbError::UniqueViolation { .. } => Some("23505".to_owned()),
+            DbError::Deadlock => Some("40P01".to_owned()),
+            DbError::SerializationFailure => Some("40001".to_owned()),
+            DbError::UndefinedColumn(_) => Some("42703".to_owned()),
+            DbError::UndefinedTable(_) => Some("42P01".to_owned()),
+            DbError::DataError { sqlstate, .. } => Some(sqlstate.clone()),
             DbError::Database(sqlx::Error::Database(db)) => db.code().map(|c| c.into_owned()),
             _ => None,
         }

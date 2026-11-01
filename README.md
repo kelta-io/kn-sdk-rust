@@ -17,13 +17,13 @@ Planned: `kn-jsonapi`, `kn-module`.
 Consumers depend on a release tag:
 
 ```toml
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
 
 [dev-dependencies]
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1", features = ["testing"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0", features = ["testing"] }
 ```
 
 ## Bootstrap config (`kn-config`)
@@ -106,7 +106,9 @@ no third way to a connection.
 | Transaction | Opened by | Runs as | Sees |
 |---|---|---|---|
 | `TenantTx` | `db.begin_tenant(&TenantScope)` | the app role, bound to one tenant | that tenant's rows (RLS) |
+| `TenantTx` (read snapshot) | `db.begin_tenant_read(&TenantScope)` | the app role, bound to one tenant, `REPEATABLE READ READ ONLY` | that tenant's rows, one snapshot for every statement; writes fail (`25006`) |
 | `PlatformTx` | `db.begin_platform("label")` | `kn_platform` (BYPASSRLS) | every tenant's rows and the platform tables |
+| `CreateScope` | `platform_tx.create_scope(TenantId)` | `kn_platform`, inserting one tenant's rows | nothing to update or delete through: no predicate, no user table (provisioning) |
 
 Statements go through `tx.conn()` (`TenantConn` / `PlatformConn`, the only `sqlx::Executor`s
 outside the crate). Drop rolls back. Each `begin_*` is one simple-query message, and every
@@ -118,6 +120,9 @@ BEGIN; SELECT set_config('app.current_tenant_id', '<tenant uuid>', true),
               set_config('statement_timeout', '<ms>', true),
               set_config('idle_in_transaction_session_timeout', '<ms>', true);
 
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+       SELECT set_config('app.current_tenant_id', '<tenant uuid>', true), …;   -- begin_tenant_read
+
 BEGIN; SET LOCAL ROLE kn_platform;
        SELECT set_config('statement_timeout', '<ms>', true),
               set_config('idle_in_transaction_session_timeout', '<ms>', true);
@@ -127,7 +132,10 @@ Static SQL in a `TenantTx` also carries the explicit predicate,
 `tx.tenant_predicate(TableTenancy::Tenant)` (`tenant_id = $n`, or `id = $n` on `tenant`), for
 sea-query (`expr()`) or text (`sql(n)` plus `value()`). A user collection's table comes only from
 `tx.user_table(name)`, qualified with the tenant's schema. Errors: `DbError::StatementTimeout`
-(57014), `PoolTimeout`, `PermissionDenied` (42501, RLS refused a write), `ForeignKey` (23503).
+(57014), `PoolTimeout`, `PermissionDenied` (42501, RLS refused a write), `ForeignKey` (23503),
+`UniqueViolation` (23505), each with its constraint; `Deadlock` (40P01), `SerializationFailure`
+(40001), `UndefinedColumn` (42703), `UndefinedTable` (42P01), `DataError` (22P02, 22007, 22008,
+42883), `LockTimeout` (55P03); `sqlstate()` gives the code of any of them.
 
 `DbOptions` defaults: pool acquire 20 s, idle 5 min, lifetime 20 min, 5 idle connections;
 statement timeout 30 s (tenant) and 120 s (platform); idle in transaction 60 s; a transaction
@@ -139,7 +147,7 @@ The timeouts are read at every `BEGIN` from the pool's `TxTimeouts` provider
 **Migrate.** `kn_db::migrate::main(binary, version, sets, steps)` is a binary's whole `migrate`
 command. It reads only `DATABASE_*`, checks the role contract (app role not superuser, not
 BYPASSRLS, NOINHERIT member of `kn_platform`; `kn_platform` NOLOGIN BYPASSRLS and owner of the
-database), takes an advisory lock, runs each set's `sqlx::migrate!` migrations as `kn_platform`
+database; the database's collation and ctype `C`), takes an advisory lock, runs each set's `sqlx::migrate!` migrations as `kn_platform`
 with history in `_kn_migrations_<repo>` (RLS forced, every privilege of the app role revoked on
 each run), then runs the post-migrate `Step`s in order. A step gets the `Db` and opens its own
 `PlatformTx`s (one per tenant, say), so it must be safe to rerun after a failure. It exits `0`,

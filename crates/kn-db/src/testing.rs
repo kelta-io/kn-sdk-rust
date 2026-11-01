@@ -70,6 +70,18 @@ impl TestDatabase {
             platform,
             "the test cluster has no kn_platform role; start it with kn-dev scripts/test-db.sh"
         );
+        let (collate, ctype): (String, String) = setup(
+            sqlx::query_as("SELECT datcollate::text, datctype::text FROM pg_database WHERE datname = $1")
+                .bind(&name)
+                .fetch_one(&mut admin)
+                .await,
+            "read the database's collation",
+        );
+        assert!(
+            collate == "C" && ctype == "C",
+            "the test cluster creates databases with collation {collate} and ctype {ctype}; kn needs C \
+             (spec p1/08 X10): restart it with kn-dev scripts/test-db.sh up"
+        );
         let app_role = role_name(&name, "app");
         let app_password = uuid::Uuid::new_v4().simple().to_string();
         let sql = format!(
@@ -131,6 +143,19 @@ impl TestDatabase {
             "postgres://{role}:{password}@{host}:{port}/{db}",
             port = self.admin.get_port(),
             db = self.name
+        );
+        database_from_url(&url)
+    }
+
+    /// `DATABASE_*` values for the app role on another database `name` of this cluster (a
+    /// database a test creates with [`TestDatabase::admin`]).
+    pub fn database_named(&self, name: &str) -> Database {
+        let host = self.admin.get_host();
+        let url = format!(
+            "postgres://{role}:{password}@{host}:{port}/{name}",
+            role = self.app_role,
+            password = self.app_password,
+            port = self.admin.get_port(),
         );
         database_from_url(&url)
     }

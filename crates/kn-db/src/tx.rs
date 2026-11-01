@@ -123,7 +123,31 @@ impl Db {
         &'db self,
         scope: &TenantScope,
     ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
-        let began_at = Location::caller();
+        self.begin_tenant_with(scope, "BEGIN", Location::caller())
+    }
+
+    /// Begins a read snapshot bound to `scope`'s tenant (spec p1/08 C30): `BEGIN ISOLATION LEVEL
+    /// REPEATABLE READ READ ONLY`, with the same binding and timeouts as
+    /// [`Db::begin_tenant`], in one message. Every statement sees one snapshot, so a page and
+    /// its count agree under concurrent writes; a write fails in the database (`25006`).
+    #[track_caller]
+    pub fn begin_tenant_read<'db>(
+        &'db self,
+        scope: &TenantScope,
+    ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
+        self.begin_tenant_with(
+            scope,
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+            Location::caller(),
+        )
+    }
+
+    fn begin_tenant_with<'db>(
+        &'db self,
+        scope: &TenantScope,
+        begin: &'static str,
+        began_at: &'static Location<'static>,
+    ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
         let scope = scope.clone();
         let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id());
         async move {
@@ -132,9 +156,10 @@ impl Db {
                 statement,
                 idle_in_transaction,
             } = self.timeouts.tenant(&scope);
-            // Only validated values are interpolated: a TenantId renders as [0-9a-f-]{36}.
+            // Only validated values are interpolated: a TenantId renders as [0-9a-f-]{36};
+            // `begin` is one of two constants.
             let sql = format!(
-                "BEGIN; SELECT set_config('{BINDING}', '{}', true), \
+                "{begin}; SELECT set_config('{BINDING}', '{}', true), \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
                 scope.id(),
@@ -403,6 +428,14 @@ impl<'db> PlatformTx<'db> {
         PlatformConn(&mut self.tx)
     }
 
+    /// Narrows this transaction to creating rows of `tenant` (spec p1/08 Q8, C28): the one
+    /// platform path that writes a tenant no [`TenantTx`] can bind yet (provisioning). A
+    /// [`CreateScope`] has no tenant predicate and no user table, so an update, a delete or a
+    /// user-table write cannot be written through it; those take the tenant's own `TenantTx`.
+    pub fn create_scope(&mut self, tenant: TenantId) -> CreateScope<'_, 'db> {
+        CreateScope { tx: self, tenant }
+    }
+
     /// Commits.
     pub async fn commit(self) -> Result<()> {
         let Self { tx, span, watchdog, .. } = self;
@@ -421,6 +454,33 @@ impl<'db> PlatformTx<'db> {
 
     pub(crate) fn raw(&mut self) -> &mut PgConnection {
         &mut self.tx
+    }
+}
+
+/// A [`PlatformTx`] narrowed to inserting one tenant's rows ([`PlatformTx::create_scope`]).
+/// It binds the tenant for the `tenant_id` of each `INSERT` and offers nothing else: no
+/// [`Predicate`] and no [`UserTable`], so a statement that must find a tenant's existing rows
+/// cannot be written through it (spec p1/08 X10 item 4; `tests/ui/fail/create_scope_*.rs`).
+#[derive(Debug)]
+pub struct CreateScope<'t, 'db> {
+    tx: &'t mut PlatformTx<'db>,
+    tenant: TenantId,
+}
+
+impl CreateScope<'_, '_> {
+    /// The tenant whose rows it creates: bind it as each row's `tenant_id`.
+    pub fn tenant(&self) -> TenantId {
+        self.tenant
+    }
+
+    /// The executor for the inserts.
+    pub fn conn(&mut self) -> PlatformConn<'_> {
+        self.tx.conn()
+    }
+
+    /// The transaction's process-local id (`kn_outbox` checks receipts against it).
+    pub fn id(&self) -> TxId {
+        self.tx.id()
     }
 }
 
