@@ -1,0 +1,214 @@
+//! A NATS server with JetStream in Docker, for integration tests (feature `testing`).
+//!
+//! CI has no NATS service: like the test databases (spec p1/01), the server runs on the node's
+//! Docker daemon in its own network and publishes on that network's gateway address, which the
+//! runner pod and a local machine both reach. Host ports are chosen here, not by Docker, so a
+//! [`NatsServer::restart`] keeps the address clients reconnect to. The container ends itself
+//! after 2 hours if a test process dies before dropping the handle.
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpStream;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use kn_config::{Nats as NatsConfig, NatsBootstrap};
+use uuid::Uuid;
+
+/// The image the tests run; the same one `kn-dev/compose.yaml` runs.
+pub const NATS_IMAGE: &str =
+    "nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73";
+
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One NATS server; dropping it removes the container and its network.
+#[derive(Debug)]
+pub struct NatsServer {
+    id: String,
+    host: String,
+    port: u16,
+    monitor_port: u16,
+}
+
+fn docker(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("docker")
+        .args(args)
+        .output()
+        .map_err(|e| format!("docker {}: {e}", args.first().unwrap_or(&"")))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        Err(format!(
+            "docker {}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+fn random_port() -> u16 {
+    // 20000..60000, from a fresh UUID's random bits.
+    let bits = Uuid::new_v4().as_u128();
+    20_000 + u16::try_from(bits % 40_000).unwrap_or(0)
+}
+
+impl NatsServer {
+    /// Starts a server (`nats-server -js -m 8222`) and waits until it accepts clients.
+    ///
+    /// # Panics
+    ///
+    /// When Docker is missing or the server does not start: a test cannot run without it.
+    pub fn start() -> Self {
+        match Self::try_start() {
+            Ok(server) => server,
+            Err(e) => panic!("NATS test server: {e}"),
+        }
+    }
+
+    fn try_start() -> Result<Self, String> {
+        let id = format!("kn-nats-test-{}", &Uuid::new_v4().simple().to_string()[..12]);
+        docker(&["network", "create", &id])?;
+        let host = docker(&["network", "inspect", &id, "-f", "{{(index .IPAM.Config 0).Gateway}}"])?;
+        let mut last_error = String::new();
+        for _ in 0..10 {
+            let (port, monitor_port) = (random_port(), random_port());
+            if port == monitor_port {
+                continue;
+            }
+            let client = format!("{host}:{port}:4222");
+            let monitor = format!("{host}:{monitor_port}:8222");
+            let created = docker(&[
+                "run",
+                "-d",
+                "--name",
+                &id,
+                "--network",
+                &id,
+                "-p",
+                &client,
+                "-p",
+                &monitor,
+                "--entrypoint",
+                "timeout",
+                NATS_IMAGE,
+                "-s",
+                "INT",
+                "7200",
+                "nats-server",
+                "-js",
+                "-m",
+                "8222",
+            ]);
+            match created {
+                Ok(_) => {
+                    let server = Self {
+                        id,
+                        host,
+                        port,
+                        monitor_port,
+                    };
+                    server.wait_ready()?;
+                    return Ok(server);
+                }
+                Err(e) => {
+                    // A port taken by something else: remove the half-made container, try others.
+                    let _ = docker(&["rm", "-f", &id]);
+                    last_error = e;
+                }
+            }
+        }
+        let _ = docker(&["network", "rm", &id]);
+        Err(last_error)
+    }
+
+    fn wait_ready(&self) -> Result<(), String> {
+        let deadline = Instant::now() + READY_TIMEOUT;
+        while Instant::now() < deadline {
+            if self
+                .monitor_get("/healthz?js-enabled-only=true")
+                .is_ok_and(|body| body.contains("ok"))
+            {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let logs = docker(&["logs", &self.id]).unwrap_or_default();
+        Err(format!("{} did not become ready: {logs}", self.id))
+    }
+
+    /// `nats://<gateway>:<port>`.
+    pub fn url(&self) -> String {
+        format!("nats://{}:{}", self.host, self.port)
+    }
+
+    /// The bootstrap config pointing at this server, without credentials.
+    pub fn config(&self) -> NatsConfig {
+        match NatsBootstrap::from_vars([("NATS_URL", self.url())]) {
+            Ok(bootstrap) => bootstrap.nats,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// The HTTP monitoring endpoint, e.g. `http://<gateway>:<port>`.
+    pub fn monitor_url(&self) -> String {
+        format!("http://{}:{}", self.host, self.monitor_port)
+    }
+
+    /// The body of a monitoring endpoint (`/connz`, `/jsz`, `/healthz`).
+    pub fn monitor_get(&self, path: &str) -> Result<String, String> {
+        let addr = format!("{}:{}", self.host, self.monitor_port);
+        let mut stream = TcpStream::connect_timeout(
+            &addr.parse().map_err(|e| format!("{addr}: {e}"))?,
+            Duration::from_secs(2),
+        )
+        .map_err(|e| e.to_string())?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| e.to_string())?;
+        write!(stream, "GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").map_err(|e| e.to_string())?;
+        let mut reader = BufReader::new(stream);
+        let mut status = String::new();
+        reader.read_line(&mut status).map_err(|e| e.to_string())?;
+        if !status.contains(" 200 ") {
+            return Err(format!("{path}: {}", status.trim()));
+        }
+        let mut response = String::new();
+        reader.read_to_string(&mut response).map_err(|e| e.to_string())?;
+        Ok(response
+            .split_once("\r\n\r\n")
+            .map_or(response.clone(), |(_, body)| body.to_owned()))
+    }
+
+    /// Stops the server (SIGTERM, then SIGKILL after 2 seconds); its JetStream data stays.
+    pub fn stop(&self) {
+        if let Err(e) = docker(&["stop", "-t", "2", &self.id]) {
+            panic!("{e}");
+        }
+    }
+
+    /// Kills the server (SIGKILL, like `kill -9`); its JetStream data stays.
+    pub fn kill(&self) {
+        if let Err(e) = docker(&["kill", "-s", "KILL", &self.id]) {
+            panic!("{e}");
+        }
+    }
+
+    /// Starts a stopped or killed server again on the same address and waits until it is ready.
+    pub fn start_again(&self) {
+        if let Err(e) = docker(&["start", &self.id]).and_then(|_| self.wait_ready()) {
+            panic!("{e}");
+        }
+    }
+
+    /// [`NatsServer::stop`], then [`NatsServer::start_again`].
+    pub fn restart(&self) {
+        self.stop();
+        self.start_again();
+    }
+}
+
+impl Drop for NatsServer {
+    fn drop(&mut self) {
+        let _ = docker(&["rm", "-f", &self.id]);
+        let _ = docker(&["network", "rm", &self.id]);
+    }
+}

@@ -9,17 +9,21 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-telemetry`](crates/kn-telemetry) | stdout logs (`KN_LOG`) and OTLP/HTTP trace export | p1/01 |
 | [`kn-service`](crates/kn-service) | The `Service` value, health endpoints, startup and background tasks, graceful shutdown | p1/01 |
 | [`kn-db`](crates/kn-db) | Typed tenant and platform transactions over Postgres RLS, the migrate job, the schema conventions check | p1/02 |
+| [`kn-outbox`](crates/kn-outbox) | The transactional outbox: enqueue in the write's transaction, the relay, dead rows | p1/05 |
+| [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
 
-Planned: `kn-nats` (p1/05), `kn-jsonapi`, `kn-module`.
+Planned: `kn-jsonapi`, `kn-module`.
 
 Consumers depend on a release tag:
 
 ```toml
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
 
 [dev-dependencies]
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0", features = ["testing"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0", features = ["testing"] }
 ```
 
 ## Bootstrap config (`kn-config`)
@@ -34,10 +38,11 @@ runtime setting. A `KN_*` variable not listed here is an error, so a typo fails 
 | `DATABASE_PASSWORD` | no | — | text; replaces the URL's password |
 | `DATABASE_POOL_MAX` | no | `10` | integer 1–200 |
 | `NATS_URL` | yes | — | one or more `nats://` / `tls://` URLs, comma-separated |
+| `NATS_CREDS_FILE` | no | unset = no NATS authentication | path of a readable NATS credentials file (JWT and NKey seed), read once at connect; a rotated file takes effect on restart |
 | `KELTA_ENCRYPTION_KEY` | yes | — | Base64 of exactly 32 bytes |
 | `KELTA_MODULE_SIGNING_KEY` | no | blank | blank, or one or more PKCS#8 PEM P-256 private keys (literal `\n` allowed); blank = external modules cannot be installed |
 | `SERVER_PORT` | no | `8080` | integer 1–65535 |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset = no export | `http://` or `https://` base URL; spans go to `<url>/v1/traces` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset = no export | `http://` or `https://` base URL; spans go to `<url>/v1/traces`, metrics to `<url>/v1/metrics` every 60 s |
 | `OTEL_SERVICE_NAME` | no | the binary name | text |
 | `KN_LOG` | no | `info` | `tracing` EnvFilter directives |
 
@@ -135,10 +140,89 @@ conventions (RLS forced; one `tenant_isolation` policy on tenant tables, none on
 reason is a violation too. `history_exceptions(&sets)` gives the migration history tables'. `predicate_only_tx` opens a tenant-bound transaction with RLS off, so
 a repository test shows its explicit predicate alone isolates.
 
+## Events (`kn-outbox`, `kn-nats`)
+
+Contract: [`kn-dev/specs/p1/05-outbox-events.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/05-outbox-events.md).
+Every event goes through the transactional outbox, so a committed write's event is never lost
+and a rolled-back write's event is never published.
+
+**Publish.** Build an `OutboxMessage` (subject, body, `PartitionKey`, and the envelope's
+`eventId` as its id), enqueue it in the write's own transaction, and commit through the outbox:
+
+```rust
+let mut tx = db.begin_tenant(&scope).await?;
+// ... the write ...
+let pending = outbox.enqueue(&mut tx, msg).await?;           // tenant from the transaction
+let receipts = outbox.commit(tx, vec![pending]).await?;     // OutboxReceipt only after COMMIT
+```
+
+`enqueue_platform(&mut platform_tx, EventScope::Tenant(id) | EventScope::Platform, msg)` is the
+platform path (`migrate`, platform services); a platform event has no tenant. `commit` refuses
+a pending receipt from another transaction. Messages with one `PartitionKey` (FNV-1a of its
+parts, mod the partition count) publish in commit order.
+
+**Tables** (kn-core's migration creates them; `kn_outbox::testing::TABLES_SQL` is the DDL):
+`outbox` (tenant events, `tenant_isolation` policy) and `platform_outbox` (platform events, no
+policy), each keyed by `(partition, seq)` and nothing else; their dead tables `outbox_dead` and
+`platform_outbox_dead`; `outbox_partition`, one row per partition (16). The reviewed shape is
+the snapshot `crates/kn-outbox/tests/snapshots/it__queue_tables.snap`;
+`testing::check_queue_tables` compares a migrated database with it, and
+`testing::catalog_exceptions()` are the tables' `check_catalog` exceptions.
+
+**Relay.** `Relay::new(&db, outbox, Arc::new(nats), settings).run(cancel)` is one critical
+background task per process: `tasks` drain loops claim a partition with
+`FOR UPDATE SKIP LOCKED`, send up to `batch_size` rows of both queues in `seq` order, await the
+acks (each send and ack limited by `ack_timeout`), delete the acked prefix and commit. A commit
+in the same process wakes them; rows from other processes are found by the `poll`. Headers:
+`Nats-Msg-Id` (the message id), `X-Tenant-Id` (tenant events only), `Kelta-Outbox-Seq`, plus the
+stored ones. Only `MaxPayloadExceeded` is permanent: that row moves to its dead table
+(`dead::list`, `replay`, `discard`); every other failure retries that partition only, with
+backoff 50 ms → 2 s. Metrics: `kn.outbox.depth`, `kn.outbox.oldest_age_seconds`,
+`kn.outbox.dead_rows`, `kn.outbox.lag_seconds`, `kn.outbox.published`,
+`kn.outbox.duplicates`, `kn.outbox.transient_errors`, `kn.outbox.dead_letters`.
+
+| `RelaySettings` | Setting | Default |
+|---|---|---|
+| `tasks` | `events.outbox.relay.tasks` | 4 |
+| `batch_size` | `events.outbox.relay.batch-size` | 500 |
+| `poll` | `events.outbox.relay.poll-ms` | 100 ms |
+| `ack_timeout` | `events.outbox.relay.ack-timeout-ms` | 5 s |
+| `idle_in_transaction_timeout` | `events.outbox.relay.idle-in-transaction-timeout-ms` | 15 s |
+| `stats_interval` | `events.outbox.stats-interval-ms` | 15 s |
+
+**NATS.** `Nats::connect(&config.nats, binary, NatsOptions::default())` returns at once and
+reconnects forever (2 s apart), named after the binary, with `NATS_CREDS_FILE` when set.
+`streams::provision(&nats, &decls, values)` creates missing streams and updates subjects, max
+age and duplicate window (`migrate` runs it); a storage or retention mismatch fails and names
+both values. `streams::check` is `serve`'s startup check. A stream is a `StreamDecl` constant:
+name, subjects, the tenancy of each subject pattern (`Tenant`, `Platform`, `TenantOrPlatform`,
+`Ingest { tenant_token }`), max age and duplicate window (at least 2 minutes or the max age).
+Core declares `KELTA_RECORDS`, `KN_CONFIG` and `KN_INVAL` (`CORE_STREAMS`).
+
+**Consume.** `Broadcast::subscribe(&nats, decl, filters, name, settings, &cancel)` gives every
+process every message: an ephemeral pull consumer with no acks, starting after the stream's
+last message, recreated after a reconnect, a missed heartbeat or a skipped sequence, after
+which the handler gets `Delivery::Reloaded` (rebuild from the database). Every message passes
+`check_tenant` first: `X-Tenant-Id` and the envelope's `tenantId` agree, or the subject's
+declared tenancy says otherwise; anything else is discarded and counted. `StaleFilter` drops an
+event older (by `Kelta-Outbox-Seq`) than one already applied for the same record. The work
+consumer (durable, acked, dead-lettered) comes with its first user.
+
+**Config broadcast** (`kn_nats::config`). A `ConfigRegistry<T>` changes only through
+`apply(&ConfigDelivery, update)`. Deliveries come from a `ConfigDispatcher` (handlers per
+collection, subscribed to `kn.config.<collection>.>`) or from `local_echo(&OutboxReceipt)`, the
+writer's own committed event; one `eventId` applies once inside the duplicate window, and
+`Reloaded` always applies.
+
+**Testing** (feature `testing`). `kn_outbox::testing::TestOutbox` is a `sqlx::test` database with
+the outbox tables and a tenant fixture; `kn_nats::testing::NatsServer` runs `nats-server -js` in
+Docker on the network gateway address, with `stop`, `kill`, `start_again` and `restart`.
+
 ## Develop
 
-kn-db's tests need Postgres and PgBouncer. kn-dev's `scripts/test-db.sh` starts both, as CI's
-`postgres: true` does, and prints the `DATABASE_URL` and `PGBOUNCER_URL` exports:
+kn-db's and kn-outbox's tests need Postgres and PgBouncer. kn-dev's `scripts/test-db.sh` starts
+both, as CI's `postgres: true` does, and prints the `DATABASE_URL` and `PGBOUNCER_URL` exports.
+kn-nats' and kn-outbox's tests also start NATS containers on the local Docker daemon:
 
 ```bash
 eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"
@@ -148,6 +232,9 @@ cargo test --workspace --locked
 cargo deny check
 ~/GitHub/kn-dev/scripts/test-db.sh down
 ```
+
+The outbox crash suite (relays, writers and NATS killed under load; slow) runs nightly:
+`cargo test -p kn-outbox --features testing --test crash -- --ignored --test-threads=1`.
 
 ## License
 

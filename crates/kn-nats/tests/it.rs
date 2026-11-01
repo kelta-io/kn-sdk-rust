@@ -1,0 +1,298 @@
+//! Integration tests against a NATS server in Docker (spec p1/05 §6: R15, R18, R19, C15, C17).
+
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use kn_db::TenantId;
+use kn_nats::config::{ConfigChange, ConfigChanged};
+use kn_nats::streams::{CORE_STREAMS, KN_CONFIG, KN_INVAL, Provisioned, StreamValues};
+use kn_nats::testing::NatsServer;
+use kn_nats::{
+    Broadcast, BroadcastSettings, Delivery, EventContext, Nats, NatsOptions, Owner, PlatformEvent, StreamDecl, Tenancy,
+    event_types,
+};
+use kn_outbox::{OutgoingMessage, Publisher as _};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+fn quick() -> BroadcastSettings {
+    BroadcastSettings {
+        idle_heartbeat: Duration::from_secs(1),
+        subscribe_retry: Duration::from_millis(100),
+    }
+}
+
+async fn connect(server: &NatsServer, name: &str) -> Nats {
+    let nats = Nats::connect(
+        &server.config(),
+        name,
+        NatsOptions {
+            reconnect_delay: Duration::from_millis(200),
+            ..NatsOptions::default()
+        },
+    )
+    .unwrap();
+    nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    nats
+}
+
+async fn provision(nats: &Nats) {
+    kn_nats::streams::provision(nats, &CORE_STREAMS, StreamDecl::defaults)
+        .await
+        .unwrap();
+}
+
+/// Publishes a tenant config event the way the relay does: through the `Publisher` impl, with
+/// the relay's headers.
+async fn publish_config(nats: &Nats, tenant: TenantId, collection: &str) -> Uuid {
+    let event = PlatformEvent::new(
+        event_types::CONFIG_CHANGED,
+        Some(tenant.as_uuid()),
+        &EventContext::default(),
+        ConfigChanged {
+            collection: collection.into(),
+            record_id: Uuid::now_v7(),
+            change: ConfigChange::Updated,
+            version: Some(3),
+            changed_fields: vec!["label".into()],
+            parents: BTreeMap::new(),
+        },
+    );
+    let msg = OutgoingMessage {
+        subject: kn_nats::config::subject(collection, Some(tenant)),
+        headers: vec![
+            ("Nats-Msg-Id".into(), event.event_id.to_string()),
+            ("X-Tenant-Id".into(), tenant.to_string()),
+            ("Kelta-Outbox-Seq".into(), "1".into()),
+        ],
+        payload: event.to_bytes().unwrap().into(),
+        id: event.event_id,
+    };
+    let ack = nats.send(msg).await.unwrap();
+    ack.await.unwrap();
+    event.event_id
+}
+
+async fn next(broadcast: &mut Broadcast, cancel: &CancellationToken) -> Delivery {
+    tokio::time::timeout(Duration::from_secs(15), broadcast.next(cancel))
+        .await
+        .expect("a delivery in time")
+        .expect("not cancelled")
+}
+
+fn message_id(delivery: &Delivery) -> Option<Uuid> {
+    match delivery {
+        Delivery::Message(received) => received.message_id,
+        Delivery::Reloaded => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn broadcast_reaches_every_process() {
+    let server = NatsServer::start();
+    let (a, b, writer) = (
+        connect(&server, "process-a").await,
+        connect(&server, "process-b").await,
+        connect(&server, "writer").await,
+    );
+    provision(&writer).await;
+    let cancel = CancellationToken::new();
+    let filters = || vec!["kn.config.fields.>".to_owned()];
+    let mut first = Broadcast::subscribe(&a, KN_CONFIG, filters(), "config", quick(), &cancel)
+        .await
+        .unwrap();
+    let mut second = Broadcast::subscribe(&b, KN_CONFIG, filters(), "config", quick(), &cancel)
+        .await
+        .unwrap();
+
+    let tenant = TenantId::generate();
+    publish_config(&writer, tenant, "layouts").await; // not subscribed: filtered out
+    let id = publish_config(&writer, tenant, "fields").await;
+    for broadcast in [&mut first, &mut second] {
+        let delivery = next(broadcast, &cancel).await;
+        assert_eq!(message_id(&delivery), Some(id), "{delivery:?}");
+        let Delivery::Message(received) = delivery else {
+            unreachable!()
+        };
+        assert_eq!(received.owner, Owner::Tenant(tenant));
+        assert_eq!(received.outbox_seq, Some(1));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subscribe_retries_until_stream_exists() {
+    let server = NatsServer::start();
+    let nats = connect(&server, "late").await;
+    let cancel = CancellationToken::new();
+    let subscribing = {
+        let (nats, cancel) = (nats.clone(), cancel.clone());
+        tokio::spawn(async move {
+            Broadcast::subscribe(&nats, KN_CONFIG, vec!["kn.config.>".into()], "late", quick(), &cancel).await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!subscribing.is_finished(), "no stream yet: it keeps retrying");
+    provision(&nats).await;
+    let mut broadcast = tokio::time::timeout(Duration::from_secs(5), subscribing)
+        .await
+        .expect("subscribed once the stream exists")
+        .unwrap()
+        .unwrap();
+    let id = publish_config(&nats, TenantId::generate(), "fields").await;
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(id));
+
+    // Cancelled before the stream exists: it gives up.
+    let other = CancellationToken::new();
+    other.cancel();
+    let missing = StreamDecl {
+        name: "KN_MISSING",
+        subjects: &["kn.missing.>"],
+        tenancy: &[("kn.missing.>", Tenancy::Platform)],
+        max_age: Duration::from_secs(60),
+        duplicate_window: Duration::from_secs(60),
+    };
+    assert!(
+        Broadcast::subscribe(&nats, missing, vec!["kn.missing.>".into()], "gone", quick(), &other)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnects_after_server_restart() {
+    let server = NatsServer::start();
+    let nats = connect(&server, "survivor").await;
+    provision(&nats).await;
+    let server = tokio::task::spawn_blocking(move || {
+        server.restart();
+        server
+    })
+    .await
+    .unwrap();
+    nats.wait_connected(Duration::from_secs(15)).await.unwrap();
+    // The stream survived (file storage) and the same client publishes again.
+    publish_config(&nats, TenantId::generate(), "fields").await;
+    drop(server);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn broadcast_recreates_after_nats_restart_and_reloads() {
+    let server = NatsServer::start();
+    let (reader, writer) = (connect(&server, "reader").await, connect(&server, "writer").await);
+    provision(&writer).await;
+    let cancel = CancellationToken::new();
+    let mut broadcast = Broadcast::subscribe(&reader, KN_CONFIG, vec!["kn.config.>".into()], "cfg", quick(), &cancel)
+        .await
+        .unwrap();
+    let tenant = TenantId::generate();
+    let first = publish_config(&writer, tenant, "fields").await;
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(first));
+
+    // The ephemeral consumer is in memory: a restart loses it.
+    let server = tokio::task::spawn_blocking(move || {
+        server.restart();
+        server
+    })
+    .await
+    .unwrap();
+    writer.wait_connected(Duration::from_secs(15)).await.unwrap();
+    let second = publish_config(&writer, tenant, "fields").await;
+
+    let mut reloaded = 0;
+    loop {
+        match next(&mut broadcast, &cancel).await {
+            Delivery::Reloaded => reloaded += 1,
+            Delivery::Message(received) => {
+                assert_eq!(
+                    received.message_id,
+                    Some(second),
+                    "resumes after the last message it saw"
+                );
+                break;
+            }
+        }
+    }
+    assert!(reloaded >= 1, "the handler is told to rebuild before the next message");
+    drop(server);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn provision_creates_updates_and_checks() {
+    let server = NatsServer::start();
+    let nats = connect(&server, "kn-core-migrate").await;
+    let error = kn_nats::streams::check(&nats, &CORE_STREAMS)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("kn-core migrate"), "{error}");
+
+    let created = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
+        .await
+        .unwrap();
+    assert!(
+        created.iter().all(|p| matches!(p, Provisioned::Created(_))),
+        "{created:?}"
+    );
+    kn_nats::streams::check(&nats, &CORE_STREAMS).await.unwrap();
+    let again = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
+        .await
+        .unwrap();
+    assert!(
+        again.iter().all(|p| matches!(p, Provisioned::Unchanged(_))),
+        "{again:?}"
+    );
+
+    // A changed setting updates the stream in place.
+    let longer = |decl: &StreamDecl| {
+        if decl.name == KN_INVAL.name {
+            StreamValues {
+                max_age: Duration::from_secs(600),
+                duplicate_window: Duration::from_secs(120),
+            }
+        } else {
+            decl.defaults()
+        }
+    };
+    let updated = kn_nats::streams::provision(&nats, &CORE_STREAMS, longer).await.unwrap();
+    assert!(
+        updated.contains(&Provisioned::Updated("KN_INVAL".into())),
+        "{updated:?}"
+    );
+    let mut stream = nats.jetstream().get_stream("KN_INVAL").await.unwrap();
+    assert_eq!(stream.info().await.unwrap().config.max_age, Duration::from_secs(600));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn provision_fails_on_immutable_mismatch() {
+    let server = NatsServer::start();
+    let nats = connect(&server, "kn-core-migrate").await;
+    const DECL: StreamDecl = StreamDecl {
+        name: "KN_TEST",
+        subjects: &["kn.test.>"],
+        tenancy: &[("kn.test.>", Tenancy::Platform)],
+        max_age: Duration::from_secs(3600),
+        duplicate_window: Duration::from_secs(120),
+    };
+    nats.jetstream()
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "KN_TEST".into(),
+            subjects: vec!["kn.test.>".into()],
+            storage: async_nats::jetstream::stream::StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let error = kn_nats::streams::provision(&nats, &[DECL, KN_CONFIG], StreamDecl::defaults)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("KN_TEST"), "{error}");
+    assert!(
+        error.contains("Memory") && error.contains("File"),
+        "names both values: {error}"
+    );
+    // The other stream was still provisioned.
+    kn_nats::streams::check(&nats, &[KN_CONFIG]).await.unwrap();
+}

@@ -10,7 +10,9 @@ Read it first. This file adds what is specific to this repo.
 | `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads), `Secret<T>`, `SCHEMA` | p1/01 |
 | `crates/kn-telemetry` | the global `tracing` subscriber; OTLP/HTTP span export | p1/01 |
 | `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` | p1/01 |
-| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
+| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
+| `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |
+| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `local_echo`), `testing` (`NatsServer`) | p1/05 |
 
 ## Idioms
 
@@ -42,8 +44,31 @@ Read it first. This file adds what is specific to this repo.
   `Exception` (table, convention, reason) that the owning repo passes in.
 - **Timeouts come from `TxTimeouts`**, asked at every `BEGIN`; never fix them at connect.
 - **Steps open their own transactions.** A `migrate::Step` gets `&Db`; keep it rerunnable.
+- **Publish an event only through the outbox.** Enqueue it in the write's own transaction
+  (`outbox.enqueue(&mut tenant_tx, msg)`, or `enqueue_platform` with an explicit `EventScope`)
+  and commit with `outbox.commit(tx, pending)`; the `OutboxReceipt` it returns is the only proof
+  of a committed event (`local_echo` takes one). Never publish to a stream subject with the NATS
+  client: the relay is the only publisher. The message id is the envelope's `eventId`.
+- **Add a stream** by declaring a `StreamDecl` constant (subjects, the tenancy of each pattern,
+  max age, duplicate window ≥ 2 min) in the crate that owns it and adding it to that service's
+  `migrate` step list; `migrate` provisions it and `serve` checks it. Nothing creates streams at
+  `serve` time.
+- **Consumers.** Broadcast (every process, no acks, `Reloaded` after a recreate) for caches and
+  registries; the work consumer (durable, one process per message) comes with its first user
+  (spec 05 Q11). Every consumer runs `check_tenant` before its handler.
+- **Queue SQL is static.** kn-outbox's SQL never binds a tenant itself: the tenant comes from the
+  `TenantTx`, and the relay works in one labelled `PlatformTx` (`outbox-relay`). Its DDL with
+  policies lives in `.sql` files (`include_str!`), out of the SQL guard's reach in `.rs` files.
 - **`testing` is a dev-dependency feature.** `predicate_only_tx` opens a tenant transaction with
   RLS off; nothing outside tests may enable it.
+
+## Pitfalls
+
+- **Publishing outside the outbox.** A direct `jetstream.publish` after commit loses the event on
+  a crash, a full buffer or a failed async publish (today's Kelta). Enqueue and commit instead.
+- **A core subscription on a stream subject.** It receives re-published duplicates and misses
+  everything while disconnected (spike h). Consume a stream with `Broadcast` (or the work
+  consumer), never `client.subscribe` on its subjects; tests may use one as a reader only.
 
 ## Tests
 
@@ -54,6 +79,15 @@ its own `#[sqlx::test(migrations = false)]` database, provisioned by
 `kn_service::testing::TestProcess` runs a `Process` on a loopback port with a signal channel.
 Time-based tests use `#[tokio::test(start_paused = true)]` where no socket is involved.
 The spec 01 test map names each test; keep the names when moving code.
+
+kn-outbox's integration tests (`crates/kn-outbox/tests/it.rs`) use `TestOutbox` and a publisher
+double, or a real NATS server; kn-nats' tests start `NatsServer` (Docker, `nats-server -js`,
+published on the network gateway like the CI databases). kn-outbox's dev-dependency on kn-nats
+is a cycle Cargo allows. `tests/crash.rs` is the crash suite: `#[ignore]`, run nightly with
+`-- --ignored --test-threads=1`; its child processes are the test binary itself
+(`KN_OUTBOX_CRASH_ROLE`). The queue tables' shape is the insta snapshot
+`it__queue_tables.snap`, which `testing::check_queue_tables` also reads: a DDL change updates
+the snapshot (review it) and kn-core's migration together.
 
 ## Releases
 

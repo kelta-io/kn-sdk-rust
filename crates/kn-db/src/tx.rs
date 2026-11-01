@@ -3,6 +3,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -23,6 +24,25 @@ pub const PLATFORM_ROLE: &str = "kn_platform";
 
 /// The setting every `tenant_isolation` policy reads.
 pub(crate) const BINDING: &str = "app.current_tenant_id";
+
+/// Identifies one transaction within this process: a counter, never reused while the process
+/// runs. `kn_outbox::commit` uses it to refuse a receipt that another transaction made (spec
+/// p1/05 Q19). It names nothing in Postgres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TxId(u64);
+
+impl TxId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl fmt::Display for TxId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "tx-{}", self.0)
+    }
+}
 
 /// The database handle. It owns the pool and never hands it out: the only ways to a connection
 /// are [`Db::begin_tenant`] and [`Db::begin_platform`]. Cloning is cheap.
@@ -159,6 +179,7 @@ impl Db {
                 .await?;
             Ok(PlatformTx {
                 tx,
+                id: TxId::next(),
                 label,
                 watchdog: Watchdog::start(
                     "platform",
@@ -213,6 +234,7 @@ impl Db {
 #[must_use = "a TenantTx rolls back when dropped; call commit()"]
 pub struct TenantTx<'db> {
     tx: Transaction<'static, Postgres>,
+    id: TxId,
     scope: TenantScope,
     span: Span,
     _watchdog: Watchdog,
@@ -237,11 +259,17 @@ impl<'db> TenantTx<'db> {
     ) -> Self {
         Self {
             tx,
+            id: TxId::next(),
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
             span,
             _db: PhantomData,
         }
+    }
+
+    /// This transaction's process-local id.
+    pub fn id(&self) -> TxId {
+        self.id
     }
 
     /// The bound tenant.
@@ -299,6 +327,7 @@ impl<'db> TenantTx<'db> {
 #[must_use = "a PlatformTx rolls back when dropped; call commit()"]
 pub struct PlatformTx<'db> {
     tx: Transaction<'static, Postgres>,
+    id: TxId,
     label: &'static str,
     span: Span,
     watchdog: Watchdog,
@@ -314,6 +343,11 @@ impl fmt::Debug for PlatformTx<'_> {
 }
 
 impl<'db> PlatformTx<'db> {
+    /// This transaction's process-local id.
+    pub fn id(&self) -> TxId {
+        self.id
+    }
+
     /// The label given to [`Db::begin_platform`].
     pub fn label(&self) -> &'static str {
         self.label
@@ -463,6 +497,13 @@ mod tests {
         fn text(&self) -> String {
             String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
         }
+    }
+
+    #[test]
+    fn tx_ids_are_unique_in_the_process() {
+        let ids: std::collections::BTreeSet<u64> = (0..1000).map(|_| TxId::next().0).collect();
+        assert_eq!(ids.len(), 1000);
+        assert_ne!(TxId::next(), TxId::next());
     }
 
     #[tokio::test(start_paused = true)]

@@ -321,3 +321,47 @@ fn database_bootstrap_checks_what_it_reads_and_ignores_the_rest() {
     let variables: Vec<&str> = errors.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(variables, ["DATABASE_URL", "DATABASE_POOL_MAX", "KN_LOOG"]);
 }
+
+/// Spec p1/05 Q12: `NATS_CREDS_FILE` is optional, must name a readable file, and its path (never
+/// its contents) is all the config keeps.
+#[test]
+fn nats_credentials_file_is_optional_and_checked() {
+    let b = Bootstrap::from_vars(minimal()).unwrap();
+    assert_eq!(b.nats.credentials_file, None);
+    assert!(b.to_string().contains("NATS_CREDS_FILE=(unset)"));
+
+    let dir = std::env::temp_dir().join(format!("kn-config-creds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("kn-core.creds");
+    std::fs::write(&file, "-----BEGIN NATS USER JWT-----\nsecret-jwt\n").unwrap();
+    let path = file.to_str().unwrap();
+    let b = Bootstrap::from_vars(with(&[("NATS_CREDS_FILE", path)])).unwrap();
+    assert_eq!(b.nats.credentials_file.as_deref(), Some(file.as_path()));
+    let shown = format!("{b} {b:?}");
+    assert!(!shown.contains("secret-jwt"), "{shown}");
+
+    assert_eq!(
+        problem_for(with(&[("NATS_CREDS_FILE", "/nonexistent/kn.creds")]), "NATS_CREDS_FILE"),
+        "must name a readable file"
+    );
+    assert_eq!(
+        problem_for(with(&[("NATS_CREDS_FILE", dir.to_str().unwrap())]), "NATS_CREDS_FILE"),
+        "must name a file, not a directory"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn nats_bootstrap_reads_only_the_nats_values() {
+    let b = NatsBootstrap::from_vars([("NATS_URL", "nats://a:4222,nats://b:4222")]).unwrap();
+    assert_eq!(b.nats.servers.len(), 2);
+    assert_eq!(b.nats.credentials_file, None);
+    let errors = NatsBootstrap::from_vars([
+        ("DATABASE_URL", "jdbc:postgresql://db/kn"),
+        ("NATS_CREDS_FILE", "/nonexistent/kn.creds"),
+    ])
+    .unwrap_err()
+    .0;
+    let variables: Vec<&str> = errors.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(variables, ["NATS_URL", "NATS_CREDS_FILE"]);
+}
