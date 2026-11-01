@@ -26,20 +26,55 @@ pub fn read_bootstrap() -> Result<Bootstrap, ExitCode> {
 
 /// Runs a binary's `serve` command: telemetry (step 3), the public listener on `SERVER_PORT`
 /// (step 4), then the process until shutdown. `services` builds the services from the config,
-/// inside the runtime (a lazy DB pool needs one); an error there exits 1 before anything binds.
+/// inside the runtime (a lazy DB pool needs one); an error there exits 1 before anything serves.
 pub fn serve<F>(build: BuildInfo, bootstrap: &Bootstrap, services: F) -> ExitCode
 where
     F: FnOnce(&Bootstrap) -> Result<Vec<Service>, BoxError>,
 {
+    let options = ServeOptions {
+        listen: vec![SocketAddr::from(([0, 0, 0, 0], bootstrap.server_port))],
+        worker_threads: None,
+    };
+    serve_with(build, &bootstrap.telemetry, options, |_| services(bootstrap))
+}
+
+/// Where [`serve_with`] listens and how many worker threads it runs.
+#[derive(Debug, Clone, Default)]
+pub struct ServeOptions {
+    /// The HTTP listeners (axum) to bind, in order. Port `0` binds a free port; the bound
+    /// addresses are handed to the services closure. Empty is allowed: a process whose only
+    /// listener is an [`Intake`](crate::Intake) (kn-edge without a health port).
+    pub listen: Vec<SocketAddr>,
+    /// Tokio worker threads; `None` = one per CPU the process may use.
+    pub worker_threads: Option<usize>,
+}
+
+/// [`serve`] for a binary that does not read [`Bootstrap`] (kn-edge) or chooses its own
+/// listeners (the all-in-one `kn`, which binds the in-process services on loopback and hands
+/// their addresses to the edge, spec p1/01 Q10). `services` receives the bound addresses of
+/// `options.listen`, in order.
+pub fn serve_with<F>(
+    build: BuildInfo,
+    telemetry_config: &kn_config::Telemetry,
+    options: ServeOptions,
+    services: F,
+) -> ExitCode
+where
+    F: FnOnce(&[SocketAddr]) -> Result<Vec<Service>, BoxError>,
+{
     // Before the runtime: the OTLP exporter owns a blocking HTTP client.
-    let telemetry = match kn_telemetry::init(&bootstrap.telemetry, build.name, build.version) {
+    let telemetry = match kn_telemetry::init(telemetry_config, build.name, build.version) {
         Ok(telemetry) => telemetry,
         Err(e) => {
             eprintln!("telemetry: {e}");
             return Exit::Failed.into();
         }
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    if let Some(threads) = options.worker_threads {
+        runtime.worker_threads(threads);
+    }
+    let runtime = match runtime.enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {
             tracing::error!(error = %e, "cannot start the tokio runtime");
@@ -48,18 +83,24 @@ where
     };
 
     let exit = runtime.block_on(async {
-        let services = match services(bootstrap) {
+        let mut listeners = Vec::with_capacity(options.listen.len());
+        let mut addresses = Vec::with_capacity(options.listen.len());
+        for address in options.listen {
+            match TcpListener::bind(address).await.and_then(|l| Ok((l.local_addr()?, l))) {
+                Ok((bound, listener)) => {
+                    addresses.push(bound);
+                    listeners.push(listener);
+                }
+                Err(e) => {
+                    tracing::error!(%address, error = %e, "cannot bind the listener");
+                    return Exit::Failed;
+                }
+            }
+        }
+        let services = match services(&addresses) {
             Ok(services) => services,
             Err(e) => {
                 tracing::error!(error = %e, "cannot build the services");
-                return Exit::Failed;
-            }
-        };
-        let address = SocketAddr::from(([0, 0, 0, 0], bootstrap.server_port));
-        let listener = match TcpListener::bind(address).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                tracing::error!(%address, error = %e, "cannot bind the listener");
                 return Exit::Failed;
             }
         };
@@ -74,7 +115,7 @@ where
         for service in services {
             process = process.service(service);
         }
-        tracing::info!(%address, version = build.version, services = ?process.service_names(), "starting");
+        tracing::info!(addresses = ?addresses, version = build.version, services = ?process.service_names(), "starting");
         process
             .shutdown_step(ShutdownStep::new(
                 "telemetry",
@@ -83,7 +124,7 @@ where
                     let _ = tokio::task::spawn_blocking(move || telemetry.shutdown(TELEMETRY_FLUSH)).await;
                 },
             ))
-            .run(vec![listener], signals)
+            .run(listeners, signals)
             .await
     });
 

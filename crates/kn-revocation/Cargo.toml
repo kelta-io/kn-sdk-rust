@@ -1,0 +1,28 @@
+[package]
+name = "kn-revocation"
+description = "The revocation markers in the NATS KV bucket KN_REVOCATIONS: key grammar, marker body and the edge's view."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-nats.workspace = true
+futures.workspace = true
+kn-nats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+kn-nats = { workspace = true, features = ["testing"] }

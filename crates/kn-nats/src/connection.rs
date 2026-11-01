@@ -149,8 +149,9 @@ impl Nats {
         self.client.try_server_info().map(|info| info.max_payload)
     }
 
-    /// Changes each time the client (re)connects: a broadcast consumer recreates itself.
-    pub(crate) fn connects(&self) -> watch::Receiver<u64> {
+    /// Changes each time the client (re)connects: a broadcast consumer recreates itself, the
+    /// revocation view recreates its watch and the edge drops its caches (spec p1/10).
+    pub fn connects(&self) -> watch::Receiver<u64> {
         self.connects.clone()
     }
 

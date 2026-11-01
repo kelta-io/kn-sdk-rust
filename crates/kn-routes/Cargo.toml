@@ -1,0 +1,18 @@
+[package]
+name = "kn-routes"
+description = "The edge route table and route policies: types and the one validator kn migrate and kn-edge share (spec p1/10)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cedar-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

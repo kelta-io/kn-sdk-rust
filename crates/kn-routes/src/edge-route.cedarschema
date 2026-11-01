@@ -1,0 +1,21 @@
+// The edge's route check (spec p1/10 → Route check). The edge builds one User entity from the
+// principal core serves (`schemas/internal/principal.v1.schema.json`) and one Route entity from
+// the matched route (`schemas/internal/edge-route.v1.schema.json`), then asks for "route".
+// Policies are validated strictly against this schema before they are stored (kn migrate) and
+// again when the edge loads them; an evaluation diagnostic denies.
+entity User = {
+  permissions: Set<String>,
+  userType: String,
+  platformAdmin: Bool,
+};
+
+entity Route = {
+  id: String,
+  permission?: String,
+  tags: Set<String>,
+};
+
+action "route" appliesTo {
+  principal: [User],
+  resource: [Route],
+};

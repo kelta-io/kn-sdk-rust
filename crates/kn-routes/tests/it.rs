@@ -1,0 +1,173 @@
+//! The validator on the packages' real routes (copied from kn-protocol) and on each refusal.
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+
+use kn_routes::{ApiPrefixes, Route, RouteTable, RoutesFile, Service, policies, top_level_segments, validate};
+use serde_json::json;
+
+const CORE: &str = r#"{"formatVersion":1,"owner":"core","routes":[
+ {"id":"core.api","base":"root","tenant":true,"path":"/api/**","target":{"service":"kn-core"},"auth":"required","permission":"API_ACCESS"},
+ {"id":"core.api.admin","base":"root","tenant":true,"path":"/api/admin/**","target":{"service":"kn-core"},"auth":"required","permission":"API_ACCESS","tags":["admin"]},
+ {"id":"core.api.tenants","base":"root","tenant":true,"path":"/api/tenants","methods":["GET","HEAD"],"target":{"service":"kn-core"},"auth":"optional","permission":"API_ACCESS"},
+ {"id":"core.api.tenants.one","base":"root","tenant":true,"path":"/api/tenants/*","methods":["GET","HEAD"],"target":{"service":"kn-core"},"auth":"optional","permission":"API_ACCESS"}
+]}"#;
+
+fn package_routes() -> Vec<Route> {
+    let mut routes = Vec::new();
+    for text in [
+        CORE,
+        include_str!("kn-edge.routes.json"),
+        include_str!("kn-identity.routes.json"),
+    ] {
+        routes.extend(RoutesFile::parse(text.as_bytes()).unwrap().into_routes());
+    }
+    routes
+}
+
+fn route(value: serde_json::Value) -> Route {
+    let mut base = json!({
+        "id": "x", "owner": "test", "base": "root", "tenant": true, "path": "/x",
+        "target": {"service": "kn-core"}, "auth": "required"
+    });
+    for (k, v) in value.as_object().unwrap() {
+        base[k] = v.clone();
+    }
+    serde_json::from_value(base).unwrap()
+}
+
+fn reasons(routes: &[Route]) -> Vec<String> {
+    validate(routes, &ApiPrefixes::default())
+        .expect_err("should be refused")
+        .0
+        .into_iter()
+        .map(|p| format!("{}: {}", p.routes.join(","), p.reason))
+        .collect()
+}
+
+#[test]
+fn the_packages_routes_validate_together() {
+    let routes = package_routes();
+    validate(&routes, &ApiPrefixes::default()).unwrap();
+    let segments: Vec<String> = top_level_segments(&routes, None).into_iter().collect();
+    assert_eq!(segments, ["actuator", "api", "internal", "robots.txt"]);
+    let with_issuer: Vec<String> = top_level_segments(&routes, Some("/auth")).into_iter().collect();
+    assert!(with_issuer.contains(&"auth".to_owned()));
+}
+
+#[test]
+fn table_round_trips_with_defaults() {
+    let table = RouteTable {
+        version: 3,
+        routes: package_routes(),
+    };
+    let text = serde_json::to_string(&table).unwrap();
+    let back: RouteTable = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, table);
+    let edge_api = back.routes.iter().find(|r| r.id == "core.api").unwrap();
+    assert_eq!(edge_api.response_headers, "api");
+    assert!(!edge_api.forward_credentials);
+}
+
+#[test]
+fn unknown_fields_and_targets_fail_the_schema() {
+    let bad = json!({"id":"a","owner":"o","base":"root","tenant":false,"path":"/a","target":{"service":"kn-mail"},"auth":"public"});
+    assert!(serde_json::from_value::<Route>(bad).is_err());
+    let both = json!({"id":"a","owner":"o","base":"root","tenant":false,"path":"/a","target":{"service":"kn-core","handler":"robots"},"auth":"public"});
+    assert!(serde_json::from_value::<Route>(both).is_err());
+    let extra = json!({"id":"a","owner":"o","base":"root","tenant":false,"path":"/a","target":{"handler":"robots"},"auth":"public","secret":1});
+    assert!(serde_json::from_value::<Route>(extra).is_err());
+}
+
+#[test]
+fn each_rule_refuses() {
+    let cases: Vec<(Vec<Route>, &str)> = vec![
+        (
+            vec![route(json!({"id": "a"})), route(json!({"id": "a", "path": "/y"}))],
+            "id is used by 2 routes",
+        ),
+        (
+            vec![route(json!({"id": "a"})), route(json!({"id": "b"}))],
+            "same base, tenant flag, pattern and methods",
+        ),
+        (
+            vec![
+                route(json!({"id": "a", "path": "/a/*"})),
+                route(json!({"id": "b", "path": "/*/b"})),
+            ],
+            "equal specificity",
+        ),
+        (vec![route(json!({"path": "/internal/**"}))], "internal or actuator"),
+        (vec![route(json!({"path": "/actuator"}))], "internal or actuator"),
+        (
+            vec![route(json!({"auth": "public", "permission": "API_ACCESS"}))],
+            "public route cannot name",
+        ),
+        (
+            vec![route(json!({"forwardCredentials": true}))],
+            "forwardCredentials needs a public route",
+        ),
+        (vec![route(json!({"kind": "ws"}))], "kind ws"),
+        (vec![route(json!({"path": "/a//b"}))], "empty segment"),
+        (vec![route(json!({"id": "Bad"}))], "id does not match"),
+        (
+            vec![route(json!({"permission": "api_access"}))],
+            "permission does not match",
+        ),
+        (vec![route(json!({"methods": ["GET", "GET"]}))], "without repeats"),
+        (vec![route(json!({"timeouts": {"readMs": 0}}))], "timeouts must be"),
+        (
+            vec![route(json!({"tenant": false, "path": "/*"}))],
+            "tenantless pattern must start",
+        ),
+        (
+            vec![route(json!({"tenant": false, "path": "/**"}))],
+            "tenantless pattern must start",
+        ),
+        (
+            vec![route(
+                json!({"path": "/api/files/**", "target": {"service": "kn-identity"}}),
+            )],
+            "/api/files is not listed for kn-identity",
+        ),
+        (
+            vec![route(json!({"path": "/api/**", "target": {"service": "kn-shell"}}))],
+            "must name a listed prefix",
+        ),
+    ];
+    for (routes, expected) in cases {
+        let found = reasons(&routes);
+        assert!(found.iter().any(|r| r.contains(expected)), "{expected}: {found:?}");
+    }
+}
+
+#[test]
+fn listed_api_prefix_and_disjoint_methods_pass() {
+    let prefixes = ApiPrefixes([("files".to_owned(), Service::Identity)].into_iter().collect());
+    let routes = [route(
+        json!({"path": "/api/files/**", "target": {"service": "kn-identity"}}),
+    )];
+    validate(&routes, &prefixes).unwrap();
+    let routes = [
+        route(json!({"id": "a", "methods": ["GET"]})),
+        route(json!({"id": "b", "methods": ["POST"]})),
+        route(json!({"id": "c", "tenant": false, "path": "/", "auth": "public"})),
+    ];
+    validate(&routes, &ApiPrefixes::default()).unwrap();
+}
+
+#[test]
+fn the_seeded_route_policies_validate() {
+    policies::compile(include_str!("route-policies.cedar")).unwrap();
+}
+
+#[test]
+fn refusal_lists_each_problem_on_its_own_line() {
+    let refused = validate(
+        &[
+            route(json!({"id": "a", "kind": "ws"})),
+            route(json!({"id": "b", "path": "/internal"})),
+        ],
+        &ApiPrefixes::default(),
+    )
+    .unwrap_err();
+    assert_eq!(refused.to_string().lines().count(), 2);
+}

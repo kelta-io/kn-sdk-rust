@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "owner": "kn-identity",
+  "routes": [
+    {
+      "id": "identity.tenant",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/**",
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "public",
+      "forwardCredentials": true,
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.claim-links",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/claim-links",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    }
+  ]
+}
