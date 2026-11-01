@@ -7,16 +7,13 @@ on:
   schedule:
     - cron: "37 3 * * *"
   workflow_dispatch:
-  # TEMPORARY: validates this workflow on its own pull request; removed before merge.
-  pull_request:
-    paths: [".github/workflows/nightly.yml"]
 
 permissions:
   contents: read
 
 jobs:
   nightly:
-    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@chore/ci-run-ignored-input
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
     with:
       run-ignored: only
       # The crash suite needs Postgres and PgBouncer (spec p1/02 §6); NATS it starts itself.
