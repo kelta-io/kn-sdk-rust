@@ -31,7 +31,7 @@ mod testing;
 use std::future::Future;
 use std::pin::Pin;
 
-pub use health::{HealthCheck, HealthStatus, Readiness};
+pub use health::{HealthCheck, HealthStatus, InfoEntry, Readiness};
 pub use intake::{Intake, IntakeContext};
 pub use internal::is_internal_caller;
 pub use process::{BuildInfo, Exit, Process};

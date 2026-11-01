@@ -2,7 +2,7 @@ use axum::handler::Handler;
 use axum::routing::{MethodRouter, any};
 use kn_config::Live;
 
-use crate::health::HealthCheck;
+use crate::health::{HealthCheck, InfoEntry};
 use crate::intake::Intake;
 use crate::routes::Routes;
 use crate::shutdown::ShutdownStep;
@@ -21,6 +21,7 @@ pub struct Service {
     pub(crate) startup_tasks: Vec<StartupTask>,
     pub(crate) background_tasks: Vec<BackgroundTask>,
     pub(crate) health_checks: Vec<HealthCheck>,
+    pub(crate) info: Vec<InfoEntry>,
     pub(crate) shutdown_steps: Vec<ShutdownStep>,
     pub(crate) intakes: Vec<Intake>,
     pub(crate) timings: Option<Live<Timings>>,
@@ -36,6 +37,7 @@ impl Service {
             startup_tasks: Vec::new(),
             background_tasks: Vec::new(),
             health_checks: Vec::new(),
+            info: Vec::new(),
             shutdown_steps: Vec::new(),
             intakes: Vec::new(),
             timings: None,
@@ -86,6 +88,13 @@ impl Service {
         self
     }
 
+    /// Adds a member to `/actuator/info` (a value an operator checks on a running process, such
+    /// as kn-identity's direct-login switches). Never a secret: the route needs no token.
+    pub fn info(mut self, entry: InfoEntry) -> Self {
+        self.info.push(entry);
+        self
+    }
+
     /// Adds a step to graceful shutdown (close NATS, close the DB pool).
     pub fn shutdown_step(mut self, step: ShutdownStep) -> Self {
         self.shutdown_steps.push(step);
@@ -117,5 +126,51 @@ impl Service {
     /// Names of the background tasks, in order.
     pub fn background_task_names(&self) -> Vec<&'static str> {
         self.background_tasks.iter().map(BackgroundTask::name).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::Exit;
+    use crate::testing::{self, TestProcess};
+
+    /// Each service's info entries join `/actuator/info` on every listener, after `build`.
+    #[tokio::test]
+    async fn services_add_info_entries() {
+        let service = Service::new("test", testing::routes()).info(InfoEntry::new(
+            "identity",
+            || serde_json::json!({ "directLogin": { "allowed": false } }),
+        ));
+        let p = TestProcess::start(service, testing::timings()).await;
+        p.wait_ready().await;
+        let (status, body) = p.get("/actuator/info").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            body,
+            r#"{"build":{"name":"test","version":"0.0.0"},"identity":{"directLogin":{"allowed":false}}}"#
+        );
+        assert_eq!(p.stop().await, Exit::Clean);
+    }
+
+    /// Two services with one info key, or a service that takes `build`, cannot start.
+    #[tokio::test]
+    async fn a_duplicate_info_key_fails_the_process() {
+        let entry = |key| InfoEntry::new(key, || serde_json::Value::Null);
+        let p = TestProcess::start_with(
+            Service::new("a", testing::routes()).info(entry("shared")),
+            testing::timings(),
+            |process| process.service(Service::new("b", Routes::new()).info(entry("shared"))),
+        )
+        .await;
+        assert_eq!(p.wait_exit().await, Exit::Failed);
+        let p = TestProcess::start(
+            Service::new("a", testing::routes()).info(entry("build")),
+            testing::timings(),
+        )
+        .await;
+        assert_eq!(p.wait_exit().await, Exit::Failed);
     }
 }
