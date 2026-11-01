@@ -15,11 +15,11 @@ Planned: `kn-nats` (p1/05), `kn-jsonapi`, `kn-module`.
 Consumers depend on a release tag:
 
 ```toml
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
 
 [dev-dependencies]
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0", features = ["testing"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0", features = ["testing"] }
 ```
 
 ## Bootstrap config (`kn-config`)
@@ -110,22 +110,29 @@ sea-query (`expr()`) or text (`sql(n)` plus `value()`). A user collection's tabl
 `DbOptions` defaults: pool acquire 20 s, idle 5 min, lifetime 20 min, 5 idle connections;
 statement timeout 30 s (tenant) and 120 s (platform); idle in transaction 60 s; a transaction
 open over 30 s logs one warning naming where it began. The pool size is `DATABASE_POOL_MAX`.
+The timeouts are read at every `BEGIN` from the pool's `TxTimeouts` provider
+(`tenant(&TenantScope)`, `platform(label)`); `DbOptions` is the default provider, and
+`db.with_timeouts(Arc::new(provider))` swaps in another (slice 04's settings, per tenant).
 
 **Migrate.** `kn_db::migrate::main(binary, version, sets, steps)` is a binary's whole `migrate`
 command. It reads only `DATABASE_*`, checks the role contract (app role not superuser, not
 BYPASSRLS, NOINHERIT member of `kn_platform`; `kn_platform` NOLOGIN BYPASSRLS and owner of the
 database), takes an advisory lock, runs each set's `sqlx::migrate!` migrations as `kn_platform`
-with history in `_kn_migrations_<repo>`, then runs the post-migrate `Step`s, each in its own
-`PlatformTx`. It exits `0`, `1`, or `78` on a config problem. `serve` runs
+with history in `_kn_migrations_<repo>` (RLS forced, every privilege of the app role revoked on
+each run), then runs the post-migrate `Step`s in order. A step gets the `Db` and opens its own
+`PlatformTx`s (one per tenant, say), so it must be safe to rerun after a failure. It exits `0`,
+`1`, or `78` on a config problem. `serve` runs
 `kn_db::migrate::check_schema` as a startup task: "schema behind: run `<binary> migrate`" until
 every embedded migration is applied.
 
 **Testing** (feature `testing`, dev-dependencies only). `TestDatabase::provision` turns a
 `#[sqlx::test(migrations = false)]` database into the role contract's shape with its own app
-role. `check_catalog(&mut platform_tx)` names every table that breaks the schema conventions
-(RLS forced; one `tenant_isolation` policy on tenant tables, none on platform tables; `uuid`
-ids without defaults; composite child keys; `text`/`timestamptz`/`jsonb`, no enums;
-`created_at`; snake_case). `predicate_only_tx` opens a tenant-bound transaction with RLS off, so
+role. `check_catalog(&mut platform_tx, &exceptions)` names every table that breaks the schema
+conventions (RLS forced; one `tenant_isolation` policy on tenant tables, none on platform tables;
+`uuid` ids without defaults; composite child keys; `text`/`timestamptz`/`jsonb`, no enums;
+`created_at`; snake_case). A deliberate exception is data in the repo that owns the table:
+`Exception::new(table, Convention::Ids, reason)`; an exception that waives nothing or gives no
+reason is a violation too. `history_exceptions(&sets)` gives the migration history tables'. `predicate_only_tx` opens a tenant-bound transaction with RLS off, so
 a repository test shows its explicit predicate alone isolates.
 
 ## Develop

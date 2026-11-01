@@ -2,8 +2,9 @@
 //!
 //! [`main`] is a binary's whole `migrate` command; [`run`] is its body. Migrations run on one
 //! dedicated connection as `kn_platform`, after the app role's shape is checked; each repo's
-//! history lives in `_kn_migrations_<repo>`. Post-migrate [`Step`]s then run in the order the
-//! binary lists them, each in its own [`PlatformTx`]. No listener is ever bound.
+//! history lives in `_kn_migrations_<repo>`, a platform table the app role has no privilege
+//! on. Post-migrate [`Step`]s then run in the order the binary lists them; each opens its own
+//! [`crate::PlatformTx`]s. No listener is ever bound.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,7 +17,8 @@ use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection};
 
 use crate::error::DbError;
 use crate::options::{DbOptions, millis};
-use crate::tx::{Db, PLATFORM_ROLE, PlatformTx, connect_options};
+use crate::tenant::quote_identifier;
+use crate::tx::{Db, PLATFORM_ROLE, connect_options};
 
 pub use sqlx::migrate::Migrator;
 
@@ -86,14 +88,17 @@ impl Migrations {
     }
 }
 
-/// A post-migrate step: work `migrate` does after the schema is at head, in its own
-/// [`PlatformTx`] (committed when it returns `Ok`). Later slices append theirs in `main()`.
+/// A post-migrate step: work `migrate` does after the schema is at head. The step gets the
+/// [`Db`] and opens its own transactions, typically one labelled [`crate::PlatformTx`] per tenant it
+/// works on (slice p1/03 installs the core package that way), committing each as it finishes.
+/// A step that fails part way leaves what it committed, so a step must be safe to rerun: the
+/// next `migrate` runs it again. Later slices append theirs in `main()`.
 pub struct Step {
     name: &'static str,
     run: Box<StepFn>,
 }
 
-type StepFn = dyn for<'t, 'db> Fn(&'t mut PlatformTx<'db>) -> BoxFuture<'t, Result<(), Failures>> + Send + Sync;
+type StepFn = dyn for<'a> Fn(&'a Db) -> BoxFuture<'a, Result<(), Failures>> + Send + Sync;
 
 impl fmt::Debug for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -102,11 +107,11 @@ impl fmt::Debug for Step {
 }
 
 impl Step {
-    /// A named step. `run` gets the step's transaction:
-    /// `Step::new("install packages", |tx| Box::pin(async move { … }))`.
+    /// A named step. `run` gets the database and opens its own transactions:
+    /// `Step::new("install packages", |db| Box::pin(async move { let mut tx = db.begin_platform("install packages").await?; … }))`.
     pub fn new<F>(name: &'static str, run: F) -> Self
     where
-        F: for<'t, 'db> Fn(&'t mut PlatformTx<'db>) -> BoxFuture<'t, Result<(), Failures>> + Send + Sync + 'static,
+        F: for<'a> Fn(&'a Db) -> BoxFuture<'a, Result<(), Failures>> + Send + Sync + 'static,
     {
         Self {
             name,
@@ -114,7 +119,7 @@ impl Step {
         }
     }
 
-    /// The step's name; also its transaction's label.
+    /// The step's name, in logs and in [`MigrateError::Step`].
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -276,6 +281,9 @@ pub async fn run(
     if !problems.is_empty() {
         return Err(MigrateError::RoleContract(problems));
     }
+    let app_role: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(&mut conn)
+        .await?;
     // Fixed text: the role is a constant.
     conn.execute(AssertSqlSafe(format!(
         "SET ROLE {PLATFORM_ROLE}; SET statement_timeout = 0; SET lock_timeout = 0"
@@ -305,7 +313,7 @@ pub async fn run(
             .run(&mut conn)
             .await
             .map_err(|source| MigrateError::Migrate { repo: set.repo, source })?;
-        protect_history(&mut conn, &table).await?;
+        protect_history(&mut conn, &table, &app_role).await?;
         let after = applied(&mut conn, &table).await?;
         for (version, description) in after {
             if !before.contains_key(&version) {
@@ -331,16 +339,11 @@ pub async fn run(
 
 async fn run_steps(db: &Db, steps: &[Step], report: &mut Report) -> Result<(), MigrateError> {
     for step in steps {
-        let mut tx = db.begin_platform(step.name).await?;
-        match (step.run)(&mut tx).await {
-            Ok(()) => tx.commit().await?,
-            Err(failures) => {
-                tx.rollback().await?;
-                return Err(MigrateError::Step {
-                    step: step.name,
-                    failures,
-                });
-            }
+        if let Err(failures) = (step.run)(db).await {
+            return Err(MigrateError::Step {
+                step: step.name,
+                failures,
+            });
         }
         tracing::info!(step = step.name, "post-migrate step done");
         report.steps.push(step.name);
@@ -448,7 +451,10 @@ async fn applied(conn: &mut PgConnection, table: &str) -> Result<BTreeMap<i64, S
 
 /// The history table is a platform table: RLS enabled and forced, no policy, so only
 /// `kn_platform` reads or writes it (convention 4). sqlx creates it without; this adds it once.
-async fn protect_history(conn: &mut PgConnection, table: &str) -> Result<(), sqlx::Error> {
+/// The history is a platform table: RLS enabled and forced, and no privilege for the app role.
+/// The default privileges a repo's first migration sets would otherwise grant DML on every
+/// history table created after it, so the grant is revoked on every run.
+async fn protect_history(conn: &mut PgConnection, table: &str, app_role: &str) -> Result<(), sqlx::Error> {
     let protected: bool =
         sqlx::query_scalar("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = to_regclass($1)")
             .bind(table)
@@ -460,6 +466,12 @@ async fn protect_history(conn: &mut PgConnection, table: &str) -> Result<(), sql
         )))
         .await?;
     }
+    // The table name is `_kn_migrations_` plus a validated repo name; the role is quoted.
+    conn.execute(AssertSqlSafe(format!(
+        "REVOKE ALL ON {table} FROM {}",
+        quote_identifier(app_role)
+    )))
+    .await?;
     Ok(())
 }
 

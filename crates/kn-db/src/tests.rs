@@ -19,9 +19,9 @@ use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
 use crate::tenant::quote_identifier;
-use crate::testing::{TestDatabase, check_catalog, predicate_only_tx};
+use crate::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions, predicate_only_tx};
 use crate::tx::connect_options;
-use crate::{Db, DbError, DbOptions, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx};
+use crate::{Db, DbError, DbOptions, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx, Timeouts, TxTimeouts};
 
 /// The conventions as a migration writes them: `tenant`, `tenant_db_role` and
 /// `kn_pinned_tenant()` as kn-core's `0001` has them, a tenant table `item`, its child
@@ -249,7 +249,7 @@ async fn connect_as(tdb: &TestDatabase, role: &str, password: &str) -> PgConnect
 async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx).await.unwrap();
+    check_catalog(&mut tx, &[]).await.unwrap();
     tx.rollback().await.unwrap();
 
     f.tdb
@@ -288,15 +288,36 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
                                             NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
                 WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
                                                  NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+
+            CREATE TABLE queue_entry (
+                partition integer NOT NULL,
+                seq bigint NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (partition, seq)
+            );
+            ALTER TABLE queue_entry ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY queue_entry FORCE ROW LEVEL SECURITY;
             "#,
         )
         .await;
+    // The repo's exceptions: one waives queue_entry's key, one gives no reason, one waives a
+    // table that does not exist.
+    let exceptions = [
+        Exception::new("queue_entry", Convention::Ids, "keyed (partition, seq)"),
+        Exception::new("varchar_id", Convention::Types, " "),
+        Exception::new("gone", Convention::Names, "renamed long ago"),
+    ];
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    let violations = check_catalog(&mut tx).await.unwrap_err();
+    let violations = check_catalog(&mut tx, &exceptions).await.unwrap_err();
     tx.rollback().await.unwrap();
 
-    let found: BTreeSet<(&str, u8)> = violations.0.iter().map(|v| (v.table.as_str(), v.convention)).collect();
+    let found: BTreeSet<(&str, u8)> = violations
+        .0
+        .iter()
+        .map(|v| (v.table.as_str(), v.convention.number()))
+        .collect();
     let expected = BTreeSet::from([
+        ("gone", 7),
         ("loose_line", 3),
         ("no_force", 4),
         ("no_policy", 4),
@@ -307,14 +328,24 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
     assert_eq!(found, expected, "{violations}");
     let text = violations.to_string();
     for line in [
+        "gone: exception waives nothing (\"renamed long ago\"); remove it (convention 7)",
         "loose_line: foreign key loose_line_item_id_fkey → item is not composite",
         "no_force: row-level security is not enabled and forced",
         "no_policy: has no tenant_isolation policy",
         "platform_with_policy: platform table has policy admin_bypass",
         "varchar_id: key column id is character varying(36); ids are uuid",
+        "varchar_id: exception gives no reason (convention 6)",
     ] {
         assert!(text.contains(line), "missing {line:?} in:\n{text}");
     }
+    assert!(
+        !text.contains("queue_entry"),
+        "the exception waives queue_entry's key:\n{text}"
+    );
+    assert!(
+        !text.contains("character varying(36); use text"),
+        "the exception waives varchar_id's types, reason or not:\n{text}"
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -877,6 +908,77 @@ async fn plan(tx: &mut TenantTx<'_>) -> String {
     rows.join("\n")
 }
 
+/// Timeouts from a provider that changes between transactions and differs per tenant, as
+/// slice 04's settings registry will.
+struct TestTimeouts {
+    statement_ms: Mutex<u64>,
+    b: TenantId,
+}
+
+impl TxTimeouts for TestTimeouts {
+    fn tenant(&self, scope: &TenantScope) -> Timeouts {
+        let ms = *self.statement_ms.lock().unwrap();
+        let ms = if scope.id() == self.b { ms * 2 } else { ms };
+        Timeouts {
+            statement: Duration::from_millis(ms),
+            idle_in_transaction: Duration::from_millis(ms + 1),
+        }
+    }
+
+    fn platform(&self, label: &'static str) -> Timeouts {
+        assert_eq!(label, "test: timeouts");
+        Timeouts {
+            statement: Duration::from_millis(*self.statement_ms.lock().unwrap() * 3),
+            idle_in_transaction: Duration::ZERO,
+        }
+    }
+}
+
+async fn settings(conn: impl Executor<'_, Database = Postgres>) -> (String, String) {
+    let row = sqlx::query(
+        "SELECT current_setting('statement_timeout') AS statement, \
+                current_setting('idle_in_transaction_session_timeout') AS idle",
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap();
+    (row.get("statement"), row.get("idle"))
+}
+
+#[sqlx::test(migrations = false)]
+async fn timeouts_are_read_at_every_begin(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let provider = Arc::new(TestTimeouts {
+        statement_ms: Mutex::new(1500),
+        b: f.b.id(),
+    });
+    let db = f.db.clone().with_timeouts(provider.clone());
+
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(settings(tx.conn()).await, ("1500ms".into(), "1501ms".into()));
+    tx.rollback().await.unwrap();
+    let mut tx = db.begin_tenant(&f.b).await.unwrap();
+    assert_eq!(settings(tx.conn()).await, ("3s".into(), "3001ms".into()), "per tenant");
+    tx.rollback().await.unwrap();
+    let mut tx = db.begin_platform("test: timeouts").await.unwrap();
+    assert_eq!(
+        settings(tx.conn()).await,
+        ("4500ms".into(), "1ms".into()),
+        "0 becomes 1 ms"
+    );
+    tx.rollback().await.unwrap();
+
+    *provider.statement_ms.lock().unwrap() = 2000;
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(settings(tx.conn()).await, ("2s".into(), "2001ms".into()), "read again");
+    tx.rollback().await.unwrap();
+
+    // The pool it came from keeps DbOptions' defaults (Q4).
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(settings(tx.conn()).await, ("30s".into(), "1min".into()));
+    tx.rollback().await.unwrap();
+}
+
 #[sqlx::test(migrations = false)]
 async fn predicate_gives_index_scan(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
@@ -1000,7 +1102,9 @@ async fn migrate_applies_as_platform_then_schema_is_current(pool: PgPoolOptions,
     .unwrap();
     assert_eq!(owners, ["kn_platform", "kn_platform"], "migrations run as kn_platform");
     let mut tx = db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx).await.unwrap();
+    check_catalog(&mut tx, &history_exceptions(std::slice::from_ref(&set)))
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
 
     // The history is a platform table: outside a platform transaction the app role reads
@@ -1050,6 +1154,69 @@ async fn concurrent_migrate_runs_apply_once(pool: PgPoolOptions, connect: PgConn
     assert_eq!(applied, 2, "each migration applied once");
     let mut admin = tdb.admin().await;
     assert_eq!(count(&mut admin, "_kn_migrations_test").await, 2);
+}
+
+/// Like kn-core's `0001`: every table `kn_platform` creates from now on is the app role's to use.
+const DEFAULT_GRANTS: (&str, &str) = (
+    "0001_default_grants.sql",
+    "DO $$ BEGIN
+       EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform \
+                       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', session_user);
+     END $$;",
+);
+
+#[sqlx::test(migrations = false)]
+async fn app_role_cannot_write_any_history_table(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    // `core`'s history exists before its 0001 sets the default privileges; `module`'s is created
+    // after, so without the revoke it would get them.
+    let core_dir = MigrationsDir::new(&[DEFAULT_GRANTS]);
+    let module_dir = MigrationsDir::new(&[WIDGET]);
+    let sets = [core_dir.set("core").await, module_dir.set("module").await];
+    crate::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default())
+        .await
+        .unwrap();
+
+    let mut admin = tdb.admin().await;
+    let privileged = |table: &str| {
+        format!(
+            "SELECT has_table_privilege('{}', '{table}', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')",
+            tdb.app_role()
+        )
+    };
+    let widget: bool = sqlx::query_scalar(AssertSqlSafe(privileged("widget")))
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(widget, "the default privileges apply to the module's tables");
+    let mut conn = tdb.app_connection().await;
+    for table in ["_kn_migrations_core", "_kn_migrations_module"] {
+        let any: bool = sqlx::query_scalar(AssertSqlSafe(privileged(table)))
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert!(!any, "the app role has a privilege on {table}");
+        let insert = format!(
+            "INSERT INTO {table} (version, description, success, checksum, execution_time) \
+             VALUES (9999, 'forged', true, '\\x00'::bytea, 0)"
+        );
+        let error = conn.execute(AssertSqlSafe(insert)).await.unwrap_err();
+        assert_eq!(sqlstate(&DbError::from(error)), "42501", "{table}");
+    }
+    // Every run revokes again, whatever granted it in between.
+    let grant = format!(
+        "GRANT ALL ON _kn_migrations_module TO {}",
+        quote_identifier(tdb.app_role())
+    );
+    admin.execute(AssertSqlSafe(grant)).await.unwrap();
+    crate::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default())
+        .await
+        .unwrap();
+    let any: bool = sqlx::query_scalar(AssertSqlSafe(privileged("_kn_migrations_module")))
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(!any, "a rerun revokes the grant");
 }
 
 #[sqlx::test(migrations = false)]
@@ -1111,26 +1278,37 @@ async fn migrate_steps_run_in_order_and_collect_failures(pool: PgPoolOptions, co
     let dir = MigrationsDir::new(&[WIDGET]);
     let set = dir.set("test").await;
     let options = DbOptions::default();
-    let insert = Step::new("insert a widget", |tx| {
+    let insert = Step::new("insert a widget", |db| {
         Box::pin(async move {
+            let mut tx = db.begin_platform("insert a widget").await?;
             sqlx::query("INSERT INTO widget (id) VALUES ($1)")
                 .bind(Uuid::now_v7())
                 .execute(tx.conn())
                 .await
                 .map_err(DbError::from)?;
+            tx.commit().await?;
             Ok(())
         })
     });
-    let check = Step::new("check every tenant", |tx| {
+    // One platform transaction per item: the first commits, the others fail and roll back, and
+    // the step reports every failure.
+    let check = Step::new("check every tenant", |db| {
         Box::pin(async move {
-            sqlx::query("INSERT INTO widget (id) VALUES ($1)")
-                .bind(Uuid::now_v7())
-                .execute(tx.conn())
-                .await
-                .map_err(DbError::from)?;
             let mut failures = Failures::new();
-            failures.push("tenant a: package missing");
-            failures.push("tenant b: package missing");
+            for tenant in ["a", "b", "c"] {
+                let mut tx = db.begin_platform("check every tenant").await?;
+                sqlx::query("INSERT INTO widget (id) VALUES ($1)")
+                    .bind(Uuid::now_v7())
+                    .execute(tx.conn())
+                    .await
+                    .map_err(DbError::from)?;
+                if tenant == "a" {
+                    tx.commit().await?;
+                } else {
+                    tx.rollback().await?;
+                    failures.push(format!("tenant {tenant}: package missing"));
+                }
+            }
             failures.into_result()
         })
     });
@@ -1151,14 +1329,14 @@ async fn migrate_steps_run_in_order_and_collect_failures(pool: PgPoolOptions, co
     assert_eq!(
         error.lines(),
         [
-            "step check every tenant: tenant a: package missing",
             "step check every tenant: tenant b: package missing",
+            "step check every tenant: tenant c: package missing",
         ]
     );
     let mut admin = tdb.admin().await;
     assert_eq!(
         count(&mut admin, "widget").await,
-        1,
-        "the first step committed, the failed one rolled back"
+        2,
+        "each step keeps what it committed: the first step's row and tenant a's"
     );
 }

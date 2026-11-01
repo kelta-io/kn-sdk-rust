@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "futures",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kn-config",
  "opentelemetry",

@@ -2,8 +2,12 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 
-/// Pool settings and transaction timeouts. The defaults are spec p1/02's (R12, Q4, C21); slice 04
-/// turns them into settings. The pool size is not here: it is `DATABASE_POOL_MAX`.
+use crate::tenant::TenantScope;
+
+/// Pool settings and the default transaction timeouts. The defaults are spec p1/02's (R12, Q4,
+/// C21). The pool size is not here: it is `DATABASE_POOL_MAX`. The timeouts a transaction
+/// actually gets come from the pool's [`TxTimeouts`] provider, which is these values unless
+/// [`crate::Db::with_timeouts`] replaced it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DbOptions {
     /// How long a caller waits for a free pooled connection (R12: 20 s).
@@ -14,11 +18,11 @@ pub struct DbOptions {
     pub max_lifetime: Duration,
     /// Connections kept open while idle, at most the pool size (R12: 5).
     pub min_idle: u32,
-    /// `statement_timeout` of a tenant transaction (Q4: 30 s).
+    /// Default `statement_timeout` of a tenant transaction (Q4: 30 s).
     pub tenant_statement_timeout: Duration,
-    /// `statement_timeout` of a platform transaction (Q4: 120 s).
+    /// Default `statement_timeout` of a platform transaction (Q4: 120 s).
     pub platform_statement_timeout: Duration,
-    /// `idle_in_transaction_session_timeout` of every transaction (Q4: 60 s).
+    /// Default `idle_in_transaction_session_timeout` of every transaction (Q4: 60 s).
     pub idle_in_transaction_timeout: Duration,
     /// `lock_timeout` while `migrate` applies migrations (Q4: 10 s; no statement timeout).
     pub migrate_lock_timeout: Duration,
@@ -42,6 +46,42 @@ impl Default for DbOptions {
             migrate_lock_timeout: Duration::from_secs(10),
             long_transaction_warning: Duration::from_secs(30),
             statement_cache_capacity: 100,
+        }
+    }
+}
+
+/// The limits one transaction runs with, set in its `BEGIN` message (Q4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timeouts {
+    /// `statement_timeout`.
+    pub statement: Duration,
+    /// `idle_in_transaction_session_timeout`.
+    pub idle_in_transaction: Duration,
+}
+
+/// Where a transaction's timeouts come from. [`crate::Db`] asks it at every `begin_tenant` and
+/// `begin_platform`, so a value can change between transactions and differ per tenant: slice 04
+/// plugs in the settings registry here. [`DbOptions`] is the default provider (Q4's values). A
+/// zero duration becomes 1 ms: Postgres reads 0 as "no limit".
+pub trait TxTimeouts: Send + Sync + 'static {
+    /// The timeouts of a transaction bound to `scope`'s tenant.
+    fn tenant(&self, scope: &TenantScope) -> Timeouts;
+    /// The timeouts of the platform transaction labelled `label`.
+    fn platform(&self, label: &'static str) -> Timeouts;
+}
+
+impl TxTimeouts for DbOptions {
+    fn tenant(&self, _scope: &TenantScope) -> Timeouts {
+        Timeouts {
+            statement: self.tenant_statement_timeout,
+            idle_in_transaction: self.idle_in_transaction_timeout,
+        }
+    }
+
+    fn platform(&self, _label: &'static str) -> Timeouts {
+        Timeouts {
+            statement: self.platform_statement_timeout,
+            idle_in_transaction: self.idle_in_transaction_timeout,
         }
     }
 }
