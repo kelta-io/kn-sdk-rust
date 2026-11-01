@@ -1,0 +1,5 @@
+error[E0599]: no associated function or constant named `default` found for struct `ConfigDelivery` in the current scope
+ --> tests/ui/fail/config_delivery_has_no_constructor.rs:6:36
+  |
+6 |     let delivery = ConfigDelivery::default();
+  |                                    ^^^^^^^ associated function or constant not found in `ConfigDelivery`

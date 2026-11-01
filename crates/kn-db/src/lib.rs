@@ -31,4 +31,4 @@ pub use error::{DbError, Result};
 pub use options::{DbOptions, Timeouts, TxTimeouts};
 pub use predicate::{Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
-pub use tx::{Db, PLATFORM_ROLE, PlatformConn, PlatformTx, TenantConn, TenantTx};
+pub use tx::{Db, PLATFORM_ROLE, PlatformConn, PlatformTx, TenantConn, TenantTx, TxId};

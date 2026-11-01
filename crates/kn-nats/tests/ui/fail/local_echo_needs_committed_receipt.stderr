@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/local_echo_needs_committed_receipt.rs:8:41
+  |
+8 |     let _ = kn_nats::config::local_echo(&pending);
+  |             --------------------------- ^^^^^^^^ expected `&OutboxReceipt`, found `&PendingReceipt`
+  |             |
+  |             arguments to this function are incorrect
+  |
+  = note: expected reference `&OutboxReceipt`
+             found reference `&PendingReceipt`
+note: function defined here
+ --> src/config.rs
+  |
+  | pub fn local_echo(receipt: &OutboxReceipt) -> Option<ConfigDelivery> {
+  |        ^^^^^^^^^^

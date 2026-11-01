@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -24,15 +24,22 @@ print_stdout = "warn"
 
 [workspace.dependencies]
 kn-config = { path = "crates/kn-config" }
+kn-db = { path = "crates/kn-db" }
+kn-nats = { path = "crates/kn-nats" }
+kn-outbox = { path = "crates/kn-outbox" }
 kn-telemetry = { path = "crates/kn-telemetry" }
 
+# JetStream, KV and the client; NATS server >= 2.11 (ROADMAP → Library picks, spike h).
+async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
+bytes = "1"
 futures = "0.3"
 http = "1"
+jiff = { version = "0.2", features = ["serde"] }
 opentelemetry = "0.33"
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
 p256 = { version = "0.14", features = ["pkcs8", "pem"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid"] }
 serde = { version = "1", features = ["derive"] }

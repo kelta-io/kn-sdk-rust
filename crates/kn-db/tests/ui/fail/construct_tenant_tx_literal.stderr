@@ -6,7 +6,7 @@ error: cannot construct `TenantTx<'_>` with struct literal syntax due to private
   |                |
   |                private field
   |
-  = note: ...and other private fields `span`, `_watchdog` and `_db` that were not provided
+  = note: ...and other private fields `id`, `span`, `_watchdog` and `_db` that were not provided
 help: you might have meant to use the `new` associated function
   |
 6 -     TenantTx { tx, scope }

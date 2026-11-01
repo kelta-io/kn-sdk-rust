@@ -1,0 +1,7 @@
+error[E0277]: the trait bound `OutboxReceipt: From<PendingReceipt>` is not satisfied
+ --> tests/ui/fail/receipt_needs_commit.rs:6:13
+  |
+6 |     pending.into()
+  |             ^^^^ the trait `From<PendingReceipt>` is not implemented for `OutboxReceipt`
+  |
+  = note: required for `PendingReceipt` to implement `Into<OutboxReceipt>`

@@ -1,0 +1,5 @@
+error[E0599]: no associated function or constant named `default` found for struct `OutboxReceipt` in the current scope
+ --> tests/ui/fail/receipt_has_no_constructor.rs:5:20
+  |
+5 |     OutboxReceipt::default()
+  |                    ^^^^^^^ associated function or constant not found in `OutboxReceipt`

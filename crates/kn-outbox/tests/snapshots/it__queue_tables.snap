@@ -1,0 +1,66 @@
+---
+source: crates/kn-outbox/tests/it.rs
+expression: shape
+---
+outbox: rls enabled, forced
+  column partition smallint not null
+  column seq bigint not null generated always as identity
+  column id uuid not null
+  column tenant_id uuid not null
+  column kind text not null
+  column headers jsonb not null
+  column payload bytea not null
+  column created_at timestamp with time zone not null default now()
+  constraint outbox_pkey: PRIMARY KEY (partition, seq)
+  constraint outbox_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
+  index outbox_pkey
+  reloptions autovacuum_vacuum_scale_factor=0, autovacuum_vacuum_threshold=5000, autovacuum_vacuum_cost_delay=0
+  policy tenant_isolation for *
+  grant app: DELETE, INSERT, SELECT, UPDATE
+outbox_dead: rls enabled, forced
+  column partition smallint not null
+  column seq bigint not null
+  column id uuid not null
+  column tenant_id uuid not null
+  column kind text not null
+  column headers jsonb not null
+  column payload bytea not null
+  column created_at timestamp with time zone not null default now()
+  column dead_at timestamp with time zone not null default now()
+  column reason text not null
+  constraint outbox_dead_pkey: PRIMARY KEY (seq)
+  constraint outbox_dead_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
+  index outbox_dead_pkey
+  policy tenant_isolation for *
+  grant app: DELETE, INSERT, SELECT, UPDATE
+outbox_partition: rls enabled, forced
+  column partition smallint not null
+  column created_at timestamp with time zone not null default now()
+  constraint outbox_partition_pkey: PRIMARY KEY (partition)
+  index outbox_partition_pkey
+  grant app: DELETE, INSERT, SELECT, UPDATE
+platform_outbox: rls enabled, forced
+  column partition smallint not null
+  column seq bigint not null generated always as identity
+  column id uuid not null
+  column kind text not null
+  column headers jsonb not null
+  column payload bytea not null
+  column created_at timestamp with time zone not null default now()
+  constraint platform_outbox_pkey: PRIMARY KEY (partition, seq)
+  index platform_outbox_pkey
+  reloptions autovacuum_vacuum_scale_factor=0, autovacuum_vacuum_threshold=5000, autovacuum_vacuum_cost_delay=0
+  grant app: DELETE, INSERT, SELECT, UPDATE
+platform_outbox_dead: rls enabled, forced
+  column partition smallint not null
+  column seq bigint not null
+  column id uuid not null
+  column kind text not null
+  column headers jsonb not null
+  column payload bytea not null
+  column created_at timestamp with time zone not null default now()
+  column dead_at timestamp with time zone not null default now()
+  column reason text not null
+  constraint platform_outbox_dead_pkey: PRIMARY KEY (seq)
+  index platform_outbox_dead_pkey
+  grant app: DELETE, INSERT, SELECT, UPDATE

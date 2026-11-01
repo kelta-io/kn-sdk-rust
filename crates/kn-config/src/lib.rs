@@ -10,6 +10,7 @@ mod secret;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -66,6 +67,13 @@ pub const SCHEMA: &[VarSpec] = &[
         default: None,
         secret: false,
         format: "one or more nats:// or tls:// URLs, comma-separated (passwords redacted)",
+    },
+    VarSpec {
+        name: "NATS_CREDS_FILE",
+        required: false,
+        default: None,
+        secret: false,
+        format: "path to a readable NATS credentials file (user JWT and NKey seed); unset = no NATS authentication",
     },
     VarSpec {
         name: "KELTA_ENCRYPTION_KEY",
@@ -153,6 +161,20 @@ pub struct Database {
 pub struct Nats {
     /// Server URLs, in the order given.
     pub servers: Vec<RedactedUrl>,
+    /// `NATS_CREDS_FILE`: the credentials file the client authenticates with (spec p1/05 Q12).
+    /// Checked readable at startup; the client reads it once, when the process connects, so a
+    /// rotated file takes effect on the next restart. `None` = no NATS authentication.
+    pub credentials_file: Option<PathBuf>,
+}
+
+/// The NATS part of the bootstrap config, for a one-shot job that talks to NATS besides the
+/// database (`kn-core migrate` provisions the streams, spec p1/05 C15). Read it next to
+/// [`DatabaseBootstrap`], which reports unknown `KN_*` variables; this one does not repeat
+/// that check.
+#[derive(Debug, Clone)]
+pub struct NatsBootstrap {
+    /// NATS connection values.
+    pub nats: Nats,
 }
 
 /// Logging and OTLP export values.
@@ -242,7 +264,7 @@ impl Bootstrap {
         };
 
         let database = r.database();
-        let nats = r.required("NATS_URL", parse_nats_urls);
+        let nats = r.nats();
         let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
         let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
@@ -250,12 +272,10 @@ impl Bootstrap {
         r.unknown_kn_variables();
 
         match (database, nats, encryption_key, server_port, telemetry) {
-            (Some(database), Some(servers), Some(encryption_key), Some(port), Some(telemetry)) if errors.is_empty() => {
+            (Some(database), Some(nats), Some(encryption_key), Some(port), Some(telemetry)) if errors.is_empty() => {
                 Ok(Self {
                     database,
-                    nats: Nats {
-                        servers: servers.into_iter().map(RedactedUrl).collect(),
-                    },
+                    nats,
                     encryption_key: Secret::new(encryption_key),
                     module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
                     server_port: port,
@@ -295,6 +315,36 @@ impl DatabaseBootstrap {
         r.unknown_kn_variables();
         match (database, telemetry) {
             (Some(database), Some(telemetry)) if errors.is_empty() => Ok(Self { database, telemetry }),
+            _ => Err(ConfigErrors(errors)),
+        }
+    }
+}
+
+impl NatsBootstrap {
+    /// Reads and checks `NATS_URL` and `NATS_CREDS_FILE` of the process environment.
+    pub fn from_env() -> Result<Self, ConfigErrors> {
+        let (vars, errors) = read_env();
+        Self::parse(&vars, errors)
+    }
+
+    /// Reads and checks the given variables instead of the process environment.
+    pub fn from_vars<I, K, V>(vars: I) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        Self::parse(&collect_vars(vars), Vec::new())
+    }
+
+    fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
+        let mut r = Reader {
+            vars,
+            errors: &mut errors,
+        };
+        let nats = r.nats();
+        match nats {
+            Some(nats) if errors.is_empty() => Ok(Self { nats }),
             _ => Err(ConfigErrors(errors)),
         }
     }
@@ -346,6 +396,10 @@ impl fmt::Display for Bootstrap {
         writeln!(f, "DATABASE_POOL_MAX={}", self.database.pool_max)?;
         let nats: Vec<String> = self.nats.servers.iter().map(ToString::to_string).collect();
         writeln!(f, "NATS_URL={}", nats.join(","))?;
+        match &self.nats.credentials_file {
+            Some(path) => writeln!(f, "NATS_CREDS_FILE={}", path.display())?,
+            None => writeln!(f, "NATS_CREDS_FILE=(unset)")?,
+        }
         writeln!(f, "KELTA_ENCRYPTION_KEY=<redacted>")?;
         writeln!(
             f,
@@ -419,6 +473,16 @@ impl<'a> Reader<'a> {
             url: RedactedUrl(url?),
             password: password?,
             pool_max: pool_max?,
+        })
+    }
+
+    /// `NATS_URL` and `NATS_CREDS_FILE`.
+    fn nats(&mut self) -> Option<Nats> {
+        let servers = self.required("NATS_URL", parse_nats_urls);
+        let credentials_file = self.optional("NATS_CREDS_FILE", parse_credentials_file);
+        Some(Nats {
+            servers: servers?.into_iter().map(RedactedUrl).collect(),
+            credentials_file: credentials_file?,
         })
     }
 
@@ -541,6 +605,17 @@ fn parse_nats_urls(value: &str) -> Result<Vec<Url>, String> {
         return Err("is required".into());
     }
     Ok(urls)
+}
+
+/// A file the process can open for reading. Only the path is kept; the contents (a user JWT and
+/// an NKey seed) are read by the NATS client at connect and never printed.
+fn parse_credentials_file(value: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(value);
+    match std::fs::File::open(&path).and_then(|f| f.metadata()) {
+        Ok(meta) if meta.is_file() => Ok(path),
+        Ok(_) => Err("must name a file, not a directory".into()),
+        Err(_) => Err("must name a readable file".into()),
+    }
 }
 
 fn parse_encryption_key(value: &str) -> Result<[u8; 32], String> {

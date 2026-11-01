@@ -1,0 +1,327 @@
+//! The broadcast consumer: every process of a service receives every message (spec p1/05 →
+//! Consumer contract, R15, C17). Cache and registry refresh use it.
+//!
+//! It is an ephemeral pull consumer with no acks, filtered to the caller's subjects, starting
+//! after the stream's last message at subscribe time. It never uses a core NATS subscription on
+//! a stream subject (spike h: re-published duplicates reach core subscribers). It recreates
+//! itself from the last delivered stream sequence + 1 when the client reconnects, when two idle
+//! heartbeats are missed, or when the consumer sequence skips, and then hands the handler a
+//! [`Delivery::Reloaded`] before the messages after the last one it saw.
+
+use std::future::Future;
+use std::time::{Duration, Instant};
+
+use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
+use futures::StreamExt as _;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+use crate::connection::Nats;
+use crate::consumer::{Received, Verdict, check_tenant, outbox_headers};
+use crate::error::{NatsError, Result};
+use crate::metrics::ConsumerMetrics;
+use crate::streams::StreamDecl;
+
+/// The broadcast consumer's tunables; the defaults are the seeded values of the settings named
+/// on each field (spec p1/05 → Settings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BroadcastSettings {
+    /// The idle heartbeat; two missed ones recreate the consumer
+    /// (`events.broadcast.idle-heartbeat-ms`, 5 s).
+    pub idle_heartbeat: Duration,
+    /// Wait between attempts while the stream or the server is missing
+    /// (`events.subscribe.retry-ms`, 5 s; R18).
+    pub subscribe_retry: Duration,
+}
+
+impl Default for BroadcastSettings {
+    fn default() -> Self {
+        Self {
+            idle_heartbeat: Duration::from_secs(5),
+            subscribe_retry: Duration::from_secs(5),
+        }
+    }
+}
+
+/// What a broadcast handler receives.
+#[derive(Clone, Debug)]
+pub enum Delivery {
+    /// A message that passed the tenant check.
+    Message(Received),
+    /// The consumer was recreated (or the handler failed): messages may have been missed, so
+    /// rebuild from the database.
+    Reloaded,
+}
+
+/// Tracks the consumer sequence: a skip means a message was lost on the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Sequences {
+    consumer: u64,
+}
+
+impl Sequences {
+    /// `true` when `consumer_seq` follows the last one seen.
+    fn in_order(&self, consumer_seq: u64) -> bool {
+        consumer_seq == self.consumer + 1
+    }
+}
+
+enum Next {
+    Cancelled,
+    Reconnected(bool),
+    Item(Option<std::result::Result<Box<async_nats::jetstream::Message>, pull::MessagesError>>),
+}
+
+/// One broadcast subscription.
+pub struct Broadcast {
+    nats: Nats,
+    decl: StreamDecl,
+    filters: Vec<String>,
+    name: String,
+    settings: BroadcastSettings,
+    metrics: ConsumerMetrics,
+    messages: Option<pull::Stream>,
+    consumer_name: Option<String>,
+    next_stream_seq: u64,
+    sequences: Sequences,
+    connects: watch::Receiver<u64>,
+    reload_pending: bool,
+}
+
+impl std::fmt::Debug for Broadcast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Broadcast")
+            .field("name", &self.name)
+            .field("stream", &self.decl.name)
+            .field("filters", &self.filters)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Broadcast {
+    /// Subscribes to `filters` on `decl`'s stream, starting after its last message. Retries
+    /// every `settings.subscribe_retry` until the stream exists (R18); returns an error only
+    /// when `cancel` fires first. Subscribe before loading the state the handler updates:
+    /// messages that arrive during the load wait on the consumer and come after it.
+    pub async fn subscribe(
+        nats: &Nats,
+        decl: StreamDecl,
+        filters: Vec<String>,
+        name: impl Into<String>,
+        settings: BroadcastSettings,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let connects = nats.connects();
+        let mut broadcast = Self {
+            nats: nats.clone(),
+            decl,
+            filters,
+            name: name.into(),
+            settings,
+            metrics: ConsumerMetrics::global(),
+            messages: None,
+            consumer_name: None,
+            next_stream_seq: 0,
+            sequences: Sequences::default(),
+            connects,
+            reload_pending: false,
+        };
+        broadcast.create_until_ok(cancel).await?;
+        Ok(broadcast)
+    }
+
+    /// The same subscription, recording into `metrics`.
+    #[must_use]
+    pub fn with_metrics(self, metrics: ConsumerMetrics) -> Self {
+        Self { metrics, ..self }
+    }
+
+    /// The subscription's name, for logs and metrics.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn create_until_ok(&mut self, cancel: &CancellationToken) -> Result<()> {
+        loop {
+            match self.create().await {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    tracing::warn!(consumer = %self.name, stream = self.decl.name, %error, "broadcast subscribe failed; retrying");
+                    tokio::select! {
+                        () = tokio::time::sleep(self.settings.subscribe_retry) => {}
+                        () = cancel.cancelled() => {
+                            return Err(NatsError::Consumer(format!("{}: cancelled before subscribing", self.name)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn create(&mut self) -> Result<()> {
+        // Connects before this point are already covered by the new consumer.
+        self.connects.borrow_and_update();
+        let js = self.nats.jetstream();
+        let stream_err = |e: &dyn std::fmt::Display| NatsError::Consumer(format!("stream {}: {e}", self.decl.name));
+        let mut stream = js.get_stream(self.decl.name).await.map_err(|e| stream_err(&e))?;
+        if let Some(old) = self.consumer_name.take() {
+            // Best effort: an unused ephemeral consumer also goes away after its inactivity limit.
+            let _ = stream.delete_consumer(&old).await;
+        }
+        if self.next_stream_seq == 0 {
+            let info = stream.info().await.map_err(|e| stream_err(&e))?;
+            self.next_stream_seq = info.state.last_sequence + 1;
+        }
+        let heartbeat = self.settings.idle_heartbeat;
+        let config = pull::Config {
+            deliver_policy: DeliverPolicy::ByStartSequence {
+                start_sequence: self.next_stream_seq,
+            },
+            ack_policy: AckPolicy::None,
+            filter_subjects: self.filters.clone(),
+            memory_storage: true,
+            num_replicas: 1,
+            inactive_threshold: (heartbeat * 6).max(Duration::from_secs(30)),
+            ..Default::default()
+        };
+        let consumer = stream.create_consumer(config).await.map_err(|e| stream_err(&e))?;
+        self.consumer_name = consumer.cached_info().name.clone().into();
+        let messages = consumer
+            .stream()
+            .heartbeat(heartbeat)
+            .expires(heartbeat * 6)
+            .messages()
+            .await
+            .map_err(|e| stream_err(&e))?;
+        self.messages = Some(messages);
+        self.sequences = Sequences::default();
+        Ok(())
+    }
+
+    fn recreate_later(&mut self, why: &str) {
+        tracing::warn!(consumer = %self.name, stream = self.decl.name, why, "broadcast consumer recreates itself");
+        self.messages = None;
+        self.reload_pending = true;
+    }
+
+    /// The next delivery, or `None` once `cancel` fires.
+    pub async fn next(&mut self, cancel: &CancellationToken) -> Option<Delivery> {
+        loop {
+            if self.messages.is_none() {
+                self.create_until_ok(cancel).await.ok()?;
+            }
+            if std::mem::take(&mut self.reload_pending) {
+                self.metrics.reloaded(&self.name);
+                return Some(Delivery::Reloaded);
+            }
+            let next = {
+                let messages = self.messages.as_mut()?;
+                tokio::select! {
+                    () = cancel.cancelled() => Next::Cancelled,
+                    changed = self.connects.changed() => Next::Reconnected(changed.is_ok()),
+                    item = messages.next() => Next::Item(item.map(|r| r.map(Box::new))),
+                }
+            };
+            let item = match next {
+                Next::Cancelled => return None,
+                Next::Reconnected(true) => {
+                    self.recreate_later("reconnected");
+                    continue;
+                }
+                Next::Reconnected(false) => return None,
+                Next::Item(item) => item,
+            };
+            let msg = match item {
+                None => {
+                    self.recreate_later("message stream ended");
+                    continue;
+                }
+                Some(Err(error)) => {
+                    self.recreate_later(&error.to_string());
+                    continue;
+                }
+                Some(Ok(msg)) => msg,
+            };
+            let (stream_seq, consumer_seq, pending) = match msg.info() {
+                Ok(info) => (info.stream_sequence, info.consumer_sequence, info.pending),
+                Err(error) => {
+                    self.recreate_later(&format!("unreadable message info: {error}"));
+                    continue;
+                }
+            };
+            if !self.sequences.in_order(consumer_seq) {
+                self.recreate_later("consumer sequence skipped");
+                continue;
+            }
+            self.sequences.consumer = consumer_seq;
+            self.next_stream_seq = stream_seq + 1;
+            self.metrics.lag(&self.name, pending);
+            let (tenant, message_id, outbox_seq) = outbox_headers(msg.headers.as_ref());
+            let subject = msg.subject.to_string();
+            match check_tenant(&self.decl, &subject, tenant.as_deref(), &msg.payload) {
+                Verdict::Discard(reason) => {
+                    tracing::warn!(consumer = %self.name, %subject, reason, "message discarded by the tenant check");
+                    self.metrics.discarded(&self.name, reason);
+                }
+                Verdict::Accept(owner) => {
+                    return Some(Delivery::Message(Received {
+                        subject,
+                        payload: msg.payload.clone(),
+                        owner,
+                        message_id,
+                        outbox_seq,
+                        stream_seq,
+                    }));
+                }
+            }
+        }
+    }
+
+    /// Hands every delivery to `handler` until `cancel` fires. A handler error is logged and
+    /// counted, and after `subscribe_retry` the handler gets a [`Delivery::Reloaded`], so a
+    /// failed apply never leaves the state stale.
+    pub async fn run<F, Fut, E>(mut self, cancel: CancellationToken, mut handler: F)
+    where
+        F: FnMut(Delivery) -> Fut,
+        Fut: Future<Output = std::result::Result<(), E>>,
+        E: std::fmt::Display,
+    {
+        while let Some(delivery) = self.next(&cancel).await {
+            let started = Instant::now();
+            let outcome = handler(delivery).await;
+            self.metrics
+                .handled(&self.name, outcome.is_ok(), started.elapsed().as_secs_f64());
+            if let Err(error) = outcome {
+                tracing::error!(consumer = %self.name, %error, "broadcast handler failed; it reloads next");
+                tokio::select! {
+                    () = tokio::time::sleep(self.settings.subscribe_retry) => {}
+                    () = cancel.cancelled() => return,
+                }
+                self.reload_pending = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consumer_sequence_skip_delivers_reloaded() {
+        // The recreate decision: a consumer sequence that does not follow the last one.
+        let mut seqs = Sequences::default();
+        assert!(seqs.in_order(1));
+        seqs.consumer = 1;
+        assert!(seqs.in_order(2));
+        assert!(!seqs.in_order(4), "a skipped message");
+        assert!(!seqs.in_order(1), "a repeated one");
+    }
+
+    #[test]
+    fn default_settings_are_the_seeded_values() {
+        let s = BroadcastSettings::default();
+        assert_eq!(s.idle_heartbeat, Duration::from_secs(5));
+        assert_eq!(s.subscribe_retry, Duration::from_secs(5));
+    }
+}
