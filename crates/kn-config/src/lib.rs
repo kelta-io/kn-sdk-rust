@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use p256::pkcs8::DecodePrivateKey as _;
+use p256::pkcs8::{DecodePrivateKey as _, DecodePublicKey as _};
 use url::Url;
 
 pub use live::Live;
@@ -99,6 +99,13 @@ pub const SCHEMA: &[VarSpec] = &[
         format: "32-512 characters without whitespace, the same in every process of one deployment",
     },
     VarSpec {
+        name: "KN_ASSERTION_PUBLIC_KEYS",
+        required: true,
+        default: None,
+        secret: false,
+        format: "one or more PEM P-256 public keys (SPKI PUBLIC KEY blocks), the keys kn-edge signs Kn-Assertion with; list a new key here before the edge signs with it",
+    },
+    VarSpec {
         name: "SERVER_PORT",
         required: false,
         default: Some("8080"),
@@ -142,6 +149,10 @@ pub struct Bootstrap {
     /// The shared secret of internal calls between kn processes (`KN_INTERNAL_TOKEN`, spec
     /// p1/04 Q6): sent and checked as `Authorization: Bearer` on `/internal/**`.
     pub internal_token: Secret<String>,
+    /// SPKI PEM P-256 public keys that verify `Kn-Assertion` (`KN_ASSERTION_PUBLIC_KEYS`, spec
+    /// p1/06 C22), one block per entry; `kn_service::assertion::AssertionKeys::from_pems` reads
+    /// them. Public, not secret.
+    pub assertion_public_keys: Vec<String>,
     /// Port of the public listener.
     pub server_port: u16,
     /// Logging and OTLP export.
@@ -283,24 +294,38 @@ impl Bootstrap {
         let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
         let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
         let internal_token = r.required("KN_INTERNAL_TOKEN", parse_internal_token);
+        let assertion_public_keys = r.required("KN_ASSERTION_PUBLIC_KEYS", parse_assertion_public_keys);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
         let telemetry = r.telemetry();
         r.unknown_kn_variables();
 
-        match (database, nats, encryption_key, internal_token, server_port, telemetry) {
-            (Some(database), Some(nats), Some(encryption_key), Some(internal_token), Some(port), Some(telemetry))
-                if errors.is_empty() =>
-            {
-                Ok(Self {
-                    database,
-                    nats,
-                    encryption_key: Secret::new(encryption_key),
-                    module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
-                    internal_token: Secret::new(internal_token),
-                    server_port: port,
-                    telemetry,
-                })
-            }
+        match (
+            database,
+            nats,
+            encryption_key,
+            internal_token,
+            assertion_public_keys,
+            server_port,
+            telemetry,
+        ) {
+            (
+                Some(database),
+                Some(nats),
+                Some(encryption_key),
+                Some(internal_token),
+                Some(assertion_public_keys),
+                Some(port),
+                Some(telemetry),
+            ) if errors.is_empty() => Ok(Self {
+                database,
+                nats,
+                encryption_key: Secret::new(encryption_key),
+                module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
+                internal_token: Secret::new(internal_token),
+                assertion_public_keys,
+                server_port: port,
+                telemetry,
+            }),
             _ => Err(ConfigErrors(errors)),
         }
     }
@@ -426,6 +451,11 @@ impl fmt::Display for Bootstrap {
             redacted_or_unset(!self.module_signing_keys.is_empty())
         )?;
         writeln!(f, "KN_INTERNAL_TOKEN=<redacted>")?;
+        writeln!(
+            f,
+            "KN_ASSERTION_PUBLIC_KEYS={} key(s)",
+            self.assertion_public_keys.len()
+        )?;
         writeln!(f, "SERVER_PORT={}", self.server_port)?;
         match &self.telemetry.otlp_endpoint {
             Some(url) => writeln!(f, "OTEL_EXPORTER_OTLP_ENDPOINT={url}")?,
@@ -683,6 +713,45 @@ fn parse_module_signing_keys(value: &str) -> Result<Vec<Secret<String>>, String>
             return Err(format!("key {} is not a P-256 PKCS#8 private key", keys.len() + 1));
         }
         keys.push(Secret::new(format!("{block}\n")));
+        rest = rest[end + END.len()..].trim_start();
+    }
+    Ok(keys)
+}
+
+/// Every block must be an SPKI `PUBLIC KEY` of P-256. A problem names the block by number, never
+/// its text: a private key pasted here by mistake must not reach the log.
+fn parse_assertion_public_keys(value: &str) -> Result<Vec<String>, String> {
+    const BEGIN: &str = "-----BEGIN ";
+    const END: &str = "-----END PUBLIC KEY-----";
+    // Like KELTA_MODULE_SIGNING_KEY, the PEM may come on one line with literal `\n` separators.
+    let text = value.replace("\\n", "\n");
+    let mut rest = text.trim();
+    let mut keys = Vec::new();
+    while !rest.is_empty() {
+        let number = keys.len() + 1;
+        let Some(label) = rest
+            .strip_prefix(BEGIN)
+            .and_then(|r| r.split_once("-----"))
+            .map(|(l, _)| l)
+        else {
+            return Err(format!("block {number} is not a PEM block"));
+        };
+        if label.contains("PRIVATE KEY") {
+            return Err(format!(
+                "block {number} is a private key; list only the public key (openssl pkey -pubout)"
+            ));
+        }
+        if label != "PUBLIC KEY" {
+            return Err(format!("block {number} must be an SPKI PUBLIC KEY"));
+        }
+        let Some(end) = rest.find(END) else {
+            return Err(format!("block {number} has no END line"));
+        };
+        let block = &rest[..end + END.len()];
+        if p256::PublicKey::from_public_key_pem(block).is_err() {
+            return Err(format!("block {number} is not a P-256 public key"));
+        }
+        keys.push(format!("{block}\n"));
         rest = rest[end + END.len()..].trim_start();
     }
     Ok(keys)

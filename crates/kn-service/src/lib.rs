@@ -9,6 +9,7 @@
 //! Contract: `kn-dev/specs/p1/01-workspace-skeleton.md` → Health endpoint contract and Process
 //! lifecycle contract.
 
+pub mod assertion;
 mod health;
 mod internal;
 mod process;

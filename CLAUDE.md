@@ -3,13 +3,17 @@
 Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
 Read it first. This file adds what is specific to this repo.
 
+**Security paths** (`crates/kn-service/src/assertion.rs`, `crates/kn-service/src/internal.rs`,
+`crates/kn-config/src/lib.rs`, `.github/`; see `.github/CODEOWNERS`): human review, never
+auto-merge. Check a PR that touches them ~10 minutes after creating it.
+
 ## Package map
 
 | Crate | Owns | Spec |
 |---|---|---|
-| `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04 |
+| `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
-| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share) | p1/01, p1/04, p1/06 |
+| `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes`, `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`) | p1/01, p1/04, p1/06 |
 | `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay`/`RelaySettings`/`Publisher`, `dead`, `Metrics`, `testing` (DDL, `TestOutbox`, `check_queue_tables`, `catalog_exceptions`) | p1/05 |
 | `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04 |
@@ -42,6 +46,18 @@ Read it first. This file adds what is specific to this repo.
   (`bench::resolve_warm`, gated in release builds).
 - **Internal calls** carry `Authorization: Bearer <KN_INTERNAL_TOKEN>`; an `/internal/**`
   handler calls `kn_service::is_internal_caller` first.
+- **The caller comes only from `Kn-Assertion`** (spec p1/06 C22). A service builds one
+  `kn_service::assertion::Verifier` in `main()` from
+  `AssertionKeys::from_pems(&bootstrap.assertion_public_keys)` and its own name as the audience,
+  and calls `verify(headers, method, original_uri)` on every edge-forwarded route (health and
+  `/internal/**` excepted). Never read `X-User-*`, `X-Tenant-*` or any other identity header;
+  no assertion means 401, never "internal". `htu` is compared with the path and query exactly,
+  so pass axum's `OriginalUri` under a nested router. Tests sign with
+  `assertion::testing::TestSigner` (dev-dependency feature `testing`) and list its
+  `public_key_pem()` in `KN_ASSERTION_PUBLIC_KEYS` or pass its `keys()`.
+- **Assertion key rotation**, in this order: list the new public key in every service's
+  `KN_ASSERTION_PUBLIC_KEYS` and roll them out; switch the edge's signing key; remove the old
+  public key. The `kid` is the RFC 7638 thumbprint, so nothing else is configured.
 - **tokio stays below 1.54** for Pingora (ROADMAP → Library picks). Do not widen the range.
 - **Every statement in a `TenantTx` or `PlatformTx`.** `Db` never hands out its pool; the only
   `Executor`s are `TenantConn`/`PlatformConn` from `tx.conn()`. The trybuild fixtures in
@@ -85,7 +101,8 @@ Read it first. This file adds what is specific to this repo.
   `TenantTx`, and the relay works in one labelled `PlatformTx` (`outbox-relay`). Its DDL with
   policies lives in `.sql` files (`include_str!`), out of the SQL guard's reach in `.rs` files.
 - **`testing` is a dev-dependency feature.** `predicate_only_tx` opens a tenant transaction with
-  RLS off; nothing outside tests may enable it.
+  RLS off, and `TestSigner` signs assertions any verifier listing its key accepts; nothing
+  outside tests may enable it.
 
 ## Pitfalls
 
