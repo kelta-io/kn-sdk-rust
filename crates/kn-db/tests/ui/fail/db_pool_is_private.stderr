@@ -1,0 +1,17 @@
+error[E0616]: field `pool` of struct `kn_db::Db` is private
+ --> tests/ui/fail/db_pool_is_private.rs:5:20
+  |
+5 |     let _conn = db.pool.acquire().await.unwrap();
+  |                    ^^^^ private field
+
+error[E0599]: no method named `raw_pool` found for reference `&kn_db::Db` in the current scope
+ --> tests/ui/fail/db_pool_is_private.rs:6:20
+  |
+6 |     let _pool = db.raw_pool();
+  |                    ^^^^^^^^ method not found in `&kn_db::Db`
+
+error[E0599]: no method named `pool` found for reference `&kn_db::Db` in the current scope
+ --> tests/ui/fail/db_pool_is_private.rs:7:20
+  |
+7 |     let _pool = db.pool();
+  |                    ^^^^ private field, not a method

@@ -8,13 +8,18 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-config`](crates/kn-config) | The typed bootstrap config every binary reads once in `main()` | p1/01 |
 | [`kn-telemetry`](crates/kn-telemetry) | stdout logs (`KN_LOG`) and OTLP/HTTP trace export | p1/01 |
 | [`kn-service`](crates/kn-service) | The `Service` value, health endpoints, startup and background tasks, graceful shutdown | p1/01 |
+| [`kn-db`](crates/kn-db) | Typed tenant and platform transactions over Postgres RLS, the migrate job, the schema conventions check | p1/02 |
 
-Planned: `kn-db` (`TenantTx`/`PlatformTx`, p1/02), `kn-nats` (p1/05), `kn-jsonapi`, `kn-module`.
+Planned: `kn-nats` (p1/05), `kn-jsonapi`, `kn-module`.
 
 Consumers depend on a release tag:
 
 ```toml
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.1.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
+
+[dev-dependencies]
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0", features = ["testing"] }
 ```
 
 ## Bootstrap config (`kn-config`)
@@ -67,13 +72,74 @@ A critical background task that ends or panics starts the same shutdown with exi
 The timings live in `kn_service::timings` until slice 04 makes them settings. Keep each pod's
 `terminationGracePeriodSeconds` above the deadline (40 s).
 
+`serve(build, &bootstrap, services)` builds the services inside the runtime; `services` returns
+`Result<Vec<Service>, BoxError>`, and an error exits `1` before anything binds.
+
+## Database access (`kn-db`)
+
+Contract: [`kn-dev/specs/p1/02-kn-db.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/02-kn-db.md).
+Every statement a service runs is in one of two transactions. `Db` hides the pool, so there is
+no third way to a connection.
+
+| Transaction | Opened by | Runs as | Sees |
+|---|---|---|---|
+| `TenantTx` | `db.begin_tenant(&TenantScope)` | the app role, bound to one tenant | that tenant's rows (RLS) |
+| `PlatformTx` | `db.begin_platform("label")` | `kn_platform` (BYPASSRLS) | every tenant's rows and the platform tables |
+
+Statements go through `tx.conn()` (`TenantConn` / `PlatformConn`, the only `sqlx::Executor`s
+outside the crate). Drop rolls back. Each `begin_*` is one simple-query message, and every
+setting in it is transaction-local, so a pooled connection (PgBouncer in transaction mode
+included) never carries a tenant into the next transaction:
+
+```sql
+BEGIN; SELECT set_config('app.current_tenant_id', '<tenant uuid>', true),
+              set_config('statement_timeout', '<ms>', true),
+              set_config('idle_in_transaction_session_timeout', '<ms>', true);
+
+BEGIN; SET LOCAL ROLE kn_platform;
+       SELECT set_config('statement_timeout', '<ms>', true),
+              set_config('idle_in_transaction_session_timeout', '<ms>', true);
+```
+
+Static SQL in a `TenantTx` also carries the explicit predicate,
+`tx.tenant_predicate(TableTenancy::Tenant)` (`tenant_id = $n`, or `id = $n` on `tenant`), for
+sea-query (`expr()`) or text (`sql(n)` plus `value()`). A user collection's table comes only from
+`tx.user_table(name)`, qualified with the tenant's schema. Errors: `DbError::StatementTimeout`
+(57014), `PoolTimeout`, `PermissionDenied` (42501, RLS refused a write), `ForeignKey` (23503).
+
+`DbOptions` defaults: pool acquire 20 s, idle 5 min, lifetime 20 min, 5 idle connections;
+statement timeout 30 s (tenant) and 120 s (platform); idle in transaction 60 s; a transaction
+open over 30 s logs one warning naming where it began. The pool size is `DATABASE_POOL_MAX`.
+
+**Migrate.** `kn_db::migrate::main(binary, version, sets, steps)` is a binary's whole `migrate`
+command. It reads only `DATABASE_*`, checks the role contract (app role not superuser, not
+BYPASSRLS, NOINHERIT member of `kn_platform`; `kn_platform` NOLOGIN BYPASSRLS and owner of the
+database), takes an advisory lock, runs each set's `sqlx::migrate!` migrations as `kn_platform`
+with history in `_kn_migrations_<repo>`, then runs the post-migrate `Step`s, each in its own
+`PlatformTx`. It exits `0`, `1`, or `78` on a config problem. `serve` runs
+`kn_db::migrate::check_schema` as a startup task: "schema behind: run `<binary> migrate`" until
+every embedded migration is applied.
+
+**Testing** (feature `testing`, dev-dependencies only). `TestDatabase::provision` turns a
+`#[sqlx::test(migrations = false)]` database into the role contract's shape with its own app
+role. `check_catalog(&mut platform_tx)` names every table that breaks the schema conventions
+(RLS forced; one `tenant_isolation` policy on tenant tables, none on platform tables; `uuid`
+ids without defaults; composite child keys; `text`/`timestamptz`/`jsonb`, no enums;
+`created_at`; snake_case). `predicate_only_tx` opens a tenant-bound transaction with RLS off, so
+a repository test shows its explicit predicate alone isolates.
+
 ## Develop
 
+kn-db's tests need Postgres and PgBouncer. kn-dev's `scripts/test-db.sh` starts both, as CI's
+`postgres: true` does, and prints the `DATABASE_URL` and `PGBOUNCER_URL` exports:
+
 ```bash
+eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo deny check
+~/GitHub/kn-dev/scripts/test-db.sh down
 ```
 
 ## License

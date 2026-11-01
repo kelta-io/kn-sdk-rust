@@ -5,6 +5,7 @@ use std::time::Duration;
 use kn_config::{Bootstrap, EXIT_CONFIG};
 use tokio::net::TcpListener;
 
+use crate::BoxError;
 use crate::process::{BuildInfo, Exit, Process};
 use crate::service::Service;
 use crate::shutdown::{ShutdownPhase, ShutdownStep, Signals};
@@ -24,10 +25,11 @@ pub fn read_bootstrap() -> Result<Bootstrap, ExitCode> {
 }
 
 /// Runs a binary's `serve` command: telemetry (step 3), the public listener on `SERVER_PORT`
-/// (step 4), then the process until shutdown. `services` builds the services from the config.
+/// (step 4), then the process until shutdown. `services` builds the services from the config,
+/// inside the runtime (a lazy DB pool needs one); an error there exits 1 before anything binds.
 pub fn serve<F>(build: BuildInfo, bootstrap: &Bootstrap, services: F) -> ExitCode
 where
-    F: FnOnce(&Bootstrap) -> Vec<Service>,
+    F: FnOnce(&Bootstrap) -> Result<Vec<Service>, BoxError>,
 {
     // Before the runtime: the OTLP exporter owns a blocking HTTP client.
     let telemetry = match kn_telemetry::init(&bootstrap.telemetry, build.name, build.version) {
@@ -46,6 +48,13 @@ where
     };
 
     let exit = runtime.block_on(async {
+        let services = match services(bootstrap) {
+            Ok(services) => services,
+            Err(e) => {
+                tracing::error!(error = %e, "cannot build the services");
+                return Exit::Failed;
+            }
+        };
         let address = SocketAddr::from(([0, 0, 0, 0], bootstrap.server_port));
         let listener = match TcpListener::bind(address).await {
             Ok(listener) => listener,
@@ -62,7 +71,7 @@ where
             }
         };
         let mut process = Process::new(build);
-        for service in services(bootstrap) {
+        for service in services {
             process = process.service(service);
         }
         tracing::info!(%address, version = build.version, services = ?process.service_names(), "starting");

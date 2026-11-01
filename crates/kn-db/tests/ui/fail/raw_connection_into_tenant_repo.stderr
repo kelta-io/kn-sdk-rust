@@ -1,0 +1,31 @@
+error[E0308]: mismatched types
+  --> tests/ui/fail/raw_connection_into_tenant_repo.rs:11:16
+   |
+11 |     list_items(&mut conn).await.unwrap();
+   |     ---------- ^^^^^^^^^ expected `&mut TenantTx<'_>`, found `&mut PgConnection`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut TenantTx<'_>`
+              found mutable reference `&mut PgConnection`
+note: function defined here
+  --> tests/ui/fail/raw_connection_into_tenant_repo.rs:5:10
+   |
+ 5 | async fn list_items(_tx: &mut TenantTx<'_>) -> kn_db::Result<()> {
+   |          ^^^^^^^^^^ ----------------------
+
+error[E0308]: mismatched types
+  --> tests/ui/fail/raw_connection_into_tenant_repo.rs:13:16
+   |
+13 |     list_items(&mut tx).await.unwrap();
+   |     ---------- ^^^^^^^ expected `&mut TenantTx<'_>`, found `&mut Transaction<'_, Postgres>`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut TenantTx<'_>`
+              found mutable reference `&mut Transaction<'_, Postgres>`
+note: function defined here
+  --> tests/ui/fail/raw_connection_into_tenant_repo.rs:5:10
+   |
+ 5 | async fn list_items(_tx: &mut TenantTx<'_>) -> kn_db::Result<()> {
+   |          ^^^^^^^^^^ ----------------------
