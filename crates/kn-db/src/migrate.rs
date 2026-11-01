@@ -249,7 +249,21 @@ pub fn main_with(
     steps: Vec<Step>,
     options: OptionsFn,
 ) -> ExitCode {
-    let config = match DatabaseBootstrap::from_env() {
+    main_with_declared(binary, version, sets, steps, options, &[])
+}
+
+/// [`main_with`] in a binary whose services read variables of their own: the config read
+/// accepts the `KN_*` variables `declared` lists (kn-config's `ServiceVars`), so the
+/// all-in-one `kn migrate` starts in a container that holds kn-identity's.
+pub fn main_with_declared(
+    binary: &'static str,
+    version: &'static str,
+    sets: Vec<Migrations>,
+    steps: Vec<Step>,
+    options: OptionsFn,
+    declared: &[kn_config::ServiceVars],
+) -> ExitCode {
+    let config = match DatabaseBootstrap::from_env_with(declared) {
         Ok(config) => config,
         Err(errors) => {
             for line in errors.to_string().lines() {

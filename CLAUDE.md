@@ -11,7 +11,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 
 | Crate | Owns | Spec |
 |---|---|---|
-| `crates/kn-config` | `Bootstrap` (the only environment variables any kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
+| `crates/kn-config` | `Bootstrap` (the environment variables every kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `ServiceVars` (a service's own variables, declared as data), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
 | `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `Routes` (`method_not_allowed_fallback`), `Service::fallback`, `request_id` (`RequestId`: the `X-Request-Id` layer on every service route), `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `thumbprint`; feature `testing`: `testing::TestSigner`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads) | p1/01, p1/04, p1/06, p1/08, p1/10 |
 | `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, `migrate` (the job and `check_schema`), `testing` | p1/02, p1/08 |
@@ -25,7 +25,13 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 
 - **No new environment variables.** A value a binary needs before the settings service is
   reachable goes into `kn-config` `SCHEMA` plus its parser, its tests and the snapshot, and the
-  spec that wants it says why. Everything else is a setting.
+  spec that wants it says why. Everything else is a setting. A value only one service reads
+  (kn-identity's issuer and keys) stays in that service: its crate exports a
+  `kn_config::ServiceVars` declaration, tests it with `kn_config::check_declared`, and `main()`
+  passes the declarations of the services it runs to `Bootstrap::from_env_with`,
+  `DatabaseBootstrap::from_env_with`, `kn_service::read_bootstrap_with` and
+  `kn_db::migrate::main_with_declared`. kn-config keeps no list of them; an undeclared `KN_*`
+  variable is still refused as a typo.
 - **Secrets are `Secret<T>`** (no `Serialize`, redacted `Debug`). A URL that can carry a
   password is a `RedactedUrl`. Config errors name the variable and never print the value.
 - **Explicit wiring.** A service crate exports one function that returns its `Service`. Nothing

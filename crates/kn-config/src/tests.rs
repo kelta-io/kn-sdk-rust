@@ -308,6 +308,148 @@ fn unknown_kn_variable_is_an_error() {
     assert!(Bootstrap::from_vars(with(&[("PATH", "/usr/bin"), ("RUST_LOG", "debug")])).is_ok());
 }
 
+/// A service's own variables (spec p1/09a §9 item 1): `KN_SVC_KEY` as kn-identity's
+/// `KN_IDENTITY_HASH_KEY` is.
+const SVC_VARS: &[VarSpec] = &[
+    VarSpec {
+        name: "KN_SVC_KEY",
+        required: true,
+        default: None,
+        secret: true,
+        format: "test",
+    },
+    VarSpec {
+        name: "SVC_ISSUER",
+        required: true,
+        default: None,
+        secret: false,
+        format: "test",
+    },
+];
+const SVC: ServiceVars = ServiceVars {
+    service: "kn-svc",
+    vars: SVC_VARS,
+};
+const OTHER: ServiceVars = ServiceVars {
+    service: "kn-other",
+    vars: &[VarSpec {
+        name: "KN_OTHER_PORT",
+        required: false,
+        default: None,
+        secret: false,
+        format: "test",
+    }],
+};
+
+/// A declared `KN_*` variable is accepted; an undeclared one is still a typo; a service's
+/// declaration does not cover another service's variables.
+#[test]
+fn declared_service_variables_are_accepted_and_typos_still_refused() {
+    let vars = with(&[("KN_SVC_KEY", "secret-value"), ("SVC_ISSUER", "https://a.test")]);
+    assert!(
+        Bootstrap::from_vars(vars.clone()).is_err(),
+        "undeclared without the declaration"
+    );
+    assert!(Bootstrap::from_vars_with(vars.clone(), &[SVC]).is_ok());
+    assert!(
+        Bootstrap::from_vars_with(vars.clone(), &[OTHER, SVC]).is_ok(),
+        "the union"
+    );
+
+    let typo = with(&[("KN_SVC_KYE", "secret-value")]);
+    let refused = Bootstrap::from_vars_with(typo, &[SVC]).unwrap_err().0;
+    assert_eq!(
+        refused,
+        [ConfigError::new(
+            "KN_SVC_KYE",
+            "is not a known KN_ variable (check the spelling)"
+        )]
+    );
+    let other = with(&[("KN_OTHER_PORT", "9000")]);
+    assert!(
+        Bootstrap::from_vars_with(other.clone(), &[SVC]).is_err(),
+        "only what is declared"
+    );
+    assert!(Bootstrap::from_vars_with(other, &[SVC, OTHER]).is_ok());
+}
+
+/// The one-shot jobs (`migrate`, `outbox dead`, `streams sync`) start in a container that also
+/// holds a service's variables when the binary passes that service's declaration.
+#[test]
+fn database_bootstrap_accepts_declared_variables() {
+    let vars = [
+        ("DATABASE_URL", "postgres://kn_app@db.internal:5432/kn"),
+        ("KN_SVC_KEY", "secret-value"),
+    ];
+    let refused = DatabaseBootstrap::from_vars(vars).unwrap_err().0;
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].variable, "KN_SVC_KEY");
+    assert!(DatabaseBootstrap::from_vars_with(vars, &[SVC]).is_ok());
+    let typo = DatabaseBootstrap::from_vars_with([("DATABASE_URL", vars[0].1), ("KN_SVC_KYE", "x")], &[SVC])
+        .unwrap_err()
+        .0;
+    assert_eq!(typo[0].variable, "KN_SVC_KYE");
+}
+
+/// A declared value never appears in an error, even next to a refused typo.
+#[test]
+fn declared_values_are_never_printed() {
+    let vars = with(&[("KN_SVC_KEY", "do-not-print-me"), ("KN_SVC_KYE", "nor-me")]);
+    let text = Bootstrap::from_vars_with(vars, &[SVC]).unwrap_err().to_string();
+    assert!(!text.contains("do-not-print-me") && !text.contains("nor-me"), "{text}");
+}
+
+#[test]
+fn check_declared_names_every_problem() {
+    assert_eq!(check_declared(&[SVC, OTHER]), Vec::<String>::new());
+    const BAD: ServiceVars = ServiceVars {
+        service: "kn-bad",
+        vars: &[
+            VarSpec {
+                name: "KN_INTERNAL_TOKEN",
+                required: true,
+                default: None,
+                secret: true,
+                format: "test",
+            },
+            VarSpec {
+                name: "kn_lower",
+                required: false,
+                default: None,
+                secret: false,
+                format: "test",
+            },
+            VarSpec {
+                name: "KN_TWICE",
+                required: false,
+                default: None,
+                secret: false,
+                format: "test",
+            },
+            VarSpec {
+                name: "KN_TWICE",
+                required: false,
+                default: None,
+                secret: false,
+                format: "test",
+            },
+        ],
+    };
+    let problems = check_declared(&[BAD]);
+    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert!(
+        problems[0].contains("KN_INTERNAL_TOKEN is a kn-config variable"),
+        "{problems:?}"
+    );
+    assert!(
+        problems[1].contains("kn_lower is not an environment variable name"),
+        "{problems:?}"
+    );
+    assert!(problems[2].contains("KN_TWICE is declared twice"), "{problems:?}");
+    // Two services may share a name.
+    assert_eq!(check_declared(&[OTHER, OTHER]), Vec::<String>::new());
+}
+
 #[test]
 fn database_password_overrides_url_password() {
     let b = Bootstrap::from_vars(with(&[
