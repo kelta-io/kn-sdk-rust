@@ -194,7 +194,8 @@ backoff 50 ms → 2 s. Metrics: `kn.outbox.depth`, `kn.outbox.oldest_age_seconds
 reconnects forever (2 s apart), named after the binary, with `NATS_CREDS_FILE` when set.
 `streams::provision(&nats, &decls, values)` creates missing streams and updates subjects, max
 age and duplicate window (`migrate` runs it); a storage or retention mismatch fails and names
-both values. `streams::check` is `serve`'s startup check. A stream is a `StreamDecl` constant:
+both values. `streams::check(&nats, &decls, migrate_command)` is `serve`'s startup check; its
+error names the migrate command to run. A stream is a `StreamDecl` constant:
 name, subjects, the tenancy of each subject pattern (`Tenant`, `Platform`, `TenantOrPlatform`,
 `Ingest { tenant_token }`), max age and duplicate window (at least 2 minutes or the max age).
 Core declares `KELTA_RECORDS`, `KN_CONFIG` and `KN_INVAL` (`CORE_STREAMS`).

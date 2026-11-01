@@ -222,11 +222,11 @@ async fn broadcast_recreates_after_nats_restart_and_reloads() {
 async fn provision_creates_updates_and_checks() {
     let server = NatsServer::start();
     let nats = connect(&server, "kn-core-migrate").await;
-    let error = kn_nats::streams::check(&nats, &CORE_STREAMS)
+    let error = kn_nats::streams::check(&nats, &CORE_STREAMS, "kn migrate")
         .await
         .unwrap_err()
         .to_string();
-    assert!(error.contains("kn-core migrate"), "{error}");
+    assert!(error.contains("run `kn migrate`"), "{error}");
 
     let created = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
         .await
@@ -235,7 +235,9 @@ async fn provision_creates_updates_and_checks() {
         created.iter().all(|p| matches!(p, Provisioned::Created(_))),
         "{created:?}"
     );
-    kn_nats::streams::check(&nats, &CORE_STREAMS).await.unwrap();
+    kn_nats::streams::check(&nats, &CORE_STREAMS, "kn-core migrate")
+        .await
+        .unwrap();
     let again = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
         .await
         .unwrap();
@@ -294,5 +296,7 @@ async fn provision_fails_on_immutable_mismatch() {
         "names both values: {error}"
     );
     // The other stream was still provisioned.
-    kn_nats::streams::check(&nats, &[KN_CONFIG]).await.unwrap();
+    kn_nats::streams::check(&nats, &[KN_CONFIG], "kn-core migrate")
+        .await
+        .unwrap();
 }

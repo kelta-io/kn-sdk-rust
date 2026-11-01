@@ -281,8 +281,9 @@ fn is_not_found(error: &async_nats::jetstream::context::GetStreamError) -> bool 
 }
 
 /// `serve`'s startup check: every declared stream exists with its declared subjects. It creates
-/// nothing; a missing stream means `kn-core migrate` has not run (C15).
-pub async fn check(nats: &Nats, decls: &[StreamDecl]) -> Result<()> {
+/// nothing; a missing stream means the migrate job has not run (C15), so the error names
+/// `migrate_command` (`kn-core migrate`, or `kn migrate` in the all-in-one binary).
+pub async fn check(nats: &Nats, decls: &[StreamDecl], migrate_command: &str) -> Result<()> {
     let mut problems = Vec::new();
     for decl in decls {
         match nats.jetstream().get_stream(decl.name).await {
@@ -306,7 +307,7 @@ pub async fn check(nats: &Nats, decls: &[StreamDecl]) -> Result<()> {
         Ok(())
     } else {
         Err(NatsError::Stream(format!(
-            "{}; run `kn-core migrate` (provision-streams)",
+            "{}; run `{migrate_command}` (provision-streams)",
             problems.join("; ")
         )))
     }
