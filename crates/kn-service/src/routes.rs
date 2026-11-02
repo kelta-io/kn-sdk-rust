@@ -212,6 +212,22 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
+    /// Applies middleware to the routes registered so far, preserving their route table and
+    /// JSON:API policies (spec p2/06: core's tenant concurrency layer). Routes added afterward,
+    /// other services and unmatched paths are unaffected. Call after registering the intended
+    /// route group; axum rejects an empty group. Later layers run outside earlier layers.
+    pub fn route_layer<L>(mut self, layer: L) -> Self
+    where
+        L: tower::Layer<axum::routing::Route> + Clone + Send + Sync + 'static,
+        L::Service: tower::Service<axum::extract::Request> + Clone + Send + Sync + 'static,
+        <L::Service as tower::Service<axum::extract::Request>>::Response: axum::response::IntoResponse + 'static,
+        <L::Service as tower::Service<axum::extract::Request>>::Error: Into<std::convert::Infallible> + 'static,
+        <L::Service as tower::Service<axum::extract::Request>>::Future: Send + 'static,
+    {
+        self.router = self.router.route_layer(layer);
+        self
+    }
+
     /// Supplies the handler state.
     pub fn with_state<S2>(self, state: S) -> Routes<S2> {
         Routes {
@@ -308,6 +324,47 @@ mod tests {
 
     async fn ok() -> &'static str {
         "ok"
+    }
+
+    /// Middleware stays with its group when services merge, and does not change routing.
+    #[tokio::test]
+    async fn route_layer_is_scoped_and_preserves_metadata() {
+        use axum::body::Body;
+        use axum::middleware::{Next, from_fn};
+        use http::{Request, StatusCode};
+        use tower::ServiceExt as _;
+
+        async fn mark(request: axum::extract::Request, next: Next) -> axum::response::Response {
+            let mut response = next.run(request).await;
+            response.headers_mut().insert("x-group", "limited".parse().unwrap());
+            response
+        }
+
+        static POLICY: Policy = Policy::new();
+        let group = Routes::<()>::new()
+            .get_api("/limited", &POLICY, ok)
+            .post("/limited", ok);
+        let expected = group.table().to_vec();
+        let group = group.route_layer(from_fn(mark));
+        assert_eq!(group.table(), expected);
+        assert!(std::ptr::eq(group.policy_of(&expected[0]).unwrap(), &POLICY));
+        let router = group
+            .get("/later", ok)
+            .merge(Routes::new().get("/other", ok))
+            .unwrap()
+            .into_router();
+        for (method, path, status, marked) in [
+            ("GET", "/limited", StatusCode::OK, true),
+            ("POST", "/limited", StatusCode::OK, true),
+            ("GET", "/later", StatusCode::OK, false),
+            ("GET", "/other", StatusCode::OK, false),
+            ("GET", "/missing", StatusCode::NOT_FOUND, false),
+        ] {
+            let request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status, "{method} {path}");
+            assert_eq!(response.headers().contains_key("x-group"), marked, "{method} {path}");
+        }
     }
 
     #[test]
