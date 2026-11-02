@@ -32,6 +32,7 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -40,5 +41,4 @@ uuid.workspace = true
 p256 = { workspace = true, features = ["getrandom"] }
 reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-tower.workspace = true
 tracing-subscriber.workspace = true
