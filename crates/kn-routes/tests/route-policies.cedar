@@ -2,7 +2,8 @@
 // edge_route_policy table and emits kn.config.edge-route-policies.changed; the edge loads it from
 // GET /internal/edge-route-policies. Cedar denies by default.
 
-// A route that names a permission needs it.
+// A route that names a permission needs it. (Strict validation tracks `has` through
+// if-then-else, not through `||`, so the condition is written this way.)
 @id("route-permission")
 permit (principal, action == Action::"route", resource)
 when { if resource has permission then principal.permissions.contains(resource.permission) else true };
@@ -11,3 +12,9 @@ when { if resource has permission then principal.permissions.contains(resource.p
 @id("portal-not-admin")
 forbid (principal, action == Action::"route", resource)
 when { resource.tags.contains("admin") && principal.userType == "PORTAL" };
+
+// A personal access token never issues credentials: minting a PAT or a sign-in link needs a
+// signed-in session (spec p2/01 C2). Routes that issue credentials carry the tag.
+@id("pat-no-credential-issuance")
+forbid (principal, action == Action::"route", resource)
+when { resource.tags.contains("credential-issuance") && context.amr == "pat" };

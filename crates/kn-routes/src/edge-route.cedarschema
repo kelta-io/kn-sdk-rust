@@ -15,7 +15,10 @@ entity Route = {
   tags: Set<String>,
 };
 
+// (spec p2/01) The context carries how the caller's credential was verified: the assertion's
+// `amr`, `oidc` (an OIDC access token) or `pat` (a personal access token).
 action "route" appliesTo {
   principal: [User],
   resource: [Route],
+  context: { amr: String },
 };
