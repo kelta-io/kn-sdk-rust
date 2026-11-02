@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.11.5"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -25,6 +25,7 @@ print_stdout = "warn"
 [workspace.dependencies]
 kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
+kn-jsonapi = { path = "crates/kn-jsonapi" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }
 kn-revocation = { path = "crates/kn-revocation" }
@@ -46,6 +47,8 @@ jiff = { version = "0.2", features = ["serde"] }
 opentelemetry = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
+# Link building and query decoding (kn-jsonapi, spec p2/40 D8).
+percent-encoding = "2.3"
 p256 = { version = "0.14", features = ["pkcs8", "pem"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid"] }
 serde = { version = "1", features = ["derive"] }
