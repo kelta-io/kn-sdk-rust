@@ -3,6 +3,9 @@ use std::fmt;
 use axum::Router;
 use axum::handler::Handler;
 use axum::routing::{self, MethodRouter};
+use kn_jsonapi::{Negotiate, Policy};
+
+use crate::RequestId;
 
 /// One `METHOD path` a router serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,12 +53,14 @@ impl RouteEntry {
 pub struct Routes<S = ()> {
     router: Router<S>,
     table: Vec<RouteEntry>,
+    policies: Vec<(RouteEntry, &'static Policy)>,
 }
 
 impl<S> fmt::Debug for Routes<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Routes")
             .field("table", &self.table)
+            .field("policies", &self.policies)
             .finish_non_exhaustive()
     }
 }
@@ -64,6 +69,24 @@ impl<S: Clone + Send + Sync + 'static> Default for Routes<S> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The request id of `meta.requestId` in kn-jsonapi's answers.
+fn request_id(extensions: &http::Extensions) -> Option<String> {
+    extensions.get::<RequestId>().map(|id| id.as_str().to_owned())
+}
+
+macro_rules! api_method {
+    ($(#[$doc:meta])* $fn:ident, $method:literal, $routing:ident) => {
+        $(#[$doc])*
+        pub fn $fn<H, T>(self, path: &'static str, policy: &'static Policy, handler: H) -> Self
+        where
+            H: Handler<T, S>,
+            T: 'static,
+        {
+            self.add_api($method, path, policy, routing::$routing(handler))
+        }
+    };
 }
 
 macro_rules! method {
@@ -85,7 +108,48 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Self {
             router: Router::new(),
             table: Vec::new(),
+            policies: Vec::new(),
         }
+    }
+
+    api_method!(
+        /// Adds `GET path`, a JSON:API route negotiated by `policy` (spec p2/40, rule 2):
+        /// kn-jsonapi's [`Negotiate`] answers `406`, `415` and `400` before the handler runs, and
+        /// the handler takes the admitted [`kn_jsonapi::QueryParams`] as an extractor.
+        get_api,
+        "GET",
+        get
+    );
+    api_method!(
+        /// Adds `POST path`, a JSON:API route negotiated by `policy` (see [`Routes::get_api`]).
+        post_api,
+        "POST",
+        post
+    );
+    api_method!(
+        /// Adds `PATCH path`, a JSON:API route negotiated by `policy` (see [`Routes::get_api`]).
+        patch_api,
+        "PATCH",
+        patch
+    );
+    api_method!(
+        /// Adds `DELETE path`, a JSON:API route negotiated by `policy` (see [`Routes::get_api`]).
+        delete_api,
+        "DELETE",
+        delete
+    );
+
+    fn add_api(
+        mut self,
+        method: &'static str,
+        path: &'static str,
+        policy: &'static Policy,
+        method_router: MethodRouter<S>,
+    ) -> Self {
+        let layer = Negotiate::new(policy).request_id(request_id);
+        self = self.add(method, path, method_router.layer(layer));
+        self.policies.push((RouteEntry { method, path }, policy));
+        self
     }
 
     method!(
@@ -153,12 +217,18 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes {
             router: self.router.with_state(state),
             table: self.table,
+            policies: self.policies,
         }
     }
 
     /// Every route registered, in registration order.
     pub fn table(&self) -> &[RouteEntry] {
         &self.table
+    }
+
+    /// The negotiation policy of a JSON:API route (added with `get_api`, `post_api`, …).
+    pub fn policy_of(&self, entry: &RouteEntry) -> Option<&'static Policy> {
+        self.policies.iter().find(|(e, _)| e == entry).map(|(_, p)| *p)
     }
 }
 
@@ -180,6 +250,7 @@ impl Routes {
         }
         self.router = self.router.merge(other.router);
         self.table.extend(other.table);
+        self.policies.extend(other.policies);
         Ok(self)
     }
 
@@ -196,6 +267,22 @@ pub struct DuplicateRoute {
     pub route: RouteEntry,
     /// The route already registered with the same method and path shape.
     pub existing: RouteEntry,
+}
+
+/// Fails on any route under `/api` (or under one of `jsonapi_paths`, the other JSON:API routes
+/// of a service: kn-identity's) that was not added with a negotiation policy (`get_api`,
+/// `post_api`, …): every API route follows JSON:API 1.1 (spec p2/40, `api_routes_have_a_policy`).
+/// Returns the offending routes.
+pub fn check_api_routes_have_a_policy<S>(routes: &Routes<S>, jsonapi_paths: &[&str]) -> Result<(), Vec<RouteEntry>> {
+    let offending: Vec<RouteEntry> = routes
+        .table
+        .iter()
+        .filter(|e| e.method != "OPTIONS")
+        .filter(|e| e.path == "/api" || e.path.starts_with("/api/") || jsonapi_paths.contains(&e.path))
+        .filter(|e| !routes.policies.iter().any(|(p, _)| p == *e))
+        .copied()
+        .collect();
+    if offending.is_empty() { Ok(()) } else { Err(offending) }
 }
 
 /// Fails on any wildcard or catch-all route under `/api` that is not in `allowed`.
@@ -287,6 +374,39 @@ mod tests {
         let a = Routes::new().get("/api/a", ok);
         let c = Routes::new().post("/api/a", ok);
         assert_eq!(a.merge(c).unwrap().table().len(), 2);
+    }
+
+    /// Spec p2/40: an `/api` route (or a named JSON:API path) without a policy is refused; a
+    /// route added with one is negotiated before its handler runs.
+    #[tokio::test]
+    async fn api_routes_have_a_policy() {
+        use axum::body::Body;
+        use http::{Request, StatusCode, header};
+        use tower::ServiceExt as _;
+
+        static GET: Policy = Policy::new().page();
+        let routes = Routes::<()>::new()
+            .get_api("/api/a", &GET, ok)
+            .post("/api/a", ok)
+            .post("/t/claim-links", ok)
+            .get("/actuator/health", ok);
+        let offending = check_api_routes_have_a_policy(&routes, &["/t/claim-links"]).unwrap_err();
+        let shown: Vec<String> = offending.iter().map(ToString::to_string).collect();
+        assert_eq!(shown, ["POST /api/a", "POST /t/claim-links"]);
+        assert_eq!(routes.policy_of(&routes.table()[0]), Some(&GET));
+        let merged = Routes::new()
+            .get_api("/api/b", &GET, ok)
+            .merge(Routes::new().get_api("/api/c", &GET, ok))
+            .unwrap();
+        assert!(check_api_routes_have_a_policy(&merged, &[]).is_ok());
+
+        let router = routes.into_router();
+        let request = Request::get("/api/a?foo=1").body(Body::empty()).unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], kn_jsonapi::MEDIA_TYPE);
+        let request = Request::get("/api/a?page[size]=1").body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(request).await.unwrap().status(), StatusCode::OK);
     }
 
     #[test]

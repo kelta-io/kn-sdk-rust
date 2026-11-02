@@ -1711,6 +1711,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-jsonapi"
+version = "0.12.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "http",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "kn-nats"
 version = "0.12.0"
 dependencies = [
@@ -1798,6 +1813,7 @@ dependencies = [
  "http",
  "http-body",
  "kn-config",
+ "kn-jsonapi",
  "kn-telemetry",
  "p256",
  "reqwest",

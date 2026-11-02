@@ -23,6 +23,7 @@ futures.workspace = true
 http.workspace = true
 http-body.workspace = true
 kn-config.workspace = true
+kn-jsonapi.workspace = true
 kn-telemetry.workspace = true
 p256.workspace = true
 serde.workspace = true
