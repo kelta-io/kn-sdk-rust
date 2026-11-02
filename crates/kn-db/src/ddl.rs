@@ -12,8 +12,9 @@
 //! then refuses every statement and its commit.
 //!
 //! Every user table has the template of spec p1/07 (Storage contract, item 3): `id`,
-//! `tenant_id`, the audit columns, its primary key, `UNIQUE (tenant_id, id)`, the tenant foreign
-//! key, row-level security forced and the one `tenant_isolation` policy. Object names are
+//! `tenant_id`, the audit columns, its primary key, `UNIQUE (tenant_id, id)`, the `CHECK` that
+//! pins `tenant_id` to the schema's tenant (spec p2/12: no foreign key to `public.tenant`, so a
+//! DDL never locks it), row-level security forced and the one `tenant_isolation` policy. Object names are
 //! deterministic ([`names`]), so a catalog read finds them again.
 
 use std::borrow::Cow;
@@ -27,7 +28,7 @@ use tracing::Instrument as _;
 
 use crate::error::{DbError, Result};
 use crate::options::millis;
-use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, check_identifier, quote_identifier};
+use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, TenantScope, check_identifier, quote_identifier};
 use crate::tx::{BINDING, PLATFORM_ROLE, TenantTx};
 
 /// The first key of the per-tenant advisory lock every DDL session takes ("kndd" in ASCII); the
@@ -54,7 +55,7 @@ pub fn ddl_lock_key(tenant: TenantId) -> i32 {
 }
 
 /// Deterministic object names of a user table (spec p1/07, Storage contract item 9). With `<t>`
-/// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `fk_<t>_tenant`, `fk_<t>_<c>`,
+/// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `ck_<t>_tenant` (spec p2/12), `fk_<t>_<c>`,
 /// `ix_<t>_<c>`, `uq_<t>_<c>`, and `uc_<t>_<h>` for a unique key over several columns (spec
 /// p2/05 D6). A name over 63 bytes is bounded by [`names::bounded`].
 pub mod names {
@@ -90,9 +91,9 @@ pub mod names {
         bounded(&format!("tk_{table}"))
     }
 
-    /// The foreign key `tenant_id` → `public.tenant (id)`.
-    pub fn tenant_foreign_key(table: &str) -> String {
-        bounded(&format!("fk_{table}_tenant"))
+    /// The `CHECK` that pins `tenant_id` to the data schema's tenant (spec p2/12).
+    pub fn tenant_check(table: &str) -> String {
+        bounded(&format!("ck_{table}_tenant"))
     }
 
     /// The foreign key of a reference column.
@@ -329,30 +330,43 @@ pub enum TableKey {
     Primary,
     /// `tk_<t>`: `UNIQUE (tenant_id, id)`, the target of composite references.
     Tenant,
-    /// `fk_<t>_tenant`: `FOREIGN KEY (tenant_id) REFERENCES public.tenant (id) ON DELETE RESTRICT`.
-    TenantForeign,
+    /// `ck_<t>_tenant`: `CHECK (tenant_id = '<tenant id>'::uuid)`, the data schema's own tenant
+    /// (spec p2/12). A constant: unlike a foreign key to `public.tenant`, it locks no other
+    /// table, so a `DROP` of the table waits for no other tenant's writes.
+    TenantCheck,
+}
+
+/// The expression of `ck_<t>_tenant` for `tenant` as PostgreSQL deparses it
+/// (`pg_get_expr(conbin, conrelid)`): compare a catalog's [`CatalogConstraint::expression`] with
+/// it.
+pub fn tenant_check_expression(tenant: TenantId) -> String {
+    format!("(tenant_id = '{}'::uuid)", tenant.as_uuid().hyphenated())
 }
 
 impl TableKey {
     /// The template's keys.
-    pub const ALL: [TableKey; 3] = [TableKey::Primary, TableKey::Tenant, TableKey::TenantForeign];
+    pub const ALL: [TableKey; 3] = [TableKey::Primary, TableKey::Tenant, TableKey::TenantCheck];
 
     /// The key's name on `table`.
     pub fn name(self, table: &str) -> String {
         match self {
             TableKey::Primary => names::primary_key(table),
             TableKey::Tenant => names::tenant_key(table),
-            TableKey::TenantForeign => names::tenant_foreign_key(table),
+            TableKey::TenantCheck => names::tenant_check(table),
         }
     }
 
-    fn definition(self, table: &str) -> String {
+    /// The key's definition on `table` of `tenant`'s data schema, as `CREATE TABLE` and
+    /// [`DdlOp::AddKey`] render it.
+    pub fn definition(self, table: &str, tenant: TenantId) -> String {
         let name = quote_identifier(&self.name(table));
         match self {
             TableKey::Primary => format!("CONSTRAINT {name} PRIMARY KEY (\"id\")"),
             TableKey::Tenant => format!("CONSTRAINT {name} UNIQUE (\"tenant_id\", \"id\")"),
-            TableKey::TenantForeign => format!(
-                "CONSTRAINT {name} FOREIGN KEY (\"tenant_id\") REFERENCES \"public\".\"tenant\" (\"id\") ON DELETE RESTRICT"
+            // A UUID's text is hex digits and hyphens only: nothing to escape.
+            TableKey::TenantCheck => format!(
+                "CONSTRAINT {name} CHECK (\"tenant_id\" = '{}'::uuid)",
+                tenant.as_uuid().hyphenated()
             ),
         }
     }
@@ -556,8 +570,11 @@ fn public_table(table: &str) -> Result<String> {
     Ok(table.to_owned())
 }
 
-/// The statements of `op` on `schema`. Pure: [`DdlSession::apply`] runs exactly these.
-pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
+/// The statements of `op` on `scope`'s data schema. Pure: [`DdlSession::apply`] runs exactly
+/// these. The tenant id is rendered into `ck_<t>_tenant` only.
+pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
+    let schema = scope.data_schema();
+    let tenant = scope.id();
     let qualified = |table: &str| format!("{}.{}", schema.quoted(), quote_identifier(table));
     let q = quote_identifier;
     Ok(match op {
@@ -568,7 +585,7 @@ pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
         DdlOp::CreateTable { table } => {
             let table = table_name(table)?;
             let mut parts: Vec<String> = SystemColumn::ALL.iter().map(|c| c.definition()).collect();
-            parts.extend(TableKey::ALL.iter().map(|k| k.definition(&table)));
+            parts.extend(TableKey::ALL.iter().map(|k| k.definition(&table, tenant)));
             vec![format!("CREATE TABLE {} ({})", qualified(&table), parts.join(", "))]
         }
         DdlOp::AddSystemColumn { table, column } => {
@@ -584,7 +601,7 @@ pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
             vec![format!(
                 "ALTER TABLE {} ADD {}",
                 qualified(&table),
-                key.definition(&table)
+                key.definition(&table, tenant)
             )]
         }
         DdlOp::AddColumn {
@@ -807,6 +824,9 @@ pub struct CatalogConstraint {
     pub on_delete: Option<CatalogOnDelete>,
     /// The columns of `ON DELETE SET NULL (…)`.
     pub set_null_columns: Vec<String>,
+    /// A `CHECK`'s expression as `pg_get_expr` deparses it (compare with
+    /// [`tenant_check_expression`]).
+    pub expression: Option<String>,
 }
 
 /// One index.
@@ -872,7 +892,7 @@ impl<'t, 'db> DdlSession<'t, 'db> {
 
     /// Runs `op` on the data schema.
     pub async fn apply(&mut self, op: &DdlOp) -> Result<()> {
-        let statements = render(self.tx.data_schema(), op)?;
+        let statements = render(self.tx.scope(), op)?;
         let span = self.tx.span().clone();
         for statement in statements {
             tracing::debug!(parent: &span, statement = %statement, "ddl");
@@ -986,7 +1006,8 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
                 ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confdelsetcols, '{}')) WITH ORDINALITY u(n, i) \
                       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i) \
                     AS set_null_columns, \
-                k.confdeltype::text AS on_delete \
+                k.confdeltype::text AS on_delete, \
+                CASE WHEN k.contype = 'c' THEN pg_get_expr(k.conbin, k.conrelid) END AS expression \
          FROM pg_constraint k \
          JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
          LEFT JOIN pg_class f ON f.oid = k.confrelid \
@@ -1023,6 +1044,7 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
                     None
                 },
                 set_null_columns: row.try_get("set_null_columns")?,
+                expression: row.try_get("expression")?,
             });
         }
     }
@@ -1113,8 +1135,13 @@ mod tests {
 
     use super::*;
 
-    fn schema() -> SchemaName {
-        SchemaName::parse("t_0192f1a2b3c4d5e6f708192a3b4c5d6e").unwrap()
+    const TENANT: &str = "0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e";
+
+    fn schema() -> TenantScope {
+        TenantScope::new(
+            TenantId::parse(TENANT).unwrap(),
+            SchemaName::parse("t_0192f1a2b3c4d5e6f708192a3b4c5d6e").unwrap(),
+        )
     }
 
     #[test]
@@ -1134,7 +1161,7 @@ mod tests {
              \"created_by\" uuid, \"updated_at\" timestamp with time zone NOT NULL, \"updated_by\" uuid, \
              CONSTRAINT \"pk_work-orders\" PRIMARY KEY (\"id\"), \
              CONSTRAINT \"tk_work-orders\" UNIQUE (\"tenant_id\", \"id\"), \
-             CONSTRAINT \"fk_work-orders_tenant\" FOREIGN KEY (\"tenant_id\") REFERENCES \"public\".\"tenant\" (\"id\") ON DELETE RESTRICT)"
+             CONSTRAINT \"ck_work-orders_tenant\" CHECK (\"tenant_id\" = '0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e'::uuid))"
         );
         assert_eq!(
             one(DdlOp::AddColumn {
@@ -1231,6 +1258,61 @@ mod tests {
         ] {
             assert!(render(&s, &op).is_err(), "{op:?} must be refused");
         }
+    }
+
+    /// Spec p2/12 R1: the template's `CREATE TABLE` has no foreign key to `public.tenant`; the
+    /// tenant is pinned by `ck_<t>_tenant` with the scope's own tenant.
+    #[test]
+    fn create_table_has_no_tenant_foreign_key() {
+        let s = schema();
+        let sql = render(&s, &DdlOp::CreateTable { table: "orders".into() })
+            .unwrap()
+            .join(";\n");
+        assert!(!sql.contains("FOREIGN KEY"), "{sql}");
+        assert!(!sql.contains("\"tenant\""), "{sql}");
+        assert!(!sql.contains("fk_orders_tenant"), "{sql}");
+        assert!(
+            sql.ends_with(&format!(
+                "CONSTRAINT \"ck_orders_tenant\" CHECK (\"tenant_id\" = '{TENANT}'::uuid))"
+            )),
+            "{sql}"
+        );
+        // Another tenant's scope renders its own id.
+        let other = TenantScope::new(TenantId::generate(), s.data_schema().clone());
+        let sql = render(&other, &DdlOp::CreateTable { table: "orders".into() })
+            .unwrap()
+            .join(";\n");
+        assert!(sql.contains(&other.id().to_string()) && !sql.contains(TENANT), "{sql}");
+    }
+
+    /// Spec p2/12 R7: the template's keys are `pk_<t>`, `tk_<t>` and `ck_<t>_tenant`; `AddKey`
+    /// adds the check to an existing table with the session's tenant, and the catalog form of
+    /// its expression is [`tenant_check_expression`].
+    #[test]
+    fn table_keys_are_the_template() {
+        let s = schema();
+        let names: Vec<String> = TableKey::ALL.iter().map(|k| k.name("orders")).collect();
+        assert_eq!(names, ["pk_orders", "tk_orders", "ck_orders_tenant"]);
+        assert_eq!(names::tenant_check("orders"), "ck_orders_tenant");
+        assert_eq!(names::tenant_check(&"a".repeat(63)).len(), 63);
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::AddKey {
+                    table: "orders".into(),
+                    key: TableKey::TenantCheck
+                }
+            )
+            .unwrap(),
+            [format!(
+                "ALTER TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\" ADD CONSTRAINT \"ck_orders_tenant\" \
+                 CHECK (\"tenant_id\" = '{TENANT}'::uuid)"
+            )]
+        );
+        assert_eq!(
+            tenant_check_expression(s.id()),
+            format!("(tenant_id = '{TENANT}'::uuid)")
+        );
     }
 
     /// Spec p1/07, Storage contract item 9: a long name keeps its first bytes and a hash.
