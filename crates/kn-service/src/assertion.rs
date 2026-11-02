@@ -77,6 +77,20 @@ pub struct Assertion {
     pub issued_at: i64,
     /// `exp`, Unix seconds.
     pub expires_at: i64,
+    /// `cexp` and `cjti`: the access token behind a `ws` route's handshake (spec p2/02 E10).
+    /// Only with `amr` `oidc`; `None` on every other request.
+    pub credential: Option<Credential>,
+}
+
+/// The access token a `ws` handshake was authenticated with, as the edge saw it (spec p2/02
+/// E10): the service ends the socket at `expires_at` and when the revocation view holds
+/// `j.<jti>`. The token itself never reaches a service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Credential {
+    /// `cexp`: the access token's `exp`, Unix seconds.
+    pub expires_at: i64,
+    /// `cjti`: the access token's `jti`.
+    pub jti: String,
 }
 
 /// Why an assertion was refused. Every variant answers `401 UNAUTHORIZED`; none prints the token.
@@ -317,12 +331,28 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
+        // 14. The credential claims, together and only with amr oidc (spec p2/02 E10).
+        let credential = match (claims.cexp, claims.cjti) {
+            (None, None) => None,
+            (Some(expires_at), Some(jti)) => {
+                if amr != Some(Amr::Oidc) {
+                    return Err(AssertionError::Malformed("cexp and cjti need amr oidc"));
+                }
+                if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
+                    return Err(AssertionError::Malformed("cexp or cjti is out of range"));
+                }
+                Some(Credential { expires_at, jti })
+            }
+            _ => return Err(AssertionError::Malformed("cexp and cjti go together")),
+        };
+
         Ok(Assertion {
             tenant,
             subject,
             amr,
             issued_at: iat,
             expires_at: exp,
+            credential,
         })
     }
 }
@@ -354,6 +384,8 @@ struct Claims {
     amr: Option<String>,
     htm: Option<String>,
     htu: Option<String>,
+    cexp: Option<i64>,
+    cjti: Option<String>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -465,6 +497,35 @@ pub mod testing {
             }
             self.sign_claims(&claims)
         }
+
+        /// A valid assertion for a `ws` handshake (spec p2/02 E10): [`TestSigner::for_request`]
+        /// for a `GET` by `subject`, with `cexp` and `cjti`.
+        pub fn for_socket(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            path_and_query: &str,
+            credential_expires_at: i64,
+            credential_jti: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "oidc",
+                "htm": "GET",
+                "htu": path_and_query,
+                "cexp": credential_expires_at,
+                "cjti": credential_jti,
+            }))
+        }
     }
 }
 
@@ -542,8 +603,55 @@ mod tests {
                 amr: Some(Amr::Pat),
                 issued_at: NOW,
                 expires_at: NOW + 30,
+                credential: None,
             }
         );
+    }
+
+    #[test]
+    fn accepts_cexp_and_cjti() {
+        let (signer, verifier) = setup();
+        let claims = with(
+            with(with(claims(), "amr", json!("oidc")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        let assertion = verify_at(&verifier, &signer.sign_claims(&claims), NOW).unwrap();
+        assert_eq!(
+            assertion.credential,
+            Some(Credential {
+                expires_at: NOW + 600,
+                jti: "j-1".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn credential_claims_go_together_and_need_oidc() {
+        let (signer, verifier) = setup();
+        let oidc = with(claims(), "amr", json!("oidc"));
+        for claims in [
+            with(oidc.clone(), "cexp", json!(NOW + 600)),
+            with(oidc.clone(), "cjti", json!("j-1")),
+            with(with(oidc.clone(), "cexp", json!(NOW + 600)), "cjti", json!("")),
+            with(with(oidc, "cexp", json!(-1)), "cjti", json!("j-1")),
+            with(with(claims(), "cexp", json!(NOW + 600)), "cjti", json!("j-1")),
+        ] {
+            let err = verify_at(&verifier, &signer.sign_claims(&claims), NOW).unwrap_err();
+            assert!(matches!(err, AssertionError::Malformed(_)), "{claims}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn for_socket_signs_the_credential_claims() {
+        let (signer, verifier) = setup();
+        let token = signer.for_socket(AUD, tenant(), user(), "/acme/ws/realtime", 4_000_000_000, "j-2");
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, HeaderValue::from_str(&token).unwrap());
+        let assertion = verifier
+            .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.credential.map(|c| c.jti), Some("j-2".to_owned()));
     }
 
     #[test]
