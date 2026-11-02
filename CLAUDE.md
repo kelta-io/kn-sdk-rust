@@ -197,3 +197,8 @@ test thread. A new timing test joins that filter.
 
 Consumers pin a tag (`vX.Y.Z`). Tag after a merge to `main`; CI runs `cargo semver-checks`
 against the latest tag, so a breaking change needs a major (or, before 1.0, minor) bump.
+
+NATS connection readiness: `Nats::wait_connected` checks the client's actual state on events
+and a bounded timer, within the caller's original deadline. In async-nats 0.51 the Connected
+callback can precede the state update; an event-only waiter can lose that transition. Paused
+clock tests cover that ordering, an unreachable connection's deadline and a closed channel.

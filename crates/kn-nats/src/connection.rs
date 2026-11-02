@@ -157,22 +157,7 @@ impl Nats {
 
     /// Waits until connected, up to `timeout`.
     pub async fn wait_connected(&self, timeout: Duration) -> Result<()> {
-        let mut connects = self.connects.clone();
-        let wait = async {
-            while !self.is_connected() {
-                if connects.changed().await.is_err() {
-                    break;
-                }
-            }
-        };
-        tokio::time::timeout(timeout, wait)
-            .await
-            .map_err(|_| NatsError::Connect(format!("not connected after {timeout:?}")))?;
-        if self.is_connected() {
-            Ok(())
-        } else {
-            Err(NatsError::Connect("connection closed".into()))
-        }
+        wait_connected_state(|| self.is_connected(), self.connects.clone(), timeout).await
     }
 
     /// Flushes and closes the connection: the last shutdown step before the database closes
@@ -216,6 +201,35 @@ impl Publisher for Nats {
     }
 }
 
+// async-nats 0.51 sends Event::Connected before publishing State::Connected. The callback
+// may wake this waiter while the state still reads Pending. No second event follows that
+// state update, so a watch-only wait can time out on an already connected client. Recheck
+// the authoritative state on a bounded timer as well as notifications; keep the deadline.
+async fn wait_connected_state(
+    is_connected: impl Fn() -> bool,
+    mut connects: watch::Receiver<u64>,
+    timeout: Duration,
+) -> Result<()> {
+    let wait = async {
+        while !is_connected() {
+            tokio::select! {
+                changed = connects.changed() => {
+                    if changed.is_err() { break; }
+                }
+                _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+            }
+        }
+    };
+    tokio::time::timeout(timeout, wait)
+        .await
+        .map_err(|_| NatsError::Connect(format!("not connected after {timeout:?}")))?;
+    if is_connected() {
+        Ok(())
+    } else {
+        Err(NatsError::Connect("connection closed".into()))
+    }
+}
+
 /// Only `MaxPayloadExceeded` is permanent (spec p1/05 C12, Q6).
 fn classify(error: jetstream::context::PublishError) -> PublishFailure {
     match error.kind() {
@@ -229,6 +243,52 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Reproduce the upstream ordering: notification is consumed while the state is still
+    /// false, and the state becomes true without another notification. No real-time sleeps.
+    #[tokio::test(start_paused = true)]
+    async fn connected_event_before_state_does_not_lose_wakeup() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let connected = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = watch::channel(0);
+        let publication = sender.clone();
+        let state = connected.clone();
+        let task = tokio::spawn(async move {
+            publication.send(1).unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            state.store(true, Ordering::SeqCst);
+        });
+        let started = tokio::time::Instant::now();
+        wait_connected_state(|| connected.load(Ordering::SeqCst), receiver, Duration::from_secs(1))
+            .await
+            .unwrap();
+        task.await.unwrap();
+        drop(sender);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_state_that_never_connects_keeps_the_deadline() {
+        let (_sender, receiver) = watch::channel(0);
+        let started = tokio::time::Instant::now();
+        assert!(
+            wait_connected_state(|| false, receiver, Duration::from_millis(100))
+                .await
+                .is_err()
+        );
+        assert_eq!(started.elapsed(), Duration::from_millis(100));
+    }
+
+    #[tokio::test]
+    async fn a_closed_connection_is_refused() {
+        let (sender, receiver) = watch::channel(0);
+        drop(sender);
+        assert!(
+            wait_connected_state(|| false, receiver, Duration::from_secs(1))
+                .await
+                .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn connect_returns_at_once() {
