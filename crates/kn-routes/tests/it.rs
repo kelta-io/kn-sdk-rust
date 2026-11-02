@@ -105,7 +105,7 @@ fn each_rule_refuses() {
             vec![route(json!({"forwardCredentials": true}))],
             "forwardCredentials needs a public route",
         ),
-        (vec![route(json!({"kind": "ws"}))], "kind ws"),
+        (vec![route(json!({"kind": "ws"}))], "methods must be exactly [GET]"),
         (vec![route(json!({"path": "/a//b"}))], "empty segment"),
         (vec![route(json!({"id": "Bad"}))], "id does not match"),
         (
@@ -163,11 +163,41 @@ fn the_seeded_route_policies_validate() {
 fn refusal_lists_each_problem_on_its_own_line() {
     let refused = validate(
         &[
-            route(json!({"id": "a", "kind": "ws"})),
+            route(json!({"id": "a", "kind": "ws", "methods": ["GET", "POST"]})),
             route(json!({"id": "b", "path": "/internal"})),
         ],
         &ApiPrefixes::default(),
     )
     .unwrap_err();
     assert_eq!(refused.to_string().lines().count(), 2);
+}
+
+#[test]
+fn ws_route_rules() {
+    // spec p2/02 E1: the realtime socket's route passes
+    let socket = json!({"id": "realtime.socket", "path": "/ws/realtime", "methods": ["GET"], "kind": "ws", "permission": "API_ACCESS"});
+    validate(&[route(socket.clone())], &ApiPrefixes::default()).unwrap();
+
+    let with = |key: &str, value: serde_json::Value| {
+        let mut r = socket.clone();
+        r[key] = value;
+        reasons(&[route(r)])
+    };
+    let cases = [
+        (with("methods", json!(["GET", "HEAD"])), "methods must be exactly [GET]"),
+        (with("methods", json!(["POST"])), "methods must be exactly [GET]"),
+        (with("target", json!({"handler": "not-found"})), "must target a service"),
+        (with("auth", json!("optional")), "needs auth required"),
+        (with("cors", json!("upstream")), "needs cors edge"),
+    ];
+    for (found, expected) in cases {
+        assert!(found.iter().any(|r| r.contains(expected)), "{expected}: {found:?}");
+    }
+    let mut no_methods = socket;
+    no_methods.as_object_mut().unwrap().remove("methods");
+    assert!(
+        reasons(&[route(no_methods)])
+            .iter()
+            .any(|r| r.contains("exactly [GET]"))
+    );
 }

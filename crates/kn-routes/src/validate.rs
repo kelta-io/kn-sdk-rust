@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::{Auth, Base, Kind, Pattern, Route, Segment, Service, Target};
+use crate::{Auth, Base, Cors, Kind, Method, Pattern, Route, Segment, Service, Target};
 
 /// One reason a table is refused, with the routes it concerns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ const MAX_BODY_BYTES: u64 = 1_073_741_824;
 
 /// Checks a whole table (spec p1/10 → Validation): the schema's rules, unique ids, no two
 /// routes a request could match with equal specificity, nothing exposed after a slug under
-/// `internal` or `actuator`, credentials rules, no `ws` route (Phase 1), and the `/api/`
+/// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), and the `/api/`
 /// prefixes of other services. Every problem is reported.
 pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused> {
     let mut problems = Vec::new();
@@ -135,7 +135,20 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
             one(route, "forwardCredentials needs a public route".into());
         }
         if route.kind == Kind::Ws {
-            one(route, "kind ws is not supported yet (Pingora M2)".into());
+            // spec p2/02 E1: a WebSocket handshake is a GET, tunnelled to a service, signed in,
+            // with the edge's CORS (none applies to a WebSocket).
+            if route.methods.as_deref() != Some(&[Method::Get][..]) {
+                one(route, "a ws route's methods must be exactly [GET]".into());
+            }
+            if !matches!(route.target, Target::Service(_)) {
+                one(route, "a ws route must target a service".into());
+            }
+            if route.auth != Auth::Required {
+                one(route, "a ws route needs auth required".into());
+            }
+            if route.cors != Cors::Edge {
+                one(route, "a ws route needs cors edge".into());
+            }
         }
         if let Some(p) = &pattern {
             if route.tenant {
