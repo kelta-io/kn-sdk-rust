@@ -393,3 +393,104 @@ pub enum Cors {
 pub fn by_id(routes: &[Route]) -> BTreeMap<&str, &Route> {
     routes.iter().map(|r| (r.id.as_str(), r)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::str::FromStr as _;
+
+    use cedar_policy::{
+        Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Request,
+        RestrictedExpression,
+    };
+
+    use crate::policies;
+
+    /// kn-protocol `packages/system-modules/kn-edge/route-policies.cedar`, the platform set.
+    const PLATFORM_POLICIES: &str = include_str!("../tests/route-policies.cedar");
+
+    fn uid(kind: &str, id: &str) -> EntityUid {
+        EntityUid::from_type_name_and_id(EntityTypeName::from_str(kind).unwrap(), EntityId::new(id))
+    }
+
+    fn decide(tags: &[&str], amr: &str) -> Decision {
+        let set = policies::compile(PLATFORM_POLICIES).unwrap();
+        let schema = policies::schema();
+        let user = Entity::new(
+            uid("User", "u"),
+            [
+                (
+                    "permissions".to_owned(),
+                    RestrictedExpression::new_set([RestrictedExpression::new_string("API_ACCESS".into())]),
+                ),
+                (
+                    "userType".to_owned(),
+                    RestrictedExpression::new_string("INTERNAL".into()),
+                ),
+                ("platformAdmin".to_owned(), RestrictedExpression::new_bool(false)),
+            ]
+            .into_iter()
+            .collect(),
+            Default::default(),
+        )
+        .unwrap();
+        let route = Entity::new(
+            uid("Route", "r"),
+            [
+                (
+                    "id".to_owned(),
+                    RestrictedExpression::new_string("core.api.me.tokens.mint".into()),
+                ),
+                (
+                    "permission".to_owned(),
+                    RestrictedExpression::new_string("API_ACCESS".into()),
+                ),
+                (
+                    "tags".to_owned(),
+                    RestrictedExpression::new_set(tags.iter().map(|t| RestrictedExpression::new_string((*t).into()))),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            Default::default(),
+        )
+        .unwrap();
+        let entities = Entities::from_entities([user, route], Some(schema)).unwrap();
+        let context = Context::from_pairs([("amr".to_owned(), RestrictedExpression::new_string(amr.into()))]).unwrap();
+        let request = Request::new(
+            uid("User", "u"),
+            uid("Action", "route"),
+            uid("Route", "r"),
+            context,
+            Some(schema),
+        )
+        .expect("a request with the amr context validates against the schema");
+        Authorizer::new().is_authorized(&request, &set, &entities).decision()
+    }
+
+    #[test]
+    fn route_policies_validate_with_the_amr_context() {
+        // spec p2/01 C2: the platform set validates strictly with the context, and
+        // pat-no-credential-issuance denies a PAT on a credential-issuance route only.
+        assert!(policies::compile(PLATFORM_POLICIES).is_ok());
+        assert_eq!(decide(&["credential-issuance"], "pat"), Decision::Deny);
+        assert_eq!(decide(&["credential-issuance"], "oidc"), Decision::Allow);
+        assert_eq!(decide(&[], "pat"), Decision::Allow);
+        // A request without the context does not validate: the edge must always set it.
+        let schema = policies::schema();
+        assert!(
+            Request::new(
+                uid("User", "u"),
+                uid("Action", "route"),
+                uid("Route", "r"),
+                Context::empty(),
+                Some(schema)
+            )
+            .is_err()
+        );
+        // A policy over an unknown context attribute is refused.
+        let unknown = "forbid (principal, action == Action::\"route\", resource) when { context.scope == \"x\" };";
+        assert!(policies::compile(unknown).is_err());
+    }
+}
