@@ -18,7 +18,7 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
-use crate::ddl::{CatalogOnDelete, ConstraintKind, names};
+use crate::ddl::{CatalogOnDelete, ConstraintKind, names, tenant_check_expression};
 use crate::tenant::quote_identifier;
 use crate::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions, predicate_only_tx};
 use crate::tx::connect_options;
@@ -308,6 +308,75 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         .await;
     // The repo's exceptions: one waives queue_entry's key, one gives no reason, one waives a
     // table that does not exist.
+    // Spec p2/12: in a data schema, a tenant table pins its tenant with a CHECK, never a foreign
+    // key to `tenant`. `good` passes; the other three each break the rule once.
+    let schema = f.a.data_schema().as_str();
+    let mine = f.a.id();
+    let theirs = f.b.id();
+    let data_table = |table: &str, tenant_key: &str| {
+        format!(
+            r#"
+            CREATE TABLE {schema}.{table} (
+                id uuid NOT NULL, tenant_id uuid NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                CONSTRAINT pk_{table} PRIMARY KEY (id),
+                CONSTRAINT tk_{table} UNIQUE (tenant_id, id){tenant_key}
+            );
+            ALTER TABLE {schema}.{table} ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY {schema}.{table} FORCE ROW LEVEL SECURITY;
+            CREATE POLICY tenant_isolation ON {schema}.{table} FOR ALL
+                USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+                WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+            "#
+        )
+    };
+    let mut data = format!("CREATE SCHEMA {schema};");
+    for (table, tenant_key) in [
+        (
+            "good",
+            format!(", CONSTRAINT ck_good_tenant CHECK (tenant_id = '{mine}'::uuid)"),
+        ),
+        (
+            "with_foreign",
+            format!(
+                ", CONSTRAINT ck_with_foreign_tenant CHECK (tenant_id = '{mine}'::uuid), \
+                 CONSTRAINT fk_with_foreign_tenant FOREIGN KEY (tenant_id) REFERENCES public.tenant (id) ON DELETE RESTRICT"
+            ),
+        ),
+        ("no_check", String::new()),
+        (
+            "other_tenant",
+            format!(", CONSTRAINT ck_other_tenant_tenant CHECK (tenant_id = '{theirs}'::uuid)"),
+        ),
+    ] {
+        data.push_str(&data_table(table, &tenant_key));
+    }
+    f.tdb.run_as_platform(&data).await;
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    let violations = check_catalog(&mut tx, &[schema], &[]).await.unwrap_err();
+    tx.rollback().await.unwrap();
+    let found: BTreeSet<(String, u8)> = violations
+        .0
+        .iter()
+        .map(|v| (v.table.clone(), v.convention.number()))
+        .collect();
+    let expected: BTreeSet<(String, u8)> = ["with_foreign", "no_check", "other_tenant"]
+        .into_iter()
+        .map(|t| (format!("{schema}.{t}"), 2))
+        .collect();
+    assert_eq!(found, expected, "{violations}");
+    let text = violations.to_string();
+    for line in [
+        format!("{schema}.with_foreign: has foreign key fk_with_foreign_tenant to tenant"),
+        format!("{schema}.no_check: has no CHECK (tenant_id = '{mine}'::uuid)"),
+        format!("{schema}.other_tenant: CHECK ck_other_tenant_tenant on tenant_id is not (tenant_id = '{mine}'::uuid)"),
+    ] {
+        assert!(text.contains(&line), "missing {line:?} in:\n{text}");
+    }
+    f.tdb.run_as_platform(&format!("DROP SCHEMA {schema} CASCADE")).await;
+
     let exceptions = [
         Exception::new("queue_entry", Convention::Ids, "keyed (partition, seq)"),
         Exception::new("varchar_id", Convention::Types, " "),
@@ -1478,6 +1547,17 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
                 ("item", "uuid", false),
             ]
         );
+        // Spec p2/12: no foreign key to `tenant`; the CHECK pins the session's tenant.
+        assert!(
+            orders
+                .constraints
+                .iter()
+                .all(|c| c.references != Some(("public".to_owned(), "tenant".to_owned()))),
+            "{orders:?}"
+        );
+        let ck = orders.constraint("ck_orders_tenant").unwrap();
+        assert_eq!(ck.kind, ConstraintKind::Check);
+        assert_eq!(ck.expression, Some(tenant_check_expression(f.a.id())));
         let tk = orders.constraint("tk_orders").unwrap();
         assert_eq!(
             (tk.kind, tk.columns.clone()),

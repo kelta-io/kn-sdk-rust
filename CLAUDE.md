@@ -114,6 +114,11 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   `CreatePolicy`. Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
   `uc_` index): callers compute a name from the definition to find an object or map a `23505`,
   never parse one.
+  The template's keys (`TableKey::ALL`) are `pk_<t>`, `tk_<t>` and `ck_<t>_tenant`, a constant
+  `CHECK (tenant_id = '<tenant id>'::uuid)` rendered from the session's own tenant
+  (`ddl::render(&TenantScope, …)`); a user table has **no foreign key to `public.tenant`** (spec
+  p2/12: that key made every `DROP` wait for every tenant's writes). A catalog's check
+  expression (`CatalogConstraint::expression`) compares with `ddl::tenant_check_expression`.
 - **One message per `begin_*`.** Both `BEGIN` messages are in the README and pinned by
   `begin_is_one_message`; every setting in them is transaction-local (`set_config(…, true)`,
   `SET LOCAL`). Never add a session-level `SET`.
@@ -121,7 +126,10 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   `kn_db::testing::check_catalog` over a list of schemas (`public`, and a tenant's data schema
   for user tables, named `<schema>.<table>`); a new rule goes there with a case in
   `check_catalog_names_every_violation`. Convention 2 includes `UNIQUE (tenant_id, id)` on every
-  tenant table keyed by `id` (spec p1/07 Q8). kn-db holds no table list: a deliberate exception is an
+  tenant table keyed by `id` (spec p1/07 Q8). A `public` tenant table has its foreign key
+  `tenant_id → tenant (id) ON DELETE RESTRICT`, as does one in a module's own schema
+  (`identity`); a data schema's table (a schema named `t_<tenant id hex>`) has none, and one `CHECK` equal to `ddl::tenant_check_expression` of that schema's tenant (spec
+  p2/12). kn-db holds no table list: a deliberate exception is an
   `Exception` (table, convention, reason) that the owning repo passes in.
 - **Timeouts come from `TxTimeouts`**, asked at every `BEGIN`; never fix them at connect.
 - **Steps open their own transactions.** A `migrate::Step` gets `&Db`: `PlatformTx`s, or one

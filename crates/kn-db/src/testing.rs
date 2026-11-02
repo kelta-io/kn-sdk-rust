@@ -15,11 +15,11 @@ use kn_config::{Database, DatabaseBootstrap};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection, Row as _};
 
-use crate::ddl::policy_expression;
+use crate::ddl::{policy_expression, tenant_check_expression};
 use crate::error::Result;
 use crate::migrate::Migrations;
 use crate::options::DbOptions;
-use crate::tenant::{TenantScope, check_identifier, quote_identifier};
+use crate::tenant::{TenantId, TenantScope, check_identifier, quote_identifier};
 use crate::tx::{Db, PLATFORM_ROLE, PlatformTx, TenantTx};
 
 /// A `sqlx::test` database with the role contract.
@@ -282,7 +282,8 @@ pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<
 pub enum Convention {
     /// 1: `uuid` keys with no default.
     Ids,
-    /// 2: a tenant table's `tenant_id`, its foreign key and, on a table keyed by `id`,
+    /// 2: a tenant table's `tenant_id`, its foreign key (in `public`) or its `CHECK` pinning the
+    /// schema's tenant (in a data schema, spec p2/12) and, on a table keyed by `id`,
     /// `UNIQUE (tenant_id, id)` (widened by spec p1/07 Q8).
     TenantTables,
     /// 3: a child references its parent by `(tenant_id, …)`.
@@ -401,6 +402,7 @@ struct Key {
     references: Option<String>,
     referenced_columns: Vec<String>,
     on_delete: char,
+    expression: Option<String>,
 }
 
 #[derive(Debug)]
@@ -479,7 +481,10 @@ pub async fn check_catalog(
         check_ids(table, &mut violation);
         check_types(table, &mut violation);
         if scoped_on == Some("tenant_id") {
-            check_tenant_table(table, &tenant_tables, &mut violation);
+            // A tenant's data schema is `t_<tenant id hex>`; a module's own schema (`identity`)
+            // keeps the `public` rule.
+            let data_schema_tenant = name.split_once('.').and_then(|(schema, _)| schema_tenant(schema));
+            check_tenant_table(table, data_schema_tenant, &tenant_tables, &mut violation);
         }
     }
     let mut found = waive(found, exceptions);
@@ -642,7 +647,24 @@ fn check_types(table: &Table, violation: &mut impl FnMut(Convention, String)) {
     }
 }
 
-fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: &mut impl FnMut(Convention, String)) {
+/// The tenant whose data schema is `schema`: its name is `t_` and the id's 32 hex digits (spec
+/// p1/07, Storage contract item 1).
+fn schema_tenant(schema: &str) -> Option<TenantId> {
+    let hex = schema.strip_prefix("t_")?;
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return None;
+    }
+    uuid::Uuid::try_parse(hex)
+        .ok()
+        .and_then(|u| TenantId::from_uuid(u).ok())
+}
+
+fn check_tenant_table(
+    table: &Table,
+    data_schema_tenant: Option<TenantId>,
+    tenant_tables: &BTreeSet<&str>,
+    violation: &mut impl FnMut(Convention, String),
+) {
     if let Some(c) = table.columns.iter().find(|c| c.name == "tenant_id")
         && (c.data_type != "uuid" || !c.not_null)
     {
@@ -666,16 +688,49 @@ fn check_tenant_table(table: &Table, tenant_tables: &BTreeSet<&str>, violation: 
             "has no UNIQUE (tenant_id, id); every tenant table keyed by id needs it".into(),
         );
     }
-    match foreign().find(|k| k.columns == ["tenant_id"] && k.references.as_deref() == Some("tenant")) {
-        None => violation(
-            Convention::TenantTables,
-            "has no foreign key tenant_id → tenant(id)".into(),
-        ),
-        Some(key) if key.on_delete != 'r' => violation(
-            Convention::TenantTables,
-            format!("foreign key {} to tenant must be ON DELETE RESTRICT", key.name),
-        ),
-        Some(_) => {}
+    let tenant_foreign = foreign().find(|k| k.columns == ["tenant_id"] && k.references.as_deref() == Some("tenant"));
+    if let Some(tenant) = data_schema_tenant {
+        // Spec p2/12: a user table pins its tenant with a constant CHECK; a foreign key to
+        // `tenant` would make every DROP wait for every tenant's writes.
+        if let Some(key) = tenant_foreign {
+            violation(
+                Convention::TenantTables,
+                format!(
+                    "has foreign key {} to tenant; a data schema's table pins its tenant with a CHECK",
+                    key.name
+                ),
+            );
+        }
+        let expected = tenant_check_expression(tenant);
+        let checks: Vec<&Key> = table
+            .keys
+            .iter()
+            .filter(|k| k.kind == 'c' && k.columns == ["tenant_id"])
+            .collect();
+        if !checks.iter().any(|k| k.expression.as_ref() == Some(&expected)) {
+            violation(
+                Convention::TenantTables,
+                format!("has no CHECK {expected}; a data schema's table pins its tenant"),
+            );
+        }
+        for key in checks.iter().filter(|k| k.expression.as_ref() != Some(&expected)) {
+            violation(
+                Convention::TenantTables,
+                format!("CHECK {} on tenant_id is not {expected}", key.name),
+            );
+        }
+    } else {
+        match tenant_foreign {
+            None => violation(
+                Convention::TenantTables,
+                "has no foreign key tenant_id → tenant(id)".into(),
+            ),
+            Some(key) if key.on_delete != 'r' => violation(
+                Convention::TenantTables,
+                format!("foreign key {} to tenant must be ON DELETE RESTRICT", key.name),
+            ),
+            Some(_) => {}
+        }
     }
     for key in foreign() {
         let Some(parent) = key.references.as_deref() else {
@@ -783,12 +838,13 @@ async fn read_catalog(
                 ARRAY(SELECT a.attname::text FROM unnest(coalesce(k.confkey, '{}')) WITH ORDINALITY u(n, i) \
                       JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i) \
                     AS referenced_columns, \
-                k.confdeltype::text AS on_delete \
+                k.confdeltype::text AS on_delete, \
+                CASE WHEN k.contype = 'c' THEN pg_get_expr(k.conbin, k.conrelid) END AS expression \
          FROM pg_constraint k \
          JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
          LEFT JOIN pg_class f ON f.oid = k.confrelid \
          LEFT JOIN pg_namespace fn ON fn.oid = f.relnamespace \
-         WHERE n.nspname = $1 AND k.contype IN ('p', 'u', 'f') \
+         WHERE n.nspname = $1 AND k.contype IN ('p', 'u', 'f', 'c') \
          ORDER BY c.relname, k.conname",
     )
     .bind(schema)
@@ -808,6 +864,7 @@ async fn read_catalog(
                 references: references_schema.zip(references_table).map(|(s, t)| qualified(&s, &t)),
                 referenced_columns: row.try_get("referenced_columns")?,
                 on_delete: on_delete.chars().next().unwrap_or(' '),
+                expression: row.try_get("expression")?,
             });
         }
     }
