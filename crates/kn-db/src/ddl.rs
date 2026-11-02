@@ -16,7 +16,8 @@
 //! key, row-level security forced and the one `tenant_isolation` policy. Object names are
 //! deterministic ([`names`]), so a catalog read finds them again.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::time::Duration;
 
@@ -54,7 +55,8 @@ pub fn ddl_lock_key(tenant: TenantId) -> i32 {
 
 /// Deterministic object names of a user table (spec p1/07, Storage contract item 9). With `<t>`
 /// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `fk_<t>_tenant`, `fk_<t>_<c>`,
-/// `ix_<t>_<c>`, `uq_<t>_<c>`. A name over 63 bytes is bounded by [`names::bounded`].
+/// `ix_<t>_<c>`, `uq_<t>_<c>`, and `uc_<t>_<h>` for a unique key over several columns (spec
+/// p2/05 D6). A name over 63 bytes is bounded by [`names::bounded`].
 pub mod names {
     use super::*;
 
@@ -107,10 +109,30 @@ pub mod names {
     pub fn unique(table: &str, column: &str) -> String {
         bounded(&format!("uq_{table}_{column}"))
     }
+
+    /// The unique index of a unique key ([`DdlOp::CreateUniqueKey`], spec p2/05 D6):
+    /// `uc_<t>_<h>`, where `<h>` is the first 12 hex digits of the SHA-256 of the columns joined
+    /// by `,`, in the given order. A hash, because joined column names collide (`(a_b, c)` and
+    /// `(a, b_c)`) and long lists overflow 63 bytes; bounded like every other name. Compute it
+    /// from the definition to find a key's index (reconcile, a `23505`'s constraint), never
+    /// parse it.
+    pub fn unique_key<S: AsRef<str>>(table: &str, columns: &[S]) -> String {
+        let joined = columns.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(",");
+        let digest = Sha256::digest(joined.as_bytes());
+        let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        bounded(&format!("uc_{table}_{hex}"))
+    }
 }
 
+/// The most columns a unique key takes: PostgreSQL's 32 index columns, one taken by
+/// `tenant_id` (spec p2/05, Unique constraints contract).
+pub const UNIQUE_KEY_MAX_COLUMNS: usize = 31;
+
+/// The largest precision of a [`ColumnType::Numeric`] (spec p2/05, Storage contract additions).
+pub const NUMERIC_MAX_PRECISION: u8 = 38;
+
 /// The column type of a field column: the Phase 1 storage types (spec p1/07, Storage contract
-/// item 5). A closed set: there is no free type text.
+/// item 5) and `numeric(p,s)` (spec p2/05). A closed set: there is no free type text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColumnType {
     /// `text`.
@@ -131,10 +153,19 @@ pub enum ColumnType {
     Jsonb,
     /// `uuid`.
     Uuid,
+    /// `numeric(<precision>,<scale>)`: precision 1 to 38, scale 0 to the precision. A value
+    /// outside that is refused by [`render`] (construct it with [`ColumnType::numeric`] to check
+    /// early).
+    Numeric {
+        /// The total number of significant digits.
+        precision: u8,
+        /// The digits after the decimal point.
+        scale: u8,
+    },
 }
 
 impl ColumnType {
-    /// Every column type.
+    /// Every column type without a type modifier ([`ColumnType::Numeric`] is the one with one).
     pub const ALL: [ColumnType; 9] = [
         ColumnType::Text,
         ColumnType::Integer,
@@ -147,9 +178,37 @@ impl ColumnType {
         ColumnType::Uuid,
     ];
 
-    /// The type as `format_type` names it, which is also how a statement writes it.
-    pub fn sql(self) -> &'static str {
-        match self {
+    /// `numeric(<precision>,<scale>)`, checked: precision 1 to 38, scale 0 to the precision.
+    pub fn numeric(precision: u8, scale: u8) -> Result<Self> {
+        let column_type = ColumnType::Numeric { precision, scale };
+        column_type.check()?;
+        Ok(column_type)
+    }
+
+    /// Refuses a [`ColumnType::Numeric`] whose precision or scale PostgreSQL would refuse or
+    /// the contract does not allow.
+    pub fn check(self) -> Result<()> {
+        if let ColumnType::Numeric { precision, scale } = self {
+            if !(1..=NUMERIC_MAX_PRECISION).contains(&precision) {
+                return Err(DbError::InvalidName {
+                    kind: "column type",
+                    reason: "numeric precision must be 1 to 38",
+                });
+            }
+            if scale > precision {
+                return Err(DbError::InvalidName {
+                    kind: "column type",
+                    reason: "numeric scale must be 0 to the precision",
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The type as `format_type` names it, which is also how a statement writes it
+    /// (`numeric(18,2)`).
+    pub fn sql(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             ColumnType::Text => "text",
             ColumnType::Integer => "integer",
             ColumnType::BigInt => "bigint",
@@ -159,18 +218,31 @@ impl ColumnType {
             ColumnType::Timestamptz => "timestamp with time zone",
             ColumnType::Jsonb => "jsonb",
             ColumnType::Uuid => "uuid",
-        }
+            ColumnType::Numeric { precision, scale } => {
+                return Cow::Owned(format!("numeric({precision},{scale})"));
+            }
+        })
     }
 
-    /// The type a catalog column has, if it is one of these.
+    /// The type a catalog column has, if it is one of these (a `numeric(p,s)` within the
+    /// contract's bounds included; a bare `numeric` is not one).
     pub fn from_catalog(data_type: &str) -> Option<Self> {
+        if let Some(modifier) = data_type.strip_prefix("numeric(").and_then(|m| m.strip_suffix(')')) {
+            let (precision, scale) = modifier.split_once(',')?;
+            let digits = |text: &str| -> Option<u8> {
+                (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| text.parse().ok())
+                    .flatten()
+            };
+            return ColumnType::numeric(digits(precision)?, digits(scale)?).ok();
+        }
         Self::ALL.into_iter().find(|t| t.sql() == data_type)
     }
 }
 
 impl fmt::Display for ColumnType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.sql())
+        f.write_str(&self.sql())
     }
 }
 
@@ -375,6 +447,23 @@ pub enum DdlOp {
         /// The unique index.
         unique: bool,
     },
+    /// `uc_<t>_<h>` ([`names::unique_key`]): `CREATE UNIQUE INDEX … ON <table> (tenant_id,
+    /// <c1>, …)`, `NULLS DISTINCT` (spec p2/05, Unique constraints contract). Rows that already
+    /// repeat a key fail it with `23505` ([`DbError::UniqueViolation`] naming the index).
+    CreateUniqueKey {
+        /// The table.
+        table: String,
+        /// 1 to 31 distinct columns, in index order: field columns or the audit columns
+        /// (`created_at`, `created_by`, `updated_at`, `updated_by`), never `id` or `tenant_id`.
+        columns: Vec<String>,
+    },
+    /// Drops the index [`DdlOp::CreateUniqueKey`] made for the same columns in the same order.
+    DropUniqueKey {
+        /// The table.
+        table: String,
+        /// The key's columns, as created.
+        columns: Vec<String>,
+    },
     /// `DROP TABLE` (no `CASCADE`: a reference from another table refuses it).
     DropTable {
         /// The table.
@@ -415,6 +504,38 @@ fn field_column(column: &str) -> Result<String> {
         });
     }
     Ok(column.to_owned())
+}
+
+/// Checks a unique key's columns: 1 to 31, distinct, each a field column or an audit column.
+fn unique_key_columns(columns: &[String]) -> Result<Vec<String>> {
+    if columns.is_empty() || columns.len() > UNIQUE_KEY_MAX_COLUMNS {
+        return Err(DbError::InvalidName {
+            kind: "unique key",
+            reason: "must have 1 to 31 columns",
+        });
+    }
+    let mut seen = BTreeSet::new();
+    for column in columns {
+        match SystemColumn::named(column) {
+            Some(SystemColumn::Id | SystemColumn::TenantId) => {
+                return Err(DbError::InvalidName {
+                    kind: "column",
+                    reason: "id and tenant_id cannot be part of a unique key",
+                });
+            }
+            Some(_) => {}
+            None => {
+                field_column(column)?;
+            }
+        }
+        if !seen.insert(column.as_str()) {
+            return Err(DbError::InvalidName {
+                kind: "unique key",
+                reason: "lists a column twice",
+            });
+        }
+    }
+    Ok(columns.to_vec())
 }
 
 /// Checks a `public` reference target: a lower-case snake_case table other than `tenant`.
@@ -473,6 +594,7 @@ pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
         } => {
             let table = table_name(table)?;
             let column = field_column(column)?;
+            column_type.check()?;
             vec![format!(
                 "ALTER TABLE {} ADD COLUMN {} {}",
                 qualified(&table),
@@ -532,6 +654,26 @@ pub fn render(schema: &SchemaName, op: &DdlOp) -> Result<Vec<String>> {
                 names::index(&table, &column)
             };
             vec![format!("DROP INDEX {}.{}", schema.quoted(), q(&name))]
+        }
+        DdlOp::CreateUniqueKey { table, columns } => {
+            let table = table_name(table)?;
+            let columns = unique_key_columns(columns)?;
+            let list: Vec<String> = columns.iter().map(|c| q(c)).collect();
+            vec![format!(
+                "CREATE UNIQUE INDEX {} ON {} (\"tenant_id\", {})",
+                q(&names::unique_key(&table, &columns)),
+                qualified(&table),
+                list.join(", ")
+            )]
+        }
+        DdlOp::DropUniqueKey { table, columns } => {
+            let table = table_name(table)?;
+            let columns = unique_key_columns(columns)?;
+            vec![format!(
+                "DROP INDEX {}.{}",
+                schema.quoted(),
+                q(&names::unique_key(&table, &columns))
+            )]
         }
         DdlOp::DropTable { table } => {
             let table = table_name(table)?;
@@ -1117,9 +1259,172 @@ mod tests {
 
     #[test]
     fn column_types_round_trip_through_the_catalog_name() {
-        for t in ColumnType::ALL {
-            assert_eq!(ColumnType::from_catalog(t.sql()), Some(t));
+        for t in ColumnType::ALL.into_iter().chain([ColumnType::Numeric {
+            precision: 18,
+            scale: 2,
+        }]) {
+            assert_eq!(ColumnType::from_catalog(&t.sql()), Some(t));
         }
         assert_eq!(ColumnType::from_catalog("character varying(36)"), None);
+        let money = ColumnType::numeric(18, 2).unwrap();
+        assert_eq!(money.sql(), "numeric(18,2)");
+        assert_eq!(money.to_string(), "numeric(18,2)");
+        assert_eq!(ColumnType::from_catalog("numeric(18,2)"), Some(money));
+        assert_eq!(
+            ColumnType::from_catalog("numeric(38,0)"),
+            Some(ColumnType::Numeric {
+                precision: 38,
+                scale: 0
+            })
+        );
+        for other in [
+            "numeric",
+            "numeric(18)",
+            "numeric(39,2)",
+            "numeric(2,3)",
+            "numeric(+1,0)",
+            "numeric(18, 2)",
+        ] {
+            assert_eq!(ColumnType::from_catalog(other), None, "{other}");
+        }
+    }
+
+    /// Spec p2/05: precision 1 to 38, scale 0 to the precision; anything else never reaches
+    /// the database.
+    #[test]
+    fn numeric_bounds_are_checked() {
+        let s = schema();
+        for (precision, scale) in [(1, 0), (1, 1), (38, 0), (38, 38), (18, 2)] {
+            assert!(ColumnType::numeric(precision, scale).is_ok(), "{precision},{scale}");
+        }
+        for (precision, scale) in [(0, 0), (39, 2), (2, 3), (u8::MAX, 0)] {
+            assert!(ColumnType::numeric(precision, scale).is_err(), "{precision},{scale}");
+            let op = DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "amount".into(),
+                column_type: ColumnType::Numeric { precision, scale },
+            };
+            assert!(
+                matches!(
+                    render(&s, &op),
+                    Err(DbError::InvalidName {
+                        kind: "column type",
+                        ..
+                    })
+                ),
+                "{op:?} must be refused"
+            );
+        }
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::AddColumn {
+                    table: "orders".into(),
+                    column: "amount".into(),
+                    column_type: ColumnType::numeric(18, 2).unwrap(),
+                }
+            )
+            .unwrap(),
+            [r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "amount" numeric(18,2)"#]
+        );
+    }
+
+    /// Spec p2/05 D6: `uc_<t>_<h>`, `<h>` the first 12 hex digits of the SHA-256 of the columns
+    /// joined by `,`. Joined names that would collide differ, the order matters, a long name is
+    /// bounded to 63 bytes, and the name is the same every time.
+    #[test]
+    fn unique_key_names_hash_the_columns() {
+        let name = names::unique_key("orders", &["region", "qty"]);
+        let digest = Sha256::digest(b"region,qty");
+        let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        assert_eq!(name, format!("uc_orders_{hex}"));
+        assert_eq!(
+            name,
+            names::unique_key("orders", &["region".to_owned(), "qty".to_owned()])
+        );
+
+        assert_ne!(
+            names::unique_key("t", &["a_b", "c"]),
+            names::unique_key("t", &["a", "b_c"]),
+            "joined column names collide; their hashes do not"
+        );
+        assert_ne!(names::unique_key("t", &["a", "b"]), names::unique_key("t", &["b", "a"]));
+        assert_ne!(names::unique_key("t", &["a"]), names::unique_key("u", &["a"]));
+
+        let table = "a".repeat(63);
+        let long = names::unique_key(&table, &["x"]);
+        assert_eq!(long.len(), 63);
+        assert!(long.starts_with("uc_aaa"), "{long}");
+        assert_eq!(long, names::unique_key(&table, &["x"]));
+        assert_ne!(long, names::unique_key(&table, &["y"]));
+    }
+
+    #[test]
+    fn unique_keys_are_rendered_and_checked() {
+        let s = schema();
+        let columns = vec!["region".to_owned(), "created_at".to_owned()];
+        let name = names::unique_key("orders", &columns);
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::CreateUniqueKey {
+                    table: "orders".into(),
+                    columns: columns.clone(),
+                }
+            )
+            .unwrap(),
+            [format!(
+                r#"CREATE UNIQUE INDEX "{name}" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ("tenant_id", "region", "created_at")"#
+            )]
+        );
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::DropUniqueKey {
+                    table: "orders".into(),
+                    columns,
+                }
+            )
+            .unwrap(),
+            [format!(r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."{name}""#)]
+        );
+        let max: Vec<String> = (0..UNIQUE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        assert!(
+            render(
+                &s,
+                &DdlOp::CreateUniqueKey {
+                    table: "orders".into(),
+                    columns: max,
+                }
+            )
+            .is_ok()
+        );
+
+        let too_many: Vec<String> = (0..=UNIQUE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        for columns in [
+            vec![],
+            too_many,
+            vec!["region".to_owned(), "region".to_owned()],
+            vec!["id".to_owned()],
+            vec!["region".to_owned(), "tenant_id".to_owned()],
+            vec!["Region".to_owned()],
+            vec!["x\" ON pg_class (\"oid".to_owned()],
+        ] {
+            for op in [
+                DdlOp::CreateUniqueKey {
+                    table: "orders".into(),
+                    columns: columns.clone(),
+                },
+                DdlOp::DropUniqueKey {
+                    table: "orders".into(),
+                    columns: columns.clone(),
+                },
+            ] {
+                assert!(
+                    matches!(render(&s, &op), Err(DbError::InvalidName { .. })),
+                    "{op:?} must be refused"
+                );
+            }
+        }
     }
 }

@@ -1530,6 +1530,132 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
     tx.rollback().await.unwrap();
 }
 
+/// Spec p2/05 (Storage contract additions, D6): a `numeric(p,s)` column reads back as
+/// `format_type` prints it; a unique key over several columns is the `uc_<t>_<h>` index on
+/// `(tenant_id, <columns>)`, refuses a repeated key with `23505` naming the index, lets keys
+/// with a null through, refuses to build over rows that repeat a key, and drops by its columns.
+#[sqlx::test(migrations = false)]
+async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let key = vec!["region".to_owned(), "qty".to_owned()];
+    let name = names::unique_key("orders", &key);
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let mut ops = vec![DdlOp::CreateSchema];
+        ops.extend(user_table_ops("orders"));
+        ops.extend([
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "region".into(),
+                column_type: ColumnType::Text,
+            },
+            DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "qty".into(),
+                column_type: ColumnType::numeric(18, 2).unwrap(),
+            },
+            DdlOp::CreateUniqueKey {
+                table: "orders".into(),
+                columns: key.clone(),
+            },
+        ]);
+        for op in &ops {
+            ddl.apply(op).await.unwrap();
+        }
+        let catalog = ddl.catalog().await.unwrap();
+        let orders = &catalog.tables["orders"];
+        let qty = orders.column("qty").unwrap();
+        assert_eq!(qty.data_type, "numeric(18,2)");
+        assert_eq!(
+            ColumnType::from_catalog(&qty.data_type),
+            Some(ColumnType::Numeric {
+                precision: 18,
+                scale: 2
+            })
+        );
+        let index = orders.index(&name).unwrap();
+        assert!(index.unique && !index.backs_constraint);
+        assert_eq!(index.columns, ["tenant_id", "region", "qty"]);
+        ddl.finish().await.unwrap();
+    }
+    let orders = tx.user_table("orders").unwrap().quoted();
+    let tenant = tx.tenant().as_uuid();
+    let insert =
+        format!("INSERT INTO {orders} (id, tenant_id, updated_at, region, qty) VALUES ($1, $2, now(), $3, 1.5)");
+    for region in [Some("north"), None, None] {
+        sqlx::query(AssertSqlSafe(insert.clone()))
+            .bind(Uuid::now_v7())
+            .bind(tenant)
+            .bind(region)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+    }
+    sqlx::query("SAVEPOINT dup").execute(tx.conn()).await.unwrap();
+    let duplicate = sqlx::query(AssertSqlSafe(insert.clone()))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind("north")
+        .execute(tx.conn())
+        .await
+        .unwrap_err();
+    match DbError::from(duplicate) {
+        DbError::UniqueViolation { constraint } => assert_eq!(constraint, name),
+        other => panic!("expected a unique violation, got {other:?}"),
+    }
+    sqlx::query("ROLLBACK TO SAVEPOINT dup")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // The key's index drops by its columns.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        ddl.apply(&DdlOp::DropUniqueKey {
+            table: "orders".into(),
+            columns: key.clone(),
+        })
+        .await
+        .unwrap();
+        assert!(ddl.catalog().await.unwrap().tables["orders"].index(&name).is_none());
+        ddl.finish().await.unwrap();
+    }
+    sqlx::query(AssertSqlSafe(insert.clone()))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind("north")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // Rows that already repeat a key fail the build with 23505; the session's transaction is
+    // left unusable and nothing is written.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let error = ddl
+            .apply(&DdlOp::CreateUniqueKey {
+                table: "orders".into(),
+                columns: key.clone(),
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, DbError::UniqueViolation { .. }), "{error:?}");
+        assert!(ddl.finish().await.is_err());
+    }
+    assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
+
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &[])
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+}
+
 /// Spec p1/07 Q4: a session dropped before `finish` poisons its transaction: every statement
 /// and the commit fail, and what it did rolls back. The next transaction on the same connection
 /// runs as the app role.
