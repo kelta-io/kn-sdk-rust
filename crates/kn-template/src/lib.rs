@@ -158,10 +158,71 @@ pub fn undeclared_variables(source: &str) -> Result<BTreeSet<String>, Error> {
         .collect())
 }
 
+// Canonical decimal coefficient/exponent, used only to check representability in
+// the template engine's native numeric domain. No floating-point comparisons.
+fn decimal_key(value: &str) -> Option<(bool, String, i64)> {
+    let negative = value.starts_with('-');
+    let value = value.strip_prefix('-').unwrap_or(value);
+    let (mantissa, exponent) = value.split_once(['e', 'E']).unwrap_or((value, "0"));
+    let exponent = exponent.parse::<i64>().ok()?;
+    let fractional = mantissa.split_once('.').map_or(0, |(_, value)| value.len());
+    let mut digits: String = mantissa.chars().filter(|character| *character != '.').collect();
+    let mut exponent = exponent.checked_sub(i64::try_from(fractional).ok()?)?;
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return Some((false, "0".into(), 0));
+    }
+    digits = trimmed.to_owned();
+    while digits.ends_with('0') {
+        digits.pop();
+        exponent = exponent.checked_add(1)?;
+    }
+    Some((negative, digits, exponent))
+}
+
+// Match JSON values directly: serde_json's arbitrary_precision serialization uses a
+// private Number struct which generic Serialize consumers interpret as a map. Keep
+// MiniJinja's native numeric domain (i64/u64/f64), including integer precision,
+// without changing the exact decimal representation used elsewhere in the service.
+// The serialized input bound is checked before this conversion allocates copies.
+fn template_context(input: &serde_json::Value) -> Result<minijinja::Value, Error> {
+    use minijinja::Value;
+    Ok(match input {
+        serde_json::Value::Null => Value::from(()),
+        serde_json::Value::Bool(value) => Value::from(*value),
+        serde_json::Value::String(value) => Value::from(value.clone()),
+        serde_json::Value::Number(value) => {
+            if let Some(value) = value.as_i64() {
+                Value::from(value)
+            } else if let Some(value) = value.as_u64() {
+                Value::from(value)
+            } else {
+                let float = value.as_f64().filter(|value| value.is_finite()).ok_or(Error::Input)?;
+                // Match decimal values, not spelling (1.250 and 125e-2 are equal).
+                // Do not silently round a newly supported arbitrary-precision input.
+                if decimal_key(&value.to_string()) != decimal_key(&float.to_string()) {
+                    return Err(Error::Input);
+                }
+                Value::from(float)
+            }
+        }
+        serde_json::Value::Array(values) => values.iter().map(template_context).collect::<Result<Value, _>>()?,
+        serde_json::Value::Object(values) => values
+            .iter()
+            .map(|(key, value)| Ok((key.clone(), template_context(value)?)))
+            .collect::<Result<Value, Error>>()?,
+    })
+}
+
 /// Renders one part without exposing source or context in an error or `Debug` output.
 ///
 /// Callers must bound source and context sizes before invoking this function. The output
 /// remains a [`Secret`] until the SMTP adapter explicitly reads it.
+///
+/// JSON numbers retain native signed/unsigned 64-bit integer semantics. Other
+/// numbers must match the shortest-roundtrip decimal representation of a finite
+/// native float; additional precision or range returns [`Error::Input`]. This
+/// boundary does not alter arbitrary-precision values elsewhere in the service.
 pub fn render(source: &str, part: Part, context: &serde_json::Value, limits: Limits) -> Result<Secret<String>, Error> {
     if limits.fuel == 0 || limits.max_bytes == 0 {
         return Err(Error::InvalidLimits);
@@ -180,6 +241,7 @@ pub fn render(source: &str, part: Part, context: &serde_json::Value, limits: Lim
         max: limits.max_bytes,
         exceeded: false,
     };
+    let context = template_context(context)?;
     if let Err(error) = template.render_captured_to(context, &mut writer) {
         return Err(if writer.exceeded {
             Error::Output
@@ -244,6 +306,66 @@ mod tests {
         Limits {
             fuel: 10_000,
             max_bytes: 1024,
+        }
+    }
+
+    #[test]
+    fn json_numbers_preserve_numeric_interpolation_with_arbitrary_precision() {
+        let context = json!({"quantity":3,"large":9_007_199_254_740_993_i64,"price":1.25});
+        assert!(context["large"].is_number());
+        assert_eq!(
+            render("{{ quantity }}|{{ large }}|{{ price }}", Part::Text, &context, limits())
+                .unwrap()
+                .expose(),
+            "3|9007199254740993|1.25"
+        );
+    }
+
+    #[test]
+    fn json_numbers_keep_numeric_comparisons_with_arbitrary_precision() {
+        assert_eq!(
+            render(
+                "{% if quantity > 2 %}greater{% else %}smaller{% endif %}|{% if price == 1.25 %}equal{% else %}different{% endif %}",
+                Part::Text,
+                &json!({"quantity":3,"price":1.25}),
+                limits(),
+            )
+            .unwrap()
+            .expose(),
+            "greater|equal"
+        );
+    }
+
+    #[test]
+    fn json_conversion_preserves_nested_types_and_literal_private_keys() {
+        let context = json!({"items": [{"n": 1.25}], "flag": true, "nothing": null,
+            "literal": {"$serde_json::private::Number": "not a number"}});
+        assert_eq!(
+            render("{{ items[0].n }}|{{ flag }}|{% if nothing is none %}null{% endif %}|{{ literal['$serde_json::private::Number'] }}",
+                Part::Text, &context, limits()).unwrap().expose(),
+            "1.25|True|null|not a number"
+        );
+    }
+
+    #[test]
+    fn json_numeric_domain_preserves_u64_and_equivalent_decimal_spellings() {
+        let context: serde_json::Value =
+            serde_json::from_str(r#"{"n":18446744073709551615,"fraction":1.250,"exponent":125e-2}"#).unwrap();
+        assert_eq!(
+            render("{{ n }}|{{ fraction }}|{{ exponent }}", Part::Text, &context, limits())
+                .unwrap()
+                .expose(),
+            "18446744073709551615|1.25|1.25"
+        );
+    }
+
+    #[test]
+    fn json_numbers_outside_native_precision_fail_without_exposing_values() {
+        for number in ["1.0000000000000000001", "9007199254740993.25", "1e400"] {
+            let context: serde_json::Value = serde_json::from_str(&format!(r#"{{"n":{number}}}"#)).unwrap();
+            let error = render("{{ n }}", Part::Text, &context, limits()).unwrap_err();
+            assert_eq!(error, Error::Input);
+            assert!(!format!("{error:?}").contains(number));
         }
     }
 

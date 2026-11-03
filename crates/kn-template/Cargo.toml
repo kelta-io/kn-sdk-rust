@@ -16,3 +16,7 @@ kn-config.workspace = true
 minijinja.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+# Core's formula engine enables this feature in the service-wide dependency graph.
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
