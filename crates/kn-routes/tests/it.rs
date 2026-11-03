@@ -222,3 +222,17 @@ fn handler_target_is_not_checked() {
     )];
     validate(&routes, ApiPrefixes::contract()).unwrap();
 }
+
+#[test]
+fn notify_routes_use_the_reserved_service_prefix() {
+    let routes = RoutesFile::parse(include_bytes!("kn-notify.routes.json"))
+        .unwrap()
+        .into_routes();
+    validate(&routes, ApiPrefixes::contract()).unwrap();
+    assert!(
+        routes
+            .iter()
+            .all(|route| route.target == kn_routes::Target::Service(kn_routes::Service::Notify))
+    );
+    assert_eq!(kn_routes::Service::Notify.as_str(), "kn-notify");
+}

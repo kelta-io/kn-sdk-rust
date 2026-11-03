@@ -260,6 +260,9 @@ pub enum Service {
     /// kn-identity's public listener.
     #[serde(rename = "kn-identity")]
     Identity,
+    /// kn-notify's public listener.
+    #[serde(rename = "kn-notify")]
+    Notify,
     /// The shell's static server (optional: its routes answer 503 without an address).
     #[serde(rename = "kn-shell")]
     Shell,
@@ -271,6 +274,7 @@ impl Service {
         match self {
             Service::Core => "kn-core",
             Service::Identity => "kn-identity",
+            Service::Notify => "kn-notify",
             Service::Shell => "kn-shell",
         }
     }

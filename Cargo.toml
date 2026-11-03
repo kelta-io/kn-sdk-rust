@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -32,6 +32,7 @@ kn-revocation = { path = "crates/kn-revocation" }
 kn-routes = { path = "crates/kn-routes" }
 kn-settings = { path = "crates/kn-settings" }
 kn-telemetry = { path = "crates/kn-telemetry" }
+kn-template = { path = "crates/kn-template" }
 
 # JetStream, KV and the client; NATS server >= 2.11 (ROADMAP → Library picks, spike h).
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
@@ -40,6 +41,8 @@ base64 = "0.22"
 # The route check (spec p1/10; spike b): in-process Cedar, strict validation.
 cedar-policy = { version = "4.14", default-features = false }
 bytes = "1"
+# Standalone tenant templates: no loader, includes, imports, or inheritance.
+minijinja = { version = "2.24", default-features = false, features = ["builtins", "serde", "fuel"] }
 futures = "0.3"
 http = "1"
 http-body = "1"

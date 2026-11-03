@@ -12,7 +12,9 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-outbox`](crates/kn-outbox) | The transactional outbox: enqueue in the write's transaction, the relay, dead rows | p1/05 |
 | [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
 
-Planned: `kn-jsonapi`, `kn-module`.
+| [`kn-template`](crates/kn-template) | Strict standalone email templates, HTML escaping, instruction fuel and streamed output limits; shared by Core validation and kn-notify | p2/07 |
+
+Planned: `kn-module`.
 
 Consumers depend on a release tag:
 

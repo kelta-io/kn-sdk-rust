@@ -18,6 +18,9 @@ prefixes:
   - segment: modules
     owner: kn-edge
     description: Module routes (/api/modules/{id}/…) and the module webhook URL (/api/modules/webhooks/{tenantId}/{moduleId}), both in the external contract (ROADMAP → Guiding rule 1).
+  - segment: notify
+    owner: kn-notify
+    description: Templated email submission and the tenant email log (/api/notify/email-messages), approved in spec p2/07 Q1.
   - segment: webhooks
     owner: kn-edge
     description: Inbound webhook URLs (/api/webhooks/…), such as the SES feedback URL of the external contract (ROADMAP → Guiding rule 1). The edge routes each URL to the service or module that declares it.
