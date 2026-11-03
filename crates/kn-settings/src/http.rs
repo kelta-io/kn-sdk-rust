@@ -1,11 +1,12 @@
 //! The client of core's `GET /internal/settings/layers` (kn-protocol
 //! `openapi/internal/settings.yaml`).
 
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use kn_config::Secret;
+use kn_config::{Live, Secret};
 use kn_db::TenantId;
 use url::Url;
 
@@ -23,6 +24,7 @@ pub struct HttpLayers {
     url: Url,
     token: Secret<String>,
     prefixes: Vec<String>,
+    timeout: Arc<RwLock<Live<Duration>>>,
 }
 
 impl HttpLayers {
@@ -35,16 +37,20 @@ impl HttpLayers {
         timeout: Duration,
     ) -> Result<Self, SettingsError> {
         let url = core_url.join(LAYERS_PATH).map_err(SettingsError::source)?;
-        let client = reqwest::Client::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(SettingsError::source)?;
+        let client = reqwest::Client::builder().build().map_err(SettingsError::source)?;
         Ok(Self {
             client,
             url,
             token,
             prefixes,
+            timeout: Arc::new(RwLock::new(Live::fixed(timeout))),
         })
+    }
+
+    /// Connects the request timeout to a live setting. Configure during service wiring.
+    /// The source must not own Settings strongly; use Settings::live_platform to avoid a cycle.
+    pub fn set_timeout(&self, timeout: Live<Duration>) {
+        *self.timeout.write().unwrap_or_else(PoisonError::into_inner) = timeout;
     }
 
     async fn fetch(&self, tenant: Option<TenantId>) -> Result<Layers, SettingsError> {
@@ -58,9 +64,11 @@ impl HttpLayers {
                 query.append_pair("tenantId", &tenant.to_string());
             }
         }
+        let timeout = self.timeout.read().unwrap_or_else(PoisonError::into_inner).get();
         let response = self
             .client
             .get(url)
+            .timeout(timeout)
             .header("authorization", format!("Bearer {}", self.token.expose()))
             .send()
             .await

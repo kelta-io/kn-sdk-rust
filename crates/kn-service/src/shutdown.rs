@@ -21,7 +21,7 @@ pub enum ShutdownPhase {
 pub struct ShutdownStep {
     name: &'static str,
     phase: ShutdownPhase,
-    run: Box<dyn FnOnce() -> BoxFuture<()> + Send>,
+    run: Box<dyn FnOnce(tokio::time::Instant) -> BoxFuture<()> + Send>,
 }
 
 impl std::fmt::Debug for ShutdownStep {
@@ -40,21 +40,31 @@ impl ShutdownStep {
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
+        Self::with_deadline(name, phase, move |_| run())
+    }
+
+    /// A step that receives the process's absolute shutdown deadline. It may use only the
+    /// time remaining, including time already spent draining intake and earlier steps.
+    pub fn with_deadline<F, Fut>(name: &'static str, phase: ShutdownPhase, run: F) -> Self
+    where
+        F: FnOnce(tokio::time::Instant) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
         Self {
             name,
             phase,
-            run: Box::new(move || Box::pin(run())),
+            run: Box::new(move |deadline| Box::pin(run(deadline))),
         }
     }
 }
 
 /// Runs the steps phase by phase.
-pub(crate) async fn run_steps(mut steps: Vec<ShutdownStep>) {
+pub(crate) async fn run_steps(mut steps: Vec<ShutdownStep>, deadline: tokio::time::Instant) {
     // Stable sort: registration order holds within a phase.
     steps.sort_by_key(|s| s.phase);
     for step in steps {
         tracing::info!(step = step.name, phase = ?step.phase, "shutdown step");
-        (step.run)().await;
+        (step.run)(deadline).await;
     }
 }
 
@@ -282,5 +292,29 @@ mod tests {
         .await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(p.stop().await, Exit::Clean);
+    }
+
+    #[tokio::test]
+    async fn deadline_aware_steps_share_the_process_deadline() {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let first = received.clone();
+        let second = received.clone();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        run_steps(
+            vec![
+                ShutdownStep::with_deadline("storage", ShutdownPhase::Storage, move |until| async move {
+                    second.lock().unwrap().push(("storage", until));
+                }),
+                ShutdownStep::with_deadline("messaging", ShutdownPhase::Messaging, move |until| async move {
+                    first.lock().unwrap().push(("messaging", until));
+                }),
+            ],
+            deadline,
+        )
+        .await;
+        assert_eq!(
+            *received.lock().unwrap(),
+            [("messaging", deadline), ("storage", deadline)]
+        );
     }
 }

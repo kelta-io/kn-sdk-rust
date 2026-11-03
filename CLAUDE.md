@@ -225,3 +225,11 @@ fields, names, duplicate/unsorted segments and empty descriptions.
 The source workspace version is 0.16.0 because the public map's value type changed from
 `Service` to `String`. Phase 2 holds tags and releases until completion: consumers pin exact
 source commits, with all shared SDK crates on the same commit.
+
+`HttpLayers::set_timeout(Live<Duration>)` reads the timeout on every request. Build the live
+value from `Settings::live_platform()` when configuring the source itself: that view holds a
+weak settings reference, so there is no settings/source ownership cycle. Before load and after
+drop, it reads the compiled fallback. Deadline-aware shutdown uses
+`ShutdownStep::with_deadline`: each step gets the process's one absolute deadline, including
+time already spent draining intake and previous steps. Old `ShutdownStep::new` callers keep
+their existing behavior.

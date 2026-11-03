@@ -36,7 +36,7 @@ fn name(value: &str) -> bool {
 }
 
 fn parse(text: &str) -> Result<ApiPrefixes, String> {
-    let contract: Contract = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+    let contract: Contract = serde_saphyr::from_str(text).map_err(|e| e.to_string())?;
     if contract.version != 1 {
         return Err("API-prefix contract version must be 1".to_owned());
     }

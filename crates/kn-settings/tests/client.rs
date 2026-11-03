@@ -309,3 +309,61 @@ async fn platform_event_reloads_registry() {
     settings.apply(&event).await.unwrap();
     assert_eq!(settings.platform().get::<u64>(key).unwrap(), 4096);
 }
+
+#[tokio::test]
+async fn http_timeout_is_read_live_for_each_request() {
+    use kn_config::Live;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let app = Router::new().route(
+        LAYERS_PATH,
+        get(|| async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            axum::Json(platform_layers())
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let source = client(&url, TOKEN, &["edge."]);
+    let millis = Arc::new(AtomicU64::new(2_000));
+    let read = millis.clone();
+    source.set_timeout(Live::from_fn(move || {
+        Duration::from_millis(read.load(Ordering::Relaxed))
+    }));
+    assert!(source.platform().await.is_ok());
+    millis.store(1, Ordering::Relaxed);
+    assert!(source.platform().await.is_err());
+    server.abort();
+}
+
+#[tokio::test]
+async fn live_platform_follows_reload_without_keeping_source_alive() {
+    let source = Arc::new(StaticLayers::new(platform_layers()));
+    let settings = Settings::new(source.clone(), Registry::from_layers(platform_layers()));
+    let view = settings.live_platform();
+    settings.load().await.unwrap();
+    let key = "edge.request.max-body-bytes";
+    source.update_platform(|layers| layers.values[0].value = json!(4096));
+    settings
+        .apply(&config_delivery(
+            SETTING_PLATFORM_VALUES,
+            None,
+            Uuid::now_v7(),
+            ConfigChange::Updated,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(view.get().get::<u64>(key).unwrap(), 4096);
+    drop(settings);
+    assert_eq!(
+        Arc::strong_count(&source),
+        1,
+        "live view must not retain the settings source"
+    );
+    assert_eq!(
+        view.get().get::<u64>(key).unwrap(),
+        20_971_520,
+        "dropped settings use compiled fallback"
+    );
+}

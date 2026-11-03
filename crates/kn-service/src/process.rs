@@ -270,7 +270,7 @@ impl Process {
                 while set.join_next().await.is_some() {}
             }
             // 4–6. NATS, then the DB pool, then telemetry.
-            shutdown::run_steps(service_steps).await;
+            shutdown::run_steps(service_steps, deadline).await;
         };
 
         tokio::select! {
