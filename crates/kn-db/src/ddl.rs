@@ -138,6 +138,8 @@ pub const NUMERIC_MAX_PRECISION: u8 = 38;
 pub enum ColumnType {
     /// `text`.
     Text,
+    /// Native `text[]`, preserving element boundaries and order (spec p2/15).
+    TextArray,
     /// `integer`.
     Integer,
     /// `bigint`.
@@ -167,8 +169,9 @@ pub enum ColumnType {
 
 impl ColumnType {
     /// Every column type without a type modifier ([`ColumnType::Numeric`] is the one with one).
-    pub const ALL: [ColumnType; 9] = [
+    pub const ALL: [ColumnType; 10] = [
         ColumnType::Text,
+        ColumnType::TextArray,
         ColumnType::Integer,
         ColumnType::BigInt,
         ColumnType::DoublePrecision,
@@ -211,6 +214,7 @@ impl ColumnType {
     pub fn sql(self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             ColumnType::Text => "text",
+            ColumnType::TextArray => "text[]",
             ColumnType::Integer => "integer",
             ColumnType::BigInt => "bigint",
             ColumnType::DoublePrecision => "double precision",
@@ -1172,6 +1176,14 @@ mod tests {
             r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "due_on" date"#
         );
         assert_eq!(
+            one(DdlOp::AddColumn {
+                table: "orders".into(),
+                column: "choices".into(),
+                column_type: ColumnType::TextArray,
+            }),
+            r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "choices" text[]"#
+        );
+        assert_eq!(
             one(DdlOp::AddReference {
                 table: "lines".into(),
                 column: "order_id".into(),
@@ -1347,6 +1359,9 @@ mod tests {
         }]) {
             assert_eq!(ColumnType::from_catalog(&t.sql()), Some(t));
         }
+        assert_eq!(ColumnType::TextArray.sql(), "text[]");
+        assert_eq!(ColumnType::from_catalog("text[]"), Some(ColumnType::TextArray));
+        assert_eq!(ColumnType::from_catalog("text[][]"), None);
         assert_eq!(ColumnType::from_catalog("character varying(36)"), None);
         let money = ColumnType::numeric(18, 2).unwrap();
         assert_eq!(money.sql(), "numeric(18,2)");
