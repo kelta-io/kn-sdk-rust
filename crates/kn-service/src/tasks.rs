@@ -273,7 +273,7 @@ mod tests {
                     _ => Ok(()),
                 }
             });
-            let waiting = crate::StartupTask::new("waiting", || std::future::pending());
+            let waiting = crate::StartupTask::new("waiting", std::future::pending);
             let service = Service::new("test", testing::routes())
                 .before_ready_task(task)
                 .startup_task(waiting);
@@ -356,7 +356,7 @@ mod tests {
         let p = TestProcess::start(
             Service::new("test", testing::routes())
                 .before_ready_task(follower)
-                .startup_task(crate::StartupTask::new("waiting", || std::future::pending())),
+                .startup_task(crate::StartupTask::new("waiting", std::future::pending)),
             timings,
         )
         .await;
