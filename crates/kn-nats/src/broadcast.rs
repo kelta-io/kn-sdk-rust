@@ -157,6 +157,10 @@ impl Broadcast {
         self
     }
 
+    pub(crate) fn reload_before_next(&mut self) {
+        self.reload_pending = true;
+    }
+
     fn invalidate(&self) {
         if let Some(callback) = &self.invalidation {
             callback();

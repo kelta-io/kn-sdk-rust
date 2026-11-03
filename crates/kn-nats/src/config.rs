@@ -452,6 +452,15 @@ impl std::fmt::Debug for ConfigSubscription {
 }
 
 impl ConfigSubscription {
+    /// Delivers one full reload before queued row events when the supervised runner starts.
+    /// An initial handler failure follows the ordinary broadcast retry/reload path. Use this
+    /// with `with_resynchronized` when startup admission requires the first complete load.
+    #[must_use]
+    pub fn with_initial_reload(mut self) -> Self {
+        self.broadcast.reload_before_next();
+        self
+    }
+
     /// Installs the follower's fail-closed invalidation hook. It runs at observed loss/gap
     /// detection, before retry or reloaded delivery, and never restores authorization.
     #[must_use]

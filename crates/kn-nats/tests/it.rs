@@ -388,3 +388,53 @@ async fn follower_loss_invalidates_before_reconnect_or_reload_delivery() {
     );
     drop(server);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn explicit_initial_config_reload_retries_before_ready_callback_and_queued_rows() {
+    use kn_nats::config::ConfigDispatcher;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let server = NatsServer::start();
+    let nats = connect(&server, "initial-config-reload").await;
+    provision(&nats).await;
+    let cancel = CancellationToken::new();
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let dispatcher = ConfigDispatcher::new().on("fields", {
+        let sent = sent.clone();
+        move |delivery| {
+            let (sent, attempts) = (sent.clone(), attempts.clone());
+            async move {
+                if delivery.is_reloaded() {
+                    sent.send("reload").unwrap();
+                    if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return Err(std::io::Error::other("first initial load fails").into());
+                    }
+                } else {
+                    sent.send("row").unwrap();
+                }
+                Ok(())
+            }
+        }
+    });
+    let subscription = dispatcher
+        .subscribe(&nats, "initial-config", quick(), &cancel)
+        .await
+        .unwrap()
+        .with_initial_reload()
+        .with_resynchronized(Arc::new(move || sent.send("ready").unwrap()));
+    publish_config(&nats, TenantId::generate(), "fields").await;
+    let stop = cancel.clone();
+    let runner = tokio::spawn(async move { subscription.run(stop).await });
+    for expected in ["reload", "reload", "ready", "row"] {
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(10), received.recv())
+                .await
+                .unwrap(),
+            Some(expected)
+        );
+    }
+    cancel.cancel();
+    runner.await.unwrap();
+}
