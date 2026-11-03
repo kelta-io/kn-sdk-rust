@@ -8,6 +8,8 @@
 //! heartbeats are missed, or when the consumer sequence skips, and then hands the handler a
 //! [`Delivery::Reloaded`] before the messages after the last one it saw.
 
+use std::sync::Arc;
+
 use std::future::Future;
 use std::time::{Duration, Instant};
 
@@ -98,6 +100,7 @@ pub struct Broadcast {
     /// The connect count the current consumer was created under.
     seen_connects: u64,
     reload_pending: bool,
+    invalidation: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for Broadcast {
@@ -138,9 +141,26 @@ impl Broadcast {
             connects,
             seen_connects: 0,
             reload_pending: false,
+            invalidation: None,
         };
         broadcast.create_until_ok(cancel).await?;
         Ok(broadcast)
+    }
+
+    /// Invalidates authorization immediately on observed connection loss, sequence gap,
+    /// stream failure or failed handler, before retry/reload. Keep the callback short and
+    /// synchronous; authoritative reload in the ordinary handler alone may restore state.
+    #[must_use]
+    pub fn with_invalidation(mut self, callback: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.nats.on_loss(&callback);
+        self.invalidation = Some(callback);
+        self
+    }
+
+    fn invalidate(&self) {
+        if let Some(callback) = &self.invalidation {
+            callback();
+        }
     }
 
     /// The same subscription, recording into `metrics`.
@@ -212,6 +232,7 @@ impl Broadcast {
     }
 
     fn recreate_later(&mut self, why: &str) {
+        self.invalidate();
         tracing::warn!(consumer = %self.name, stream = self.decl.name, why, "broadcast consumer recreates itself");
         self.messages = None;
         self.reload_pending = true;
@@ -309,6 +330,7 @@ impl Broadcast {
             self.metrics
                 .handled(&self.name, outcome.is_ok(), started.elapsed().as_secs_f64());
             if let Err(error) = outcome {
+                self.invalidate();
                 tracing::error!(consumer = %self.name, %error, "broadcast handler failed; it reloads next");
                 tokio::select! {
                     () = tokio::time::sleep(self.settings.get().subscribe_retry) => {}

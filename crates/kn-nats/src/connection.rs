@@ -1,5 +1,5 @@
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use async_nats::jetstream::{self, context::PublishErrorKind};
@@ -45,6 +45,28 @@ pub struct Nats {
     jetstream: jetstream::Context,
     name: Arc<str>,
     connects: watch::Receiver<u64>,
+    losses: Arc<LossHandlers>,
+}
+
+// Callbacks are weakly held; the owning follower controls their lifetime. Notifications
+// run outside the registry lock and must perform only short, synchronous fail-closed work.
+type LossCallback = dyn Fn() + Send + Sync;
+
+#[derive(Default)]
+struct LossHandlers(Mutex<Vec<Weak<LossCallback>>>);
+
+impl LossHandlers {
+    fn notify(&self) {
+        let callbacks = {
+            let mut handlers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let callbacks: Vec<_> = handlers.iter().filter_map(Weak::upgrade).collect();
+            handlers.retain(|handler| handler.strong_count() > 0);
+            callbacks
+        };
+        for callback in callbacks {
+            callback();
+        }
+    }
 }
 
 impl fmt::Debug for Nats {
@@ -77,6 +99,8 @@ impl Nats {
             .collect::<Result<Vec<_>>>()?;
         let (connected, connects) = watch::channel(0_u64);
         let connected = Arc::new(connected);
+        let losses = Arc::new(LossHandlers::default());
+        let event_losses = losses.clone();
         let delay = options.reconnect_delay;
         let mut connect = match &config.credentials_file {
             Some(path) => std::fs::read_to_string(path)
@@ -93,13 +117,17 @@ impl Nats {
             .request_timeout(Some(options.request_timeout))
             .event_callback(move |event| {
                 let connected = connected.clone();
+                let losses = event_losses.clone();
                 async move {
                     match event {
                         Event::Connected => {
                             connected.send_modify(|n| *n = n.wrapping_add(1));
                             tracing::info!("NATS connected");
                         }
-                        Event::Disconnected => tracing::warn!("NATS disconnected; reconnecting"),
+                        Event::Disconnected => {
+                            losses.notify();
+                            tracing::warn!("NATS disconnected; reconnecting");
+                        }
                         Event::SlowConsumer(sid) => tracing::warn!(sid, "NATS slow consumer"),
                         other => tracing::info!(event = %other, "NATS event"),
                     }
@@ -121,6 +149,7 @@ impl Nats {
             jetstream,
             name: Arc::from(name),
             connects,
+            losses,
         })
     }
 
@@ -153,6 +182,17 @@ impl Nats {
     /// revocation view recreates its watch and the edge drops its caches (spec p1/10).
     pub fn connects(&self) -> watch::Receiver<u64> {
         self.connects.clone()
+    }
+
+    /// Registers a short synchronous loss callback. The caller must retain the Arc;
+    /// dropping it unregisters the callback. Called at the observed Disconnected event,
+    /// before waiting for reconnect or config replay. It does not restore admission.
+    pub fn on_loss(&self, callback: &Arc<dyn Fn() + Send + Sync>) {
+        self.losses
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::downgrade(callback));
     }
 
     /// Waits until connected, up to `timeout`.
@@ -313,5 +353,23 @@ mod tests {
             .unwrap();
         let error = runtime.block_on(async { Nats::connect(&config, "kn-test", NatsOptions::default()) });
         assert!(matches!(error, Err(NatsError::Config(m)) if m.contains("NATS_CREDS_FILE")));
+    }
+
+    #[test]
+    fn loss_handlers_run_synchronously_and_expire_with_their_owner() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let handlers = LossHandlers::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let callback: Arc<LossCallback> = Arc::new(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+        });
+        handlers.0.lock().unwrap().push(Arc::downgrade(&callback));
+        handlers.notify();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        drop(callback);
+        handlers.notify();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(handlers.0.lock().unwrap().is_empty());
     }
 }

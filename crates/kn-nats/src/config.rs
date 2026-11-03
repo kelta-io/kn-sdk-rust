@@ -361,6 +361,7 @@ impl ConfigDispatcher {
             broadcast,
             dispatcher: self,
             backstop: None,
+            invalidation: None,
         })
     }
 
@@ -393,9 +394,21 @@ pub struct ConfigSubscription {
     broadcast: Broadcast,
     dispatcher: ConfigDispatcher,
     backstop: Option<Live<Duration>>,
+    invalidation: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl ConfigSubscription {
+    /// Installs the follower's fail-closed invalidation hook. It runs at observed loss/gap
+    /// detection, before retry or reloaded delivery, and never restores authorization.
+    #[must_use]
+    pub fn with_invalidation(self, callback: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            broadcast: self.broadcast.with_invalidation(callback.clone()),
+            invalidation: Some(callback),
+            ..self
+        }
+    }
+
     /// Also hands every handler a `reloaded` delivery every `period` (the setting
     /// `cache.backstop-ttl-seconds`, spec p1/04 C11), so an event that was lost without a
     /// reconnect leaves a cache stale for at most that long. The period is read before each
@@ -414,6 +427,7 @@ impl ConfigSubscription {
             broadcast,
             dispatcher,
             backstop,
+            invalidation,
         } = self;
         let dispatcher = &dispatcher;
         let deliveries = broadcast.run(cancel.clone(), |delivery| async move {
@@ -432,6 +446,9 @@ impl ConfigSubscription {
                     () = cancel.cancelled() => return,
                 }
                 if let Err(error) = dispatcher.deliver(ConfigDelivery::reloaded()).await {
+                    if let Some(callback) = &invalidation {
+                        callback();
+                    }
                     tracing::warn!(%error, "config backstop reload failed; the next one retries");
                 }
             }
