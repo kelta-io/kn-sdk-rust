@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
@@ -211,6 +211,7 @@ pub fn local_echo(receipt: &OutboxReceipt) -> Option<ConfigDelivery> {
 struct Seen {
     window: Duration,
     at: HashMap<Uuid, Instant>,
+    pending: std::collections::HashSet<Uuid>,
 }
 
 impl Seen {
@@ -226,7 +227,8 @@ impl Seen {
 #[derive(Debug)]
 pub struct ConfigRegistry<T> {
     current: RwLock<Arc<T>>,
-    seen: tokio::sync::Mutex<Seen>,
+    seen: Mutex<Seen>,
+    applying: tokio::sync::Mutex<()>,
 }
 
 impl<T: Send + Sync> ConfigRegistry<T> {
@@ -240,16 +242,29 @@ impl<T: Send + Sync> ConfigRegistry<T> {
     pub fn with_window(initial: T, window: Duration) -> Self {
         Self {
             current: RwLock::new(Arc::new(initial)),
-            seen: tokio::sync::Mutex::new(Seen {
+            seen: Mutex::new(Seen {
                 window,
                 at: HashMap::new(),
+                pending: std::collections::HashSet::new(),
             }),
+            applying: tokio::sync::Mutex::new(()),
         }
     }
 
     /// The current value.
     pub fn get(&self) -> Arc<T> {
         self.current.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Whether this exact event is already applied or currently applying. A pre-handler can
+    /// avoid invalidating the same work again on local echo/NATS duplication. This does not
+    /// authorize a value; reloads always return false, and failed/cancelled updates are retried.
+    pub fn has_applied_or_pending(&self, delivery: &ConfigDelivery) -> bool {
+        let Some(id) = delivery.event_id() else {
+            return false;
+        };
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.contains(id) || seen.pending.contains(&id)
     }
 
     /// Applies `delivery`: `update` gets the current value and the delivery and returns the
@@ -262,19 +277,45 @@ impl<T: Send + Sync> ConfigRegistry<T> {
         F: FnOnce(Arc<T>, &ConfigDelivery) -> Fut,
         Fut: Future<Output = std::result::Result<T, E>>,
     {
-        let mut seen = self.seen.lock().await;
+        let _serial = self.applying.lock().await;
         let id = delivery.event_id();
-        if let Some(id) = id
-            && seen.contains(id)
         {
-            return Ok(false);
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(id) = id {
+                if seen.contains(id) {
+                    return Ok(false);
+                }
+                seen.pending.insert(id);
+            }
         }
+        let _pending = PendingEvent { seen: &self.seen, id };
         let next = update(self.get(), delivery).await?;
         *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(next);
         if let Some(id) = id {
-            seen.at.insert(id, Instant::now());
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .at
+                .insert(id, Instant::now());
         }
         Ok(true)
+    }
+}
+
+struct PendingEvent<'a> {
+    seen: &'a Mutex<Seen>,
+    id: Option<Uuid>,
+}
+
+impl Drop for PendingEvent<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pending
+                .remove(&id);
+        }
     }
 }
 
@@ -362,6 +403,7 @@ impl ConfigDispatcher {
             dispatcher: self,
             backstop: None,
             invalidation: None,
+            resynchronized: None,
         })
     }
 
@@ -394,6 +436,7 @@ pub struct ConfigSubscription {
     dispatcher: ConfigDispatcher,
     backstop: Option<Live<Duration>>,
     invalidation: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    resynchronized: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ConfigSubscription {
@@ -403,6 +446,7 @@ impl std::fmt::Debug for ConfigSubscription {
             .field("dispatcher", &self.dispatcher)
             .field("backstop", &self.backstop)
             .field("invalidation", &self.invalidation.is_some())
+            .field("resynchronized", &self.resynchronized.is_some())
             .finish()
     }
 }
@@ -415,6 +459,17 @@ impl ConfigSubscription {
         Self {
             broadcast: self.broadcast.with_invalidation(callback.clone()),
             invalidation: Some(callback),
+            ..self
+        }
+    }
+
+    /// Runs a short synchronous callback only after every handler of a `reloaded` delivery
+    /// succeeds. A service can await this for its initial before-ready follower load. It does
+    /// not reopen authorization, certify outbox catch-up or run for ordinary row changes.
+    #[must_use]
+    pub fn with_resynchronized(self, callback: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            resynchronized: Some(callback),
             ..self
         }
     }
@@ -438,11 +493,13 @@ impl ConfigSubscription {
             dispatcher,
             backstop,
             invalidation,
+            resynchronized,
         } = self;
         let dispatcher = &dispatcher;
+        let resynchronized = resynchronized.as_ref();
         let deliveries = broadcast.run(cancel.clone(), |delivery| async move {
             match ConfigDispatcher::received(delivery) {
-                Some(delivery) => dispatcher.deliver(delivery).await,
+                Some(delivery) => dispatch_resynchronized(dispatcher, delivery, resynchronized).await,
                 None => Ok(()),
             }
         });
@@ -455,7 +512,9 @@ impl ConfigSubscription {
                     () = tokio::time::sleep(period.get().max(MIN_BACKSTOP)) => {}
                     () = cancel.cancelled() => return,
                 }
-                if let Err(error) = dispatcher.deliver(ConfigDelivery::reloaded()).await {
+                if let Err(error) =
+                    dispatch_resynchronized(dispatcher, ConfigDelivery::reloaded(), resynchronized).await
+                {
                     if let Some(callback) = &invalidation {
                         callback();
                     }
@@ -465,6 +524,19 @@ impl ConfigSubscription {
         };
         tokio::join!(deliveries, backstop);
     }
+}
+
+async fn dispatch_resynchronized(
+    dispatcher: &ConfigDispatcher,
+    delivery: ConfigDelivery,
+    resynchronized: Option<&std::sync::Arc<dyn Fn() + Send + Sync>>,
+) -> std::result::Result<(), HandlerError> {
+    let reloaded = delivery.is_reloaded();
+    dispatcher.deliver(delivery).await?;
+    if reloaded && let Some(callback) = resynchronized {
+        callback();
+    }
+    Ok(())
 }
 
 /// The shortest backstop period, whatever the setting says.
@@ -479,6 +551,7 @@ pub fn check_config_message(subject: &str, tenant_header: Option<&str>, payload:
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
@@ -617,5 +690,132 @@ mod tests {
             check_config_message("kn.config.tiers.changed", None, br#"{"tenantId":null}"#),
             Verdict::Accept(Owner::Platform)
         );
+    }
+
+    #[tokio::test]
+    async fn resynchronized_callback_requires_every_reload_handler_to_succeed() {
+        use std::sync::atomic::AtomicBool;
+        let fail = Arc::new(AtomicBool::new(true));
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let first = trace.clone();
+        let second = trace.clone();
+        let failing = fail.clone();
+        let dispatcher = ConfigDispatcher::new()
+            .on("first", move |_| {
+                first.lock().unwrap().push("first");
+                async { Ok(()) }
+            })
+            .on("second", move |_| {
+                second.lock().unwrap().push("second");
+                let fail = failing.load(Ordering::SeqCst);
+                async move {
+                    if fail {
+                        Err(HandlerError::from("failed reload"))
+                    } else {
+                        Ok(())
+                    }
+                }
+            });
+        let completed = trace.clone();
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(move || completed.lock().unwrap().push("ready"));
+        assert!(
+            dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback))
+                .await
+                .is_err()
+        );
+        assert_eq!(*trace.lock().unwrap(), ["first", "second"]);
+        fail.store(false, Ordering::SeqCst);
+        dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback))
+            .await
+            .unwrap();
+        assert_eq!(*trace.lock().unwrap(), ["first", "second", "first", "second", "ready"]);
+        dispatch_resynchronized(&dispatcher, delivery("first"), Some(&callback))
+            .await
+            .unwrap();
+        assert_eq!(
+            *trace.lock().unwrap(),
+            ["first", "second", "first", "second", "ready", "first"]
+        );
+    }
+
+    #[tokio::test]
+    async fn resynchronized_callback_waits_for_the_last_async_handler() {
+        let observed = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let ready = tokio_util::sync::CancellationToken::new();
+        let (entered, unblock) = (observed.clone(), release.clone());
+        let dispatcher = ConfigDispatcher::new().on("last", move |_| {
+            let (entered, unblock) = (entered.clone(), unblock.clone());
+            async move {
+                entered.notify_one();
+                unblock.notified().await;
+                Ok(())
+            }
+        });
+        let completed = ready.clone();
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(move || completed.cancel());
+        let dispatch = tokio::spawn(async move {
+            dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback)).await
+        });
+        observed.notified().await;
+        assert!(!ready.is_cancelled());
+        release.notify_one();
+        dispatch.await.unwrap().unwrap();
+        assert!(ready.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn pending_event_observation_does_not_hide_failed_or_cancelled_retries() {
+        for cancelled in [false, true] {
+            let registry = Arc::new(ConfigRegistry::new(0));
+            let event = delivery("fields");
+            assert!(!registry.has_applied_or_pending(&event));
+            let observed = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let (applying, duplicate) = (registry.clone(), event.clone());
+            let (entered, unblock) = (observed.clone(), release.clone());
+            let task = tokio::spawn(async move {
+                applying
+                    .apply(&duplicate, move |_, _| async move {
+                        entered.notify_one();
+                        unblock.notified().await;
+                        Err::<i32, _>("failed update")
+                    })
+                    .await
+            });
+            observed.notified().await;
+            assert!(registry.has_applied_or_pending(&event));
+            assert!(!registry.has_applied_or_pending(&ConfigDelivery::reloaded()));
+            if cancelled {
+                task.abort();
+                assert!(task.await.unwrap_err().is_cancelled());
+            } else {
+                release.notify_one();
+                assert!(task.await.unwrap().is_err());
+            }
+            assert!(
+                !registry.has_applied_or_pending(&event),
+                "failed/cancelled event must not be remembered"
+            );
+            assert!(
+                registry
+                    .apply(&event, |_, _| async { Ok::<_, &'static str>(1) })
+                    .await
+                    .unwrap()
+            );
+            assert!(registry.has_applied_or_pending(&event));
+            let duplicate_calls = std::sync::atomic::AtomicUsize::new(0);
+            assert!(
+                !registry
+                    .apply(&event, |_, _| async {
+                        duplicate_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        Ok::<_, &'static str>(2)
+                    })
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(duplicate_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(*registry.get(), 1);
+        }
     }
 }

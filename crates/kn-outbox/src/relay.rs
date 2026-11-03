@@ -135,6 +135,7 @@ pub struct Relay {
     publisher: Arc<dyn Publisher>,
     settings: Live<RelaySettings>,
     metrics: Metrics,
+    startup_owner: Arc<()>,
 }
 
 impl fmt::Debug for Relay {
@@ -143,6 +144,22 @@ impl fmt::Debug for Relay {
             .field("settings", &self.settings)
             .finish_non_exhaustive()
     }
+}
+
+/// A bounded startup prefix: at most one head per queue/partition, not a transaction commit
+/// ordering token. Only its creating relay (or a clone) can drain it. No SQL lock/connection
+/// is retained while startup waits.
+#[derive(Debug)]
+pub struct StartupBarrier {
+    owner: Arc<()>,
+    bounds: Vec<StartupBound>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct StartupBound {
+    partition: i16,
+    tenant: Option<i64>,
+    platform: Option<i64>,
 }
 
 /// The relay's transaction timeouts: the pool's own, with the relay's idle-in-transaction
@@ -224,7 +241,127 @@ impl Relay {
             publisher,
             settings,
             metrics,
+            startup_owner: Arc::new(()),
         }
+    }
+
+    /// Captures the currently visible queue heads in one SQL snapshot. Missing partition
+    /// metadata is loaded through Outbox::load. Sequence holes/uncommitted rows are not a
+    /// commit fence: applications subscribe before loading their repeatable snapshots.
+    pub async fn capture_startup(&self) -> Result<StartupBarrier> {
+        if self.outbox.partitions().is_none() {
+            self.outbox.load(&self.db).await?;
+        }
+        let mut tx = self.db.begin_platform(RELAY_LABEL).await?;
+        let rows: Vec<(i16, Option<i64>, Option<i64>)> = sqlx::query_as(self.outbox.schema().sql().startup_heads)
+            .fetch_all(tx.conn())
+            .await?;
+        tx.rollback().await?;
+        let bounds = rows
+            .into_iter()
+            .filter(|(_, tenant, platform)| tenant.is_some() || platform.is_some())
+            .map(|(partition, tenant, platform)| StartupBound {
+                partition,
+                tenant,
+                platform,
+            })
+            .collect();
+        Ok(StartupBarrier {
+            owner: self.startup_owner.clone(),
+            bounds,
+        })
+    }
+
+    /// Drains only the captured bounded prefix using the normal publisher, acknowledgement,
+    /// dead-letter, partition lock and transaction implementation. Larger concurrent queue
+    /// sequences never extend it. A locked/failed captured row cannot count as drained.
+    /// Dropping this future cancels startup work; it starts no detached relay task.
+    pub async fn drain_startup(&self, barrier: StartupBarrier) -> Result<()> {
+        if !Arc::ptr_eq(&barrier.owner, &self.startup_owner) {
+            return Err(OutboxError::ForeignStartupBarrier);
+        }
+        let mut bounds = barrier.bounds;
+        let mut backoff = Duration::from_millis(50);
+        while !bounds.is_empty() {
+            let mut remaining = Vec::new();
+            let mut progress = false;
+            let mut retry = false;
+            for bound in bounds {
+                if !self.startup_remaining(bound).await? {
+                    continue;
+                }
+                match self.drain_before(bound).await? {
+                    Drained::Idle => {}
+                    Drained::Batch { retry: failed, .. } => {
+                        progress |= !failed;
+                        retry |= failed;
+                    }
+                }
+                if self.startup_remaining(bound).await? {
+                    remaining.push(bound);
+                }
+            }
+            bounds = remaining;
+            if !bounds.is_empty() && (retry || !progress) {
+                tokio::time::sleep(if retry { backoff } else { self.settings.get().poll }).await;
+                if retry {
+                    backoff = (backoff * 2).min(Duration::from_secs(2));
+                }
+            } else {
+                backoff = Duration::from_millis(50);
+            }
+        }
+        Ok(())
+    }
+
+    async fn startup_remaining(&self, bound: StartupBound) -> Result<bool> {
+        let mut tx = self.db.begin_platform(RELAY_LABEL).await?;
+        let remaining = sqlx::query_scalar(self.outbox.schema().sql().startup_remaining)
+            .bind(bound.partition)
+            .bind(bound.tenant)
+            .bind(bound.platform)
+            .fetch_one(tx.conn())
+            .await?;
+        tx.rollback().await?;
+        Ok(remaining)
+    }
+
+    async fn drain_before(&self, bound: StartupBound) -> Result<Drained> {
+        let mut tx = self.db.begin_platform(RELAY_LABEL).await?;
+        let sql = self.outbox.schema().sql();
+        let partition: Option<i16> = sqlx::query_scalar(sql.startup_partition)
+            .bind(bound.partition)
+            .fetch_optional(tx.conn())
+            .await?;
+        let Some(partition) = partition else {
+            tx.rollback().await?;
+            return Ok(Drained::Idle);
+        };
+        let batch = i64::from(self.settings.get().batch_size.max(1));
+        let mut rows = claim_before(
+            &mut tx,
+            sql.claim_tenant_before,
+            Queue::Tenant,
+            partition,
+            batch,
+            bound.tenant,
+        )
+        .await?;
+        let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
+        if room > 0 {
+            rows.extend(
+                claim_before(
+                    &mut tx,
+                    sql.claim_platform_before,
+                    Queue::Platform,
+                    partition,
+                    room,
+                    bound.platform,
+                )
+                .await?,
+            );
+        }
+        self.publish_rows(tx, partition, rows).await
     }
 
     /// The same relay, recording into `metrics` (named after its outbox's schema).
@@ -361,6 +498,11 @@ impl Relay {
         if room > 0 {
             rows.extend(claim(&mut tx, sql.claim_platform_rows, Queue::Platform, partition, room).await?);
         }
+        self.publish_rows(tx, partition, rows).await
+    }
+
+    async fn publish_rows(&self, mut tx: kn_db::PlatformTx<'_>, partition: i16, rows: Vec<Claimed>) -> Result<Drained> {
+        let sql = self.outbox.schema().sql();
         if rows.is_empty() {
             tx.rollback().await?;
             return Ok(Drained::Batch {
@@ -518,6 +660,27 @@ async fn claim(
         .bind(limit)
         .fetch_all(tx.conn())
         .await?;
+    claimed_rows(&rows, queue)
+}
+
+async fn claim_before(
+    tx: &mut kn_db::PlatformTx<'_>,
+    sql: &'static str,
+    queue: Queue,
+    partition: i16,
+    limit: i64,
+    head: Option<i64>,
+) -> Result<Vec<Claimed>> {
+    let rows = sqlx::query(sql)
+        .bind(partition)
+        .bind(limit)
+        .bind(head)
+        .fetch_all(tx.conn())
+        .await?;
+    claimed_rows(&rows, queue)
+}
+
+fn claimed_rows(rows: &[sqlx::postgres::PgRow], queue: Queue) -> Result<Vec<Claimed>> {
     rows.iter()
         .map(|r| {
             let headers: String = r.try_get("headers")?;

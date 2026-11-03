@@ -288,3 +288,19 @@ lexer API is unstable. Source is capped at 512 KiB and serialized context at the
 256 KiB variables maximum plus 2 KiB reserved context. Retained native filters have work/output
 bounded by these inputs; instruction fuel bounds template loops and the streaming writer bounds
 final UTF-8 output. Outputs are `Secret<String>` and runtime errors never contain source/context.
+
+A config follower can use `ConfigSubscription::with_resynchronized` to signal its initial
+before-ready load only after all handlers of a `reloaded` delivery succeed. Failed reloads
+never invoke it, and ordinary row deliveries do not invoke it. The callback is synchronous
+and does not itself restore authorization or certify transactional-outbox catch-up.
+
+A service that must discard historical outbox delivery before its initial snapshot can capture
+`Relay::capture_startup()` and await `drain_startup(barrier)` before subscribing and reading
+that snapshot. The barrier is bound to that relay and contains fixed visible queue heads for
+each partition; newer sequences do not extend it. Locked captured rows and transient publish
+failures keep the drain pending, using the normal relay acknowledgement/dead-letter rules.
+Sequence allocation is not commit order: an uncommitted lower sequence is not a commit fence.
+Subscribe before the repeatable snapshot, and supervise the ordinary relay for later commits.
+`ConfigRegistry::has_applied_or_pending` recognizes exact duplicate event IDs so a pre-handler
+can avoid cancelling the same local-echo work twice. Failed or cancelled updates are not
+remembered; a `reloaded` delivery always rebuilds.

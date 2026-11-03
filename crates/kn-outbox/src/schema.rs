@@ -70,6 +70,11 @@ pub(crate) struct Statements {
     pub(crate) insert_tenant: &'static str,
     pub(crate) insert_platform: &'static str,
     pub(crate) claim_partition: &'static str,
+    pub(crate) startup_heads: &'static str,
+    pub(crate) startup_remaining: &'static str,
+    pub(crate) startup_partition: &'static str,
+    pub(crate) claim_tenant_before: &'static str,
+    pub(crate) claim_platform_before: &'static str,
     pub(crate) claim_tenant_rows: &'static str,
     pub(crate) claim_platform_rows: &'static str,
     pub(crate) delete_tenant: &'static str,
@@ -125,6 +130,28 @@ fn render(name: &'static str, p: &str) -> Statements {
                 OR EXISTS (SELECT 1 FROM {p}platform_outbox o WHERE o.partition = p.partition) \
              ORDER BY (p.partition::int - $1::int + $2::int) % $2::int \
              LIMIT 1 FOR UPDATE OF p SKIP LOCKED"
+        )),
+        startup_heads: s(format!(
+            "SELECT p.partition, (SELECT max(seq) FROM {p}outbox o WHERE o.partition = p.partition), \
+             (SELECT max(seq) FROM {p}platform_outbox o WHERE o.partition = p.partition) \
+             FROM {p}outbox_partition p ORDER BY p.partition"
+        )),
+        startup_remaining: s(format!(
+            "SELECT EXISTS (SELECT 1 FROM {p}outbox WHERE partition = $1 AND seq <= $2) \
+                OR EXISTS (SELECT 1 FROM {p}platform_outbox WHERE partition = $1 AND seq <= $3)"
+        )),
+        startup_partition: s(format!(
+            "SELECT partition FROM {p}outbox_partition WHERE partition = $1 FOR UPDATE SKIP LOCKED"
+        )),
+        claim_tenant_before: s(format!(
+            "SELECT seq, id, tenant_id, kind, headers::text AS headers, payload, \
+                    (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
+             FROM {p}outbox WHERE partition = $1 AND seq <= $3 ORDER BY seq LIMIT $2"
+        )),
+        claim_platform_before: s(format!(
+            "SELECT seq, id, NULL::uuid AS tenant_id, kind, headers::text AS headers, payload, \
+                    (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
+             FROM {p}platform_outbox WHERE partition = $1 AND seq <= $3 ORDER BY seq LIMIT $2"
         )),
         claim_tenant_rows: s(format!(
             "SELECT seq, id, tenant_id, kind, headers::text AS headers, payload, \
@@ -241,6 +268,11 @@ mod tests {
             sql.insert_tenant,
             sql.insert_platform,
             sql.claim_partition,
+            sql.startup_heads,
+            sql.startup_remaining,
+            sql.startup_partition,
+            sql.claim_tenant_before,
+            sql.claim_platform_before,
             sql.claim_tenant_rows,
             sql.claim_platform_rows,
             sql.delete_tenant,

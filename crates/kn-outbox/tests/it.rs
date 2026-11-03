@@ -1245,3 +1245,137 @@ async fn local_echo_then_broadcast_applies_once(pool: PgPoolOptions, connect: Pg
     consumer.await.unwrap();
     relay.stop().await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn startup_barrier_drains_both_captured_queues_without_extending_to_newer_rows(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let key = key_in(3, "startup");
+    let tenant = write(&t, &scope, message("kn.test.initial.tenant", &key, "t")).await;
+    let platform = write_platform(&t, EventScope::Platform, message("kn.test.initial.platform", &key, "p")).await;
+    let fake = Arc::new(Fake::default());
+    let relay = relay_with(&t, fake.clone(), fast());
+    let barrier = relay.capture_startup().await.unwrap();
+    let later_tenant = write(&t, &scope, message("kn.test.later.tenant", &key, "t2")).await;
+    let later_platform = write_platform(&t, EventScope::Platform, message("kn.test.later.platform", &key, "p2")).await;
+    tokio::time::timeout(Duration::from_secs(2), relay.drain_startup(barrier))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fake.sent_ids().into_iter().collect::<HashSet<_>>(),
+        [tenant.id(), platform.id()].into()
+    );
+    assert_eq!(t.depth().await, (1, 1));
+    let next = relay.capture_startup().await.unwrap();
+    relay.drain_startup(next).await.unwrap();
+    assert_eq!(
+        fake.sent_ids().into_iter().collect::<HashSet<_>>(),
+        [tenant.id(), platform.id(), later_tenant.id(), later_platform.id()].into()
+    );
+    assert_eq!(t.depth().await, (0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn startup_barrier_does_not_mistake_allocated_sequences_for_commit_order(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let mut low_tx = t.db.begin_tenant(&scope).await.unwrap();
+    let low = t
+        .outbox
+        .enqueue(&mut low_tx, message("kn.test.low.uncommitted", "low", "l"))
+        .await
+        .unwrap();
+    let high = write(&t, &scope, message("kn.test.high.committed", "high", "h")).await;
+    let fake = Arc::new(Fake::default());
+    let relay = relay_with(&t, fake.clone(), fast());
+    let barrier = relay.capture_startup().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), relay.drain_startup(barrier))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fake.sent_ids(), [high.id()]);
+    let low = t.outbox.commit(low_tx, vec![low]).await.unwrap().remove(0);
+    assert!(
+        low.seq() < high.seq(),
+        "allocation order deliberately differs from commit order"
+    );
+    assert_eq!(t.depth().await, (1, 0));
+    let next = relay.capture_startup().await.unwrap();
+    relay.drain_startup(next).await.unwrap();
+    assert_eq!(fake.sent_ids(), [high.id(), low.id()]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn startup_barrier_waits_for_locked_initial_rows_and_reuses_normal_publish_failure_rules(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let held = write(
+        &t,
+        &scope,
+        message("kn.test.startup.held", &key_in(3, "held-startup"), "h"),
+    )
+    .await;
+    let free = write(
+        &t,
+        &scope,
+        message("kn.test.startup.free", &key_in(4, "free-startup"), "f"),
+    )
+    .await;
+    let fake = Arc::new(Fake::default());
+    let relay = relay_with(&t, fake.clone(), fast());
+    let barrier = relay.capture_startup().await.unwrap();
+    let mut holder = t.db.begin_platform("test: startup partition holder").await.unwrap();
+    sqlx::query("SELECT partition FROM outbox_partition WHERE partition = 3 FOR UPDATE")
+        .execute(holder.conn())
+        .await
+        .unwrap();
+    let draining = relay.clone();
+    let mut task = tokio::spawn(async move { draining.drain_startup(barrier).await });
+    until("unlocked startup partition", Duration::from_secs(2), || {
+        fake.count() == 1
+    })
+    .await;
+    assert_eq!(fake.sent_ids(), [free.id()]);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut task)
+            .await
+            .is_err(),
+        "locked captured rows must keep startup closed"
+    );
+    fake.fail("kn.test.startup.held", true);
+    holder.rollback().await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut task)
+            .await
+            .is_err(),
+        "a transient failed publish is not a drained row"
+    );
+    assert_eq!(t.depth().await, (1, 0));
+    fake.fail("kn.test.startup.held", false);
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fake.sent_ids().into_iter().collect::<HashSet<_>>(),
+        [held.id(), free.id()].into()
+    );
+    assert_eq!(t.depth().await, (0, 0));
+    let foreign = relay.capture_startup().await.unwrap();
+    let other = relay_with(&t, fake, fast());
+    assert!(matches!(
+        other.drain_startup(foreign).await,
+        Err(OutboxError::ForeignStartupBarrier)
+    ));
+}
