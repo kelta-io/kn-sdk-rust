@@ -53,13 +53,25 @@ pub enum Error {
     /// A subject must fit in one header line.
     #[error("template subject contains a line break")]
     SubjectLineBreak,
+    /// The source or serialized context exceeds the protocol input bounds.
+    #[error("template input limit exceeded")]
+    Input,
     /// Zero limits cannot be used to disable protection.
     #[error("template limits must be positive")]
     InvalidLimits,
 }
 
 fn environment(part: Part, fuel: u64) -> Environment<'static> {
-    let mut env = Environment::new();
+    let mut env = Environment::empty();
+    // Allow only filters whose work/output is bounded by their already bounded input.
+    env.add_filter("default", minijinja::filters::default);
+    env.add_filter("length", minijinja::filters::length);
+    env.add_filter("upper", minijinja::filters::upper);
+    env.add_filter("lower", minijinja::filters::lower);
+    env.add_filter("trim", minijinja::filters::trim);
+    env.add_test("defined", minijinja::tests::is_defined);
+    env.add_test("undefined", minijinja::tests::is_undefined);
+    env.add_test("none", minijinja::tests::is_none);
     env.set_undefined_behavior(UndefinedBehavior::Strict);
     // debug() exposes the complete render context, bypassing subject secret-name checks.
     env.remove_global("debug");
@@ -71,6 +83,57 @@ fn environment(part: Part, fuel: u64) -> Environment<'static> {
         Part::Subject | Part::Text => AutoEscape::None,
     });
     env
+}
+
+const MAX_SOURCE_BYTES: usize = 524_288;
+// variables.max-bytes maximum plus reserved tenant/recipient context.
+const MAX_CONTEXT_BYTES: usize = 262_144 + 2_048;
+const FILTERS: &[&str] = &["default", "length", "upper", "lower", "trim"];
+
+// Use MiniJinja's own lexer (pinned because its machinery API is unstable), so quoted text,
+// comments and raw blocks cannot be confused with executable template operations.
+fn check_subset(source: &str) -> Result<(), Error> {
+    use minijinja::machinery::{Token, tokenize};
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(Error::Input);
+    }
+    let mut block_name = false;
+    let mut filter_name = false;
+    for token in tokenize(source, false, Default::default(), Default::default()) {
+        let (token, span) = token.map_err(syntax)?;
+        let unsupported = if block_name {
+            block_name = false;
+            !matches!(token, Token::Ident("if" | "elif" | "else" | "endif" | "for" | "endfor"))
+        } else if filter_name {
+            filter_name = false;
+            !matches!(&token, Token::Ident(name) if FILTERS.contains(name))
+        } else {
+            matches!(
+                token,
+                Token::Plus
+                    | Token::Minus
+                    | Token::Mul
+                    | Token::Div
+                    | Token::FloorDiv
+                    | Token::Pow
+                    | Token::Mod
+                    | Token::Tilde
+                    | Token::Ident("recursive")
+            )
+        };
+        if unsupported {
+            return Err(Error::Syntax {
+                line: usize::from(span.start_line),
+                message: "operation is outside the bounded email template subset".into(),
+            });
+        }
+        match token {
+            Token::BlockStart => block_name = true,
+            Token::Pipe => filter_name = true,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn syntax(error: minijinja::Error) -> Error {
@@ -85,6 +148,7 @@ fn syntax(error: minijinja::Error) -> Error {
 /// Dotted lookups return their root; local loop/set bindings are excluded. Core uses this
 /// exact parser when saving a template. Includes/imports/inheritance are unsupported.
 pub fn undeclared_variables(source: &str) -> Result<BTreeSet<String>, Error> {
+    check_subset(source)?;
     let env = environment(Part::Text, 1);
     let template = env.template_from_str(source).map_err(syntax)?;
     Ok(template
@@ -102,6 +166,12 @@ pub fn render(source: &str, part: Part, context: &serde_json::Value, limits: Lim
     if limits.fuel == 0 || limits.max_bytes == 0 {
         return Err(Error::InvalidLimits);
     }
+    let mut input = CountWriter {
+        len: 0,
+        max: MAX_CONTEXT_BYTES,
+    };
+    serde_json::to_writer(&mut input, context).map_err(|_| Error::Input)?;
+    check_subset(source).map_err(|error| if error == Error::Input { error } else { Error::Render })?;
     let env = environment(part, limits.fuel);
     // Runtime errors must not return parser messages containing tenant template source.
     let template = env.template_from_str(source).map_err(|_| Error::Render)?;
@@ -124,6 +194,23 @@ pub fn render(source: &str, part: Part, context: &serde_json::Value, limits: Lim
         return Err(Error::SubjectLineBreak);
     }
     Ok(Secret::new(output))
+}
+
+struct CountWriter {
+    len: usize,
+    max: usize,
+}
+impl Write for CountWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.max.saturating_sub(self.len) {
+            return Err(io::Error::other("template input limit exceeded"));
+        }
+        self.len += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 struct LimitedWriter {
@@ -230,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn context_dumping_is_unavailable_and_builtin_functions_are_not_variables() {
+    fn context_dumping_is_unavailable_and_filters_are_not_variables() {
         assert_eq!(
             render(
                 "{{ debug() }}",
@@ -244,10 +331,9 @@ mod tests {
             undeclared_variables("{{ debug() }}").unwrap(),
             BTreeSet::from(["debug".into()])
         );
-        assert!(
-            undeclared_variables("{% for n in range(3) %}{{ n }}{% endfor %}")
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            undeclared_variables("{{ value|upper }}").unwrap(),
+            BTreeSet::from(["value".into()])
         );
     }
 
@@ -271,9 +357,9 @@ mod tests {
         assert_eq!(render("ééé", Part::Text, &json!({}), bounded), Err(Error::Output));
         assert_eq!(
             render(
-                "{% for n in range(1000) %}12345{% endfor %}",
+                "{% for n in rows %}12345{% endfor %}",
                 Part::Text,
-                &json!({}),
+                &json!({"rows":[1,2,3]}),
                 bounded
             ),
             Err(Error::Output)
@@ -281,13 +367,62 @@ mod tests {
     }
 
     #[test]
+    fn native_filter_inputs_are_bounded_before_execution() {
+        assert_eq!(
+            render(
+                "{{ value|upper }}",
+                Part::Text,
+                &json!({"value":"x".repeat(MAX_CONTEXT_BYTES)}),
+                limits()
+            ),
+            Err(Error::Input)
+        );
+        assert_eq!(
+            render(&"x".repeat(MAX_SOURCE_BYTES + 1), Part::Text, &json!({}), limits()),
+            Err(Error::Input)
+        );
+        assert_eq!(
+            render(
+                "{{ value|trim|upper|lower|length }}",
+                Part::Text,
+                &json!({"value":" Ada "}),
+                limits()
+            )
+            .unwrap()
+            .expose(),
+            "3"
+        );
+    }
+
+    #[test]
+    fn native_allocation_and_capture_operations_are_refused_before_evaluation() {
+        for source in [
+            "{{ range(1000000000)|list|length }}",
+            "{{ 'x'|center(1000000000) }}",
+            "{{ 'x' * 1000000000 }}",
+            "{{ [1] * 1000000000 }}",
+            "{% set x %}{% for n in rows %}huge{% endfor %}{% endset %}",
+            "{% filter upper %}capture{% endfilter %}",
+            "{% autoescape false %}{{ secret }}{% endautoescape %}",
+        ] {
+            assert!(undeclared_variables(source).is_err(), "{source}");
+            assert!(render(source, Part::Text, &json!({}), limits()).is_err());
+        }
+        assert_eq!(
+            render("{{ range(1000000000) }}", Part::Text, &json!({}), limits()),
+            Err(Error::Render)
+        );
+        assert!(undeclared_variables("Literal * + ~ and {{ value }} {# {{ 'x' * 999999 }} #}").is_ok());
+    }
+
+    #[test]
     fn fuel_stops_non_output_work_and_errors_never_expose_context() {
         let bounded = Limits { fuel: 20, ..limits() };
         assert_eq!(
             render(
-                "{% for n in range(10000) %}{% set x = n + 1 %}{% endfor %}",
+                "{% for n in rows %}{% if n == 0 %}{% endif %}{% endfor %}",
                 Part::Text,
-                &json!({}),
+                &json!({"rows":vec![1; 1000]}),
                 bounded
             ),
             Err(Error::Fuel)
