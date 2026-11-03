@@ -243,3 +243,9 @@ come from the current usable tenant snapshot, never the cached principal permiss
 The edge applies platform and tenant sets together and supplies current grants to both.
 This schema delivery does not enable the tenant runtime compiler or claim acceptance success.
 No Phase 2 tags/releases are created.
+
+P2/14's `ConfigSubscription::with_invalidation` / `Broadcast::with_invalidation` hooks close
+security admission synchronously on an observed NATS disconnect, consumer gap/stream failure,
+or failed handler before retry/reload. The callback only invalidates; authoritative lifecycle
+handlers alone restore state. Nats weakly holds callbacks, so dropping the owning follower
+removes its hook. Callbacks must remain short and never perform remote I/O.

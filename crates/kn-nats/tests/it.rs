@@ -333,3 +333,58 @@ async fn provision_fails_on_immutable_mismatch() {
         .await
         .unwrap();
 }
+
+/// P2/14: loss closes authorization at the observed disconnect transition, before a
+/// consumer is polled again or can deliver its eventual reloaded notification.
+#[tokio::test(flavor = "multi_thread")]
+async fn follower_loss_invalidates_before_reconnect_or_reload_delivery() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let server = NatsServer::start();
+    let reader = connect(&server, "authorization-follower").await;
+    provision(&reader).await;
+    let cancel = CancellationToken::new();
+    let invalid = Arc::new(AtomicBool::new(false));
+    let observed = Arc::new(tokio::sync::Notify::new());
+    let (flag, signal) = (invalid.clone(), observed.clone());
+    let mut broadcast = Broadcast::subscribe(
+        &reader,
+        KN_CONFIG,
+        vec!["kn.config.>".into()],
+        "authorization",
+        quick(),
+        &cancel,
+    )
+    .await
+    .unwrap()
+    .with_invalidation(Arc::new(move || {
+        flag.store(true, Ordering::SeqCst);
+        signal.notify_one();
+    }));
+    let server = tokio::task::spawn_blocking(move || {
+        server.stop();
+        server
+    })
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), observed.notified())
+        .await
+        .unwrap();
+    assert!(
+        invalid.load(Ordering::SeqCst),
+        "loss hook runs without polling the consumer for Reloaded"
+    );
+    let server = tokio::task::spawn_blocking(move || {
+        server.start_again();
+        server
+    })
+    .await
+    .unwrap();
+    reader.wait_connected(Duration::from_secs(15)).await.unwrap();
+    assert!(matches!(next(&mut broadcast, &cancel).await, Delivery::Reloaded));
+    assert!(
+        invalid.load(Ordering::SeqCst),
+        "reconnect does not automatically restore admission"
+    );
+    drop(server);
+}
