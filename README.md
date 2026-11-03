@@ -11,8 +11,9 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-db`](crates/kn-db) | Typed tenant and platform transactions over Postgres RLS, the migrate job, the schema conventions check | p1/02 |
 | [`kn-outbox`](crates/kn-outbox) | The transactional outbox: enqueue in the write's transaction, the relay, dead rows | p1/05 |
 | [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
+| [`kn-template`](crates/kn-template) | Strict standalone email templates, HTML escaping, instruction fuel and streamed output limits; shared by Core validation and kn-notify | p2/07 |
 
-Planned: `kn-jsonapi`, `kn-module`.
+Planned: `kn-module`.
 
 Consumers depend on a release tag:
 
@@ -266,3 +267,19 @@ The outbox crash suite (relays, writers and NATS killed under load; slow) runs n
 
 MIT (see `LICENSE`), like `kn-protocol` and `kn-sdk-web`, so a third-party module can use these
 crates (kelta-io/kelta#2131).
+
+## Email templates (`kn-template`)
+
+Core validates and kn-notify renders the same standalone subset: interpolated names/dotted
+attributes, `if`/`elif`/`else` and `for` over context arrays, and the `default`, `length`, `upper`,
+`lower`, and `trim` filters. The `defined`, `undefined`, and `none` tests support optional values.
+HTML parts escape interpolated values; subjects and text stay plain. Subjects reject CR/LF.
+There are no callable globals, loaders, imports, inheritance, arithmetic/concatenation,
+recursive loops, output captures, macros or escape overrides. Unsupported operations fail save
+validation, so native range/list/string-repeat/filter allocations cannot bypass the output cap.
+
+The engine's lexer enforces that subset; MiniJinja is pinned to the reviewed patch because its
+lexer API is unstable. Source is capped at 512 KiB and serialized context at the protocol's
+256 KiB variables maximum plus 2 KiB reserved context. Retained native filters have work/output
+bounded by these inputs; instruction fuel bounds template loops and the streaming writer bounds
+final UTF-8 output. Outputs are `Secret<String>` and runtime errors never contain source/context.

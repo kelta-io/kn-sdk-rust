@@ -79,6 +79,7 @@ mod tests {
         let prefixes = ApiPrefixes::contract();
         assert_eq!(prefixes.0.get("files").map(String::as_str), Some("kn-files"));
         assert_eq!(prefixes.0.get("modules").map(String::as_str), Some("kn-edge"));
+        assert_eq!(prefixes.0.get("notify").map(String::as_str), Some("kn-notify"));
         assert!(std::ptr::eq(prefixes, ApiPrefixes::contract()));
     }
 
