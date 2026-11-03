@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1694,7 +1694,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1795,17 +1795,18 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "cedar-policy",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "thiserror",
 ]
 
 [[package]]
 name = "kn-service"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1832,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "axum",
  "futures",
@@ -1853,7 +1854,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -3133,6 +3134,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_yaml_ng"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b4db627b98b36d4203a7b458cf3573730f2bb591b28871d916dfa9efabfd41f"
+dependencies = [
+ "indexmap 2.14.2",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml",
+]
+
+[[package]]
 name = "serdect"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4075,6 +4089,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unsafe-libyaml"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "untrusted"

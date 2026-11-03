@@ -1,7 +1,7 @@
 //! The validator on the packages' real routes (copied from kn-protocol) and on each refusal.
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
-use kn_routes::{ApiPrefixes, Route, RouteTable, RoutesFile, Service, policies, top_level_segments, validate};
+use kn_routes::{ApiPrefixes, Route, RouteTable, RoutesFile, policies, top_level_segments, validate};
 use serde_json::json;
 
 const CORE: &str = r#"{"formatVersion":1,"owner":"core","routes":[
@@ -140,8 +140,8 @@ fn each_rule_refuses() {
 }
 
 #[test]
-fn listed_api_prefix_and_disjoint_methods_pass() {
-    let prefixes = ApiPrefixes([("files".to_owned(), Service::Identity)].into_iter().collect());
+fn route_to_the_listed_owner_passes() {
+    let prefixes = ApiPrefixes([("files".to_owned(), "kn-identity".to_owned())].into_iter().collect());
     let routes = [route(
         json!({"path": "/api/files/**", "target": {"service": "kn-identity"}}),
     )];
@@ -200,4 +200,25 @@ fn ws_route_rules() {
             .iter()
             .any(|r| r.contains("exactly [GET]"))
     );
+}
+
+#[test]
+fn route_to_another_owner_is_refused() {
+    let routes = [route(
+        json!({"path": "/api/files/**", "target": {"service": "kn-identity"}}),
+    )];
+    let error = validate(&routes, ApiPrefixes::contract()).unwrap_err();
+    assert!(error.to_string().contains("/api/files is not listed for kn-identity"));
+    let unknown = [route(
+        json!({"path": "/api/unlisted/**", "target": {"service": "kn-identity"}}),
+    )];
+    assert!(validate(&unknown, ApiPrefixes::contract()).is_err());
+}
+
+#[test]
+fn handler_target_is_not_checked() {
+    let routes = [route(
+        json!({"path": "/api/files/**", "target": {"handler": "not-found"}}),
+    )];
+    validate(&routes, ApiPrefixes::contract()).unwrap();
 }

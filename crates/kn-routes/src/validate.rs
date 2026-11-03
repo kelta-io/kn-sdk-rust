@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::{Auth, Base, Cors, Kind, Method, Pattern, Route, Segment, Service, Target};
+use crate::{ApiPrefixes, Auth, Base, Cors, Kind, Method, Pattern, Route, Segment, Service, Target};
 
 /// One reason a table is refused, with the routes it concerns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,13 +29,6 @@ impl fmt::Display for Refused {
         Ok(())
     }
 }
-
-/// kn-protocol's `public-api/api-prefixes.yaml` (spec p1/08 finding 22): each `/api/` first
-/// segment that belongs to a service other than kn-core. Only those segments may route
-/// `/{slug}/api/<segment>` to that service. Empty until spec p1/08 publishes the list, so every
-/// such route is refused (fail closed).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ApiPrefixes(pub BTreeMap<String, Service>);
 
 const RESERVED_AFTER_SLUG: [&str; 2] = ["internal", "actuator"];
 
@@ -235,7 +228,7 @@ fn api_prefix_problem(route: &Route, pattern: &Pattern, prefixes: &ApiPrefixes) 
         return None;
     }
     match pattern.segments().get(1) {
-        Some(Segment::Literal(prefix)) if prefixes.0.get(prefix) == Some(&service) => None,
+        Some(Segment::Literal(prefix)) if prefixes.0.get(prefix).map(String::as_str) == Some(service.as_str()) => None,
         Some(Segment::Literal(prefix)) => Some(format!(
             "/api/{prefix} is not listed for {} in kn-protocol public-api/api-prefixes.yaml",
             service.as_str()
