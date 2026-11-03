@@ -65,4 +65,30 @@ mod tests {
         assert!(compile("permit (").is_err());
         assert!(compile("").is_err());
     }
+
+    #[test]
+    fn tenant_profile_policy_validates_strictly_and_requires_guarded_optional_bindings() {
+        let policy = r#"permit(principal, action == Action::"route", resource) when {
+            principal has tenant && principal has profile &&
+            principal.tenant == Tenant::"tenant-a" &&
+            principal.profile.tenant == principal.tenant &&
+            principal.profile.permissions.contains("API_ACCESS") &&
+            (!(resource has permission) || principal.profile.permissions.contains(resource.permission))
+        };"#;
+        assert!(compile(policy).is_ok());
+        assert!(
+            compile(
+                r#"permit(principal, action == Action::"route", resource)
+            when { principal.profile.permissions.contains("API_ACCESS") };"#
+            )
+            .is_err()
+        );
+        assert!(
+            compile(
+                r#"permit(principal, action == Action::"route", resource)
+            when { principal has profile && principal.profile.tenant == "tenant-a" };"#
+            )
+            .is_err()
+        );
+    }
 }

@@ -233,3 +233,13 @@ drop, it reads the compiled fallback. Deadline-aware shutdown uses
 `ShutdownStep::with_deadline`: each step gets the process's one absolute deadline, including
 time already spent draining intake and previous steps. Old `ShutdownStep::new` callers keep
 their existing behavior.
+
+## P2/14 authenticated tenant policy bindings
+
+`kn-routes` mirrors kn-protocol PR #56's strict route schema. User `tenant`/`profile`
+attributes are optional for platform compatibility; tenant policy sets explicitly require
+both, bind the expected tenant identity and compare the profile tenant. Profile permissions
+come from the current usable tenant snapshot, never the cached principal permission names.
+The edge applies platform and tenant sets together and supplies current grants to both.
+This schema delivery does not enable the tenant runtime compiler or claim acceptance success.
+No Phase 2 tags/releases are created.
