@@ -248,6 +248,33 @@ mod tests {
     }
 
     #[test]
+    fn json_numbers_preserve_numeric_interpolation_with_arbitrary_precision() {
+        let context = json!({"quantity":3,"large":9_007_199_254_740_993_i64,"price":1.25});
+        assert!(context["large"].is_number());
+        assert_eq!(
+            render("{{ quantity }}|{{ large }}|{{ price }}", Part::Text, &context, limits())
+                .unwrap()
+                .expose(),
+            "3|9007199254740993|1.25"
+        );
+    }
+
+    #[test]
+    fn json_numbers_keep_numeric_comparisons_with_arbitrary_precision() {
+        assert_eq!(
+            render(
+                "{% if quantity > 2 %}greater{% else %}smaller{% endif %}|{% if price == 1.25 %}equal{% else %}different{% endif %}",
+                Part::Text,
+                &json!({"quantity":3,"price":1.25}),
+                limits(),
+            )
+            .unwrap()
+            .expose(),
+            "greater|equal"
+        );
+    }
+
+    #[test]
     fn html_escapes_values_but_subject_and_text_do_not() {
         let context = json!({"name": "<Ada & Co>"});
         for part in [Part::Subject, Part::Text] {
