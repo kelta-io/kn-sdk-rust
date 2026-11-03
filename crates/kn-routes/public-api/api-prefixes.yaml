@@ -1,0 +1,23 @@
+# The `/api/` first segments that belong to the external contract or to a service other than
+# kn-core (schemas/public-api/api-prefixes.v1.schema.json). kn-core reserves each segment as a
+# collection name: collection create refuses it, and `migrate` and `serve` refuse to proceed while a
+# tenant has a collection of that name (spec p1/08 → Routing contract, finding 22). kn-edge routes
+# each segment to its owner, and refuses a registry route under `/{slug}/api/<segment>` to a service
+# other than kn-core when the segment is not listed here for that service (spec p1/10 → Route
+# registry contract, Validation). kn-core's own static segments (`me`, `admin`, `ui`, `collection-definitions`) are
+# not listed: kn-core reads them from its router. Adding a segment is a contract change: it needs
+# Craig, and `migrate` reports every tenant collection it collides with. Sorted by segment.
+version: 1
+prefixes:
+  - segment: files
+    owner: kn-files
+    description: File serving (/api/files/…), owned by kn-files (inventory files.file-serving).
+  - segment: images
+    owner: kn-files
+    description: Image transforms (/api/images/…), owned by kn-files (inventory files.image-transforms).
+  - segment: modules
+    owner: kn-edge
+    description: Module routes (/api/modules/{id}/…) and the module webhook URL (/api/modules/webhooks/{tenantId}/{moduleId}), both in the external contract (ROADMAP → Guiding rule 1).
+  - segment: webhooks
+    owner: kn-edge
+    description: Inbound webhook URLs (/api/webhooks/…), such as the SES feedback URL of the external contract (ROADMAP → Guiding rule 1). The edge routes each URL to the service or module that declares it.

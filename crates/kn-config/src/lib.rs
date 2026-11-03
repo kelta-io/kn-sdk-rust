@@ -478,6 +478,35 @@ impl NatsBootstrap {
         Self::parse(&collect_vars(vars), Vec::new())
     }
 
+    /// NATS-only bootstrap for a database-free service, accepting its declared variables and
+    /// rejecting every unknown KN_* name with the same rules as the full bootstrap.
+    pub fn from_env_with(declared: &[ServiceVars]) -> Result<Self, ConfigErrors> {
+        let (vars, mut errors) = read_env(declared);
+        Reader {
+            vars: &vars,
+            errors: &mut errors,
+        }
+        .unknown_kn_variables(declared);
+        Self::parse(&vars, errors)
+    }
+
+    /// NATS-only bootstrap over supplied variables, with declared-name validation.
+    pub fn from_vars_with<I, K, V>(vars: I, declared: &[ServiceVars]) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        let vars = collect_vars(vars);
+        let mut errors = Vec::new();
+        Reader {
+            vars: &vars,
+            errors: &mut errors,
+        }
+        .unknown_kn_variables(declared);
+        Self::parse(&vars, errors)
+    }
+
     fn parse(vars: &BTreeMap<String, String>, mut errors: Vec<ConfigError>) -> Result<Self, ConfigErrors> {
         let mut r = Reader {
             vars,

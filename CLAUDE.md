@@ -211,3 +211,25 @@ default NodePort range. Readiness requires JetStream health and a real client-po
 greeting whose server ID matches the monitor's /varz. Monitor health alone cannot prove
 that node gateway traffic reaches the client endpoint. The existing 30 s readiness and
 caller connection deadlines remain unchanged; container restart keeps its chosen ports.
+
+
+## Phase 2 API-prefix contract
+
+`kn_routes::ApiPrefixes::contract()` parses the vendored kn-protocol ownership list once.
+Map values are package owner names, including future services not represented by the current
+`Service` enum. Both edge and migrate must validate against this same list; Core's reserved
+collection names use its keys. Refresh with `scripts/vendor-api-prefixes.sh <checkout> <ref>`;
+the YAML copy remains byte-identical to the contract. Parsing rejects malformed version,
+fields, names, duplicate/unsorted segments and empty descriptions.
+
+The source workspace version is 0.16.0 because the public map's value type changed from
+`Service` to `String`. Phase 2 holds tags and releases until completion: consumers pin exact
+source commits, with all shared SDK crates on the same commit.
+
+`HttpLayers::set_timeout(Live<Duration>)` reads the timeout on every request. Build the live
+value from `Settings::live_platform()` when configuring the source itself: that view holds a
+weak settings reference, so there is no settings/source ownership cycle. Before load and after
+drop, it reads the compiled fallback. Deadline-aware shutdown uses
+`ShutdownStep::with_deadline`: each step gets the process's one absolute deadline, including
+time already spent draining intake and previous steps. Old `ShutdownStep::new` callers keep
+their existing behavior.

@@ -616,3 +616,27 @@ fn kn_log_set_is_an_override() {
     assert_eq!(b.telemetry.log_filter, "debug");
     assert!(b.telemetry.log_filter_override);
 }
+
+#[test]
+fn nats_only_service_accepts_declared_names_without_database_secrets() {
+    let declared = ServiceVars {
+        service: "edge-test",
+        vars: &[VarSpec {
+            name: "KN_TEST_ENDPOINT",
+            required: true,
+            default: None,
+            secret: false,
+            format: "URL",
+        }],
+    };
+    let vars = [
+        ("NATS_URL", "nats://127.0.0.1:4222"),
+        ("KN_TEST_ENDPOINT", "http://127.0.0.1"),
+    ];
+    assert!(NatsBootstrap::from_vars_with(vars, &[declared]).is_ok());
+    let mut bad = vars.to_vec();
+    bad.push(("KN_TYPO", "do-not-echo-value"));
+    let error = NatsBootstrap::from_vars_with(bad, &[declared]).unwrap_err().to_string();
+    assert!(error.contains("KN_TYPO"));
+    assert!(!error.contains("do-not-echo-value"));
+}

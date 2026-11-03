@@ -6,6 +6,7 @@
 
 mod pattern;
 pub mod policies;
+mod prefixes;
 mod validate;
 
 use std::collections::BTreeMap;
@@ -14,7 +15,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use pattern::{Pattern, Segment};
-pub use validate::{ApiPrefixes, Problem, Refused, top_level_segments, validate};
+pub use prefixes::ApiPrefixes;
+pub use validate::{Problem, Refused, top_level_segments, validate};
 
 /// The table core serves on `GET /internal/edge-routes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

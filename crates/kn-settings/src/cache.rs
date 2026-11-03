@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use kn_config::Live;
 use kn_db::TenantId;
 use kn_nats::config::{ConfigDelivery, ConfigRegistry};
 
@@ -172,6 +173,17 @@ impl Settings {
     /// The platform view: no tenant, so only platform values and defaults apply.
     pub fn platform(&self) -> View {
         View::new(self.registry(), None)
+    }
+
+    /// A live memory-only platform view that does not keep this Settings/source alive.
+    /// This can configure the settings source's own timeout without an Arc ownership cycle.
+    pub fn live_platform(&self) -> Live<View> {
+        let weak = Arc::downgrade(&self.inner);
+        let fallback = self.inner.fallback.clone();
+        Live::from_fn(move || match weak.upgrade() {
+            Some(inner) => Settings { inner }.platform(),
+            None => View::new(fallback.clone(), None),
+        })
     }
 
     /// The view of `tenant` if its snapshot is cached and current. Memory only.
