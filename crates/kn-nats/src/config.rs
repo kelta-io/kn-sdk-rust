@@ -362,6 +362,7 @@ impl ConfigDispatcher {
             dispatcher: self,
             backstop: None,
             invalidation: None,
+            resynchronized: None,
         })
     }
 
@@ -394,6 +395,7 @@ pub struct ConfigSubscription {
     dispatcher: ConfigDispatcher,
     backstop: Option<Live<Duration>>,
     invalidation: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    resynchronized: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ConfigSubscription {
@@ -403,6 +405,7 @@ impl std::fmt::Debug for ConfigSubscription {
             .field("dispatcher", &self.dispatcher)
             .field("backstop", &self.backstop)
             .field("invalidation", &self.invalidation.is_some())
+            .field("resynchronized", &self.resynchronized.is_some())
             .finish()
     }
 }
@@ -415,6 +418,17 @@ impl ConfigSubscription {
         Self {
             broadcast: self.broadcast.with_invalidation(callback.clone()),
             invalidation: Some(callback),
+            ..self
+        }
+    }
+
+    /// Runs a short synchronous callback only after every handler of a `reloaded` delivery
+    /// succeeds. A service can await this for its initial before-ready follower load. It does
+    /// not reopen authorization, certify outbox catch-up or run for ordinary row changes.
+    #[must_use]
+    pub fn with_resynchronized(self, callback: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            resynchronized: Some(callback),
             ..self
         }
     }
@@ -438,11 +452,13 @@ impl ConfigSubscription {
             dispatcher,
             backstop,
             invalidation,
+            resynchronized,
         } = self;
         let dispatcher = &dispatcher;
+        let resynchronized = resynchronized.as_ref();
         let deliveries = broadcast.run(cancel.clone(), |delivery| async move {
             match ConfigDispatcher::received(delivery) {
-                Some(delivery) => dispatcher.deliver(delivery).await,
+                Some(delivery) => dispatch_resynchronized(dispatcher, delivery, resynchronized).await,
                 None => Ok(()),
             }
         });
@@ -455,7 +471,9 @@ impl ConfigSubscription {
                     () = tokio::time::sleep(period.get().max(MIN_BACKSTOP)) => {}
                     () = cancel.cancelled() => return,
                 }
-                if let Err(error) = dispatcher.deliver(ConfigDelivery::reloaded()).await {
+                if let Err(error) =
+                    dispatch_resynchronized(dispatcher, ConfigDelivery::reloaded(), resynchronized).await
+                {
                     if let Some(callback) = &invalidation {
                         callback();
                     }
@@ -465,6 +483,19 @@ impl ConfigSubscription {
         };
         tokio::join!(deliveries, backstop);
     }
+}
+
+async fn dispatch_resynchronized(
+    dispatcher: &ConfigDispatcher,
+    delivery: ConfigDelivery,
+    resynchronized: Option<&std::sync::Arc<dyn Fn() + Send + Sync>>,
+) -> std::result::Result<(), HandlerError> {
+    let reloaded = delivery.is_reloaded();
+    dispatcher.deliver(delivery).await?;
+    if reloaded && let Some(callback) = resynchronized {
+        callback();
+    }
+    Ok(())
 }
 
 /// The shortest backstop period, whatever the setting says.
@@ -479,6 +510,7 @@ pub fn check_config_message(subject: &str, tenant_header: Option<&str>, payload:
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
@@ -617,5 +649,77 @@ mod tests {
             check_config_message("kn.config.tiers.changed", None, br#"{"tenantId":null}"#),
             Verdict::Accept(Owner::Platform)
         );
+    }
+
+    #[tokio::test]
+    async fn resynchronized_callback_requires_every_reload_handler_to_succeed() {
+        use std::sync::atomic::AtomicBool;
+        let fail = Arc::new(AtomicBool::new(true));
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let first = trace.clone();
+        let second = trace.clone();
+        let failing = fail.clone();
+        let dispatcher = ConfigDispatcher::new()
+            .on("first", move |_| {
+                first.lock().unwrap().push("first");
+                async { Ok(()) }
+            })
+            .on("second", move |_| {
+                second.lock().unwrap().push("second");
+                let fail = failing.load(Ordering::SeqCst);
+                async move {
+                    if fail {
+                        Err(HandlerError::from("failed reload"))
+                    } else {
+                        Ok(())
+                    }
+                }
+            });
+        let completed = trace.clone();
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(move || completed.lock().unwrap().push("ready"));
+        assert!(
+            dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback))
+                .await
+                .is_err()
+        );
+        assert_eq!(*trace.lock().unwrap(), ["first", "second"]);
+        fail.store(false, Ordering::SeqCst);
+        dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback))
+            .await
+            .unwrap();
+        assert_eq!(*trace.lock().unwrap(), ["first", "second", "first", "second", "ready"]);
+        dispatch_resynchronized(&dispatcher, delivery("first"), Some(&callback))
+            .await
+            .unwrap();
+        assert_eq!(
+            *trace.lock().unwrap(),
+            ["first", "second", "first", "second", "ready", "first"]
+        );
+    }
+
+    #[tokio::test]
+    async fn resynchronized_callback_waits_for_the_last_async_handler() {
+        let observed = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let ready = tokio_util::sync::CancellationToken::new();
+        let (entered, unblock) = (observed.clone(), release.clone());
+        let dispatcher = ConfigDispatcher::new().on("last", move |_| {
+            let (entered, unblock) = (entered.clone(), unblock.clone());
+            async move {
+                entered.notify_one();
+                unblock.notified().await;
+                Ok(())
+            }
+        });
+        let completed = ready.clone();
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(move || completed.cancel());
+        let dispatch = tokio::spawn(async move {
+            dispatch_resynchronized(&dispatcher, ConfigDelivery::reloaded(), Some(&callback)).await
+        });
+        observed.notified().await;
+        assert!(!ready.is_cancelled());
+        release.notify_one();
+        dispatch.await.unwrap().unwrap();
+        assert!(ready.is_cancelled());
     }
 }
