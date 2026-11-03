@@ -36,6 +36,6 @@ pub use metrics::Metrics;
 pub use outbox::{Outbox, OutboxReceipt, PendingReceipt, Queue};
 pub use relay::{
     AckFuture, MAX_RELAY_TASKS, OutgoingMessage, PublishAck, PublishFailure, Publisher, RELAY_LABEL, Relay,
-    RelaySettings,
+    RelaySettings, StartupBarrier,
 };
 pub use schema::QueueSchema;

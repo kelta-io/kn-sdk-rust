@@ -20,6 +20,10 @@ pub enum OutboxError {
     #[error("a relay task ended before shutdown")]
     RelayEnded,
 
+    /// A startup queue barrier belongs to another relay instance/database wiring.
+    #[error("startup outbox barrier belongs to another relay")]
+    ForeignStartupBarrier,
+
     /// A pending receipt from another transaction was passed to `commit` (spec p1/05 Q19).
     #[error("pending receipt from transaction {made_by} passed to the commit of {committing}")]
     ForeignReceipt {

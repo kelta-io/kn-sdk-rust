@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
@@ -211,6 +211,7 @@ pub fn local_echo(receipt: &OutboxReceipt) -> Option<ConfigDelivery> {
 struct Seen {
     window: Duration,
     at: HashMap<Uuid, Instant>,
+    pending: std::collections::HashSet<Uuid>,
 }
 
 impl Seen {
@@ -226,7 +227,8 @@ impl Seen {
 #[derive(Debug)]
 pub struct ConfigRegistry<T> {
     current: RwLock<Arc<T>>,
-    seen: tokio::sync::Mutex<Seen>,
+    seen: Mutex<Seen>,
+    applying: tokio::sync::Mutex<()>,
 }
 
 impl<T: Send + Sync> ConfigRegistry<T> {
@@ -240,16 +242,29 @@ impl<T: Send + Sync> ConfigRegistry<T> {
     pub fn with_window(initial: T, window: Duration) -> Self {
         Self {
             current: RwLock::new(Arc::new(initial)),
-            seen: tokio::sync::Mutex::new(Seen {
+            seen: Mutex::new(Seen {
                 window,
                 at: HashMap::new(),
+                pending: std::collections::HashSet::new(),
             }),
+            applying: tokio::sync::Mutex::new(()),
         }
     }
 
     /// The current value.
     pub fn get(&self) -> Arc<T> {
         self.current.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Whether this exact event is already applied or currently applying. A pre-handler can
+    /// avoid invalidating the same work again on local echo/NATS duplication. This does not
+    /// authorize a value; reloads always return false, and failed/cancelled updates are retried.
+    pub fn has_applied_or_pending(&self, delivery: &ConfigDelivery) -> bool {
+        let Some(id) = delivery.event_id() else {
+            return false;
+        };
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.contains(id) || seen.pending.contains(&id)
     }
 
     /// Applies `delivery`: `update` gets the current value and the delivery and returns the
@@ -262,19 +277,45 @@ impl<T: Send + Sync> ConfigRegistry<T> {
         F: FnOnce(Arc<T>, &ConfigDelivery) -> Fut,
         Fut: Future<Output = std::result::Result<T, E>>,
     {
-        let mut seen = self.seen.lock().await;
+        let _serial = self.applying.lock().await;
         let id = delivery.event_id();
-        if let Some(id) = id
-            && seen.contains(id)
         {
-            return Ok(false);
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(id) = id {
+                if seen.contains(id) {
+                    return Ok(false);
+                }
+                seen.pending.insert(id);
+            }
         }
+        let _pending = PendingEvent { seen: &self.seen, id };
         let next = update(self.get(), delivery).await?;
         *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(next);
         if let Some(id) = id {
-            seen.at.insert(id, Instant::now());
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .at
+                .insert(id, Instant::now());
         }
         Ok(true)
+    }
+}
+
+struct PendingEvent<'a> {
+    seen: &'a Mutex<Seen>,
+    id: Option<Uuid>,
+}
+
+impl Drop for PendingEvent<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pending
+                .remove(&id);
+        }
     }
 }
 
@@ -721,5 +762,60 @@ mod tests {
         release.notify_one();
         dispatch.await.unwrap().unwrap();
         assert!(ready.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn pending_event_observation_does_not_hide_failed_or_cancelled_retries() {
+        for cancelled in [false, true] {
+            let registry = Arc::new(ConfigRegistry::new(0));
+            let event = delivery("fields");
+            assert!(!registry.has_applied_or_pending(&event));
+            let observed = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let (applying, duplicate) = (registry.clone(), event.clone());
+            let (entered, unblock) = (observed.clone(), release.clone());
+            let task = tokio::spawn(async move {
+                applying
+                    .apply(&duplicate, move |_, _| async move {
+                        entered.notify_one();
+                        unblock.notified().await;
+                        Err::<i32, _>("failed update")
+                    })
+                    .await
+            });
+            observed.notified().await;
+            assert!(registry.has_applied_or_pending(&event));
+            assert!(!registry.has_applied_or_pending(&ConfigDelivery::reloaded()));
+            if cancelled {
+                task.abort();
+                assert!(task.await.unwrap_err().is_cancelled());
+            } else {
+                release.notify_one();
+                assert!(task.await.unwrap().is_err());
+            }
+            assert!(
+                !registry.has_applied_or_pending(&event),
+                "failed/cancelled event must not be remembered"
+            );
+            assert!(
+                registry
+                    .apply(&event, |_, _| async { Ok::<_, &'static str>(1) })
+                    .await
+                    .unwrap()
+            );
+            assert!(registry.has_applied_or_pending(&event));
+            let duplicate_calls = std::sync::atomic::AtomicUsize::new(0);
+            assert!(
+                !registry
+                    .apply(&event, |_, _| async {
+                        duplicate_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        Ok::<_, &'static str>(2)
+                    })
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(duplicate_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(*registry.get(), 1);
+        }
     }
 }
