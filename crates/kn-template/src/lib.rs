@@ -61,6 +61,8 @@ pub enum Error {
 fn environment(part: Part, fuel: u64) -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
+    // debug() exposes the complete render context, bypassing subject secret-name checks.
+    env.remove_global("debug");
     env.set_fuel(Some(fuel));
     env.set_recursion_limit(64);
     env.set_keep_trailing_newline(true);
@@ -85,7 +87,11 @@ fn syntax(error: minijinja::Error) -> Error {
 pub fn undeclared_variables(source: &str) -> Result<BTreeSet<String>, Error> {
     let env = environment(Part::Text, 1);
     let template = env.template_from_str(source).map_err(syntax)?;
-    Ok(template.undeclared_variables(false).into_iter().collect())
+    Ok(template
+        .undeclared_variables(false)
+        .into_iter()
+        .filter(|name| !env.globals().any(|(global, _)| global == name))
+        .collect())
 }
 
 /// Renders one part without exposing source or context in an error or `Debug` output.
@@ -220,6 +226,28 @@ mod tests {
             .unwrap()
             .expose(),
             "there"
+        );
+    }
+
+    #[test]
+    fn context_dumping_is_unavailable_and_builtin_functions_are_not_variables() {
+        assert_eq!(
+            render(
+                "{{ debug() }}",
+                Part::Subject,
+                &json!({"actionUrl":"secret-link"}),
+                limits()
+            ),
+            Err(Error::Render)
+        );
+        assert_eq!(
+            undeclared_variables("{{ debug() }}").unwrap(),
+            BTreeSet::from(["debug".into()])
+        );
+        assert!(
+            undeclared_variables("{% for n in range(3) %}{{ n }}{% endfor %}")
+                .unwrap()
+                .is_empty()
         );
     }
 
