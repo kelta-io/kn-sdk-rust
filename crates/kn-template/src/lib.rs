@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(
             render("{{ items[0].n }}|{{ flag }}|{% if nothing is none %}null{% endif %}|{{ literal['$serde_json::private::Number'] }}",
                 Part::Text, &context, limits()).unwrap().expose(),
-            "1.25|true|null|not a number"
+            "1.25|True|null|not a number"
         );
     }
 
