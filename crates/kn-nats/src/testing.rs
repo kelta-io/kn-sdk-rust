@@ -85,9 +85,45 @@ fn docker(args: &[&str]) -> Result<String, String> {
 }
 
 fn random_port() -> u16 {
-    // 20000..60000, from a fresh UUID's random bits.
+    // IANA's dynamic/private range avoids registered services and Kubernetes' default
+    // NodePort range (30000..=32767), which can intercept node gateway traffic in CI.
     let bits = Uuid::new_v4().as_u128();
-    20_000 + u16::try_from(bits % 40_000).unwrap_or(0)
+    49_152 + u16::try_from(bits % 16_384).unwrap_or(0)
+}
+
+/// Probe the actual client endpoint, not just the separately published monitor port.
+fn client_server_id(address: &str) -> Result<String, String> {
+    let stream = TcpStream::connect_timeout(
+        &address.parse().map_err(|e| format!("client endpoint: {e}"))?,
+        Duration::from_secs(1),
+    )
+    .map_err(|e| format!("client endpoint: {e}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(stream)
+        .take(4096)
+        .read_line(&mut line)
+        .map_err(|e| format!("client greeting: {e}"))?;
+    let info = line
+        .strip_prefix("INFO ")
+        .ok_or_else(|| "client endpoint did not send NATS INFO".to_owned())?;
+    let info: serde_json::Value = serde_json::from_str(info).map_err(|e| format!("client INFO: {e}"))?;
+    info.get("server_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "client INFO has no server id".to_owned())
+}
+
+fn same_server(client_id: &str, monitor: &str) -> Result<(), String> {
+    let monitor: serde_json::Value = serde_json::from_str(monitor).map_err(|e| e.to_string())?;
+    if monitor.get("server_id").and_then(serde_json::Value::as_str) == Some(client_id) {
+        Ok(())
+    } else {
+        Err("client and monitor endpoints do not identify the same NATS server".to_owned())
+    }
 }
 
 impl NatsServer {
@@ -159,19 +195,28 @@ impl NatsServer {
         Err(last_error)
     }
 
+    fn ready(&self) -> Result<(), String> {
+        let health: serde_json::Value =
+            serde_json::from_str(&self.monitor_get("/healthz?js-enabled-only=true")?).map_err(|e| e.to_string())?;
+        if health.get("status").and_then(serde_json::Value::as_str) != Some("ok") {
+            return Err("JetStream is not healthy".to_owned());
+        }
+        let client_id = client_server_id(&format!("{}:{}", self.host, self.port))?;
+        same_server(&client_id, &self.monitor_get("/varz")?)
+    }
+
     fn wait_ready(&self) -> Result<(), String> {
         let deadline = Instant::now() + READY_TIMEOUT;
+        let mut last_error = String::new();
         while Instant::now() < deadline {
-            if self
-                .monitor_get("/healthz?js-enabled-only=true")
-                .is_ok_and(|body| body.contains("ok"))
-            {
-                return Ok(());
+            match self.ready() {
+                Ok(()) => return Ok(()),
+                Err(error) => last_error = error,
             }
             std::thread::sleep(Duration::from_millis(100));
         }
         let logs = docker(&["logs", &self.id]).unwrap_or_default();
-        Err(format!("{} did not become ready: {logs}", self.id))
+        Err(format!("{} did not become ready: {last_error}; {logs}", self.id))
     }
 
     /// `nats://<gateway>:<port>`.
@@ -249,5 +294,50 @@ impl Drop for NatsServer {
     fn drop(&mut self) {
         let _ = docker(&["rm", "-f", &self.id]);
         let _ = docker(&["network", "rm", &self.id]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn greeting(reply: &'static str) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        (address, handle)
+    }
+
+    #[test]
+    fn fixture_ports_are_dynamic_private_not_node_ports() {
+        for _ in 0..1024 {
+            assert!((49_152..=65_535).contains(&random_port()));
+        }
+    }
+
+    #[test]
+    fn client_endpoint_requires_a_real_nats_greeting() {
+        let (address, server) = greeting("INFO {\"server_id\":\"test-server\"}\r\n");
+        assert_eq!(client_server_id(&address).unwrap(), "test-server");
+        server.join().unwrap();
+        let (address, server) = greeting("HTTP/1.1 200 OK\r\n");
+        assert!(client_server_id(&address).is_err());
+        server.join().unwrap();
+        let (address, server) = greeting("INFO {}\r\n");
+        assert!(client_server_id(&address).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn healthy_monitor_cannot_mask_a_different_client_server() {
+        assert!(same_server("one", r#"{"server_id":"one"}"#).is_ok());
+        assert!(same_server("one", r#"{"server_id":"two"}"#).is_err());
+        assert!(same_server("one", r#"{"status":"ok"}"#).is_err());
     }
 }
