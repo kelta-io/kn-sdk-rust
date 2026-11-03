@@ -11,8 +11,9 @@ use kn_config::Live;
 use crate::timings::{Backoff, Timings};
 use crate::{BoxError, BoxFuture};
 
-/// Long-running work that starts once the process is ready: the outbox relay, consumers,
-/// schedulers.
+/// Supervised long-running work: the outbox relay, consumers, schedulers. It starts once
+/// ready via [`crate::Service::background_task`], or before startup completes via
+/// [`crate::Service::before_ready_task`] for dependency followers.
 ///
 /// The task gets a `CancellationToken` and must return soon after it is cancelled. A critical
 /// task that ends or panics before shutdown starts graceful shutdown with exit 1, so the
@@ -225,5 +226,144 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(started.load(Ordering::SeqCst), 0);
         assert_eq!(p.stop().await, Exit::Clean);
+    }
+
+    #[tokio::test]
+    async fn before_ready_follower_unblocks_startup_and_survives_readiness_until_shutdown() {
+        let initialized = CancellationToken::new();
+        let stopped = CancellationToken::new();
+        let follower_ready = initialized.clone();
+        let follower_stopped = stopped.clone();
+        let task = BackgroundTask::critical("dependency follower", move |token| {
+            let (initialized, stopped) = (follower_ready.clone(), follower_stopped.clone());
+            async move {
+                initialized.cancel();
+                token.cancelled().await;
+                stopped.cancel();
+                Ok(())
+            }
+        });
+        let startup = crate::StartupTask::new("dependent startup", move || {
+            let initialized = initialized.clone();
+            async move {
+                initialized.cancelled().await;
+                Ok(())
+            }
+        });
+        let service = Service::new("test", testing::routes())
+            .before_ready_task(task)
+            .startup_task(startup);
+        let p = TestProcess::start(service, fast()).await;
+        tokio::time::timeout(Duration::from_secs(5), p.wait_ready())
+            .await
+            .unwrap();
+        assert!(!stopped.is_cancelled(), "readiness must not stop the follower");
+        assert_eq!(p.get("/actuator/health/readiness").await.0, 200);
+        assert_eq!(p.stop().await, Exit::Clean);
+        assert!(stopped.is_cancelled(), "shutdown must await follower cancellation");
+    }
+
+    #[tokio::test]
+    async fn critical_before_ready_exit_stops_process_while_startup_is_waiting() {
+        for outcome in ["error", "panic", "ok"] {
+            let task = BackgroundTask::critical("dependency follower", move |_token| async move {
+                match outcome {
+                    "error" => Err::<(), BoxError>("follower lost".into()),
+                    "panic" => panic!("follower panicked"),
+                    _ => Ok(()),
+                }
+            });
+            let waiting = crate::StartupTask::new("waiting", std::future::pending);
+            let service = Service::new("test", testing::routes())
+                .before_ready_task(task)
+                .startup_task(waiting);
+            let p = TestProcess::start(service, fast()).await;
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), p.wait_exit())
+                    .await
+                    .unwrap(),
+                Exit::Failed,
+                "{outcome}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn stopping_failed_or_cancelled_startup_awaits_the_running_follower() {
+        for outcome in ["failed", "timed out", "waiting"] {
+            let running = CancellationToken::new();
+            let stopped = CancellationToken::new();
+            let started = running.clone();
+            let finished = stopped.clone();
+            let follower = BackgroundTask::critical("follower", move |token| {
+                let (started, finished) = (started.clone(), finished.clone());
+                async move {
+                    started.cancel();
+                    token.cancelled().await;
+                    finished.cancel();
+                    Ok(())
+                }
+            });
+            let startup = crate::StartupTask::new("unavailable", move || async move {
+                match outcome {
+                    "failed" => Err::<(), BoxError>("unavailable".into()),
+                    "timed out" => {
+                        tokio::time::timeout(Duration::from_millis(1), std::future::pending::<()>()).await?;
+                        Ok(())
+                    }
+                    _ => std::future::pending().await,
+                }
+            });
+            let p = TestProcess::start(
+                Service::new("test", testing::routes())
+                    .before_ready_task(follower)
+                    .startup_task(startup),
+                fast(),
+            )
+            .await;
+            tokio::time::timeout(Duration::from_secs(5), running.cancelled())
+                .await
+                .unwrap();
+            assert_eq!(p.get("/actuator/health/readiness").await.0, 503, "{outcome}");
+            assert_eq!(p.stop().await, Exit::Clean, "{outcome}");
+            assert!(stopped.is_cancelled(), "{outcome}: follower outlived the process");
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_deadline_aborts_before_ready_work_before_returning() {
+        struct Finished(CancellationToken);
+        impl Drop for Finished {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        let running = CancellationToken::new();
+        let stopped = CancellationToken::new();
+        let started = running.clone();
+        let finished = stopped.clone();
+        let follower = BackgroundTask::critical("stuck follower", move |_token| {
+            let (started, finished) = (started.clone(), finished.clone());
+            async move {
+                let _finished = Finished(finished);
+                started.cancel();
+                std::future::pending::<Result<(), BoxError>>().await
+            }
+        });
+        let mut timings = fast();
+        timings.drain_delay = Duration::from_secs(1);
+        timings.shutdown_deadline = Duration::from_millis(50);
+        let p = TestProcess::start(
+            Service::new("test", testing::routes())
+                .before_ready_task(follower)
+                .startup_task(crate::StartupTask::new("waiting", std::future::pending)),
+            timings,
+        )
+        .await;
+        tokio::time::timeout(Duration::from_secs(5), running.cancelled())
+            .await
+            .unwrap();
+        assert_eq!(p.stop().await, Exit::Failed);
+        assert!(stopped.is_cancelled(), "aborted follower outlived process return");
     }
 }
