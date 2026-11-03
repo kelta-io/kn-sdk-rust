@@ -389,12 +389,22 @@ impl ConfigDispatcher {
 }
 
 /// A subscribed [`ConfigDispatcher`].
-#[derive(Debug)]
 pub struct ConfigSubscription {
     broadcast: Broadcast,
     dispatcher: ConfigDispatcher,
     backstop: Option<Live<Duration>>,
     invalidation: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for ConfigSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigSubscription")
+            .field("broadcast", &self.broadcast)
+            .field("dispatcher", &self.dispatcher)
+            .field("backstop", &self.backstop)
+            .field("invalidation", &self.invalidation.is_some())
+            .finish()
+    }
 }
 
 impl ConfigSubscription {
