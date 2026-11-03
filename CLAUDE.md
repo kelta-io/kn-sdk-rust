@@ -107,7 +107,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   unfinished poisons the transaction (every statement and the commit fail). A new op is a new
   `DdlOp` variant with a `render` case, a `ddl::tests` case and an integration test.
   The ops: `CreateSchema`, `CreateTable`, `AddSystemColumn`, `AddKey`, `AddColumn` (a
-  `ColumnType`: the Phase 1 types and `Numeric { precision, scale }`, `numeric(p,s)` with precision
+  `ColumnType`: the Phase 1 types, native `TextArray` (`text[]`, p2/15) and `Numeric { precision, scale }`, `numeric(p,s)` with precision
   1–38 and scale 0–precision, spec p2/05), `DropColumn`, `AddReference`, `CreateIndex`/`DropIndex`
   (`ix_<t>_<c>`, `uq_<t>_<c>`), `CreateUniqueKey`/`DropUniqueKey` (1–31 field or audit columns,
   index `uc_<t>_<h>` on `(tenant_id, <columns>)`, spec p2/05 D6), `DropTable`, `EnableRls`,
@@ -249,3 +249,7 @@ security admission synchronously on an observed NATS disconnect, consumer gap/st
 or failed handler before retry/reload. The callback only invalidates; authoritative lifecycle
 handlers alone restore state. Nats weakly holds callbacks, so dropping the owning follower
 removes its hook. Callbacks must remain short and never perform remote I/O.
+
+Source version 0.18.0 adds the closed `ColumnType::TextArray` variant for p2/15. This
+extends an exhaustively matchable enum; Phase 2 consumers pin one exact SDK source for all
+crates. No tags or releases are created during the Phase 2 hold.

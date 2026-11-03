@@ -1610,6 +1610,61 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
     tx.rollback().await.unwrap();
 }
 
+/// P2.15: closed DDL creates a real native text array; the catalog and bound values preserve
+/// null versus empty, ordered elements, duplicates and codes containing commas.
+#[sqlx::test(migrations = false)]
+async fn ddl_text_array_catalog_and_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let mut ops = vec![DdlOp::CreateSchema];
+        ops.extend(user_table_ops("picklists"));
+        ops.push(DdlOp::AddColumn {
+            table: "picklists".into(),
+            column: "choices".into(),
+            column_type: ColumnType::TextArray,
+        });
+        for op in &ops {
+            ddl.apply(op).await.unwrap();
+        }
+        let catalog = ddl.catalog().await.unwrap();
+        let choices = catalog.tables["picklists"].column("choices").unwrap();
+        assert_eq!(choices.data_type, "text[]");
+        assert_eq!(
+            ColumnType::from_catalog(&choices.data_type),
+            Some(ColumnType::TextArray)
+        );
+        ddl.finish().await.unwrap();
+    }
+    let table = tx.user_table("picklists").unwrap().quoted();
+    let tenant = tx.tenant().as_uuid();
+    for value in [
+        None,
+        Some(Vec::new()),
+        Some(vec!["a,b".to_owned(), "x".to_owned(), "a,b".to_owned()]),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO {table} (id, tenant_id, updated_at, choices) VALUES ($1, $2, now(), $3)"
+        )))
+        .bind(id)
+        .bind(tenant)
+        .bind(value.clone())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        let actual: Option<Vec<String>> =
+            sqlx::query_scalar(AssertSqlSafe(format!("SELECT choices FROM {table} WHERE id = $1")))
+                .bind(id)
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+        assert_eq!(actual, value);
+    }
+    tx.commit().await.unwrap();
+}
+
 /// Spec p2/05 (Storage contract additions, D6): a `numeric(p,s)` column reads back as
 /// `format_type` prints it; a unique key over several columns is the `uc_<t>_<h>` index on
 /// `(tenant_id, <columns>)`, refuses a repeated key with `23505` naming the index, lets keys
