@@ -3,7 +3,12 @@
 // the matched route (`schemas/internal/edge-route.v1.schema.json`), then asks for "route".
 // Policies are validated strictly against this schema before they are stored (kn migrate) and
 // again when the edge loads them; an evaluation diagnostic denies.
+entity Tenant;
+entity Profile = { tenant: Tenant, permissions: Set<String> };
+
 entity User = {
+  tenant?: Tenant,
+  profile?: Profile,
   permissions: Set<String>,
   userType: String,
   platformAdmin: Bool,
@@ -22,3 +27,8 @@ action "route" appliesTo {
   resource: [Route],
   context: { amr: String },
 };
+
+// P2/14: optional bindings preserve the platform schema's Phase 1 compatibility. Tenant
+// policy sets require both attributes, principal.profile.tenant == principal.tenant and
+// the expected tenant identity. permissions is constructed from that current Profile,
+// never from the principal RPC's cached systemPermissions. Group/share grant nothing.
