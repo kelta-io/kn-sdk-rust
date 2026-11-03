@@ -272,14 +272,14 @@ impl Process {
             // 3. Cancel background tasks and await them.
             background_stop.cancel();
             while before_ready.join_next().await.is_some() {}
-            if let Some(mut set) = background {
+            if let Some(set) = &mut background {
                 while set.join_next().await.is_some() {}
             }
             // 4–6. NATS, then the DB pool, then telemetry.
             shutdown::run_steps(service_steps, deadline).await;
         };
 
-        tokio::select! {
+        let exit = tokio::select! {
             () = graceful => {
                 tracing::info!("shutdown complete");
                 match reason {
@@ -295,7 +295,12 @@ impl Process {
                 tracing::warn!("second signal during shutdown; exiting now");
                 Exit::Failed
             }
-        }
+        };
+        // Deadline/second-signal exits must not leave before-ready supervisors alive in an
+        // embedded caller's retained runtime, even when startup never became ready.
+        background_stop.cancel();
+        before_ready.shutdown().await;
+        exit
     }
 }
 
