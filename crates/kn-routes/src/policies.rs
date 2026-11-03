@@ -73,7 +73,7 @@ mod tests {
             principal.tenant == Tenant::"tenant-a" &&
             principal.profile.tenant == principal.tenant &&
             principal.profile.permissions.contains("API_ACCESS") &&
-            (!(resource has permission) || principal.profile.permissions.contains(resource.permission))
+            (if resource has permission then principal.profile.permissions.contains(resource.permission) else true)
         };"#;
         let compiled = compile(policy);
         assert!(compiled.is_ok(), "tenant policy validation: {compiled:?}");
