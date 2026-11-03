@@ -195,10 +195,19 @@ test thread. A new timing test joins that filter.
 
 ## Releases
 
-Consumers pin a tag (`vX.Y.Z`). Tag after a merge to `main`; CI runs `cargo semver-checks`
+During Phase 2, follow the shared guide's release hold: merge green CI and pin unreleased
+source by exact commit; tags/releases wait until Phase 2 completion. Outside that hold,
+consumers pin a tag (`vX.Y.Z`) after a merge to `main`. CI runs `cargo semver-checks`
 against the latest tag, so a breaking change needs a major (or, before 1.0, minor) bump.
 
 NATS connection readiness: `Nats::wait_connected` checks the client's actual state on events
 and a bounded timer, within the caller's original deadline. In async-nats 0.51 the Connected
 callback can precede the state update; an event-only waiter can lose that transition. Paused
 clock tests cover that ordering, an unreachable connection's deadline and a closed channel.
+
+
+NATS test endpoints use IANA dynamic/private host ports (49152–65535), outside Kubernetes'
+default NodePort range. Readiness requires JetStream health and a real client-port INFO
+greeting whose server ID matches the monitor's /varz. Monitor health alone cannot prove
+that node gateway traffic reaches the client endpoint. The existing 30 s readiness and
+caller connection deadlines remain unchanged; container restart keeps its chosen ports.
