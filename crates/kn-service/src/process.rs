@@ -135,6 +135,7 @@ impl Process {
         let mut payload_too_large = None;
         let mut startup_tasks = Vec::new();
         let mut background_tasks = Vec::new();
+        let mut before_ready_tasks = Vec::new();
         let mut checks = Vec::new();
         let mut info = Vec::new();
         let mut service_steps = Vec::new();
@@ -158,6 +159,7 @@ impl Process {
             }
             startup_tasks.extend(service.startup_tasks);
             background_tasks.extend(service.background_tasks);
+            before_ready_tasks.extend(service.before_ready_tasks);
             checks.extend(service.health_checks);
             info.extend(service.info);
             service_steps.extend(service.shutdown_steps);
@@ -214,6 +216,9 @@ impl Process {
 
         let background_stop = CancellationToken::new();
         let (fatal_tx, mut fatal_rx) = mpsc::unbounded_channel();
+        // Run dependency followers before cross-service startup waits. The same supervisor
+        // and stop token keep them alive through readiness and the HTTP drain.
+        let mut before_ready = tasks::start(before_ready_tasks, &background_stop, &fatal_tx, &timings);
         let mut background_tasks = Some(background_tasks);
         let mut background = None;
         let mut startup = Box::pin(startup::run_all(startup_tasks, timings.clone()));
@@ -266,6 +271,7 @@ impl Process {
             }
             // 3. Cancel background tasks and await them.
             background_stop.cancel();
+            while before_ready.join_next().await.is_some() {}
             if let Some(mut set) = background {
                 while set.join_next().await.is_some() {}
             }

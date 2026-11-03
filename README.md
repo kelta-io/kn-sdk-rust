@@ -70,6 +70,11 @@ Startup: parse arguments (usage error → exit `2`), read the bootstrap config (
 start telemetry, bind (exit `1`), serve with readiness `503`, run every startup task
 concurrently with backoff 1 s → 30 s until each succeeds, then start background tasks and
 answer ready. Readiness never goes back to `503` until shutdown.
+`Service::before_ready_task` starts an explicitly registered `BackgroundTask` before startup
+completes, for dependency followers needed by other services' startup tasks. It uses the same
+critical/restartable supervisor and runs through readiness and HTTP draining, then stops with
+background tasks at shutdown step 3. Followers wait for their own initial inputs; registering
+one does not by itself make the service ready.
 
 Shutdown on the first SIGTERM/SIGINT: readiness `503` while listeners still serve for the drain
 delay (5 s); stop accepting and let in-flight requests finish; cancel and await background

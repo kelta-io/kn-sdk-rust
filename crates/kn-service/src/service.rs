@@ -21,6 +21,7 @@ pub struct Service {
     pub(crate) routes: Routes,
     pub(crate) startup_tasks: Vec<StartupTask>,
     pub(crate) background_tasks: Vec<BackgroundTask>,
+    pub(crate) before_ready_tasks: Vec<BackgroundTask>,
     pub(crate) health_checks: Vec<HealthCheck>,
     pub(crate) info: Vec<InfoEntry>,
     pub(crate) shutdown_steps: Vec<ShutdownStep>,
@@ -39,6 +40,7 @@ impl Service {
             routes,
             startup_tasks: Vec::new(),
             background_tasks: Vec::new(),
+            before_ready_tasks: Vec::new(),
             health_checks: Vec::new(),
             info: Vec::new(),
             shutdown_steps: Vec::new(),
@@ -110,6 +112,15 @@ impl Service {
         self
     }
 
+    /// Starts supervised work before startup tasks complete and keeps it running through
+    /// readiness. Use for followers that startup tasks in other services depend on; the
+    /// follower must wait for its own inputs to be initialized. Supervision, critical exit,
+    /// restart backoff and shutdown step 3 are identical to [`Service::background_task`].
+    pub fn before_ready_task(mut self, task: BackgroundTask) -> Self {
+        self.before_ready_tasks.push(task);
+        self
+    }
+
     /// Adds a dependency probe to the aggregate health.
     pub fn health_check(mut self, check: HealthCheck) -> Self {
         self.health_checks.push(check);
@@ -149,6 +160,11 @@ impl Service {
     /// Names of the startup tasks, in order.
     pub fn startup_task_names(&self) -> Vec<&'static str> {
         self.startup_tasks.iter().map(StartupTask::name).collect()
+    }
+
+    /// Names of the supervised tasks that start before readiness, in order.
+    pub fn before_ready_task_names(&self) -> Vec<&'static str> {
+        self.before_ready_tasks.iter().map(BackgroundTask::name).collect()
     }
 
     /// Names of the background tasks, in order.
