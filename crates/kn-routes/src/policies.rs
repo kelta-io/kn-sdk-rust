@@ -75,7 +75,8 @@ mod tests {
             principal.profile.permissions.contains("API_ACCESS") &&
             (!(resource has permission) || principal.profile.permissions.contains(resource.permission))
         };"#;
-        assert!(compile(policy).is_ok());
+        let compiled = compile(policy);
+        assert!(compiled.is_ok(), "tenant policy validation: {compiled:?}");
         assert!(
             compile(
                 r#"permit(principal, action == Action::"route", resource)
