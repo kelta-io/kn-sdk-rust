@@ -8,9 +8,12 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
+use futures::{StreamExt as _, TryStreamExt as _};
 use kn_config::Database;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
 use sqlx::{AssertSqlSafe, Describe, Either, Execute, Executor, PgConnection, Postgres, SqlStr, Transaction};
+use std::collections::BTreeMap;
+use tokio::time::Instant;
 use tracing::{Instrument as _, Span};
 
 use crate::ddl::DdlSession;
@@ -18,6 +21,11 @@ use crate::error::{DbError, Result};
 use crate::options::{DbOptions, Timeouts, TxTimeouts, millis};
 use crate::predicate::{Predicate, TableTenancy, UserTable};
 use crate::tenant::{SchemaName, TenantId, TenantScope};
+
+#[path = "security.rs"]
+mod security;
+use security::TransactionSecurity;
+pub use security::{SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingTx};
 
 /// The NOLOGIN, BYPASSRLS role that owns the database and every kn table. A platform
 /// transaction switches to it with `SET LOCAL ROLE` (spec p1/02, role contract).
@@ -212,6 +220,7 @@ impl Db {
                 tx,
                 id: TxId::next(),
                 label,
+                security: TransactionSecurity::default(),
                 watchdog: Watchdog::start(
                     "platform",
                     label,
@@ -270,7 +279,7 @@ pub struct TenantTx<'db> {
     span: Span,
     /// Set while a [`DdlSession`] is open, and left set when one is dropped unfinished or fails
     /// to open: every later statement and the commit are refused (spec p1/07 Q4).
-    poisoned: bool,
+    poisoned: TransactionSecurity,
     _watchdog: Watchdog,
     _db: PhantomData<&'db Db>,
 }
@@ -297,7 +306,7 @@ impl<'db> TenantTx<'db> {
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
             span,
-            poisoned: false,
+            poisoned: TransactionSecurity::default(),
             _db: PhantomData,
         }
     }
@@ -327,7 +336,8 @@ impl<'db> TenantTx<'db> {
     pub fn conn(&mut self) -> TenantConn<'_> {
         TenantConn {
             conn: &mut self.tx,
-            poisoned: self.poisoned,
+            poisoned: self.poisoned.failed(),
+            deadline: self.poisoned.deadline,
         }
     }
 
@@ -338,16 +348,25 @@ impl<'db> TenantTx<'db> {
     /// [`DdlSession::finish`]; dropped unfinished, it leaves the transaction poisoned, and a
     /// poisoned transaction refuses every statement and its commit.
     pub async fn ddl(&mut self, lock_timeout: Duration) -> Result<DdlSession<'_, 'db>> {
+        if self.poisoned.failed() {
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        if self.poisoned.no_ddl {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary(
+                "DDL forbidden on a narrowed security transaction",
+            ));
+        }
         DdlSession::open(self, lock_timeout).await
     }
 
     /// Whether a DDL session left this transaction unusable.
     pub fn is_poisoned(&self) -> bool {
-        self.poisoned
+        self.poisoned.failed()
     }
 
     pub(crate) fn set_poisoned(&mut self, poisoned: bool) {
-        self.poisoned = poisoned;
+        self.poisoned.failed = poisoned;
     }
 
     pub(crate) fn span(&self) -> &Span {
@@ -374,11 +393,18 @@ impl<'db> TenantTx<'db> {
     /// [`DbError::DdlUnfinished`].
     pub async fn commit(self) -> Result<()> {
         let span = self.span.clone();
-        if self.poisoned {
+        if self.poisoned.failed() {
             self.tx.rollback().instrument(span).await?;
-            return Err(DbError::DdlUnfinished);
+            return Err(if self.poisoned.no_ddl || self.poisoned.deadline.is_some() {
+                DbError::SecurityBoundary("security transaction is unusable")
+            } else {
+                DbError::DdlUnfinished
+            });
         }
-        self.tx.commit().instrument(span).await?;
+        let deadline = self.poisoned.deadline;
+        let mut tx = self.tx;
+        bounded(deadline, before_statement(&mut tx, deadline)).await?;
+        bounded(deadline, tx.commit()).instrument(span).await?;
         Ok(())
     }
 
@@ -401,6 +427,7 @@ pub struct PlatformTx<'db> {
     label: &'static str,
     span: Span,
     watchdog: Watchdog,
+    security: TransactionSecurity,
     _db: PhantomData<&'db Db>,
 }
 
@@ -425,7 +452,11 @@ impl<'db> PlatformTx<'db> {
 
     /// The executor for statements in this transaction.
     pub fn conn(&mut self) -> PlatformConn<'_> {
-        PlatformConn(&mut self.tx)
+        PlatformConn(TenantConn {
+            conn: &mut self.tx,
+            poisoned: self.security.failed(),
+            deadline: self.security.deadline,
+        })
     }
 
     /// Narrows this transaction to creating rows of `tenant` (spec p1/08 Q8, C28): the one
@@ -438,6 +469,10 @@ impl<'db> PlatformTx<'db> {
 
     /// Commits.
     pub async fn commit(self) -> Result<()> {
+        if self.security.failed() {
+            self.tx.rollback().await?;
+            return Err(DbError::SecurityBoundary("security transaction is unusable"));
+        }
         let Self { tx, span, watchdog, .. } = self;
         tx.commit().instrument(span).await?;
         drop(watchdog);
@@ -491,12 +526,13 @@ impl CreateScope<'_, '_> {
 pub struct TenantConn<'c> {
     conn: &'c mut PgConnection,
     poisoned: bool,
+    deadline: Option<Instant>,
 }
 
 /// The statement executor of a [`PlatformTx`]. It forwards statements to the transaction's
 /// connection and does nothing else. Only `kn-db` can make one.
 #[derive(Debug)]
-pub struct PlatformConn<'c>(&'c mut PgConnection);
+pub struct PlatformConn<'c>(TenantConn<'c>);
 
 macro_rules! forward_executor {
     ($conn:ident) => {
@@ -550,6 +586,35 @@ fn poisoned_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument(DbError::DdlUnfinished.to_string())
 }
 
+async fn before_statement(conn: &mut PgConnection, deadline: Option<Instant>) -> std::result::Result<(), sqlx::Error> {
+    if let Some(deadline) = deadline {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or_else(deadline_error)?;
+        sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+            .bind(millis(remaining).to_string())
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
+}
+
+fn deadline_error() -> sqlx::Error {
+    sqlx::Error::InvalidArgument("security transaction deadline elapsed".into())
+}
+
+async fn bounded<T>(
+    deadline: Option<Instant>,
+    future: impl Future<Output = std::result::Result<T, sqlx::Error>>,
+) -> std::result::Result<T, sqlx::Error> {
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, future)
+            .await
+            .map_err(|_| deadline_error())?,
+        None => future.await,
+    }
+}
+
 impl<'c> Executor<'c> for TenantConn<'c> {
     type Database = Postgres;
 
@@ -561,7 +626,19 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(futures::stream::once(async { Err(poisoned_error()) }));
         }
-        self.conn.fetch_many(query)
+        let deadline = self.deadline;
+        let stream = futures::stream::once(async move {
+            bounded(deadline, before_statement(self.conn, deadline)).await?;
+            Ok::<_, sqlx::Error>(self.conn.fetch_many(query))
+        })
+        .try_flatten()
+        .boxed();
+        Box::pin(futures::stream::try_unfold(stream, move |mut stream| async move {
+            match bounded(deadline, stream.try_next()).await? {
+                Some(value) => Ok(Some((value, stream))),
+                None => Ok(None),
+            }
+        }))
     }
 
     fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, sqlx::Error>>
@@ -572,7 +649,10 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        self.conn.fetch_optional(query)
+        Box::pin(bounded(self.deadline, async move {
+            before_statement(self.conn, self.deadline).await?;
+            self.conn.fetch_optional(query).await
+        }))
     }
 
     fn prepare_with<'e>(
@@ -586,7 +666,10 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        self.conn.prepare_with(sql, parameters)
+        Box::pin(bounded(self.deadline, async move {
+            before_statement(self.conn, self.deadline).await?;
+            self.conn.prepare_with(sql, parameters).await
+        }))
     }
 
     fn describe<'e>(self, sql: SqlStr) -> BoxFuture<'e, Result<Describe<Postgres>, sqlx::Error>>
@@ -596,7 +679,10 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        self.conn.describe(sql)
+        Box::pin(bounded(self.deadline, async move {
+            before_statement(self.conn, self.deadline).await?;
+            self.conn.describe(sql).await
+        }))
     }
 }
 

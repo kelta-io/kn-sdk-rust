@@ -90,6 +90,10 @@ pub enum DbError {
     #[error("a DDL session did not finish; the transaction is unusable and rolls back")]
     DdlUnfinished,
 
+    /// A purpose-scoped security transaction or its guard protocol was refused.
+    #[error("security transaction refused: {0}")]
+    SecurityBoundary(&'static str),
+
     /// Any other database or driver error.
     #[error(transparent)]
     Database(sqlx::Error),
