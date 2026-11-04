@@ -38,5 +38,5 @@ pub use predicate::{Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{
     CreateScope, Db, PLATFORM_ROLE, PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS,
-    SecurityPreparationAuthority, SecurityPreparingTx, TenantConn, TenantTx, TxId,
+    SecurityPreparationAuthority, SecurityPreparingConn, SecurityPreparingTx, TenantConn, TenantTx, TxId,
 };

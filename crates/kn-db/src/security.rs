@@ -55,6 +55,15 @@ pub struct SecurityPreparationAuthority {
 /// use kn_db::{PlatformTx, SecurityPreparingTx};
 /// fn convert(tx: PlatformTx<'_>) -> SecurityPreparingTx<'_> { tx.into() }
 /// ```
+///
+/// ```compile_fail
+/// use kn_db::SecurityPreparingTx;
+/// async fn escaped(mut tx: SecurityPreparingTx<'_>) {
+///     let executor = tx.conn();
+///     let tenant = tx.narrow().await;
+///     sqlx::query("SELECT 1").execute(executor).await;
+/// }
+/// ```
 #[must_use = "an incomplete preparation rolls back when dropped"]
 #[derive(Debug)]
 pub struct SecurityPreparingTx<'db> {
@@ -193,8 +202,17 @@ impl<'db> SecurityPreparingTx<'db> {
     }
     /// Privileged executor, for Core's closed authoritative read phase only. No borrow can
     /// survive consuming narrow(). The SDK cannot prove that Core's business SQL was correct.
-    pub fn conn(&mut self) -> PlatformConn<'_> {
-        self.tx.conn()
+    pub fn conn(&mut self) -> SecurityPreparingConn<'_> {
+        let poisoned = self.tx.security.failed();
+        SecurityPreparingConn {
+            inner: TenantConn {
+                conn: &mut self.tx.tx,
+                poisoned,
+                deadline: self.tx.security.deadline,
+                statement_limit: self.tx.security.statement_limit,
+                failure: Some(&mut self.tx.security.failed),
+            },
+        }
     }
 
     /// Consume completed Core preparation; no target argument, reverse path or DDL escape.
@@ -378,5 +396,120 @@ impl PlatformTx<'_> {
             return Err(DbError::SecurityBoundary("security deadline elapsed"));
         }
         Ok(())
+    }
+}
+
+/// Executor of the private preparation read phase. It refuses transaction control,
+/// savepoints, named cursor declarations and multi-statements before narrowing. Core's
+/// business queries are fixed SELECTs with bound values, never caller-authored SQL.
+#[derive(Debug)]
+pub struct SecurityPreparingConn<'c> {
+    inner: TenantConn<'c>,
+}
+
+struct ReadQuery {
+    sql: SqlStr,
+    statement: Option<PgStatement>,
+    arguments: Option<sqlx::postgres::PgArguments>,
+    persistent: bool,
+}
+impl<'q> Execute<'q, Postgres> for ReadQuery {
+    fn sql(self) -> SqlStr {
+        self.sql
+    }
+    fn statement(&self) -> Option<&PgStatement> {
+        self.statement.as_ref()
+    }
+    fn take_arguments(&mut self) -> std::result::Result<Option<sqlx::postgres::PgArguments>, sqlx::error::BoxDynError> {
+        Ok(self.arguments.take())
+    }
+    fn persistent(&self) -> bool {
+        self.persistent
+    }
+}
+fn read_sql(sql: &SqlStr) -> bool {
+    let text: &str = sql.as_ref();
+    text.trim_start()
+        .split_ascii_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("SELECT"))
+        && !text.contains(';')
+}
+fn read_query<'q, E: Execute<'q, Postgres>>(mut query: E) -> std::result::Result<ReadQuery, sqlx::Error> {
+    let statement = query.statement().cloned();
+    let persistent = query.persistent();
+    let arguments = query.take_arguments().map_err(sqlx::Error::Encode)?;
+    let sql = query.sql();
+    if !read_sql(&sql) {
+        return Err(sqlx::Error::InvalidArgument(
+            "security preparation accepts fixed single SELECT queries only".into(),
+        ));
+    }
+    Ok(ReadQuery {
+        sql,
+        statement,
+        arguments,
+        persistent,
+    })
+}
+impl<'c> Executor<'c> for SecurityPreparingConn<'c> {
+    type Database = Postgres;
+    fn fetch_many<'e, 'q: 'e, E>(self, query: E) -> BoxStream<'e, Result<Either<PgQueryResult, PgRow>, sqlx::Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        match read_query(query) {
+            Ok(query) => self.inner.fetch_many(query),
+            Err(error) => {
+                if let Some(failed) = self.inner.failure {
+                    *failed = true;
+                }
+                Box::pin(futures::stream::once(async { Err(error) }))
+            }
+        }
+    }
+    fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, sqlx::Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        match read_query(query) {
+            Ok(query) => self.inner.fetch_optional(query),
+            Err(error) => {
+                if let Some(failed) = self.inner.failure {
+                    *failed = true;
+                }
+                Box::pin(async { Err(error) })
+            }
+        }
+    }
+    fn prepare_with<'e>(
+        self,
+        sql: SqlStr,
+        parameters: &'e [PgTypeInfo],
+    ) -> BoxFuture<'e, Result<PgStatement, sqlx::Error>>
+    where
+        'c: 'e,
+    {
+        if !read_sql(&sql) {
+            if let Some(failed) = self.inner.failure {
+                *failed = true;
+            }
+            return Box::pin(async { Err(poisoned_error()) });
+        }
+        self.inner.prepare_with(sql, parameters)
+    }
+    fn describe<'e>(self, sql: SqlStr) -> BoxFuture<'e, Result<Describe<Postgres>, sqlx::Error>>
+    where
+        'c: 'e,
+    {
+        if !read_sql(&sql) {
+            if let Some(failed) = self.inner.failure {
+                *failed = true;
+            }
+            return Box::pin(async { Err(poisoned_error()) });
+        }
+        self.inner.describe(sql)
     }
 }

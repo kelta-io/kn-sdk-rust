@@ -25,7 +25,9 @@ use crate::tenant::{SchemaName, TenantId, TenantScope};
 #[path = "security.rs"]
 mod security;
 use security::TransactionSecurity;
-pub use security::{SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingTx};
+pub use security::{
+    SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingConn, SecurityPreparingTx,
+};
 
 /// The NOLOGIN, BYPASSRLS role that owns the database and every kn table. A platform
 /// transaction switches to it with `SET LOCAL ROLE` (spec p1/02, role contract).
@@ -335,6 +337,11 @@ impl<'db> TenantTx<'db> {
             poisoned: self.poisoned.failed(),
             deadline: self.poisoned.deadline,
             statement_limit: self.poisoned.statement_limit,
+            failure: if self.poisoned.deadline.is_some() {
+                Some(&mut self.poisoned.failed)
+            } else {
+                None
+            },
         }
     }
 
@@ -458,6 +465,11 @@ impl<'db> PlatformTx<'db> {
             poisoned: self.security.failed(),
             deadline: self.security.deadline,
             statement_limit: self.security.statement_limit,
+            failure: if self.security.deadline.is_some() {
+                Some(&mut self.security.failed)
+            } else {
+                None
+            },
         })
     }
 
@@ -530,6 +542,7 @@ pub struct TenantConn<'c> {
     poisoned: bool,
     deadline: Option<Instant>,
     statement_limit: Option<Duration>,
+    failure: Option<&'c mut bool>,
 }
 
 /// The statement executor of a [`PlatformTx`]. It forwards statements to the transaction's
@@ -622,6 +635,21 @@ async fn bounded<T>(
     }
 }
 
+struct QueryCompletion<'c>(Option<&'c mut bool>);
+impl<'c> QueryCompletion<'c> {
+    fn new(mut failed: Option<&'c mut bool>) -> Self {
+        if let Some(failed) = &mut failed {
+            **failed = true;
+        }
+        Self(failed)
+    }
+    fn complete(self) {
+        if let Some(failed) = self.0 {
+            *failed = false;
+        }
+    }
+}
+
 impl<'c> Executor<'c> for TenantConn<'c> {
     type Database = Postgres;
 
@@ -634,18 +662,25 @@ impl<'c> Executor<'c> for TenantConn<'c> {
             return Box::pin(futures::stream::once(async { Err(poisoned_error()) }));
         }
         let deadline = self.deadline;
+        let completion = QueryCompletion::new(self.failure);
         let stream = futures::stream::once(async move {
             bounded(deadline, before_statement(self.conn, deadline, self.statement_limit)).await?;
             Ok::<_, sqlx::Error>(self.conn.fetch_many(query))
         })
         .try_flatten()
         .boxed();
-        Box::pin(futures::stream::try_unfold(stream, move |mut stream| async move {
-            match bounded(deadline, stream.try_next()).await? {
-                Some(value) => Ok(Some((value, stream))),
-                None => Ok(None),
-            }
-        }))
+        Box::pin(futures::stream::try_unfold(
+            (stream, completion),
+            move |(mut stream, completion)| async move {
+                match bounded(deadline, stream.try_next()).await? {
+                    Some(value) => Ok(Some((value, (stream, completion)))),
+                    None => {
+                        completion.complete();
+                        Ok(None)
+                    }
+                }
+            },
+        ))
     }
 
     fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, sqlx::Error>>
@@ -656,10 +691,18 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline, self.statement_limit).await?;
-            self.conn.fetch_optional(query).await
-        }))
+        let completion = QueryCompletion::new(self.failure);
+        Box::pin(async move {
+            let result = bounded(self.deadline, async move {
+                before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                self.conn.fetch_optional(query).await
+            })
+            .await;
+            if result.is_ok() {
+                completion.complete();
+            }
+            result
+        })
     }
 
     fn prepare_with<'e>(
@@ -673,10 +716,18 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline, self.statement_limit).await?;
-            self.conn.prepare_with(sql, parameters).await
-        }))
+        let completion = QueryCompletion::new(self.failure);
+        Box::pin(async move {
+            let result = bounded(self.deadline, async move {
+                before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                self.conn.prepare_with(sql, parameters).await
+            })
+            .await;
+            if result.is_ok() {
+                completion.complete();
+            }
+            result
+        })
     }
 
     fn describe<'e>(self, sql: SqlStr) -> BoxFuture<'e, Result<Describe<Postgres>, sqlx::Error>>
@@ -686,10 +737,18 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         if self.poisoned {
             return Box::pin(async { Err(poisoned_error()) });
         }
-        Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline, self.statement_limit).await?;
-            self.conn.describe(sql).await
-        }))
+        let completion = QueryCompletion::new(self.failure);
+        Box::pin(async move {
+            let result = bounded(self.deadline, async move {
+                before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                self.conn.describe(sql).await
+            })
+            .await;
+            if result.is_ok() {
+                completion.complete();
+            }
+            result
+        })
     }
 }
 

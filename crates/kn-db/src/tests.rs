@@ -2176,3 +2176,53 @@ async fn cancelled_metadata_lock_poison_prevents_commit_and_releases_pool(
     next.security_metadata_shared(f.a.id()).await.unwrap();
     next.rollback().await.unwrap();
 }
+
+#[sqlx::test(migrations = false)]
+async fn security_preparation_refuses_savepoints_and_cancelled_privileged_queries(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let authority = db.security_preparation_for_testing();
+    for statement in [
+        "SAVEPOINT privileged",
+        "SELECT 1; SAVEPOINT privileged",
+        "DECLARE privileged CURSOR FOR SELECT 1",
+    ] {
+        let mut tx = authority
+            .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(sqlx::query(AssertSqlSafe(statement)).execute(tx.conn()).await.is_err());
+        assert!(
+            tx.narrow().await.is_err(),
+            "incomplete/read-phase control cannot narrow"
+        );
+    }
+    let mut tx = authority
+        .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            sqlx::query("SELECT pg_sleep(1)").execute(tx.conn())
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        tx.narrow().await.is_err(),
+        "cancelled preparation cannot claim completed reads"
+    );
+    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    assert_ne!(
+        sqlx::query_scalar::<_, String>("SELECT current_user::text")
+            .fetch_one(borrower.conn())
+            .await
+            .unwrap(),
+        "kn_platform"
+    );
+    borrower.rollback().await.unwrap();
+}
