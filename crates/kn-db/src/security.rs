@@ -20,6 +20,12 @@ pub(super) struct TransactionSecurity {
     guards: BTreeMap<TenantId, Guard>,
 }
 impl TransactionSecurity {
+    pub(super) fn with_statement_limit(limit: Duration) -> Self {
+        Self {
+            statement_limit: Some(limit),
+            ..Default::default()
+        }
+    }
     pub(super) fn failed(&self) -> bool {
         self.failed || self.deadline.is_some_and(|deadline| Instant::now() >= deadline)
     }

@@ -216,10 +216,7 @@ impl Db {
                 tx,
                 id: TxId::next(),
                 label,
-                security: TransactionSecurity {
-                    statement_limit: Some(statement),
-                    ..Default::default()
-                },
+                security: TransactionSecurity::with_statement_limit(statement),
                 watchdog: Watchdog::start(
                     "platform",
                     label,
