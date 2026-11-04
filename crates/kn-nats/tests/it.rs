@@ -438,3 +438,47 @@ async fn explicit_initial_config_reload_retries_before_ready_callback_and_queued
     cancel.cancel();
     runner.await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_fixture_bridge_keeps_servers_storage_and_lifecycle_independent() {
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(NatsServer::start);
+        let second = scope.spawn(NatsServer::start);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    // Host gateway is shared, but each ready endpoint has its own verified NATS identity.
+    let host = |server: &NatsServer| server.url().rsplit_once(':').unwrap().0.to_owned();
+    let id = |server: &NatsServer| {
+        serde_json::from_str::<serde_json::Value>(&server.monitor_get("/varz").unwrap()).unwrap()["server_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(host(&first), host(&second));
+    assert_ne!(first.url(), second.url());
+    assert_ne!(id(&first), id(&second));
+    let second_id = id(&second);
+    let a = connect(&first, "fixture-a").await;
+    let b = connect(&second, "fixture-b").await;
+    provision(&a).await;
+    provision(&b).await;
+    publish_config(&a, TenantId::generate(), "fields").await;
+    let mut a_stream = a.jetstream().get_stream("KN_CONFIG").await.unwrap();
+    let mut b_stream = b.jetstream().get_stream("KN_CONFIG").await.unwrap();
+    assert_eq!(a_stream.info().await.unwrap().state.messages, 1);
+    assert_eq!(b_stream.info().await.unwrap().state.messages, 0);
+    first.restart();
+    assert_eq!(id(&second), second_id);
+    publish_config(&b, TenantId::generate(), "fields").await;
+    assert_eq!(b_stream.info().await.unwrap().state.messages, 1);
+    drop(a);
+    drop(first);
+    // Dropping one fixture cannot remove the bridge or disconnect its surviving sibling.
+    publish_config(&b, TenantId::generate(), "fields").await;
+    assert_eq!(b_stream.info().await.unwrap().state.messages, 2);
+    let replacement = NatsServer::start();
+    assert_eq!(host(&replacement), host(&second));
+    let c = connect(&replacement, "fixture-c").await;
+    assert!(c.jetstream().get_stream("KN_CONFIG").await.is_err());
+    assert_eq!(b_stream.info().await.unwrap().state.messages, 2);
+}

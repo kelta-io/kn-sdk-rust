@@ -269,3 +269,22 @@ foreign tenant proofs and collision upgrades fail closed. Deadlines include ever
 await; canceled/incomplete operations stay poisoned and cannot commit. Tests exercise actual
 PostgreSQL/PgBouncer pool1, RLS, cached statements, role reset, cancellation and clean borrowers.
 This is not a SQL sandbox against malicious trusted service code. No read-only P2/20 mode exists.
+
+
+NATS fixtures share one owned, labelled bridge per Docker daemon rather than allocating a
+subnet for every test process. Each server still owns its container, JetStream storage,
+random private host ports and verified client/monitor server identity. Drop removes only that
+container; the bounded shared bridge stays for concurrent or later users. Creation races
+reinspect and validate ownership/driver/gateway, never delete or alter a foreign same-name
+network. Real fixture tests cover concurrent starts, independent streams, restart, drop and
+replacement without disrupting a sibling. Readiness and connection deadlines are unchanged.
+
+Docker-backed NATS/outbox integration fixtures share nextest's two-slot docker-fixtures group
+so container/JetStream startup is bounded without changing request/readiness deadlines or
+skipping tests. The CPU-only suite and existing fully isolated timing/crash policies remain.
+
+`Db::begin_platform_read(label)` installs labelled READ COMMITTED READ ONLY in BEGIN before
+setup SELECTs, on the existing pool/live timeout provider. Use it for P2/17 admission, subject,
+policy and receipt observations. `begin_platform` retains its existing writable behavior. This
+administrative observation helper grants no new privilege and is neither20's proposed RO-RR
+snapshot nor29's purpose-scoped UI preparation.
