@@ -253,3 +253,19 @@ removes its hook. Callbacks must remain short and never perform remote I/O.
 Source version 0.18.0 adds the closed `ColumnType::TextArray` variant for p2/15. This
 extends an exhaustively matchable enum; Phase 2 consumers pin one exact SDK source for all
 crates. No tags or releases are created during the Phase 2 hold.
+
+## P2/17 prepared security transactions
+
+`kn-db::Db::connect_with_security_preparation` returns the ordinary Db and a dedicated
+`SecurityPreparationAuthority` over that same pool. Only bootstrap wiring and Core's private
+semantic write coordinator receive the authority/preparing owner; ordinary hooks/modules do
+not. Preparation is fresh READ COMMITTED, locks its declared sorted metadata footprint before
+Core's fixed SELECT read phase and consumes into one immutable target TenantTx. SDK verifies
+role/scope/guard mechanics; Core's completed owner proves its business checks ran. Never
+convert arbitrary PlatformTx, expose a generic completion boolean or promote Actor::User.
+The narrowed transaction preserves TxId/backend/locks/deadline and permanently refuses DDL.
+Metadata guards use reserved two-int class `0x6b6e736d`; shared→exclusive upgrades, late ordering,
+foreign tenant proofs and collision upgrades fail closed. Deadlines include every executor
+await; canceled/incomplete operations stay poisoned and cannot commit. Tests exercise actual
+PostgreSQL/PgBouncer pool1, RLS, cached statements, role reset, cancellation and clean borrowers.
+This is not a SQL sandbox against malicious trusted service code. No read-only P2/20 mode exists.

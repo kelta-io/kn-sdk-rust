@@ -11,6 +11,7 @@ error[E0277]: the trait bound `&mut TenantTx<'_>: Executor<'_>` is not satisfied
             `&'c mut PgListener` implements `Executor<'c>`
             `&Pool<DB>` implements `Executor<'p>`
             `PlatformConn<'c>` implements `Executor<'c>`
+            `SecurityPreparingConn<'c>` implements `Executor<'c>`
             `TenantConn<'c>` implements `Executor<'c>`
 note: required by a bound in `Query::<'q, DB, A>::execute`
  --> $CARGO/sqlx-core-$VERSION/src/query.rs
@@ -32,6 +33,7 @@ error[E0277]: the trait bound `&mut TenantTx<'_>: Executor<'_>` is not satisfied
             `&'c mut PgListener` implements `Executor<'c>`
             `&Pool<DB>` implements `Executor<'p>`
             `PlatformConn<'c>` implements `Executor<'c>`
+            `SecurityPreparingConn<'c>` implements `Executor<'c>`
             `TenantConn<'c>` implements `Executor<'c>`
 note: required by a bound in `Query::<'q, DB, A>::execute`
  --> $CARGO/sqlx-core-$VERSION/src/query.rs
@@ -53,6 +55,7 @@ error[E0277]: the trait bound `&mut TenantTx<'_>: Executor<'_>` is not satisfied
             `&'c mut PgListener` implements `Executor<'c>`
             `&Pool<DB>` implements `Executor<'p>`
             `PlatformConn<'c>` implements `Executor<'c>`
+            `SecurityPreparingConn<'c>` implements `Executor<'c>`
             `TenantConn<'c>` implements `Executor<'c>`
 note: required by a bound in `Query::<'q, DB, A>::execute`
  --> $CARGO/sqlx-core-$VERSION/src/query.rs
