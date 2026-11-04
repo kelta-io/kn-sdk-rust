@@ -1,7 +1,7 @@
 //! A NATS server with JetStream in Docker, for integration tests (feature `testing`).
 //!
 //! CI has no NATS service: like the test databases (spec p1/01), the server runs on the node's
-//! Docker daemon in its own network and publishes on that network's gateway address, which the
+//! Docker daemon in a shared fixture-only bridge and publishes on that bridge's gateway address, which the
 //! runner pod and a local machine both reach. Host ports are chosen here, not by Docker, so a
 //! [`NatsServer::restart`] keeps the address clients reconnect to. The container ends itself
 //! after 2 hours if a test process dies before dropping the handle.
@@ -58,8 +58,65 @@ pub const NATS_IMAGE: &str =
     "nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73";
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+const FIXTURE_NETWORK: &str = "kn-nats-test-shared-v1";
+const NETWORK_LABEL: &str = "io.kelta.testing.nats-network";
 
-/// One NATS server; dropping it removes the container and its network.
+// One bridge per daemon avoids consuming Docker's entire default subnet pool when many
+// test processes run concurrently or a killed process cannot remove its private network.
+// Servers still have separate containers, JetStream storage, ports and verified server IDs.
+fn fixture_network() -> Result<String, String> {
+    if let Ok(info) = docker(&["network", "inspect", FIXTURE_NETWORK]) {
+        return fixture_gateway(&info);
+    }
+    let creation = docker(&[
+        "network",
+        "create",
+        "--driver",
+        "bridge",
+        "--label",
+        "io.kelta.testing.nats-network=v1",
+        FIXTURE_NETWORK,
+    ]);
+    // Concurrent first users may race to create the bridge. Inspect and verify the winner;
+    // never remove/reconfigure an existing network or accept a foreign same-name bridge.
+    let info = docker(&["network", "inspect", FIXTURE_NETWORK]).map_err(|inspection| {
+        format!(
+            "fixture bridge unavailable: {}; {inspection}",
+            creation.err().unwrap_or_default()
+        )
+    })?;
+    fixture_gateway(&info)
+}
+
+fn fixture_gateway(info: &str) -> Result<String, String> {
+    let value: serde_json::Value = serde_json::from_str(info).map_err(|_| "invalid fixture bridge inspection")?;
+    let networks = value
+        .as_array()
+        .filter(|items| items.len() == 1)
+        .ok_or("fixture bridge inspection must identify exactly one network")?;
+    let network = &networks[0];
+    if network["Name"].as_str() != Some(FIXTURE_NETWORK)
+        || network["Driver"].as_str() != Some("bridge")
+        || network["Scope"].as_str() != Some("local")
+        || network["Internal"].as_bool() != Some(false)
+        || network["Labels"][NETWORK_LABEL].as_str() != Some("v1")
+    {
+        return Err("same-name network is not the owned NATS fixture bridge".to_owned());
+    }
+    let config = network["IPAM"]["Config"]
+        .as_array()
+        .filter(|items| items.len() == 1)
+        .ok_or("fixture bridge must have one IPv4 gateway")?;
+    config[0]["Gateway"]
+        .as_str()
+        .ok_or("fixture bridge has no gateway")?
+        .parse::<std::net::Ipv4Addr>()
+        .map(|address| address.to_string())
+        .map_err(|_| "fixture bridge has an invalid IPv4 gateway".to_owned())
+}
+
+/// One isolated NATS server; dropping it removes only its container.
+/// The fixture-only bridge is shared and bounded to one network per Docker daemon.
 #[derive(Debug)]
 pub struct NatsServer {
     id: String,
@@ -141,8 +198,7 @@ impl NatsServer {
 
     fn try_start() -> Result<Self, String> {
         let id = format!("kn-nats-test-{}", &Uuid::new_v4().simple().to_string()[..12]);
-        docker(&["network", "create", &id])?;
-        let host = docker(&["network", "inspect", &id, "-f", "{{(index .IPAM.Config 0).Gateway}}"])?;
+        let host = fixture_network()?;
         let mut last_error = String::new();
         for _ in 0..10 {
             let (port, monitor_port) = (random_port(), random_port());
@@ -157,7 +213,7 @@ impl NatsServer {
                 "--name",
                 &id,
                 "--network",
-                &id,
+                FIXTURE_NETWORK,
                 "-p",
                 &client,
                 "-p",
@@ -191,7 +247,6 @@ impl NatsServer {
                 }
             }
         }
-        let _ = docker(&["network", "rm", &id]);
         Err(last_error)
     }
 
@@ -293,7 +348,6 @@ impl NatsServer {
 impl Drop for NatsServer {
     fn drop(&mut self) {
         let _ = docker(&["rm", "-f", &self.id]);
-        let _ = docker(&["network", "rm", &self.id]);
     }
 }
 
@@ -312,6 +366,47 @@ mod tests {
             stream.write_all(reply.as_bytes()).unwrap();
         });
         (address, handle)
+    }
+
+    fn owned_bridge() -> serde_json::Value {
+        serde_json::json!([{
+            "Name": FIXTURE_NETWORK, "Driver": "bridge", "Scope": "local", "Internal": false,
+            "Labels": {NETWORK_LABEL: "v1"}, "IPAM": {"Config": [{"Gateway": "172.30.0.1"}]}
+        }])
+    }
+
+    #[test]
+    fn fixture_gateway_requires_the_owned_local_bridge() {
+        let valid = owned_bridge();
+        assert_eq!(fixture_gateway(&valid.to_string()).unwrap(), "172.30.0.1");
+        for (field, value) in [
+            ("Name", serde_json::json!("foreign")),
+            ("Driver", serde_json::json!("overlay")),
+            ("Scope", serde_json::json!("swarm")),
+            ("Internal", serde_json::json!(true)),
+            ("Labels", serde_json::json!({})),
+        ] {
+            let mut wrong = valid.clone();
+            wrong[0][field] = value;
+            assert!(fixture_gateway(&wrong.to_string()).is_err(), "{field}");
+        }
+        assert!(fixture_gateway("[]").is_err());
+        assert!(fixture_gateway("not JSON").is_err());
+    }
+
+    #[test]
+    fn fixture_gateway_rejects_ambiguous_or_non_address_endpoints() {
+        for config in [
+            serde_json::json!([]),
+            serde_json::json!([{"Gateway": "172.30.0.1"}, {"Gateway": "172.31.0.1"}]),
+            serde_json::json!([{}]),
+            serde_json::json!([{"Gateway": "127.0.0.1:4222"}]),
+            serde_json::json!([{"Gateway": "not-an-address"}]),
+        ] {
+            let mut wrong = owned_bridge();
+            wrong[0]["IPAM"]["Config"] = config;
+            assert!(fixture_gateway(&wrong.to_string()).is_err());
+        }
     }
 
     #[test]
