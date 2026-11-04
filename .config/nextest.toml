@@ -1,3 +1,8 @@
+# Bound real Docker/JetStream fixture startup independently of CPU-only tests. Sharing the
+# bridge bounds subnet use; it does not make concurrent container I/O or stream creation free.
+[test-groups]
+docker-fixtures = { max-threads = 2 }
+
 # Timing tests measure the code, not the runner: each runs with no other test beside it.
 [[profile.default.overrides]]
 filter = 'package(kn-outbox) & test(=lag_p99_at_1k_per_second)'
@@ -8,3 +13,8 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = 'binary_id(kn-outbox::crash)'
 threads-required = "num-test-threads"
+
+# Preserve every assertion/deadline while limiting simultaneous isolated server provisioning.
+[[profile.default.overrides]]
+filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name))'
+test-group = 'docker-fixtures'
