@@ -820,6 +820,10 @@ type Messages = Arc<Mutex<Vec<(u8, Vec<u8>)>>>;
 struct Proxy {
     addr: SocketAddr,
     seen: Messages,
+    /// While set, once a `BEGIN` has gone through, the server's answers wait at the proxy: the
+    /// `BEGIN` stays in flight.
+    hold: Arc<std::sync::atomic::AtomicBool>,
+    begun: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Proxy {
@@ -828,6 +832,10 @@ impl Proxy {
         let addr = listener.local_addr().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
+        let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let begun = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let held = Arc::clone(&hold);
+        let seen_begin = Arc::clone(&begun);
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
                 let Ok(server) = TcpStream::connect((upstream.0.as_str(), upstream.1)).await else {
@@ -835,16 +843,39 @@ impl Proxy {
                 };
                 let (mut from_client, mut to_client) = client.into_split();
                 let (mut from_server, to_server) = server.into_split();
+                let held = Arc::clone(&held);
+                let to_forward = Arc::clone(&seen_begin);
                 tokio::spawn(async move {
-                    let _ = tokio::io::copy(&mut from_server, &mut to_client).await;
+                    let seen_begin = to_forward;
+                    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                    let mut buffer = vec![0_u8; 16 * 1024];
+                    while let Ok(read) = from_server.read(&mut buffer).await {
+                        if read == 0 {
+                            break;
+                        }
+                        while held.load(std::sync::atomic::Ordering::SeqCst)
+                            && seen_begin.load(std::sync::atomic::Ordering::SeqCst)
+                        {
+                            tokio::time::sleep(Duration::from_millis(1)).await;
+                        }
+                        if to_client.write_all(&buffer[..read]).await.is_err() {
+                            break;
+                        }
+                    }
                 });
                 let log = Arc::clone(&log);
+                let begun_by_client = Arc::clone(&seen_begin);
                 tokio::spawn(async move {
-                    let _ = frontend(&mut from_client, to_server, log).await;
+                    let _ = frontend(&mut from_client, to_server, log, begun_by_client).await;
                 });
             }
         });
-        Self { addr, seen }
+        Self {
+            addr,
+            seen,
+            hold,
+            begun,
+        }
     }
 
     fn take(&self) -> Vec<(u8, Vec<u8>)> {
@@ -852,7 +883,12 @@ impl Proxy {
     }
 }
 
-async fn frontend(from: &mut OwnedReadHalf, mut to: OwnedWriteHalf, log: Messages) -> std::io::Result<()> {
+async fn frontend(
+    from: &mut OwnedReadHalf,
+    mut to: OwnedWriteHalf,
+    log: Messages,
+    begun: Arc<std::sync::atomic::AtomicBool>,
+) -> std::io::Result<()> {
     // The startup packet, and an SSLRequest or GSSENCRequest before it, have no type byte.
     loop {
         let mut length = [0_u8; 4];
@@ -871,6 +907,9 @@ async fn frontend(from: &mut OwnedReadHalf, mut to: OwnedWriteHalf, log: Message
         let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
         let mut body = vec![0_u8; length.saturating_sub(4)];
         from.read_exact(&mut body).await?;
+        if head[0] == b'Q' && body.starts_with(b"BEGIN") {
+            begun.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         log.lock().unwrap().push((head[0], body.clone()));
         to.write_all(&head).await?;
         to.write_all(&body).await?;
@@ -931,6 +970,52 @@ async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
                     set_config('idle_in_transaction_session_timeout', '60000', true)";
     assert_eq!(sent(&proxy), [('Q', expected.to_owned())]);
     tx.commit().await.unwrap();
+}
+
+/// A caller dropped while its `BEGIN` is in flight (an abandoned request) must not leave a
+/// transaction open on the pooled connection: sqlx counts the transaction only once `BEGIN` is
+/// answered, so it queues no rollback for it. Every `BEGIN` sent is ended by a `COMMIT` or a
+/// `ROLLBACK`.
+#[sqlx::test(migrations = false)]
+async fn a_dropped_begin_is_rolled_back(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::sync::atomic::Ordering;
+    let f = fixture(pool, connect).await;
+    let proxy = Proxy::start(f.tdb.server()).await;
+    let mut database = f.tdb.database_via("127.0.0.1", proxy.addr.port());
+    database.pool_max = 1;
+    let db = f.tdb.db_for(&database);
+    db.begin_tenant(&f.a).await.unwrap().commit().await.unwrap();
+    proxy.take();
+
+    // The BEGIN is on the wire and unanswered when its caller goes away.
+    proxy.begun.store(false, Ordering::SeqCst);
+    proxy.hold.store(true, Ordering::SeqCst);
+    let mut begin = Box::pin(db.begin_tenant(&f.a));
+    let mut queries = Vec::new();
+    for _ in 0..200 {
+        let _ = futures::poll!(begin.as_mut());
+        queries.extend(sent(&proxy).into_iter().filter(|(kind, _)| *kind == 'Q'));
+        if queries.iter().any(|(_, text)| text.starts_with("BEGIN")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        queries.iter().any(|(_, text)| text.starts_with("BEGIN")),
+        "the BEGIN was sent"
+    );
+    drop(begin);
+    proxy.hold.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // The pool's one connection works, in a transaction of its own.
+    let tx = db.begin_tenant(&f.a).await.unwrap();
+    tx.commit().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    queries.extend(sent(&proxy).into_iter().filter(|(kind, _)| *kind == 'Q'));
+    let began = queries.iter().filter(|(_, q)| q.starts_with("BEGIN")).count();
+    let ended = queries.iter().filter(|(_, q)| q == "ROLLBACK" || q == "COMMIT").count();
+    assert_eq!(began, ended, "every BEGIN is ended: {queries:?}");
 }
 
 #[sqlx::test(migrations = false)]

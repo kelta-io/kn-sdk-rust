@@ -167,7 +167,7 @@ impl SecurityPreparationAuthority {
             );
             let mut tx = tokio::time::timeout(
                 limits.acquire.min(remaining),
-                self.db.pool.begin_with(AssertSqlSafe(sql)),
+                crate::tx::begin_detached(&self.db.pool, sql),
             )
             .instrument(span.clone())
             .await
