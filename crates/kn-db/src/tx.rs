@@ -194,8 +194,27 @@ impl Db {
         &'db self,
         label: &'static str,
     ) -> impl Future<Output = Result<PlatformTx<'db>>> + Send + 'db {
-        let began_at = Location::caller();
-        let span = tracing::info_span!("db.platform_tx", label);
+        self.begin_platform_mode(label, false, Location::caller())
+    }
+
+    /// A labelled administrative observation on one READ COMMITTED READ ONLY transaction.
+    /// Access mode and isolation are installed by BEGIN, before role/timeout setup SELECTs.
+    /// Uses the same pool/live timeouts as begin_platform; no new privilege is granted.
+    #[track_caller]
+    pub fn begin_platform_read<'db>(
+        &'db self,
+        label: &'static str,
+    ) -> impl Future<Output = Result<PlatformTx<'db>>> + Send + 'db {
+        self.begin_platform_mode(label, true, Location::caller())
+    }
+
+    fn begin_platform_mode<'db>(
+        &'db self,
+        label: &'static str,
+        read_only: bool,
+        began_at: &'static Location<'static>,
+    ) -> impl Future<Output = Result<PlatformTx<'db>>> + Send + 'db {
+        let span = tracing::info_span!("db.platform_tx", label, read_only);
         async move {
             let Timeouts {
                 acquire,
@@ -203,8 +222,13 @@ impl Db {
                 idle_in_transaction,
             } = self.timeouts.platform(label);
             // Fixed text and numbers only.
+            let begin = if read_only {
+                "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
+            } else {
+                "BEGIN"
+            };
             let sql = format!(
-                "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; \
+                "{begin}; SET LOCAL ROLE {PLATFORM_ROLE}; \
                  SELECT set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
                 millis(statement),

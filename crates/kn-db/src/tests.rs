@@ -2254,3 +2254,105 @@ async fn cancelled_narrowing_after_role_reset_rolls_back_before_pool_reuse(
     assert_eq!(binding, f.b.id().to_string());
     borrower.rollback().await.unwrap();
 }
+
+/// P2/17 A/subject observations choose RO-RC at BEGIN, before any setup SELECT.
+#[sqlx::test(migrations = false)]
+async fn labelled_platform_read_is_rc_readonly_and_reuses_clean_pool_one(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    for db in [f.single(), f.single_via_pgbouncer()] {
+        let mut tx = db.begin_platform_read("test: readonly observation").await.unwrap();
+        let mode: (String, String) =
+            sqlx::query_as("SELECT current_setting('transaction_isolation'),current_setting('transaction_read_only')")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+        assert_eq!(mode, ("read committed".into(), "on".into()));
+        let before = session(tx.conn()).await;
+        tx.security_metadata_shared(f.a.id()).await.unwrap();
+        assert_eq!(before.pid, session(tx.conn()).await.pid);
+        let error = sqlx::query("UPDATE tenant SET slug=slug")
+            .execute(tx.conn())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.as_database_error().and_then(|e| e.code()).as_deref(),
+            Some("25006")
+        );
+        tx.rollback().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut next = db.begin_platform("test: normal writable path").await.unwrap();
+        let readonly: String = sqlx::query_scalar("SELECT current_setting('transaction_read_only')")
+            .fetch_one(next.conn())
+            .await
+            .unwrap();
+        assert_eq!(readonly, "off");
+        sqlx::query("UPDATE tenant SET slug=slug")
+            .execute(next.conn())
+            .await
+            .unwrap();
+        next.commit().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        db.close().await;
+    }
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn labelled_platform_read_timeout_cancel_and_acquire_leave_clean_borrower(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    for mut database in [f.tdb.database(), f.tdb.database_via_pgbouncer()] {
+        database.pool_max = 1;
+        let db = Db::connect(
+            &database,
+            DbOptions {
+                min_idle: 0,
+                acquire_timeout: Duration::from_millis(150),
+                platform_statement_timeout: Duration::from_millis(200),
+                ..DbOptions::default()
+            },
+        )
+        .unwrap();
+        let mut tx = db.begin_platform_read("test: readonly timeout").await.unwrap();
+        let error: DbError = sqlx::query("SELECT pg_sleep(5)")
+            .execute(tx.conn())
+            .await
+            .unwrap_err()
+            .into();
+        assert!(matches!(error, DbError::StatementTimeout), "{error:?}");
+        tx.rollback().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let canceled = tokio::time::timeout(Duration::from_millis(50), async {
+            let mut tx = db.begin_platform_read("test: readonly cancel").await.unwrap();
+            sqlx::query("SELECT pg_sleep(1)").execute(tx.conn()).await.unwrap();
+            tx.commit().await.unwrap();
+        })
+        .await;
+        assert!(canceled.is_err());
+        let clean = tokio::time::timeout(Duration::from_secs(3), idle(&db)).await.unwrap();
+        assert_clean(&clean, f.tdb.app_role());
+        let held = db.begin_platform_read("test: readonly held").await.unwrap();
+        let error = db.begin_platform_read("test: readonly pool wait").await.unwrap_err();
+        assert!(matches!(error, DbError::PoolTimeout), "{error:?}");
+        let canceled_acquire = tokio::time::timeout(
+            Duration::from_millis(30),
+            db.begin_platform_read("test: readonly canceled wait"),
+        )
+        .await;
+        assert!(canceled_acquire.is_err());
+        held.rollback().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut next = db.begin_tenant(&f.a).await.unwrap();
+        assert_eq!(session(next.conn()).await.tenant, Some(f.a.id().as_uuid().to_string()));
+        next.commit().await.unwrap();
+        db.close().await;
+    }
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
