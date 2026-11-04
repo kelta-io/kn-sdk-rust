@@ -16,6 +16,7 @@ pub(super) struct TransactionSecurity {
     pub(super) failed: bool,
     pub(super) no_ddl: bool,
     pub(super) deadline: Option<Instant>,
+    pub(super) statement_limit: Option<Duration>,
     guards: BTreeMap<TenantId, Guard>,
 }
 impl TransactionSecurity {
@@ -150,6 +151,7 @@ impl SecurityPreparationAuthority {
                 ),
                 security: TransactionSecurity {
                     deadline: Some(deadline),
+                    statement_limit: Some(limits.statement),
                     ..Default::default()
                 },
                 _db: PhantomData,
@@ -237,6 +239,7 @@ impl<'db> SecurityPreparingTx<'db> {
         } = self.tx;
         security.failed = false;
         security.no_ddl = true;
+        security.statement_limit = Some(self.tenant_limits.statement);
         Ok(TenantTx {
             tx,
             id,
@@ -296,7 +299,7 @@ async fn lock(
     };
     state.failed = true; // cancellation before the await completes must poison the retained handle
     let result = bounded(state.deadline, async {
-        before_statement(conn, state.deadline).await?;
+        before_statement(conn, state.deadline, state.statement_limit).await?;
         sqlx::query(sql)
             .bind(SECURITY_METADATA_LOCK_CLASS)
             .bind(lock_key(tenant))

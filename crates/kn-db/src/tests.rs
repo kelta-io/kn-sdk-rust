@@ -2002,3 +2002,177 @@ async fn refuses_a_database_with_another_collation(pool: PgPoolOptions, connect:
     let sql = format!("DROP DATABASE {} WITH (FORCE)", quote_identifier(&other));
     admin.execute(AssertSqlSafe(sql)).await.unwrap();
 }
+
+#[sqlx::test(migrations = false)]
+async fn security_preparation_narrows_one_connection_preserving_identity_locks_and_rls(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 1).await;
+    items(&f.db, &f.b, 1).await;
+    for (index, db) in [f.single(), f.single_via_pgbouncer()].into_iter().enumerate() {
+        let authority = db.security_preparation_for_testing();
+        let mut prepared = authority
+            .begin(
+                &f.a,
+                &[f.b.id(), f.a.id()],
+                tokio::time::Instant::now() + Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        let tx_id = prepared.id();
+        let before: (i32, String, i64) = sqlx::query_as("SELECT pg_backend_pid(), current_user::text, (SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted)")
+            .fetch_one(prepared.conn()).await.unwrap();
+        assert_eq!(before.1, "kn_platform");
+        assert!(before.2 >= 2);
+        // First use of this cached statement is privileged; role reset must change its RLS.
+        let all: Vec<Uuid> = sqlx::query_scalar("SELECT tenant_id FROM item ORDER BY tenant_id")
+            .fetch_all(prepared.conn())
+            .await
+            .unwrap();
+        assert_eq!(all.len(), 2 + index);
+        let mut tenant = prepared.narrow().await.unwrap();
+        assert_eq!(tenant.id(), tx_id);
+        assert_eq!(tenant.tenant(), f.a.id());
+        assert!(tenant.has_security_metadata_guard());
+        let after: (i32, String, i64) = sqlx::query_as("SELECT pg_backend_pid(), current_user::text, (SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted)")
+            .fetch_one(tenant.conn()).await.unwrap();
+        assert_eq!(before.0, after.0);
+        assert_ne!(after.1, "kn_platform");
+        assert_eq!(before.2, after.2);
+        let own: Vec<Uuid> = sqlx::query_scalar("SELECT tenant_id FROM item ORDER BY tenant_id")
+            .fetch_all(tenant.conn())
+            .await
+            .unwrap();
+        assert_eq!(own, vec![f.a.id().as_uuid(); 1 + index]);
+        let hidden: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant_db_role")
+            .fetch_one(tenant.conn())
+            .await
+            .unwrap();
+        assert_eq!(hidden, 0);
+        insert_item(tenant.conn(), f.a.id().as_uuid(), "narrowed")
+            .await
+            .unwrap();
+        tenant.commit().await.unwrap();
+        let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+        assert!(!borrower.has_security_metadata_guard());
+        let role: String = sqlx::query_scalar("SELECT current_user::text")
+            .fetch_one(borrower.conn())
+            .await
+            .unwrap();
+        assert_eq!(role, after.1);
+        let ids: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT tenant_id FROM item")
+            .fetch_all(borrower.conn())
+            .await
+            .unwrap();
+        assert_eq!(ids, vec![f.b.id().as_uuid()]);
+        borrower.rollback().await.unwrap();
+        db.close().await;
+    }
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn security_preparation_no_ddl_deadline_and_failed_guard_are_sticky(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let authority = db.security_preparation_for_testing();
+    let mut tx = authority
+        .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(10))
+        .await
+        .unwrap()
+        .narrow()
+        .await
+        .unwrap();
+    assert!(tx.ddl(Duration::from_secs(1)).await.is_err());
+    assert!(sqlx::query("SELECT 1").execute(tx.conn()).await.is_err());
+    assert!(tx.commit().await.is_err());
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    tx.security_metadata_shared(f.a.id()).await.unwrap();
+    assert!(tx.security_metadata_exclusive(f.a.id()).await.is_err());
+    assert!(!tx.has_security_metadata_guard());
+    assert!(
+        tx.ddl(Duration::from_secs(1)).await.is_err(),
+        "DDL cannot clear a security poison"
+    );
+    assert!(tx.commit().await.is_err());
+    let mut tx = authority
+        .begin(
+            &f.a,
+            &[f.a.id()],
+            tokio::time::Instant::now() + Duration::from_millis(150),
+        )
+        .await
+        .unwrap();
+    assert!(sqlx::query("SELECT pg_sleep(1)").execute(tx.conn()).await.is_err());
+    assert!(tx.narrow().await.is_err());
+    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    let role: String = sqlx::query_scalar("SELECT current_user::text")
+        .fetch_one(borrower.conn())
+        .await
+        .unwrap();
+    assert_ne!(role, "kn_platform");
+    assert!(!borrower.has_security_metadata_guard());
+    borrower.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn security_guards_refuse_foreign_scope_order_and_collision_upgrades(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    let mut tenant = f.db.begin_tenant(&f.a).await.unwrap();
+    assert!(tenant.security_metadata_shared(f.b.id()).await.is_err());
+    assert!(tenant.commit().await.is_err());
+    let low = TenantId::from_uuid(Uuid::from_u128(1)).unwrap();
+    let high = TenantId::from_uuid(Uuid::from_u128(1 << 32)).unwrap();
+    let mut tx = f.db.begin_platform("test: collision guard refusal").await.unwrap();
+    tx.security_metadata_shared(low).await.unwrap();
+    assert!(!tx.has_security_metadata_guard(high));
+    assert!(
+        tx.security_metadata_exclusive(high).await.is_err(),
+        "colliding shared lock cannot be upgraded under another UUID"
+    );
+    assert!(sqlx::query("SELECT 1").execute(tx.conn()).await.is_err());
+    assert!(tx.commit().await.is_err());
+    let mut tx = f.db.begin_platform("test: guard order refusal").await.unwrap();
+    tx.security_metadata_exclusive(high).await.unwrap();
+    assert!(tx.security_metadata_exclusive(low).await.is_err());
+    assert!(tx.commit().await.is_err());
+    let authority = f.db.security_preparation_for_testing();
+    assert!(
+        authority
+            .begin(&f.a, &[f.b.id()], tokio::time::Instant::now() + Duration::from_secs(1))
+            .await
+            .is_err()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn cancelled_metadata_lock_poison_prevents_commit_and_releases_pool(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    let mut held = f.db.begin_tenant(&f.a).await.unwrap();
+    held.security_metadata_exclusive(f.a.id()).await.unwrap();
+    let db = f.single();
+    let mut blocked = db.begin_tenant(&f.a).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), blocked.security_metadata_shared(f.a.id()))
+            .await
+            .is_err()
+    );
+    assert!(!blocked.has_security_metadata_guard());
+    held.rollback().await.unwrap();
+    assert!(sqlx::query("SELECT 1").execute(blocked.conn()).await.is_err());
+    assert!(blocked.commit().await.is_err());
+    let mut next = db.begin_tenant(&f.a).await.unwrap();
+    next.security_metadata_shared(f.a.id()).await.unwrap();
+    next.rollback().await.unwrap();
+}

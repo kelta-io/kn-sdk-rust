@@ -178,13 +178,9 @@ impl Db {
                 .instrument(span.clone())
                 .await
                 .map_err(|_| DbError::PoolTimeout)??;
-            Ok(TenantTx::new(
-                tx,
-                scope,
-                span,
-                began_at,
-                self.options.long_transaction_warning,
-            ))
+            let mut tenant = TenantTx::new(tx, scope, span, began_at, self.options.long_transaction_warning);
+            tenant.poisoned.statement_limit = Some(statement);
+            Ok(tenant)
         }
     }
 
@@ -220,7 +216,10 @@ impl Db {
                 tx,
                 id: TxId::next(),
                 label,
-                security: TransactionSecurity::default(),
+                security: TransactionSecurity {
+                    statement_limit: Some(statement),
+                    ..Default::default()
+                },
                 watchdog: Watchdog::start(
                     "platform",
                     label,
@@ -338,6 +337,7 @@ impl<'db> TenantTx<'db> {
             conn: &mut self.tx,
             poisoned: self.poisoned.failed(),
             deadline: self.poisoned.deadline,
+            statement_limit: self.poisoned.statement_limit,
         }
     }
 
@@ -403,7 +403,11 @@ impl<'db> TenantTx<'db> {
         }
         let deadline = self.poisoned.deadline;
         let mut tx = self.tx;
-        bounded(deadline, before_statement(&mut tx, deadline)).await?;
+        bounded(
+            deadline,
+            before_statement(&mut tx, deadline, self.poisoned.statement_limit),
+        )
+        .await?;
         bounded(deadline, tx.commit()).instrument(span).await?;
         Ok(())
     }
@@ -456,6 +460,7 @@ impl<'db> PlatformTx<'db> {
             conn: &mut self.tx,
             poisoned: self.security.failed(),
             deadline: self.security.deadline,
+            statement_limit: self.security.statement_limit,
         })
     }
 
@@ -527,6 +532,7 @@ pub struct TenantConn<'c> {
     conn: &'c mut PgConnection,
     poisoned: bool,
     deadline: Option<Instant>,
+    statement_limit: Option<Duration>,
 }
 
 /// The statement executor of a [`PlatformTx`]. It forwards statements to the transaction's
@@ -586,13 +592,17 @@ fn poisoned_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument(DbError::DdlUnfinished.to_string())
 }
 
-async fn before_statement(conn: &mut PgConnection, deadline: Option<Instant>) -> std::result::Result<(), sqlx::Error> {
+async fn before_statement(
+    conn: &mut PgConnection,
+    deadline: Option<Instant>,
+    statement_limit: Option<Duration>,
+) -> std::result::Result<(), sqlx::Error> {
     if let Some(deadline) = deadline {
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or_else(deadline_error)?;
         sqlx::query("SELECT set_config('statement_timeout', $1, true)")
-            .bind(millis(remaining).to_string())
+            .bind(millis(statement_limit.map_or(remaining, |limit| limit.min(remaining))).to_string())
             .execute(conn)
             .await?;
     }
@@ -628,7 +638,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         }
         let deadline = self.deadline;
         let stream = futures::stream::once(async move {
-            bounded(deadline, before_statement(self.conn, deadline)).await?;
+            bounded(deadline, before_statement(self.conn, deadline, self.statement_limit)).await?;
             Ok::<_, sqlx::Error>(self.conn.fetch_many(query))
         })
         .try_flatten()
@@ -650,7 +660,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
             return Box::pin(async { Err(poisoned_error()) });
         }
         Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline).await?;
+            before_statement(self.conn, self.deadline, self.statement_limit).await?;
             self.conn.fetch_optional(query).await
         }))
     }
@@ -667,7 +677,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
             return Box::pin(async { Err(poisoned_error()) });
         }
         Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline).await?;
+            before_statement(self.conn, self.deadline, self.statement_limit).await?;
             self.conn.prepare_with(sql, parameters).await
         }))
     }
@@ -680,7 +690,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
             return Box::pin(async { Err(poisoned_error()) });
         }
         Box::pin(bounded(self.deadline, async move {
-            before_statement(self.conn, self.deadline).await?;
+            before_statement(self.conn, self.deadline, self.statement_limit).await?;
             self.conn.describe(sql).await
         }))
     }
