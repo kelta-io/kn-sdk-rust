@@ -268,7 +268,8 @@ Metadata guards use reserved two-int class `0x6b6e736d`; shared→exclusive upgr
 foreign tenant proofs and collision upgrades fail closed. Deadlines include every executor
 await; canceled/incomplete operations stay poisoned and cannot commit. Tests exercise actual
 PostgreSQL/PgBouncer pool1, RLS, cached statements, role reset, cancellation and clean borrowers.
-This is not a SQL sandbox against malicious trusted service code. No read-only P2/20 mode exists.
+This is not a SQL sandbox against malicious trusted service code. P2/20 uses the distinct
+read-only snapshot owner below; never substitute this writable RC preparation for it.
 
 
 NATS fixtures share one owned, labelled bridge per Docker daemon rather than allocating a
@@ -288,3 +289,15 @@ setup SELECTs, on the existing pool/live timeout provider. Use it for P2/17 admi
 policy and receipt observations. `begin_platform` retains its existing writable behavior. This
 administrative observation helper grants no new privilege and is neither20's proposed RO-RR
 snapshot nor29's purpose-scoped UI preparation.
+
+## P2/20 snapshot prerequisite
+
+The dedicated `ExportSnapshotAuthority` is obtained only by explicit same-pool bootstrap
+splitting of `SecurityPreparationAuthority`; keep it inside Core's private export owner.
+Unlike ordinary paging RO-RR, it takes fixed catalog and target utility SHARE locks before
+ANY SELECT (including setup). Narrowing preserves the exact target/backend/TxId and RR/RO,
+restores verified application role and makes no-DDL permanent. Core must prove current
+subject/field authority, bundle, owned guard identities, package/schema coherence and bounds.
+Writer `export_write_guard(s)` / `begin_with_export_guards` predeclare strongest modes before
+metadata; destructive lifecycle never upgrades late. Core/Identity writer migration and all
+native/deployed P2/20 proofs are separate prerequisites; this is not a complete export feature.

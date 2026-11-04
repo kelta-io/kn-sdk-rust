@@ -18,6 +18,7 @@ pub(super) struct TransactionSecurity {
     pub(super) deadline: Option<Instant>,
     pub(super) statement_limit: Option<Duration>,
     guards: BTreeMap<TenantId, Guard>,
+    pub(super) export_writes: Option<export_snapshot::ExportWriteProof>,
 }
 impl TransactionSecurity {
     pub(super) fn with_statement_limit(limit: Duration) -> Self {
@@ -29,7 +30,10 @@ impl TransactionSecurity {
     pub(super) fn failed(&self) -> bool {
         self.failed || self.deadline.is_some_and(|deadline| Instant::now() >= deadline)
     }
-    fn has(&self, tenant: TenantId) -> bool {
+    pub(super) fn has_metadata(&self) -> bool {
+        !self.guards.is_empty()
+    }
+    pub(super) fn has(&self, tenant: TenantId) -> bool {
         !self.failed() && self.guards.contains_key(&tenant)
     }
 }
@@ -44,7 +48,7 @@ impl TransactionSecurity {
 /// ```
 #[derive(Debug)]
 pub struct SecurityPreparationAuthority {
-    db: Db,
+    pub(super) db: Db,
 }
 
 /// Fresh privileged preparation, with the entire sorted metadata footprint already locked.
@@ -111,9 +115,39 @@ impl SecurityPreparationAuthority {
         footprint: &[TenantId],
         deadline: Instant,
     ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db {
+        self.begin_program(target, footprint, deadline, None, Location::caller())
+    }
+
+    /// P2/20 migrated writer: acquire its complete utility footprint before P2/17 metadata.
+    /// Existing RC semantics are retained; this is never an export read-snapshot upgrade.
+    #[track_caller]
+    pub fn begin_with_export_guards<'db>(
+        &'db self,
+        target: &TenantScope,
+        catalog: Option<ExportGuardMode>,
+        footprint: &[ExportWriteTarget],
+        deadline: Instant,
+    ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db {
+        let tenants: Vec<_> = footprint.iter().map(|entry| entry.scope.id()).collect();
+        self.begin_program(
+            target,
+            &tenants,
+            deadline,
+            Some((catalog, footprint.to_vec())),
+            Location::caller(),
+        )
+    }
+
+    fn begin_program<'db>(
+        &'db self,
+        target: &TenantScope,
+        footprint: &[TenantId],
+        deadline: Instant,
+        export: Option<(Option<ExportGuardMode>, Vec<ExportWriteTarget>)>,
+        began_at: &'static Location<'static>,
+    ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db + use<'db> {
         let target = target.clone();
         let footprint: std::collections::BTreeSet<_> = footprint.iter().copied().collect();
-        let began_at = Location::caller();
         async move {
             if !footprint.contains(&target.id()) {
                 return Err(DbError::SecurityBoundary("declared footprint omits target"));
@@ -171,6 +205,9 @@ impl SecurityPreparationAuthority {
                 },
                 _db: PhantomData,
             };
+            if let Some((catalog, targets)) = export {
+                platform.export_write_guards(catalog, &targets).await?;
+            }
             for tenant in footprint {
                 platform.security_metadata_exclusive(tenant).await?;
             }
@@ -184,7 +221,7 @@ impl SecurityPreparationAuthority {
     }
 }
 
-fn remaining(deadline: Instant) -> Result<Duration> {
+pub(super) fn remaining(deadline: Instant) -> Result<Duration> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|duration| !duration.is_zero())
@@ -276,7 +313,7 @@ impl<'db> SecurityPreparingTx<'db> {
         security.no_ddl = true;
         security.statement_limit = Some(self.tenant_limits.statement);
         Ok(TenantTx {
-            tx,
+            tx: export_snapshot::TenantTransaction::Sqlx(tx),
             id,
             scope: self.target,
             span,
@@ -303,6 +340,16 @@ async fn lock(
     if state.failed() {
         state.failed = true;
         return Err(DbError::SecurityBoundary("transaction is unusable"));
+    }
+    if state
+        .export_writes
+        .as_ref()
+        .is_some_and(|proof| !proof.contains(tenant))
+    {
+        state.failed = true;
+        return Err(DbError::SecurityBoundary(
+            "metadata target is outside completed export writer footprint",
+        ));
     }
     if let Some(held) = state.guards.get(&tenant) {
         if *held == Guard::Exclusive || requested == Guard::Shared {
@@ -415,7 +462,7 @@ impl PlatformTx<'_> {
 /// business queries are fixed SELECTs with bound values, never caller-authored SQL.
 #[derive(Debug)]
 pub struct SecurityPreparingConn<'c> {
-    inner: TenantConn<'c>,
+    pub(super) inner: TenantConn<'c>,
 }
 
 struct ReadQuery {
@@ -523,4 +570,12 @@ impl<'c> Executor<'c> for SecurityPreparingConn<'c> {
         }
         self.inner.describe(sql)
     }
+}
+
+pub(super) async fn export_shared_metadata(
+    conn: &mut PgConnection,
+    state: &mut TransactionSecurity,
+    tenant: TenantId,
+) -> Result<()> {
+    lock(conn, state, tenant, Guard::Shared).await
 }

@@ -37,6 +37,7 @@ pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
 pub use predicate::{Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{
-    CreateScope, Db, PLATFORM_ROLE, PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS,
-    SecurityPreparationAuthority, SecurityPreparingConn, SecurityPreparingTx, TenantConn, TenantTx, TxId,
+    CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, PLATFORM_ROLE,
+    PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingConn,
+    SecurityPreparingTx, TenantConn, TenantTx, TxId,
 };

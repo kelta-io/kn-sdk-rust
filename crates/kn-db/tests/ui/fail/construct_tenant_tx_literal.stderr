@@ -1,3 +1,12 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/construct_tenant_tx_literal.rs:6:16
+  |
+6 |     TenantTx { tx, scope }
+  |                ^^ expected `TenantTransaction`, found `Transaction<'_, Postgres>`
+  |
+  = note: expected enum `kn_db::tx::export_snapshot::TenantTransaction`
+           found struct `Transaction<'static, Postgres>`
+
 error: cannot construct `TenantTx<'_>` with struct literal syntax due to private fields
  --> tests/ui/fail/construct_tenant_tx_literal.rs:6:5
   |
