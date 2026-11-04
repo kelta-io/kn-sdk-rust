@@ -2101,14 +2101,10 @@ async fn security_preparation_no_ddl_deadline_and_failed_guard_are_sticky(
     );
     assert!(tx.commit().await.is_err());
     let mut tx = authority
-        .begin(
-            &f.a,
-            &[f.a.id()],
-            tokio::time::Instant::now() + Duration::from_millis(150),
-        )
+        .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(1))
         .await
         .unwrap();
-    assert!(sqlx::query("SELECT pg_sleep(1)").execute(tx.conn()).await.is_err());
+    assert!(sqlx::query("SELECT pg_sleep(2)").execute(tx.conn()).await.is_err());
     assert!(tx.narrow().await.is_err());
     let mut borrower = db.begin_tenant(&f.b).await.unwrap();
     let role: String = sqlx::query_scalar("SELECT current_user::text")
@@ -2224,5 +2220,37 @@ async fn security_preparation_refuses_savepoints_and_cancelled_privileged_querie
             .unwrap(),
         "kn_platform"
     );
+    borrower.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn cancelled_narrowing_after_role_reset_rolls_back_before_pool_reuse(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let authority = db.security_preparation_for_testing();
+    let preparing = authority
+        .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            preparing.narrow_after_reset(std::future::pending())
+        )
+        .await
+        .is_err()
+    );
+    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    borrower.security_metadata_shared(f.b.id()).await.unwrap();
+    let (role, binding): (String, String) =
+        sqlx::query_as("SELECT current_user::text, current_setting('app.current_tenant_id')")
+            .fetch_one(borrower.conn())
+            .await
+            .unwrap();
+    assert_ne!(role, "kn_platform");
+    assert_eq!(binding, f.b.id().to_string());
     borrower.rollback().await.unwrap();
 }

@@ -217,7 +217,13 @@ impl<'db> SecurityPreparingTx<'db> {
 
     /// Consume completed Core preparation; no target argument, reverse path or DDL escape.
     /// Failure/cancellation drops the owned transaction, never a half-narrowed usable handle.
-    pub async fn narrow(mut self) -> Result<TenantTx<'db>> {
+    pub async fn narrow(self) -> Result<TenantTx<'db>> {
+        self.narrow_after_reset(std::future::ready(())).await
+    }
+
+    // Private barrier seam: unit tests pause the real transition after role reset. No
+    // operator/test endpoint or cross-crate completion flag is exposed.
+    pub(crate) async fn narrow_after_reset(mut self, after_reset: impl Future<Output = ()>) -> Result<TenantTx<'db>> {
         if !self.tx.security.has(self.target.id()) || self.tx.security.failed() {
             return Err(DbError::SecurityBoundary("preparation is incomplete or unusable"));
         }
@@ -243,6 +249,11 @@ impl<'db> SecurityPreparingTx<'db> {
             millis(self.tenant_limits.statement.min(remaining))
         );
         bounded(Some(deadline), self.tx.tx.execute(AssertSqlSafe(sql))).await?;
+        bounded(Some(deadline), async {
+            after_reset.await;
+            Ok(())
+        })
+        .await?;
         let (role, isolation, read_only, binding): (String, String, String, String) = bounded(Some(deadline),
             sqlx::query_as("SELECT current_user::text, current_setting('transaction_isolation'), current_setting('transaction_read_only'), current_setting('app.current_tenant_id')")
                 .fetch_one(&mut *self.tx.tx)).await?;
