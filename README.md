@@ -305,3 +305,36 @@ Subscribe before the repeatable snapshot, and supervise the ordinary relay for l
 `ConfigRegistry::has_applied_or_pending` recognizes exact duplicate event IDs so a pre-handler
 can avoid cancelling the same local-echo work twice. Failed or cancelled updates are not
 remembered; a `reloaded` delivery always rebuilds.
+
+### P2/20 export snapshot prerequisite
+
+Bootstrap may split `SecurityPreparationAuthority::with_export_snapshot` into distinct
+writable RC and read-only RR owners over the same pool. Keep both owners inside Core's
+private closed coordinators. `ExportSnapshotAuthority::begin` issues utility-only BEGIN,
+local timeouts/role and catalog/target SHARE relation locks before its first SELECT; ordinary
+`begin_tenant_read` intentionally retains its original paging-snapshot behavior. The export
+owner exposes only a fixed SELECT phase and consumes into the original exact target with
+verified application role, RR/RO, retained backend/TxId/locks/deadline and permanent no-DDL.
+An owned lease is armed before BEGIN: uncertain/cancelled preparation or finish discards
+the backend; only acknowledged COMMIT/ROLLBACK permits reuse. Existing ordinary SQLx
+transactions retain their behavior. Core still owns current subject, complete bundle/field visibility, package/catalog fingerprint,
+registered guard identities and bounded materialization checks. This SDK primitive alone does
+not make an export safe or implemented.
+
+Migrated writers declare their complete strongest-mode footprint before lower locks:
+`PlatformTx::export_write_guards`, `TenantTx::export_write_guard`, or
+`SecurityPreparationAuthority::begin_with_export_guards`. Catalog precedes UUID-sorted tenant
+guards, then UI/metadata/last-admin/row fences. Destructive lifecycle uses ACCESS EXCLUSIVE at
+this original prefix; normal writes use ROW EXCLUSIVE. Repeated/late footprints poison the
+transaction. Core migration/lifecycle and every writer (including Identity) must participate
+before export readiness. Existing P2/17 APIs retain their original behavior for unmigrated
+consumers. No filesystem publication, cross-service readiness or completed P2/20 claim follows
+from these mechanics; native Linux/macOS/Windows and deployed proof remain required.
+
+`ExportWriteTarget::existing` records a trusted existing tenant/schema and strongest mode;
+`::new_tenant` is a closed infrastructure entry requiring catalog participation. It creates
+only the exact new schema and reserved guard, choosing ACCESS EXCLUSIVE at the original
+prefix; existing names fail instead of being adopted. Creation rolls back with the source
+transaction. Completed per-target/schema proofs survive narrowing; a later metadata target
+outside that declared footprint fails closed. Core owns durable guard registration, lifecycle
+validation and readiness, not an SDK name-based existence repair.

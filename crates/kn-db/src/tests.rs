@@ -2356,3 +2356,442 @@ async fn labelled_platform_read_timeout_cancel_and_acquire_leave_clean_borrower(
     f.db.close().await;
     f.tdb.disconnect_others().await;
 }
+
+async fn export_guards_fixture(f: &Fixture) {
+    f.tdb.run_as_platform(&format!(
+        "CREATE TABLE public.kn_export_catalog_guard (); CREATE SCHEMA {}; CREATE TABLE {}._kn_export_snapshot_guard (); CREATE SCHEMA {}; CREATE TABLE {}._kn_export_snapshot_guard ()",
+        quote_identifier(f.a.data_schema().as_str()), quote_identifier(f.a.data_schema().as_str()),
+        quote_identifier(f.b.data_schema().as_str()), quote_identifier(f.b.data_schema().as_str())
+    )).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    for db in [f.single(), f.single_via_pgbouncer()] {
+        let mut seed = f.db.begin_tenant(&f.a).await.unwrap();
+        sqlx::query("UPDATE tenant SET slug='before-export' WHERE id=$1")
+            .bind(f.a.id().as_uuid())
+            .execute(seed.conn())
+            .await
+            .unwrap();
+        seed.commit().await.unwrap();
+        // Existing ordinary RO-RR setup SELECT establishes its snapshot before any fence.
+        let mut negative = f.db.begin_tenant_read(&f.a).await.unwrap();
+        let mut writer = f.db.begin_platform("test: export predecessor").await.unwrap();
+        writer
+            .export_write_guards(
+                None,
+                &[ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive)],
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE tenant SET slug='after-export' WHERE id=$1")
+            .bind(f.a.id().as_uuid())
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        let (_, authority) = db.security_preparation_for_testing().with_export_snapshot();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let start = authority.begin(&f.a, deadline);
+        let release = async {
+            let mut admin = f.tdb.admin().await;
+            let stop = tokio::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                let waiting: Option<String> = sqlx::query_scalar("SELECT a.query FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND l.relation=$1::regclass AND l.mode='ShareLock' AND NOT l.granted")
+                    .bind(format!("{}._kn_export_snapshot_guard", f.a.data_schema().as_str())).fetch_optional(&mut admin).await.unwrap();
+                if let Some(prefix) = waiting {
+                    assert!(prefix.starts_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"));
+                    assert!(
+                        !prefix.contains("SELECT"),
+                        "query occurred before utility fences: {prefix}"
+                    );
+                    break;
+                }
+                assert!(
+                    tokio::time::Instant::now() < stop,
+                    "export never waited on actual writer"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            writer.commit().await.unwrap();
+        };
+        let (prepared, ()) = tokio::join!(start, release);
+        let mut prepared = prepared.unwrap();
+        let stale: String = sqlx::query_scalar("SELECT slug FROM tenant WHERE id=$1")
+            .bind(f.a.id().as_uuid())
+            .fetch_one(negative.conn())
+            .await
+            .unwrap();
+        assert_eq!(
+            stale, "before-export",
+            "negative control must witness stale early snapshot"
+        );
+        negative.rollback().await.unwrap();
+        let fresh: String = sqlx::query_scalar("SELECT slug FROM tenant WHERE id=$1")
+            .bind(f.a.id().as_uuid())
+            .fetch_one(prepared.conn())
+            .await
+            .unwrap();
+        assert_eq!(fresh, "after-export");
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(prepared.conn())
+            .await
+            .unwrap();
+        let privileged_rows: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant ORDER BY slug")
+            .fetch_all(prepared.conn())
+            .await
+            .unwrap();
+        assert_eq!(privileged_rows.len(), 2);
+        let id = prepared.id();
+        prepared.security_metadata_shared().await.unwrap();
+        let mut narrowed = prepared.narrow().await.unwrap();
+        assert_eq!(narrowed.id(), id);
+        let scoped_rows: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant ORDER BY slug")
+            .fetch_all(narrowed.conn())
+            .await
+            .unwrap();
+        assert_eq!(
+            scoped_rows,
+            vec!["after-export".to_owned()],
+            "cached privileged statement must enforce narrowed RLS"
+        );
+        let (after, mode, readonly, role): (i32,String,String,String) = sqlx::query_as("SELECT pg_backend_pid(),current_setting('transaction_isolation'),current_setting('transaction_read_only'),current_user::text").fetch_one(narrowed.conn()).await.unwrap();
+        assert_eq!(pid, after);
+        assert_eq!(mode, "repeatable read");
+        assert_eq!(readonly, "on");
+        assert_eq!(role, f.tdb.app_role());
+        let error = sqlx::query("UPDATE tenant SET slug=slug")
+            .execute(narrowed.conn())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.as_database_error().and_then(|e| e.code()).as_deref(),
+            Some("25006")
+        );
+        assert!(
+            narrowed.ddl(Duration::from_secs(1)).await.is_err(),
+            "snapshot must be permanently noDDL"
+        );
+        narrowed.rollback().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut success = authority
+            .begin(&f.a, tokio::time::Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        success.security_metadata_shared().await.unwrap();
+        success.narrow().await.unwrap().commit().await.unwrap();
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut writable = db.begin_tenant(&f.b).await.unwrap();
+        sqlx::query("UPDATE tenant SET slug=slug WHERE id=$1")
+            .bind(f.b.id().as_uuid())
+            .execute(writable.conn())
+            .await
+            .unwrap();
+        writable.commit().await.unwrap();
+        db.close().await;
+    }
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_snapshot_cancellation_and_deadline_leave_clean_pool_one(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    for db in [f.single(), f.single_via_pgbouncer()] {
+        let (_, authority) = db.security_preparation_for_testing().with_export_snapshot();
+        let deadline = || tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut prepared = authority.begin(&f.a, deadline()).await.unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(30),
+                sqlx::query("SELECT pg_sleep(5)").execute(prepared.conn())
+            )
+            .await
+            .is_err()
+        );
+        assert!(prepared.narrow().await.is_err(), "cancelled SELECT cannot narrow");
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut prepared = authority.begin(&f.a, deadline()).await.unwrap();
+        prepared.security_metadata_shared().await.unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(30),
+                prepared.narrow_after_reset(std::future::pending())
+            )
+            .await
+            .is_err()
+        );
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let held = authority.begin(&f.a, deadline()).await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), authority.begin(&f.b, deadline()))
+                .await
+                .is_err()
+        );
+        drop(held);
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        let mut prepared = authority
+            .begin(&f.a, tokio::time::Instant::now() + Duration::from_millis(80))
+            .await
+            .unwrap();
+        assert!(
+            sqlx::query("SELECT pg_sleep(5)")
+                .execute(prepared.conn())
+                .await
+                .is_err()
+        );
+        assert!(prepared.narrow().await.is_err());
+        assert_clean(&idle(&db).await, f.tdb.app_role());
+        db.close().await;
+    }
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_writer_footprints_precede_metadata_and_never_upgrade(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let row = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive);
+    let destructive = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::AccessExclusive);
+    let mut late = f.db.begin_platform("test: late export footprint").await.unwrap();
+    late.security_metadata_exclusive(f.a.id()).await.unwrap();
+    assert!(
+        late.export_write_guards(None, std::slice::from_ref(&row))
+            .await
+            .is_err()
+    );
+    assert!(late.commit().await.is_err());
+    let mut tx = f.db.begin_platform("test: footprint cannot extend").await.unwrap();
+    tx.export_write_guards(None, std::slice::from_ref(&row)).await.unwrap();
+    assert!(
+        tx.export_write_guards(None, std::slice::from_ref(&destructive))
+            .await
+            .is_err()
+    );
+    assert!(tx.commit().await.is_err());
+    let mut outside = f.db.begin_platform("test: undeclared metadata target").await.unwrap();
+    outside
+        .export_write_guards(None, std::slice::from_ref(&row))
+        .await
+        .unwrap();
+    assert!(outside.has_export_write_guard(&f.a));
+    assert!(!outside.has_export_write_guard(&f.b));
+    assert!(outside.security_metadata_exclusive(f.b.id()).await.is_err());
+    assert!(outside.commit().await.is_err());
+    let mut foreign = f.db.begin_tenant(&f.b).await.unwrap();
+    foreign.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
+    foreign.security_metadata_exclusive(f.b.id()).await.unwrap();
+    foreign.rollback().await.unwrap();
+    // The migrated privileged RC owner acquires the same prefix before metadata.
+    let authority = f.db.security_preparation_for_testing();
+    let prepared = authority
+        .begin_with_export_guards(
+            &f.a,
+            Some(ExportGuardMode::RowExclusive),
+            &[destructive.clone(), row],
+            tokio::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    let id = prepared.id();
+    let mut tenant = prepared.narrow().await.unwrap();
+    assert_eq!(tenant.id(), id);
+    let locks:(bool,bool)=sqlx::query_as("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation=$1::regclass AND mode='AccessExclusiveLock' AND granted),EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='public.kn_export_catalog_guard'::regclass AND mode='RowExclusiveLock' AND granted)")
+        .bind(format!("{}._kn_export_snapshot_guard",f.a.data_schema().as_str())).fetch_one(tenant.conn()).await.unwrap();
+    assert_eq!(
+        locks,
+        (true, true),
+        "duplicate footprint chooses strongest mode before locking"
+    );
+    tenant.rollback().await.unwrap();
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_destructive_writer_waits_at_prefix_without_holding_metadata(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let mut ordinary = f.db.begin_platform("test: ordinary protected writer").await.unwrap();
+    ordinary
+        .export_write_guards(
+            None,
+            &[ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive)],
+        )
+        .await
+        .unwrap();
+    ordinary.security_metadata_exclusive(f.a.id()).await.unwrap();
+    let other = f.single_via_pgbouncer();
+    let authority = other.security_preparation_for_testing();
+    let start = authority.begin_with_export_guards(
+        &f.a,
+        None,
+        &[ExportWriteTarget::existing(
+            f.a.clone(),
+            ExportGuardMode::AccessExclusive,
+        )],
+        tokio::time::Instant::now() + Duration::from_secs(5),
+    );
+    let release = async {
+        let mut admin = f.tdb.admin().await;
+        let stop = tokio::time::Instant::now() + Duration::from_secs(4);
+        loop {
+            let wait:Option<bool>=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM pg_locks a WHERE a.pid=l.pid AND a.locktype='advisory') FROM pg_locks l WHERE l.database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND l.relation=$1::regclass AND l.mode='AccessExclusiveLock' AND NOT l.granted")
+                .bind(format!("{}._kn_export_snapshot_guard",f.a.data_schema().as_str())).fetch_optional(&mut admin).await.unwrap();
+            if let Some(no_lower_locks) = wait {
+                assert!(
+                    no_lower_locks,
+                    "destructive writer held metadata while waiting for prefix"
+                );
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < stop,
+                "destructive writer did not reach prefix wait"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        ordinary.commit().await.unwrap();
+    };
+    let (preparing, ()) = tokio::join!(start, release);
+    let preparing = preparing.unwrap();
+    let mut tenant = preparing.narrow().await.unwrap();
+    assert!(tenant.has_security_metadata_guard());
+    sqlx::query("UPDATE tenant SET slug=slug WHERE id=$1")
+        .bind(f.a.id().as_uuid())
+        .execute(tenant.conn())
+        .await
+        .unwrap();
+    tenant.commit().await.unwrap();
+    other.close().await;
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_cancelled_utility_lock_waits_release_privileged_checkout(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    for db in [f.single(), f.single_via_pgbouncer()] {
+        let (_, authority) = db.security_preparation_for_testing().with_export_snapshot();
+        for catalog in [true, false] {
+            let mut writer = f.db.begin_platform("test: blocked export utility lock").await.unwrap();
+            let targets = if catalog {
+                vec![]
+            } else {
+                vec![ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive)]
+            };
+            writer
+                .export_write_guards(catalog.then_some(ExportGuardMode::RowExclusive), &targets)
+                .await
+                .unwrap();
+            {
+                let start = authority.begin(&f.a, tokio::time::Instant::now() + Duration::from_secs(5));
+                tokio::pin!(start);
+                let observe = async {
+                    let relation = if catalog {
+                        "public.kn_export_catalog_guard".to_owned()
+                    } else {
+                        format!("{}._kn_export_snapshot_guard", f.a.data_schema().as_str())
+                    };
+                    let mut admin = f.tdb.admin().await;
+                    let stop = tokio::time::Instant::now() + Duration::from_secs(4);
+                    loop {
+                        let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND relation=$1::regclass AND mode='ShareLock' AND NOT granted)")
+                            .bind(&relation).fetch_one(&mut admin).await.unwrap();
+                        if waiting {
+                            break;
+                        }
+                        assert!(tokio::time::Instant::now() < stop, "utility lock did not wait");
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                };
+                tokio::select! { result=&mut start=>panic!("unexpected completed blocked export: {result:?}"), ()=observe=>{} }
+                // Drop the real begin_with future while its privileged backend is blocked.
+            }
+            writer.rollback().await.unwrap();
+            assert_clean(&idle(&db).await, f.tdb.app_role());
+            let mut next = db.begin_tenant(&f.b).await.unwrap();
+            assert_eq!(session(next.conn()).await.tenant, Some(f.b.id().to_string()));
+            next.rollback().await.unwrap();
+        }
+        db.close().await;
+    }
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn export_new_tenant_guard_is_atomic_owned_and_never_adopts_existing_schema(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let scope = TenantScope::new(TenantId::generate(), SchemaName::parse("t_new_export_guard").unwrap());
+    let plan = [
+        ExportWriteTarget::existing(f.b.clone(), ExportGuardMode::RowExclusive),
+        ExportWriteTarget::new_tenant(scope.clone()),
+    ];
+    let mut invalid = f.db.begin_platform("test: missing catalog footprint").await.unwrap();
+    assert!(invalid.export_write_guards(None, &plan).await.is_err());
+    assert!(invalid.commit().await.is_err());
+    let mut tx = f.db.begin_platform("test: new guard atomic rollback").await.unwrap();
+    tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &plan)
+        .await
+        .unwrap();
+    tx.security_metadata_exclusive(scope.id()).await.unwrap();
+    tx.rollback().await.unwrap();
+    let mut admin = f.tdb.admin().await;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='t_new_export_guard')")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert!(!exists, "schema and guard must roll back with source transaction");
+    let mut tx = f.db.begin_platform("test: create owned guard").await.unwrap();
+    tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &plan)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let owned:bool=sqlx::query_scalar("SELECT c.relowner='kn_platform'::regrole AND n.nspowner='kn_platform'::regrole FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.oid='t_new_export_guard._kn_export_snapshot_guard'::regclass").fetch_one(&mut admin).await.unwrap();
+    assert!(owned);
+    let mut refuse = f.db.begin_platform("test: no name-only adoption").await.unwrap();
+    assert!(
+        refuse
+            .export_write_guards(Some(ExportGuardMode::RowExclusive), &plan)
+            .await
+            .is_err()
+    );
+    assert!(refuse.commit().await.is_err());
+    let (_, authority) = f.db.security_preparation_for_testing().with_export_snapshot();
+    let read = authority
+        .begin(&scope, tokio::time::Instant::now() + Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(read.guard_relations().0 > 0 && read.guard_relations().1 > 0);
+    drop(read);
+    f.db.close().await;
+    f.tdb.disconnect_others().await;
+}

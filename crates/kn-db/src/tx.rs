@@ -22,6 +22,10 @@ use crate::options::{DbOptions, Timeouts, TxTimeouts, millis};
 use crate::predicate::{Predicate, TableTenancy, UserTable};
 use crate::tenant::{SchemaName, TenantId, TenantScope};
 
+#[path = "export_snapshot.rs"]
+mod export_snapshot;
+pub use export_snapshot::{ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget};
+
 #[path = "security.rs"]
 mod security;
 use security::TransactionSecurity;
@@ -295,7 +299,7 @@ impl Db {
 /// statements go through [`TenantTx::conn`]. Dropping it rolls back.
 #[must_use = "a TenantTx rolls back when dropped; call commit()"]
 pub struct TenantTx<'db> {
-    tx: Transaction<'static, Postgres>,
+    tx: export_snapshot::TenantTransaction,
     id: TxId,
     scope: TenantScope,
     span: Span,
@@ -323,7 +327,7 @@ impl<'db> TenantTx<'db> {
         warn_after: Duration,
     ) -> Self {
         Self {
-            tx,
+            tx: export_snapshot::TenantTransaction::Sqlx(tx),
             id: TxId::next(),
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
