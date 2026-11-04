@@ -107,12 +107,15 @@ fn fixture_gateway(info: &str) -> Result<String, String> {
         .as_array()
         .filter(|items| items.len() == 1)
         .ok_or("fixture bridge must have one IPv4 gateway")?;
-    config[0]["Gateway"]
+    let address = config[0]["Gateway"]
         .as_str()
         .ok_or("fixture bridge has no gateway")?
         .parse::<std::net::Ipv4Addr>()
-        .map(|address| address.to_string())
-        .map_err(|_| "fixture bridge has an invalid IPv4 gateway".to_owned())
+        .map_err(|_| "fixture bridge has an invalid IPv4 gateway".to_owned())?;
+    if address.is_unspecified() || address.is_multicast() || address.is_broadcast() {
+        return Err("fixture bridge gateway must be a unicast address".to_owned());
+    }
+    Ok(address.to_string())
 }
 
 /// One isolated NATS server; dropping it removes only its container.
@@ -402,6 +405,9 @@ mod tests {
             serde_json::json!([{}]),
             serde_json::json!([{"Gateway": "127.0.0.1:4222"}]),
             serde_json::json!([{"Gateway": "not-an-address"}]),
+            serde_json::json!([{"Gateway": "0.0.0.0"}]),
+            serde_json::json!([{"Gateway": "224.0.0.1"}]),
+            serde_json::json!([{"Gateway": "255.255.255.255"}]),
         ] {
             let mut wrong = owned_bridge();
             wrong[0]["IPAM"]["Config"] = config;
