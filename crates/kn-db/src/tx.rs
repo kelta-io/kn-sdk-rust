@@ -88,6 +88,24 @@ pub(crate) fn connect_options(database: &Database) -> Result<PgConnectOptions> {
         .map_err(|e| DbError::Config(e.to_string()))
 }
 
+/// `pool.begin_with(sql)` run to completion on its own task.
+///
+/// sqlx counts a transaction as open only once `BEGIN` has been answered, so a begin that is
+/// dropped while it is in flight (a request the client abandoned, an acquire timeout) returns
+/// its connection to the pool inside a transaction nothing will roll back: the next `BEGIN`
+/// on it only warns, runs inside the old transaction (its role and settings included), and a
+/// failing one leaves the connection aborted for every later user. Detached, a dropped caller
+/// leaves the begin to finish, and the transaction's own drop rolls it back.
+pub(crate) async fn begin_detached(
+    pool: &PgPool,
+    sql: String,
+) -> std::result::Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let pool = pool.clone();
+    tokio::spawn(async move { pool.begin_with(AssertSqlSafe(sql)).await }.instrument(Span::current()))
+        .await
+        .map_err(|_| sqlx::Error::WorkerCrashed)?
+}
+
 impl Db {
     /// A pool of at most `DATABASE_POOL_MAX` connections. Nothing connects yet: a database that
     /// is down delays the first transaction, not the process (spec p1/01, C10). Call it inside
@@ -180,7 +198,7 @@ impl Db {
                 millis(statement),
                 millis(idle_in_transaction),
             );
-            let tx = tokio::time::timeout(acquire, self.pool.begin_with(AssertSqlSafe(sql)))
+            let tx = tokio::time::timeout(acquire, begin_detached(&self.pool, sql))
                 .instrument(span.clone())
                 .await
                 .map_err(|_| DbError::PoolTimeout)??;
@@ -238,7 +256,7 @@ impl Db {
                 millis(statement),
                 millis(idle_in_transaction),
             );
-            let tx = tokio::time::timeout(acquire, self.pool.begin_with(AssertSqlSafe(sql)))
+            let tx = tokio::time::timeout(acquire, begin_detached(&self.pool, sql))
                 .instrument(span.clone())
                 .await
                 .map_err(|_| DbError::PoolTimeout)??;
@@ -274,7 +292,7 @@ impl Db {
             "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT set_config('{BINDING}', '{}', true)",
             scope.id()
         );
-        let tx = self.pool.begin_with(AssertSqlSafe(sql)).await?;
+        let tx = begin_detached(&self.pool, sql).await?;
         Ok(TenantTx::new(
             tx,
             scope.clone(),
