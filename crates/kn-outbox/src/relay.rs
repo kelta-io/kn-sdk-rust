@@ -24,6 +24,9 @@ pub const RELAY_LABEL: &str = "outbox-relay";
 
 const STATS_LABEL: &str = "outbox-stats";
 
+/// The label of [`Relay::oldest_age`]'s read.
+pub const OLDEST_AGE_LABEL: &str = "outbox-oldest-age";
+
 /// The relay's tunables. The defaults are the seeded values of the settings named on each
 /// field (spec p1/05 → Settings); slice p1/04 serves them, and [`Relay::new`] takes them as a
 /// [`Live`] value read at each use.
@@ -369,6 +372,26 @@ impl Relay {
     pub fn with_metrics(self, metrics: Metrics) -> Self {
         let metrics = metrics.for_outbox(self.outbox.schema());
         Self { metrics, ..self }
+    }
+
+    /// The age of the oldest queue head, across every partition of both queue tables; `None`
+    /// when the queue is empty. One key probe per partition and table, in a read-only platform
+    /// transaction that returns ages only, so a pending pass can consume it without opening a
+    /// cross-tenant read of its own (spec p2/11 → Durable transfer).
+    pub async fn oldest_age(&self) -> Result<Option<Duration>> {
+        let mut tx = self.db.begin_platform_read(OLDEST_AGE_LABEL).await?;
+        let rows: Vec<(Option<f64>, Option<f64>)> = sqlx::query_as(self.outbox.schema().sql().oldest_heads)
+            .fetch_all(tx.conn())
+            .await?;
+        tx.rollback().await?;
+        Ok(rows
+            .into_iter()
+            .flat_map(|(tenant, platform)| [tenant, platform])
+            .flatten()
+            .fold(None, |oldest: Option<f64>, age| {
+                Some(oldest.map_or(age, |o| o.max(age)))
+            })
+            .map(|age| Duration::from_secs_f64(age.max(0.0))))
     }
 
     /// The settings it runs with now.

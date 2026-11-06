@@ -87,6 +87,21 @@ pub const KN_INVAL: StreamDecl = StreamDecl {
 /// provision them in their own migrate job.
 pub const CORE_STREAMS: [StreamDecl; 3] = [KELTA_RECORDS, KN_CONFIG, KN_INVAL];
 
+/// Audit events (spec p2/11 → Durable transfer): tenant events on
+/// `kn.audit.<tenantId>.<eventType>`, platform events on `kn.audit.platform.<eventType>`. Not in
+/// [`CORE_STREAMS`]: it is a no-expiry WorkQueue stream, so [`audit::provision`] owns it and the
+/// generic TTL helper never touches it. `max_age` is zero: nothing expires.
+pub const KN_AUDIT: StreamDecl = StreamDecl {
+    name: "KN_AUDIT",
+    subjects: &["kn.audit.>"],
+    tenancy: &[
+        ("kn.audit.platform.>", Tenancy::Platform),
+        ("kn.audit.*.>", Tenancy::Tenant),
+    ],
+    max_age: Duration::ZERO,
+    duplicate_window: MIN_DUPLICATE_WINDOW,
+};
+
 /// The two values of a stream that are settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamValues {
@@ -313,11 +328,158 @@ pub async fn check(nats: &Nats, decls: &[StreamDecl], migrate_command: &str) -> 
     }
 }
 
+/// `KN_AUDIT`'s own declaration: WorkQueue retention, file storage, DiscardNew at a byte bound,
+/// no max age and no message limit. A full stream refuses publication and the source keeps its
+/// pending SQL record, so nothing is ever evicted (spec p2/11 D9).
+pub mod audit {
+    use std::time::Duration;
+
+    use async_nats::jetstream::stream::{self, DiscardPolicy, RetentionPolicy, StorageType};
+
+    use super::{KN_AUDIT, Provisioned, is_not_found};
+    use crate::connection::Nats;
+    use crate::error::{NatsError, Result};
+
+    /// The stream's configuration for `audit.queue.max-bytes` and
+    /// `events.stream.kn-audit.duplicate-window-ms`.
+    pub fn config(max_bytes: u64, duplicate_window: Duration) -> Result<stream::Config> {
+        if duplicate_window.is_zero() {
+            return Err(NatsError::Stream(
+                "stream KN_AUDIT: duplicate window must be above zero".into(),
+            ));
+        }
+        let max_bytes = i64::try_from(max_bytes)
+            .ok()
+            .filter(|bytes| *bytes > 0)
+            .ok_or_else(|| NatsError::Stream("stream KN_AUDIT: max bytes out of range".into()))?;
+        Ok(stream::Config {
+            name: KN_AUDIT.name.to_owned(),
+            subjects: KN_AUDIT.subjects.iter().map(|s| (*s).to_owned()).collect(),
+            retention: RetentionPolicy::WorkQueue,
+            storage: StorageType::File,
+            discard: DiscardPolicy::New,
+            max_bytes,
+            max_age: Duration::ZERO,
+            duplicate_window,
+            ..Default::default()
+        })
+    }
+
+    fn shape_problems(found: &stream::Config, wanted: &stream::Config) -> Vec<String> {
+        let mut problems = Vec::new();
+        if found.retention != wanted.retention {
+            problems.push(format!("retention is {:?}", found.retention));
+        }
+        if found.storage != wanted.storage {
+            problems.push(format!("storage is {:?}", found.storage));
+        }
+        if found.discard != wanted.discard {
+            problems.push(format!("discard is {:?}", found.discard));
+        }
+        if !found.max_age.is_zero() {
+            problems.push(format!("max age is {:?}", found.max_age));
+        }
+        if found.max_messages > 0 || found.max_messages_per_subject > 0 {
+            problems.push("it has a message limit".to_owned());
+        }
+        problems
+    }
+
+    /// Creates the stream, or updates its byte bound and duplicate window. Run only by `migrate`.
+    /// An existing stream of another retention or storage is refused, never recreated: its
+    /// messages must not disappear.
+    pub async fn provision(nats: &Nats, max_bytes: u64, duplicate_window: Duration) -> Result<Provisioned> {
+        let wanted = config(max_bytes, duplicate_window)?;
+        let js = nats.jetstream();
+        let name = KN_AUDIT.name;
+        let found = match js.get_stream(name).await {
+            Ok(mut stream) => Some(
+                stream
+                    .info()
+                    .await
+                    .map_err(|e| NatsError::Stream(format!("stream {name}: {e}")))?
+                    .config
+                    .clone(),
+            ),
+            Err(e) if is_not_found(&e) => None,
+            Err(e) => return Err(NatsError::Stream(format!("stream {name}: {e}"))),
+        };
+        let Some(found) = found else {
+            js.create_stream(wanted)
+                .await
+                .map_err(|e| NatsError::Stream(format!("create stream {name}: {e}")))?;
+            return Ok(Provisioned::Created(name.to_owned()));
+        };
+        if found.retention != wanted.retention || found.storage != wanted.storage {
+            return Err(NatsError::Stream(format!(
+                "stream {name}: {}; it is not changed, since its messages must not disappear",
+                shape_problems(&found, &wanted).join(", ")
+            )));
+        }
+        if shape_problems(&found, &wanted).is_empty()
+            && found.max_bytes == wanted.max_bytes
+            && found.duplicate_window == wanted.duplicate_window
+            && found.subjects == wanted.subjects
+        {
+            return Ok(Provisioned::Unchanged(name.to_owned()));
+        }
+        js.update_stream(wanted)
+            .await
+            .map_err(|e| NatsError::Stream(format!("update stream {name}: {e}")))?;
+        Ok(Provisioned::Updated(name.to_owned()))
+    }
+
+    /// `serve`'s startup check: the stream exists with the no-expiry shape. It changes nothing.
+    pub async fn check(nats: &Nats, migrate_command: &str) -> Result<()> {
+        let name = KN_AUDIT.name;
+        let wanted = config(1, Duration::from_secs(1))?;
+        let mut stream = nats
+            .jetstream()
+            .get_stream(name)
+            .await
+            .map_err(|e| NatsError::Stream(format!("stream {name}: {e}; run `{migrate_command}`")))?;
+        let info = stream
+            .info()
+            .await
+            .map_err(|e| NatsError::Stream(format!("stream {name}: {e}")))?;
+        let problems = shape_problems(&info.config, &wanted);
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(NatsError::Stream(format!(
+                "stream {name}: {}; run `{migrate_command}`",
+                problems.join(", ")
+            )))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn kn_audit_is_a_no_expiry_work_queue() {
+        let config = audit::config(1 << 20, Duration::from_secs(120)).unwrap();
+        assert_eq!(config.retention, RetentionPolicy::WorkQueue);
+        assert_eq!(config.storage, StorageType::File);
+        assert_eq!(config.discard, stream::DiscardPolicy::New);
+        assert_eq!(config.max_bytes, 1 << 20);
+        assert!(config.max_age.is_zero());
+        assert_eq!(config.max_messages, 0);
+        assert!(audit::config(0, Duration::from_secs(1)).is_err());
+        assert!(audit::config(1, Duration::ZERO).is_err());
+        assert_eq!(
+            KN_AUDIT.tenancy_of("kn.audit.platform.tenant.created"),
+            Some(Tenancy::Platform)
+        );
+        assert_eq!(
+            KN_AUDIT.tenancy_of("kn.audit.019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00.sign-in.failed"),
+            Some(Tenancy::Tenant)
+        );
+    }
 
     #[test]
     fn duplicate_window_below_floor_is_refused() {

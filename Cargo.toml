@@ -23,6 +23,7 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
+kn-audit = { path = "crates/kn-audit" }
 kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
@@ -54,6 +55,8 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 percent-encoding = "2.3"
 p256 = { version = "0.14", features = ["pkcs8", "pem"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid"] }
+# Audit details types derive their JSON Schema, compared with the catalog (kn-audit).
+schemars = { version = "1.2", features = ["uuid1"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Contract YAML for the one API-prefix list shared by edge and migrate (p2/13).

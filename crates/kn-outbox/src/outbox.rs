@@ -215,6 +215,49 @@ impl Outbox {
         Ok(self.committed(pending))
     }
 
+    /// Commits `tx` once for messages of several outboxes (spec p2/11: an action's ordinary
+    /// events and its audit event are in one transaction, on two queues), then wakes the relay
+    /// of each outbox that has a message. A pending receipt from another transaction is refused,
+    /// and `tx` is rolled back.
+    pub async fn commit_all(
+        tx: TenantTx<'_>,
+        parts: Vec<(&Outbox, Vec<PendingReceipt>)>,
+    ) -> Result<Vec<OutboxReceipt>> {
+        if let Some(foreign) = parts.iter().flat_map(|(_, p)| p).find(|p| p.tx != tx.id()) {
+            let error = OutboxError::ForeignReceipt {
+                made_by: foreign.tx,
+                committing: tx.id(),
+            };
+            tx.rollback().await?;
+            return Err(error);
+        }
+        tx.commit().await?;
+        Ok(parts
+            .into_iter()
+            .flat_map(|(outbox, pending)| outbox.committed(pending))
+            .collect())
+    }
+
+    /// [`Outbox::commit_all`] for a platform transaction.
+    pub async fn commit_all_platform(
+        tx: PlatformTx<'_>,
+        parts: Vec<(&Outbox, Vec<PendingReceipt>)>,
+    ) -> Result<Vec<OutboxReceipt>> {
+        if let Some(foreign) = parts.iter().flat_map(|(_, p)| p).find(|p| p.tx != tx.id()) {
+            let error = OutboxError::ForeignReceipt {
+                made_by: foreign.tx,
+                committing: tx.id(),
+            };
+            tx.rollback().await?;
+            return Err(error);
+        }
+        tx.commit().await?;
+        Ok(parts
+            .into_iter()
+            .flat_map(|(outbox, pending)| outbox.committed(pending))
+            .collect())
+    }
+
     fn committed(&self, pending: Vec<PendingReceipt>) -> Vec<OutboxReceipt> {
         if !pending.is_empty() {
             self.wake();

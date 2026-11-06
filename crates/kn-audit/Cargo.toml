@@ -1,0 +1,40 @@
+[package]
+name = "kn-audit"
+description = "Audit events: the payload and catalog types, the digest, the capacity view, the pending records and the source's enqueue, for every service that records an audit event."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `kn_audit::testing`: the pending tables for integration tests. Enable it in [dev-dependencies].
+testing = []
+
+[dependencies]
+bytes.workspace = true
+futures.workspace = true
+jiff.workspace = true
+kn-db.workspace = true
+kn-outbox.workspace = true
+opentelemetry.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }

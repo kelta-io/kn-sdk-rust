@@ -1,0 +1,353 @@
+//! The audit entries of the `event-types` catalog, as this crate reads them: an event's scope,
+//! lane and producers. `catalog/event-types.v1.yaml` is kn-protocol's list, vendored; the test
+//! below fails when the two differ, so the list stays data with one source.
+
+use serde::Deserialize;
+
+/// A share of pending-audit capacity (spec p2/11 → Audit capacity).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    /// Everything not below, and `containment` entries acted by their own `user`.
+    Ordinary,
+    /// Actions that end an attacker's access.
+    Containment,
+    /// Edge reports (core only).
+    Intake,
+}
+
+impl Lane {
+    /// The stored and catalog name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Lane::Ordinary => "ordinary",
+            Lane::Containment => "containment",
+            Lane::Intake => "intake",
+        }
+    }
+
+    /// From the stored name.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "ordinary" => Some(Lane::Ordinary),
+            "containment" => Some(Lane::Containment),
+            "intake" => Some(Lane::Intake),
+            _ => None,
+        }
+    }
+}
+
+/// Where an audit entry is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// `audit_event` of the tenant.
+    Tenant,
+    /// `platform_audit_event`.
+    Platform,
+}
+
+/// An entry's severity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// INFO.
+    Info,
+    /// WARN.
+    Warning,
+}
+
+impl Severity {
+    /// The stored name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Warning => "warning",
+        }
+    }
+}
+
+/// One audit entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CatalogEntry {
+    /// The event type.
+    pub name: &'static str,
+    /// The category.
+    pub category: &'static str,
+    /// The severity.
+    pub severity: Severity,
+    /// The scope.
+    pub scope: Scope,
+    /// The lane of a tenant entry.
+    pub lane: Option<Lane>,
+    /// The services that emit it.
+    pub producers: &'static [&'static str],
+}
+
+impl CatalogEntry {
+    /// Whether `producer` may emit it.
+    pub fn produced_by(&self, producer: &str) -> bool {
+        self.producers.contains(&producer)
+    }
+}
+
+/// Every audit entry.
+pub const ENTRIES: &[CatalogEntry] = &[
+    CatalogEntry {
+        name: "sign-in.succeeded",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "sign-in.failed",
+        category: "sign-in",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "account.locked",
+        category: "sign-in",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "session.ended",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "token.reuse-detected",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "password.changed",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "password.change-failed",
+        category: "credential",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "claim-link.created",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "claim-link.redeemed",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "claim-link.revoked",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "claim-link.redeem-failed",
+        category: "credential",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "credential.reset",
+        category: "credential",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "pat.created",
+        category: "api-token",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "pat.revoked",
+        category: "api-token",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "user.profile-changed",
+        category: "user",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "user.status-changed",
+        category: "user",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "access.denied",
+        category: "access",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Intake),
+        producers: &["kn-edge"],
+    },
+    CatalogEntry {
+        name: "tenant.created",
+        category: "platform",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant.status-changed",
+        category: "platform",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "platform-admin.granted",
+        category: "platform",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "platform-admin.revoked",
+        category: "platform",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+];
+
+/// The audit entry `name`.
+pub fn entry(name: &str) -> Option<&'static CatalogEntry> {
+    ENTRIES.iter().find(|entry| entry.name == name)
+}
+
+/// kn-protocol's catalog, vendored.
+pub const CATALOG_YAML: &str = include_str!("../catalog/event-types.v1.yaml");
+
+/// One entry of the vendored catalog file, as far as this crate reads it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    /// The event type.
+    pub event_type: String,
+    /// The category.
+    pub category: String,
+    /// The scope.
+    pub scope: String,
+    /// The services that emit it.
+    pub producers: Vec<String>,
+    /// Whether it is an audit entry.
+    pub audit: bool,
+    /// Its severity.
+    pub severity: Option<Severity>,
+    /// Its lane.
+    pub lane: Option<Lane>,
+    /// The JSON Schema of `details`, on an audit entry.
+    pub details_schema: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct File {
+    event_types: Vec<FileEntry>,
+}
+
+/// Every entry of the vendored catalog.
+pub fn file_entries() -> Result<Vec<FileEntry>, String> {
+    serde_saphyr::from_str::<File>(CATALOG_YAML)
+        .map(|file| file.event_types)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn entries_match_the_vendored_catalog() {
+        let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
+        assert_eq!(file.len(), 21);
+        assert_eq!(file.len(), ENTRIES.len());
+        for found in file {
+            let entry = entry(&found.event_type).unwrap();
+            assert_eq!(entry.category, found.category, "{}", entry.name);
+            assert_eq!(Some(entry.severity), found.severity, "{}", entry.name);
+            assert_eq!(entry.lane, found.lane, "{}", entry.name);
+            assert_eq!(
+                entry.scope == Scope::Platform,
+                found.scope == "platform",
+                "{}",
+                entry.name
+            );
+            assert_eq!(entry.producers, found.producers, "{}", entry.name);
+        }
+    }
+
+    #[test]
+    fn only_reuse_is_anonymous_in_containment() {
+        let containment: Vec<&str> = ENTRIES
+            .iter()
+            .filter(|e| e.lane == Some(Lane::Containment))
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(
+            containment,
+            [
+                "token.reuse-detected",
+                "password.changed",
+                "claim-link.revoked",
+                "pat.revoked",
+                "user.status-changed"
+            ]
+        );
+    }
+}

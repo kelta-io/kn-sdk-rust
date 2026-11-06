@@ -1,0 +1,220 @@
+//! The typed `details` of every audit entry. Each type derives its JSON Schema; [`problems_for`]
+//! compares each with the catalog's `detailsSchema`, so a producer cannot drift from the catalog.
+
+use std::collections::BTreeSet;
+
+use schemars::JsonSchema;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::catalog::file_entries;
+
+/// The phase of a coalesced event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    /// The window's first event.
+    First,
+    /// The window's closed event.
+    Closed,
+}
+
+/// `details.coalescing` (spec p2/11 → Window shape).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Coalescing {
+    /// The server's window id.
+    pub window_id: Uuid,
+    /// First or closed.
+    pub phase: Phase,
+    /// The deadline fixed when the window opened.
+    pub window_ends_at: String,
+    /// On a closed event: the window's first event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_event_id: Option<Uuid>,
+    /// An aggregate window: it holds no identity.
+    #[serde(skip_serializing_if = "is_false")]
+    pub aggregate: bool,
+    /// The edge knows it lost repeats.
+    #[serde(skip_serializing_if = "is_false")]
+    pub lost_repeats: bool,
+    /// The window has no accepted first phase.
+    #[serde(skip_serializing_if = "is_false")]
+    pub incomplete: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl Coalescing {
+    /// The first event of a window.
+    pub fn first(window_id: Uuid, window_ends_at: String, aggregate: bool) -> Self {
+        Self {
+            window_id,
+            phase: Phase::First,
+            window_ends_at,
+            first_event_id: None,
+            aggregate,
+            lost_repeats: false,
+            incomplete: false,
+        }
+    }
+
+    /// The closed event of a window.
+    pub fn closed(window_id: Uuid, window_ends_at: String, first_event_id: Uuid, aggregate: bool) -> Self {
+        Self {
+            phase: Phase::Closed,
+            first_event_id: Some(first_event_id),
+            ..Self::first(window_id, window_ends_at, aggregate)
+        }
+    }
+}
+
+macro_rules! details {
+    ($($(#[$doc:meta])* $event:literal => $name:ident { $($(#[$field_meta:meta])* $field:ident : $ty:ty),* $(,)? })*) => {
+        $(
+            $(#[$doc])*
+            #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+            #[serde(rename_all = "camelCase")]
+            pub struct $name {
+                $(#[allow(missing_docs)] $(#[$field_meta])* pub $field: $ty,)*
+            }
+        )*
+
+        /// `(event type, the details type's property names)` of every entry.
+        fn declared() -> Vec<(&'static str, BTreeSet<String>)> {
+            vec![$(($event, property_names::<$name>()),)*]
+        }
+    };
+}
+
+details! {
+    /// `sign-in.succeeded`.
+    "sign-in.succeeded" => SignInSucceeded { method: String, forced_change: bool }
+    /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
+    "sign-in.failed" => SignInFailed {
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `account.locked`.
+    "account.locked" => AccountLocked { failed_attempts: u32, locked_until: String }
+    /// `session.ended`.
+    "session.ended" => SessionEnded { sessions: u32, grants_revoked: u32 }
+    /// `token.reuse-detected`.
+    "token.reuse-detected" => TokenReuseDetected { client_id: String, grants_revoked: u32 }
+    /// `password.changed`.
+    "password.changed" => PasswordChanged { forced: bool, initial: bool, sessions_ended: u32 }
+    /// `password.change-failed`.
+    "password.change-failed" => PasswordChangeFailed { reason: String }
+    /// `claim-link.created`.
+    "claim-link.created" => ClaimLinkCreated { expires_at: String }
+    /// `claim-link.redeemed`.
+    "claim-link.redeemed" => ClaimLinkRedeemed {}
+    /// `claim-link.revoked`.
+    "claim-link.revoked" => ClaimLinkRevoked { reason: String }
+    /// `claim-link.redeem-failed`.
+    "claim-link.redeem-failed" => ClaimLinkRedeemFailed {
+        reason: String,
+        coalescing: Coalescing,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `credential.reset`.
+    "credential.reset" => CredentialReset {}
+    /// `pat.created`.
+    "pat.created" => PatCreated { expires_at: String }
+    /// `pat.revoked`.
+    "pat.revoked" => PatRevoked { reason: String }
+    /// `user.profile-changed`.
+    "user.profile-changed" => UserProfileChanged { from: Option<String>, to: Option<String> }
+    /// `user.status-changed`.
+    "user.status-changed" => UserStatusChanged { from: String, to: String }
+    /// `access.denied`.
+    "access.denied" => AccessDenied {
+        method: String,
+        permission: Option<String>,
+        auth_method: String,
+        coalescing: Coalescing,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `tenant.created`.
+    "tenant.created" => TenantCreated {}
+    /// `tenant.status-changed`.
+    "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
+    /// `platform-admin.granted`.
+    "platform-admin.granted" => PlatformAdminGranted { grantee_tenant_id: Uuid }
+    /// `platform-admin.revoked`.
+    "platform-admin.revoked" => PlatformAdminRevoked { grantee_tenant_id: Uuid }
+}
+
+fn property_names<T: JsonSchema>() -> BTreeSet<String> {
+    let schema = schemars::schema_for!(T);
+    schema
+        .as_object()
+        .and_then(|object| object.get("properties"))
+        .and_then(|properties| properties.as_object())
+        .map(|properties| properties.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// Every difference between the details types of `producer`'s entries and the catalog: each
+/// repo's `details_schemas_match_catalog` test asserts this is empty.
+pub fn problems_for(producer: &str) -> Vec<String> {
+    let entries = match file_entries() {
+        Ok(entries) => entries,
+        Err(e) => return vec![e],
+    };
+    let declared = declared();
+    let mut problems = Vec::new();
+    for entry in entries
+        .iter()
+        .filter(|e| e.audit && e.producers.iter().any(|p| p == producer))
+    {
+        let name = entry.event_type.as_str();
+        let Some((_, rust)) = declared.iter().find(|(event, _)| *event == name) else {
+            problems.push(format!("{name}: no details type"));
+            continue;
+        };
+        let catalog: BTreeSet<String> = entry
+            .details_schema
+            .as_ref()
+            .and_then(|schema| schema.get("properties"))
+            .and_then(|properties| properties.as_object())
+            .map(|properties| properties.keys().cloned().collect())
+            .unwrap_or_default();
+        if *rust != catalog {
+            problems.push(format!("{name}: details type has {rust:?}, the catalog {catalog:?}"));
+        }
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn every_producer_matches_the_catalog() {
+        for producer in ["kn-core", "kn-identity", "kn-edge"] {
+            assert_eq!(problems_for(producer), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn first_and_closed_keep_their_members() {
+        let id = Uuid::nil();
+        let first = serde_json::to_string(&Coalescing::first(id, "t".into(), false)).unwrap();
+        assert_eq!(
+            first,
+            r#"{"windowId":"00000000-0000-0000-0000-000000000000","phase":"first","windowEndsAt":"t"}"#
+        );
+        let closed = serde_json::to_value(Coalescing::closed(id, "t".into(), id, true)).unwrap();
+        assert_eq!(closed["phase"], "closed");
+        assert_eq!(closed["aggregate"], true);
+        assert!(closed.get("lostRepeats").is_none());
+    }
+}

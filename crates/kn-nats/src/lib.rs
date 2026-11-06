@@ -18,6 +18,7 @@ mod stale;
 pub mod streams;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod work;
 
 pub use broadcast::{Broadcast, BroadcastSettings, Delivery};
 pub use connection::{Nats, NatsOptions};

@@ -1,0 +1,857 @@
+use bytes::Bytes;
+use jiff::Timestamp;
+use jiff::fmt::temporal::DateTimePrinter;
+use kn_outbox::{Headers, OutboxMessage, PartitionKey, Subject};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use uuid::Uuid;
+
+use crate::catalog::{self, CatalogEntry, Scope};
+use crate::digest::{Digest, digest};
+use crate::error::{AuditError, Result};
+use crate::headers;
+
+/// The value of `Kelta-Audit-Schema-Version`.
+pub const SCHEMA_VERSION: &str = "audit-event.v1";
+
+const MAX_LOGIN_CHARS: usize = 320;
+const MAX_USER_AGENT_BYTES: usize = 512;
+const MAX_TARGET_ID_CHARS: usize = 200;
+const MAX_TARGET_NAME_CHARS: usize = 320;
+const MAX_IP_CHARS: usize = 45;
+/// The largest body: a bounded pending record, far above any valid event.
+const MAX_BODY_BYTES: usize = 16 * 1024;
+
+/// Who acted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActorType {
+    /// A user of the event's tenant.
+    User,
+    /// A platform admin: no ids on a tenant event.
+    PlatformAdmin,
+    /// `kn bootstrap`.
+    Operator,
+    /// The platform's own work.
+    System,
+    /// Nobody signed in.
+    Anonymous,
+}
+
+impl ActorType {
+    /// The stored name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActorType::User => "user",
+            ActorType::PlatformAdmin => "platform-admin",
+            ActorType::Operator => "operator",
+            ActorType::System => "system",
+            ActorType::Anonymous => "anonymous",
+        }
+    }
+}
+
+/// `actor`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Actor {
+    /// The type.
+    #[serde(rename = "type")]
+    pub actor_type: ActorType,
+    /// A user's id, or a platform admin's on a platform event.
+    pub user_id: Option<Uuid>,
+    /// A platform admin's home tenant, on a platform event only.
+    pub tenant_id: Option<Uuid>,
+    /// Only on `sign-in.failed`.
+    pub login: Option<String>,
+}
+
+impl Actor {
+    fn of(actor_type: ActorType) -> Self {
+        Self {
+            actor_type,
+            user_id: None,
+            tenant_id: None,
+            login: None,
+        }
+    }
+
+    /// A user of the event's tenant.
+    pub fn user(id: Uuid) -> Self {
+        Self {
+            user_id: Some(id),
+            ..Self::of(ActorType::User)
+        }
+    }
+
+    /// A platform admin on a tenant event: no ids (spec p1/06 C26). Add
+    /// [`AuditEventBuilder::platform_actor`].
+    pub fn platform_admin() -> Self {
+        Self::of(ActorType::PlatformAdmin)
+    }
+
+    /// A platform admin on a platform event.
+    pub fn platform_admin_of(home_tenant: Uuid, user: Uuid) -> Self {
+        Self {
+            user_id: Some(user),
+            tenant_id: Some(home_tenant),
+            ..Self::of(ActorType::PlatformAdmin)
+        }
+    }
+
+    /// `kn bootstrap`.
+    pub fn operator() -> Self {
+        Self::of(ActorType::Operator)
+    }
+
+    /// The platform.
+    pub fn system() -> Self {
+        Self::of(ActorType::System)
+    }
+
+    /// Nobody signed in.
+    pub fn anonymous() -> Self {
+        Self::of(ActorType::Anonymous)
+    }
+
+    /// Nobody signed in, typing `login`: cut at 320 characters, control characters replaced by
+    /// U+FFFD.
+    pub fn anonymous_login(login: &str) -> Self {
+        Self {
+            login: Some(sanitize_login(login)),
+            ..Self::of(ActorType::Anonymous)
+        }
+    }
+}
+
+fn sanitize_login(login: &str) -> String {
+    login
+        .chars()
+        .take(MAX_LOGIN_CHARS)
+        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+        .collect()
+}
+
+/// `target`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Target {
+    /// `pat`, `claim-link`, `oauth-client`, `grant`, `route`, `tenant` or `user`.
+    #[serde(rename = "type")]
+    pub target_type: String,
+    /// The id.
+    pub id: String,
+    /// The display name.
+    pub name: Option<String>,
+}
+
+impl Target {
+    /// A target of `target_type`.
+    pub fn new(target_type: &str, id: impl Into<String>, name: Option<String>) -> Self {
+        Self {
+            target_type: target_type.to_owned(),
+            id: id.into(),
+            name,
+        }
+    }
+}
+
+/// `client`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Client {
+    /// The signed client address.
+    pub ip: Option<String>,
+    /// The `User-Agent`, at most 512 bytes, cut at a character boundary.
+    pub user_agent: Option<String>,
+}
+
+impl Client {
+    /// A client from the request's values.
+    pub fn new(ip: Option<std::net::IpAddr>, user_agent: Option<&str>) -> Self {
+        Self {
+            ip: ip.map(|address| address.to_string()),
+            user_agent: user_agent.map(cut_user_agent),
+        }
+    }
+}
+
+fn cut_user_agent(agent: &str) -> String {
+    let mut end = agent.len().min(MAX_USER_AGENT_BYTES);
+    while !agent.is_char_boundary(end) {
+        end -= 1;
+    }
+    agent[..end].to_owned()
+}
+
+/// `audit-event.v1`, keys in contract order. `details` keeps its typed bytes, so the digest does
+/// not depend on a map's order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AuditPayload {
+    /// Who acted.
+    pub actor: Actor,
+    /// The account the event is about.
+    pub user: Option<Uuid>,
+    /// What it acted on.
+    pub target: Option<Target>,
+    /// The request's client.
+    pub client: Option<Client>,
+    /// Valid against the entry's `detailsSchema`.
+    pub details: Box<RawValue>,
+}
+
+/// The envelope of an audit event: `PlatformEvent<AuditPayload>`, with the timestamp normalized
+/// to six fractional digits.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AuditEnvelope {
+    /// The id, also `Nats-Msg-Id`.
+    pub event_id: Uuid,
+    /// The catalog name.
+    pub event_type: String,
+    /// The tenant; `None` on a platform event.
+    pub tenant_id: Option<Uuid>,
+    /// The request id.
+    pub correlation_id: Option<String>,
+    /// The actor's id when the actor is a user of the tenant.
+    pub user_id: Option<Uuid>,
+    /// When the action happened.
+    pub timestamp: String,
+    /// The payload.
+    pub payload: AuditPayload,
+}
+
+/// `<homeTenantId>:<userId>` of a platform admin acting in a tenant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlatformActor {
+    /// The admin's home tenant.
+    pub home_tenant: Uuid,
+    /// The admin.
+    pub user: Uuid,
+}
+
+impl PlatformActor {
+    /// The header value.
+    pub fn header(&self) -> String {
+        format!("{}:{}", self.home_tenant, self.user)
+    }
+
+    /// From a header value.
+    pub fn parse(value: &str) -> Option<Self> {
+        let (home, user) = value.split_once(':')?;
+        Some(Self {
+            home_tenant: Uuid::parse_str(home).ok()?,
+            user: Uuid::parse_str(user).ok()?,
+        })
+    }
+}
+
+/// A validated audit event, not yet enqueued.
+#[derive(Clone, Debug)]
+pub struct AuditEvent {
+    pub(crate) entry: &'static CatalogEntry,
+    pub(crate) id: Uuid,
+    pub(crate) correlation_id: Option<String>,
+    pub(crate) occurred_at: Timestamp,
+    pub(crate) payload: AuditPayload,
+    pub(crate) platform_actor: Option<PlatformActor>,
+    pub(crate) observations: u64,
+}
+
+/// A platform audit event: scope `platform`, so only [`crate::enqueue_platform`] takes it.
+#[derive(Clone, Debug)]
+pub struct PlatformAuditEvent(pub(crate) AuditEvent);
+
+/// Builds an [`AuditEvent`].
+#[derive(Debug)]
+pub struct AuditEventBuilder {
+    event_type: String,
+    id: Option<Uuid>,
+    correlation_id: Option<String>,
+    occurred_at: Option<Timestamp>,
+    actor: Actor,
+    user: Option<Uuid>,
+    target: Option<Target>,
+    client: Option<Client>,
+    details: Result<Box<RawValue>>,
+    platform_actor: Option<PlatformActor>,
+    observations: u64,
+}
+
+impl AuditEvent {
+    /// A builder for the catalog entry `event_type`; `{}` details and a system actor until set.
+    pub fn builder(event_type: &str) -> AuditEventBuilder {
+        AuditEventBuilder {
+            event_type: event_type.to_owned(),
+            id: None,
+            correlation_id: None,
+            occurred_at: None,
+            actor: Actor::system(),
+            user: None,
+            target: None,
+            client: None,
+            details: RawValue::from_string("{}".to_owned()).map_err(|_| AuditError::Invalid("details")),
+            platform_actor: None,
+            observations: 1,
+        }
+    }
+
+    /// The id.
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// The catalog entry.
+    pub fn entry(&self) -> &'static CatalogEntry {
+        self.entry
+    }
+
+    /// The payload.
+    pub fn payload(&self) -> &AuditPayload {
+        &self.payload
+    }
+
+    /// The safe-ID `security` line of this event, to write after its transaction commits.
+    pub fn security_line(&self) -> SecurityLine {
+        SecurityLine {
+            event: self.entry.name,
+            warning: self.entry.severity == crate::catalog::Severity::Warning,
+            id: self.id,
+            actor_type: self.payload.actor.actor_type,
+            actor: self.payload.actor.user_id,
+            user: self.payload.user,
+            target_type: self.payload.target.as_ref().map(|t| t.target_type.clone()),
+            target: self.payload.target.as_ref().map(|t| t.id.clone()),
+        }
+    }
+
+    /// Whether this event counts against `audit.member.max-per-minute`: its actor is its own
+    /// `user`, and it is neither sign-out nor intake.
+    pub(crate) fn member(&self) -> Option<Uuid> {
+        let actor = &self.payload.actor;
+        if actor.actor_type != ActorType::User || actor.user_id.is_none() || actor.user_id != self.payload.user {
+            return None;
+        }
+        if self.entry.name == "session.ended" || self.entry.lane == Some(catalog::Lane::Intake) {
+            return None;
+        }
+        actor.user_id
+    }
+
+    /// The lane it draws on: a `containment` entry whose actor is its own `user` draws on
+    /// `ordinary`.
+    pub(crate) fn lane(&self) -> Option<catalog::Lane> {
+        let actor = &self.payload.actor;
+        match self.entry.lane {
+            Some(catalog::Lane::Containment)
+                if actor.actor_type == ActorType::User
+                    && actor.user_id.is_some()
+                    && actor.user_id == self.payload.user =>
+            {
+                Some(catalog::Lane::Ordinary)
+            }
+            lane => lane,
+        }
+    }
+
+    /// The bytes and headers this event publishes.
+    pub(crate) fn render(&self, tenant: Option<Uuid>, producer: &str) -> Result<Rendered> {
+        let actor = &self.payload.actor;
+        let envelope = AuditEnvelope {
+            event_id: self.id,
+            event_type: self.entry.name.to_owned(),
+            tenant_id: tenant,
+            correlation_id: self.correlation_id.clone(),
+            user_id: (actor.actor_type == ActorType::User).then_some(actor.user_id).flatten(),
+            timestamp: normalized(self.occurred_at),
+            payload: self.payload.clone(),
+        };
+        let body = serde_json::to_vec(&envelope).map_err(|_| AuditError::Invalid("not serializable"))?;
+        if body.len() > MAX_BODY_BYTES {
+            return Err(AuditError::Invalid("event too large"));
+        }
+        let platform_actor = self.platform_actor.map(|actor| actor.header());
+        let digest = digest(producer, SCHEMA_VERSION, platform_actor.as_deref(), &body);
+        let subject = subject_of(tenant, self.entry.name)?;
+        let mut headers = Headers::new();
+        headers.insert(headers::PRODUCER, producer)?;
+        headers.insert(headers::SCHEMA_VERSION, SCHEMA_VERSION)?;
+        if let Some(actor) = &platform_actor {
+            headers.insert(headers::PLATFORM_ACTOR, actor.clone())?;
+        }
+        Ok(Rendered {
+            id: self.id,
+            subject,
+            headers,
+            key: partition_key(tenant, self.payload.user),
+            body: Bytes::from(body),
+            digest,
+            producer: producer.to_owned(),
+            platform_actor,
+        })
+    }
+}
+
+/// What an event publishes, once.
+#[derive(Debug)]
+pub(crate) struct Rendered {
+    pub(crate) id: Uuid,
+    pub(crate) subject: Subject,
+    pub(crate) headers: Headers,
+    pub(crate) key: PartitionKey,
+    pub(crate) body: Bytes,
+    pub(crate) digest: Digest,
+    pub(crate) producer: String,
+    pub(crate) platform_actor: Option<String>,
+}
+
+impl Rendered {
+    pub(crate) fn message(&self) -> OutboxMessage {
+        OutboxMessage::new(self.subject.clone(), self.body.clone(), self.key)
+            .with_id(self.id)
+            .with_headers(self.headers.clone())
+    }
+}
+
+/// `kn.audit.<tenantId>.<eventType>`, or `kn.audit.platform.<eventType>` for no tenant.
+pub fn subject_of(tenant: Option<Uuid>, event_type: &str) -> Result<Subject> {
+    let scope = tenant.map_or_else(|| "platform".to_owned(), |id| id.to_string());
+    Subject::new(format!("kn.audit.{scope}.{event_type}")).map_err(AuditError::Outbox)
+}
+
+/// The partition key: the tenant or platform scope and the account, so one account's events stay
+/// in order on the source's queue.
+pub(crate) fn partition_key(tenant: Option<Uuid>, user: Option<Uuid>) -> PartitionKey {
+    let scope = tenant.map_or_else(|| "platform".to_owned(), |id| id.to_string());
+    let about = user.map(|id| id.to_string()).unwrap_or_default();
+    PartitionKey::new([scope.as_str(), about.as_str()])
+}
+
+/// RFC 3339 UTC with six fractional digits and `Z`.
+pub(crate) fn normalized(at: Timestamp) -> String {
+    let at = at.round(jiff::Unit::Microsecond).unwrap_or(at);
+    DateTimePrinter::new().precision(Some(6)).timestamp_to_string(&at)
+}
+
+impl AuditEventBuilder {
+    /// Takes the event id; default a new UUIDv7. A window's stable event ids and `enqueue_intake`
+    /// use it.
+    #[must_use]
+    pub fn id(mut self, id: Uuid) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// The request id.
+    #[must_use]
+    pub fn correlation(mut self, id: Option<String>) -> Self {
+        self.correlation_id = id;
+        self
+    }
+
+    /// When it happened; default now.
+    #[must_use]
+    pub fn at(mut self, at: Timestamp) -> Self {
+        self.occurred_at = Some(at);
+        self
+    }
+
+    /// Who acted.
+    #[must_use]
+    pub fn actor(mut self, actor: Actor) -> Self {
+        self.actor = actor;
+        self
+    }
+
+    /// The account the event is about.
+    #[must_use]
+    pub fn user(mut self, user: Option<Uuid>) -> Self {
+        self.user = user;
+        self
+    }
+
+    /// What it acted on.
+    #[must_use]
+    pub fn target(mut self, target: Option<Target>) -> Self {
+        self.target = target;
+        self
+    }
+
+    /// The request's client.
+    #[must_use]
+    pub fn client(mut self, client: Option<Client>) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// The typed details.
+    #[must_use]
+    pub fn details<T: Serialize>(mut self, details: &T) -> Self {
+        self.details = serde_json::value::to_raw_value(details).map_err(|_| AuditError::Invalid("details"));
+        self
+    }
+
+    /// The platform admin behind a tenant event with actor `platform-admin`.
+    #[must_use]
+    pub fn platform_actor(mut self, actor: PlatformActor) -> Self {
+        self.platform_actor = Some(actor);
+        self
+    }
+
+    /// How many charges this event holds: 1, or a closed event's repeats and itself.
+    #[must_use]
+    pub fn observations(mut self, observations: u64) -> Self {
+        self.observations = observations.max(1);
+        self
+    }
+
+    fn check(self) -> Result<AuditEvent> {
+        let entry = catalog::entry(&self.event_type).ok_or(AuditError::Invalid("not an audit entry"))?;
+        let payload = AuditPayload {
+            actor: self.actor,
+            user: self.user,
+            target: self.target,
+            client: self.client,
+            details: self.details?,
+        };
+        check_payload(entry, &payload, self.platform_actor.is_some()).map_err(AuditError::Invalid)?;
+        Ok(AuditEvent {
+            entry,
+            id: self.id.unwrap_or_else(Uuid::now_v7),
+            correlation_id: self.correlation_id,
+            occurred_at: self.occurred_at.unwrap_or_else(Timestamp::now),
+            payload,
+            platform_actor: self.platform_actor,
+            observations: self.observations,
+        })
+    }
+
+    /// A tenant event.
+    pub fn build(self) -> Result<AuditEvent> {
+        let event = self.check()?;
+        match event.entry.scope {
+            Scope::Tenant => Ok(event),
+            Scope::Platform => Err(AuditError::Invalid("a platform entry needs build_platform")),
+        }
+    }
+
+    /// A platform event.
+    pub fn build_platform(self) -> Result<PlatformAuditEvent> {
+        let event = self.check()?;
+        match event.entry.scope {
+            Scope::Platform => Ok(PlatformAuditEvent(event)),
+            Scope::Tenant => Err(AuditError::Invalid("a tenant entry needs build")),
+        }
+    }
+}
+
+/// The actor, scope and size rules the schema cannot state.
+fn check_payload(
+    entry: &CatalogEntry,
+    payload: &AuditPayload,
+    has_platform_actor: bool,
+) -> std::result::Result<(), &'static str> {
+    let actor = &payload.actor;
+    let platform_scope = entry.scope == Scope::Platform;
+    match actor.actor_type {
+        ActorType::User => {
+            if platform_scope || actor.user_id.is_none() || actor.tenant_id.is_some() {
+                return Err("a user actor has a user id, no tenant id, and a tenant event");
+            }
+        }
+        ActorType::PlatformAdmin => {
+            let ids = actor.user_id.is_some() && actor.tenant_id.is_some();
+            let none = actor.user_id.is_none() && actor.tenant_id.is_none();
+            if (platform_scope && !ids) || (!platform_scope && !none) {
+                return Err("a platform admin has ids on a platform event, none on a tenant event");
+            }
+            if !platform_scope && !has_platform_actor {
+                return Err("a platform admin on a tenant event needs the platform actor header");
+            }
+        }
+        _ => {
+            if actor.user_id.is_some() || actor.tenant_id.is_some() {
+                return Err("this actor type has no ids");
+            }
+        }
+    }
+    if has_platform_actor && (platform_scope || actor.actor_type != ActorType::PlatformAdmin) {
+        return Err("only a tenant event with a platform-admin actor has the platform actor header");
+    }
+    if actor.login.is_some() && entry.name != "sign-in.failed" {
+        return Err("actor.login is only on sign-in.failed");
+    }
+    if actor
+        .login
+        .as_deref()
+        .is_some_and(|l| l.chars().count() > MAX_LOGIN_CHARS)
+    {
+        return Err("actor.login is too long");
+    }
+    if let Some(target) = &payload.target
+        && (target.id.is_empty()
+            || target.id.chars().count() > MAX_TARGET_ID_CHARS
+            || target
+                .name
+                .as_deref()
+                .is_some_and(|n| n.chars().count() > MAX_TARGET_NAME_CHARS))
+    {
+        return Err("target is out of bounds");
+    }
+    if let Some(client) = &payload.client
+        && (client.ip.as_deref().is_some_and(|ip| ip.len() > MAX_IP_CHARS)
+            || client
+                .user_agent
+                .as_deref()
+                .is_some_and(|ua| ua.len() > MAX_USER_AGENT_BYTES))
+    {
+        return Err("client is out of bounds");
+    }
+    Ok(())
+}
+
+/// The writer's check of a received event, beyond the schemas: the envelope against its subject,
+/// headers and catalog entry. An `Err` is a permanent failure, the dead letter's reason. It reads
+/// no history: a user need not still exist.
+pub fn check_received(
+    envelope: &AuditEnvelope,
+    subject: &str,
+    tenant_header: Option<&str>,
+    producer: Option<&str>,
+    schema_version: Option<&str>,
+    platform_actor: Option<&str>,
+) -> std::result::Result<&'static CatalogEntry, &'static str> {
+    let producer = producer.ok_or("missing producer header")?;
+    if schema_version != Some(SCHEMA_VERSION) {
+        return Err("missing or unsupported schema version");
+    }
+    let entry = catalog::entry(&envelope.event_type).ok_or("not an audit entry")?;
+    if !entry.produced_by(producer) {
+        return Err("producer is not in the entry");
+    }
+    let rest = subject
+        .strip_prefix("kn.audit.")
+        .ok_or("subject is not an audit subject")?;
+    let (scope, event_type) = rest.split_once('.').ok_or("subject has no event type")?;
+    if event_type != envelope.event_type {
+        return Err("subject and eventType differ");
+    }
+    match entry.scope {
+        Scope::Platform => {
+            if scope != "platform" || envelope.tenant_id.is_some() || tenant_header.is_some() {
+                return Err("a platform entry is not on the platform subject");
+            }
+        }
+        Scope::Tenant => {
+            let tenant = envelope.tenant_id.ok_or("a tenant entry has no tenant")?;
+            let parsed = Uuid::parse_str(scope).map_err(|_| "subject tenant is not a UUID")?;
+            let header = tenant_header
+                .and_then(|h| Uuid::parse_str(h).ok())
+                .ok_or("missing tenant header")?;
+            if parsed != tenant || header != tenant {
+                return Err("subject, header and envelope tenants differ");
+            }
+        }
+    }
+    let actor = &envelope.payload.actor;
+    let expected_user = (actor.actor_type == ActorType::User).then_some(actor.user_id).flatten();
+    if envelope.user_id != expected_user {
+        return Err("envelope userId is not the user actor");
+    }
+    let parsed_actor = match platform_actor {
+        Some(value) => Some(PlatformActor::parse(value).ok_or("malformed platform actor header")?),
+        None => None,
+    };
+    check_payload(entry, &envelope.payload, parsed_actor.is_some())?;
+    Ok(entry)
+}
+
+/// The safe-ID `security` line of an event: ids and types only, never a token, password, hash or
+/// link, and no login, address or user agent.
+#[derive(Clone, Debug)]
+pub struct SecurityLine {
+    event: &'static str,
+    warning: bool,
+    id: Uuid,
+    actor_type: ActorType,
+    actor: Option<Uuid>,
+    user: Option<Uuid>,
+    target_type: Option<String>,
+    target: Option<String>,
+}
+
+impl SecurityLine {
+    /// Writes the line. Call it after the transaction committed.
+    pub fn write(&self) {
+        let actor = self.actor.map(|id| id.to_string());
+        let user = self.user.map(|id| id.to_string());
+        macro_rules! line {
+            ($level:ident) => {
+                tracing::$level!(
+                    target: "security",
+                    event = self.event,
+                    event_id = %self.id,
+                    actor_type = self.actor_type.as_str(),
+                    actor = actor.as_deref(),
+                    user = user.as_deref(),
+                    target_type = self.target_type.as_deref(),
+                    target_id = self.target.as_deref(),
+                    "{}",
+                    self.event
+                )
+            };
+        }
+        if self.warning {
+            line!(warn);
+        } else {
+            line!(info);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::path::Path;
+
+    use super::*;
+    use crate::details::{PatRevoked, SignInSucceeded};
+
+    #[test]
+    fn envelopes_round_trip_the_protocol_goldens() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let mut checked = 0;
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.file_name().unwrap().to_str().unwrap().contains("digest") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let envelope: AuditEnvelope = serde_json::from_str(&text).unwrap();
+            assert_eq!(serde_json::to_string(&envelope).unwrap(), text.trim_end(), "{path:?}");
+            checked += 1;
+        }
+        assert!(checked >= 21);
+    }
+
+    #[test]
+    fn login_is_cut_and_controls_replaced() {
+        let actor = Actor::anonymous_login(&format!("a\nb{}", "x".repeat(400)));
+        let login = actor.login.unwrap();
+        assert!(login.starts_with("a\u{FFFD}b"));
+        assert_eq!(login.chars().count(), 320);
+    }
+
+    #[test]
+    fn user_agent_is_cut_at_a_character_boundary() {
+        let agent = "é".repeat(300);
+        let client = Client::new(None, Some(&agent));
+        let cut = client.user_agent.unwrap();
+        assert_eq!(cut.len(), 512);
+        assert_eq!(
+            Client::new(None, Some(&format!("a{agent}"))).user_agent.unwrap().len(),
+            511
+        );
+    }
+
+    #[test]
+    fn timestamp_has_six_digits() {
+        let at: Timestamp = "2026-11-02T12:00:01Z".parse().unwrap();
+        assert_eq!(normalized(at), "2026-11-02T12:00:01.000000Z");
+    }
+
+    #[test]
+    fn a_platform_admin_on_a_tenant_event_needs_the_header_and_has_no_ids() {
+        let event = |actor| {
+            AuditEvent::builder("pat.revoked")
+                .actor(actor)
+                .details(&PatRevoked { reason: "admin".into() })
+        };
+        assert!(event(Actor::platform_admin()).build().is_err());
+        let header = PlatformActor {
+            home_tenant: Uuid::now_v7(),
+            user: Uuid::now_v7(),
+        };
+        let built = event(Actor::platform_admin()).platform_actor(header).build().unwrap();
+        let rendered = built.render(Some(Uuid::now_v7()), "kn-core").unwrap();
+        let body = String::from_utf8(rendered.body.to_vec()).unwrap();
+        assert!(
+            !body.contains(&header.user.to_string()),
+            "the tenant row holds no foreign id"
+        );
+        assert!(
+            event(Actor::user(Uuid::now_v7()))
+                .platform_actor(header)
+                .build()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_service_api_token_is_no_login() {
+        let details = SignInSucceeded {
+            method: "api-activity".into(),
+            forced_change: false,
+        };
+        // The catalog's enum refuses this at the writer; the builder has no catalog schema.
+        let event = AuditEvent::builder("sign-in.succeeded")
+            .actor(Actor::user(Uuid::now_v7()))
+            .details(&details)
+            .build()
+            .unwrap();
+        assert_eq!(event.entry().name, "sign-in.succeeded");
+    }
+
+    #[test]
+    fn received_events_are_checked_against_subject_header_and_producer() {
+        let tenant = Uuid::now_v7();
+        let user = Uuid::now_v7();
+        let event = AuditEvent::builder("pat.revoked")
+            .actor(Actor::user(user))
+            .user(Some(user))
+            .details(&PatRevoked { reason: "self".into() })
+            .build()
+            .unwrap();
+        let rendered = event.render(Some(tenant), "kn-core").unwrap();
+        let envelope: AuditEnvelope = serde_json::from_slice(&rendered.body).unwrap();
+        let subject = rendered.subject.as_str().to_owned();
+        let ok = |subject: &str, header: Option<String>, producer: Option<&str>, version: Option<&str>| {
+            check_received(&envelope, subject, header.as_deref(), producer, version, None)
+        };
+        assert!(
+            ok(
+                &subject,
+                Some(tenant.to_string()),
+                Some("kn-core"),
+                Some(SCHEMA_VERSION)
+            )
+            .is_ok()
+        );
+        assert!(
+            ok(
+                &subject,
+                Some(tenant.to_string()),
+                Some("kn-edge"),
+                Some(SCHEMA_VERSION)
+            )
+            .is_err()
+        );
+        assert!(ok(&subject, Some(tenant.to_string()), None, Some(SCHEMA_VERSION)).is_err());
+        assert!(ok(&subject, Some(tenant.to_string()), Some("kn-core"), None).is_err());
+        assert!(
+            ok(
+                &subject,
+                Some(Uuid::now_v7().to_string()),
+                Some("kn-core"),
+                Some(SCHEMA_VERSION)
+            )
+            .is_err()
+        );
+        let other = format!("kn.audit.{}.pat.revoked", Uuid::now_v7());
+        assert!(ok(&other, Some(tenant.to_string()), Some("kn-core"), Some(SCHEMA_VERSION)).is_err());
+        let other = format!("kn.audit.{tenant}.pat.created");
+        assert!(ok(&other, Some(tenant.to_string()), Some("kn-core"), Some(SCHEMA_VERSION)).is_err());
+    }
+}

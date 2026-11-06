@@ -1,0 +1,417 @@
+# The event-types catalog (spec p1/05 §7, spec p1/03 §7, spec p2/11): every `eventType` a Kelta
+# Next platform-event.v1 envelope may carry, with its payload schema and where it is published.
+# kn-core generates its package's `event-types` records from this list (spec p2/11 → The
+# `event-types` catalog). An entry with `audit: true` is an audit event: stored in the audit log,
+# with a `severity` and a `detailsSchema` that each example's `payload.details` validates against;
+# a tenant audit entry also names its capacity `lane` (spec p2/11 -> Audit capacity).
+# Checked by scripts/validate.mjs against event-types.v1.schema.json; every example named here
+# validates against the envelope and its payload schema.
+version: 1
+eventTypes:
+  - eventType: record.created
+    displayName: "Record created"
+    description: "A record was created through the write pipeline."
+    category: record
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p1/05
+    examples: [examples/record-changed.created.json]
+  - eventType: record.updated
+    displayName: "Record updated"
+    description: "A record was updated through the write pipeline."
+    category: record
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p1/05
+    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json]
+  - eventType: record.deleted
+    displayName: "Record deleted"
+    description: "A record was deleted through the write pipeline."
+    category: record
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p1/05
+    examples: [examples/record-changed.deleted.json]
+  - eventType: kn.config.changed
+    displayName: "Configuration changed"
+    description: "A config row or platform resource changed; registries reload it."
+    category: config
+    payload: config-changed.v1.schema.json
+    subject: kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform). Spec p1/04 adds kn.config.setting-values.changed.<tenantId>, kn.config.setting-definitions.changed, kn.config.setting-platform-values.changed and kn.config.tiers.changed. Spec p1/06 adds kn.config.tenants.changed.<tenantId>, kn.config.profile-system-permissions.changed.<tenantId> and kn.config.platform-admins.changed
+    stream: KN_CONFIG
+    scope: tenant-or-platform
+    producers: ["kn-core"]
+    audit: false
+    since: p1/03
+    examples: [examples/config-changed.tenant.json, examples/config-changed.platform.json]
+  - eventType: kn.cache.invalidated
+    displayName: "Cache entry invalidated"
+    description: "Drop one cache entry on every process that holds it."
+    category: cache
+    payload: cache-invalidated.v1.schema.json
+    subject: kn.inval.<cache>.<key>. Spec p1/06 adds kn.inval.principal.<userId> (cache principal, key the user id)
+    stream: KN_INVAL
+    scope: tenant-or-platform
+    producers: ["kn-core"]
+    audit: false
+    since: p1/05
+    examples: [examples/cache-invalidated.tenant.json]
+  - eventType: sign-in.succeeded
+    displayName: "Signed in"
+    description: "A password check passed: the code flow continued, or direct login answered."
+    category: sign-in
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sign-in.succeeded
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["method", "forcedChange"], "properties": {"method": {"type": "string", "enum": ["password", "direct-login"]}, "forcedChange": {"type": "boolean"}}}
+    since: p2/11
+    examples: [examples/audit.sign-in.succeeded.json]
+  - eventType: sign-in.failed
+    displayName: "Sign-in failed"
+    description: "A password check failed and its outcome write committed. Failures other than a wrong password are coalesced: a first event at once, a closed event with the count when the window ends."
+    category: sign-in
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sign-in.failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["wrong-password", "unknown-login", "no-credential", "inactive-user", "locked", "stale-credential"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.sign-in.failed.json, examples/audit.sign-in.failed.closed.json, examples/audit.sign-in.failed.wrong-password.json, examples/audit.sign-in.failed.aggregate.json]
+  - eventType: account.locked
+    displayName: "Account locked"
+    description: "Failed sign-ins reached the lockout threshold."
+    category: sign-in
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.account.locked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["failedAttempts", "lockedUntil"], "properties": {"failedAttempts": {"type": "integer", "minimum": 1}, "lockedUntil": {"type": "string", "format": "date-time"}}}
+    since: p2/11
+    examples: [examples/audit.account.locked.json]
+  - eventType: session.ended
+    displayName: "Signed out"
+    description: "The user signed out: sessions ended and their grants revoked."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.session.ended
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["sessions", "grantsRevoked"], "properties": {"sessions": {"type": "integer", "minimum": 0}, "grantsRevoked": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.session.ended.json]
+  - eventType: token.reuse-detected
+    displayName: "Refresh token reused"
+    description: "A rotated refresh token was presented again; its session ended and every grant bound to it was revoked."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.token.reuse-detected
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["clientId", "grantsRevoked"], "properties": {"clientId": {"type": "string", "minLength": 1, "maxLength": 200}, "grantsRevoked": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.token.reuse-detected.json]
+  - eventType: password.changed
+    displayName: "Password changed"
+    description: "A user's password was set or changed."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.password.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["forced", "initial", "sessionsEnded"], "properties": {"forced": {"type": "boolean"}, "initial": {"type": "boolean"}, "sessionsEnded": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.password.changed.json]
+  - eventType: password.change-failed
+    displayName: "Password change failed"
+    description: "A password change was refused."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.password.change-failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["current-password-invalid", "policy", "conflict"]}}}
+    since: p2/11
+    examples: [examples/audit.password.change-failed.json]
+  - eventType: claim-link.created
+    displayName: "Sign-in link created"
+    description: "A claim link was minted for a user."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.claim-link.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["expiresAt"], "properties": {"expiresAt": {"type": "string", "format": "date-time"}}}
+    since: p2/11
+    examples: [examples/audit.claim-link.created.json]
+  - eventType: claim-link.redeemed
+    displayName: "Sign-in link redeemed"
+    description: "A claim link was redeemed and the user set a password."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.claim-link.redeemed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p2/11
+    examples: [examples/audit.claim-link.redeemed.json]
+  - eventType: claim-link.revoked
+    displayName: "Sign-in link revoked"
+    description: "An open claim link was revoked."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.claim-link.revoked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "minLength": 1, "maxLength": 50}}}
+    since: p2/11
+    examples: [examples/audit.claim-link.revoked.json]
+  - eventType: claim-link.redeem-failed
+    displayName: "Sign-in link refused"
+    description: "A claim link could not be redeemed. Coalesced per client address."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.claim-link.redeem-failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["unknown", "expired", "revoked", "redeemed", "policy"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.claim-link.redeem-failed.json, examples/audit.claim-link.redeem-failed.closed.json]
+  - eventType: credential.reset
+    displayName: "Credential reset"
+    description: "A user's password was removed so it must be set again."
+    category: credential
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.credential.reset
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p2/11
+    examples: [examples/audit.credential.reset.json]
+  - eventType: pat.created
+    displayName: "API token created"
+    description: "A personal access token was minted."
+    category: api-token
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.pat.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["expiresAt"], "properties": {"expiresAt": {"type": "string", "format": "date-time"}}}
+    since: p2/11
+    examples: [examples/audit.pat.created.json]
+  - eventType: pat.revoked
+    displayName: "API token revoked"
+    description: "A personal access token was revoked."
+    category: api-token
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.pat.revoked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["self", "admin", "user-inactive"]}}}
+    since: p2/11
+    examples: [examples/audit.pat.revoked.json]
+  - eventType: user.profile-changed
+    displayName: "Profile changed"
+    description: "A user's profile changed."
+    category: user
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.user.profile-changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": ["string", "null"], "maxLength": 255}, "to": {"type": ["string", "null"], "maxLength": 255}}}
+    since: p2/11
+    examples: [examples/audit.user.profile-changed.json]
+  - eventType: user.status-changed
+    displayName: "Status changed"
+    description: "A user's status changed."
+    category: user
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.user.status-changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": "string", "maxLength": 20}, "to": {"type": "string", "maxLength": 20}}}
+    since: p2/11
+    examples: [examples/audit.user.status-changed.json]
+  - eventType: access.denied
+    displayName: "Access denied"
+    description: "The edge's route check denied a signed-in caller. Coalesced per user, route and method."
+    category: access
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.access.denied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-edge"]
+    audit: true
+    severity: warning
+    lane: intake
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["method", "permission", "authMethod"], "properties": {"method": {"type": "string", "pattern": "^[A-Z]+$", "maxLength": 10}, "permission": {"type": ["string", "null"], "maxLength": 100}, "authMethod": {"type": "string", "enum": ["jwt", "pat"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p2/11
+    examples: [examples/audit.access.denied.json, examples/audit.access.denied.closed.json]
+  - eventType: tenant.created
+    displayName: "Tenant created"
+    description: "A tenant was provisioned."
+    category: platform
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.tenant.created
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p2/11
+    examples: [examples/audit.tenant.created.json]
+  - eventType: tenant.status-changed
+    displayName: "Tenant status changed"
+    description: "A tenant's status changed."
+    category: platform
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.tenant.status-changed
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": "string", "maxLength": 20}, "to": {"type": "string", "maxLength": 20}}}
+    since: p2/11
+    examples: [examples/audit.tenant.status-changed.json]
+  - eventType: platform-admin.granted
+    displayName: "Platform admin granted"
+    description: "A user was given the platform-admin grant."
+    category: platform
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-admin.granted
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["granteeTenantId"], "properties": {"granteeTenantId": {"type": "string", "format": "uuid"}}}
+    since: p2/11
+    examples: [examples/audit.platform-admin.granted.json]
+  - eventType: platform-admin.revoked
+    displayName: "Platform admin revoked"
+    description: "A platform-admin grant was revoked."
+    category: platform
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-admin.revoked
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["granteeTenantId"], "properties": {"granteeTenantId": {"type": "string", "format": "uuid"}}}
+    since: p2/11
+    examples: [examples/audit.platform-admin.revoked.json]
+  - eventType: kn.notify.email.queued
+    displayName: "Email queued"
+    description: "Private delivery work atomically committed with a notification message; IDs only, no outward mail event."
+    category: notify
+    payload: notify-email-queued.v1.schema.json
+    subject: kn.notify.email.queued.<tenantId>
+    stream: KN_NOTIFY
+    scope: tenant
+    producers: ["kn-notify"]
+    audit: false
+    since: p2/07
+    examples: [examples/notify-email-queued.json]
+  - eventType: identity.invitation-requested
+    displayName: "identityInvitationRequested"
+    description: "Private durable identity work; no credentials or email content."
+    category: identity
+    payload: identity-invitation-requested.v1.schema.json
+    subject: kn.identity.invitation-requested.<tenantId>
+    stream: KN_IDENTITY_WORK
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p2/17
+    examples: [examples/identity.invitation-requested.json]
+  - eventType: identity.delivery-requested
+    displayName: "identityDeliveryRequested"
+    description: "Private durable identity work; no credentials or email content."
+    category: identity
+    payload: identity-delivery-requested.v1.schema.json
+    subject: kn.identity.delivery-requested.<tenantId>
+    stream: KN_IDENTITY_WORK
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: false
+    since: p2/17
+    examples: [examples/identity.delivery-requested.json]

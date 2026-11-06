@@ -1379,3 +1379,68 @@ async fn startup_barrier_waits_for_locked_initial_rows_and_reuses_normal_publish
         Err(OutboxError::ForeignStartupBarrier)
     ));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Two queues in one transaction, and the head's age (spec p2/11 → Durable transfer)
+// ---------------------------------------------------------------------------------------------
+
+#[sqlx::test(migrations = false)]
+async fn commit_wakes_both_relays(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let schema = SchemaName::parse("audit_queue").unwrap();
+    let audit = t.module_outbox(&schema).await;
+    let scope = t.tenant("acme").await;
+
+    // Polls far apart: only a wake delivers within the deadline below.
+    let slow = RelaySettings {
+        poll: Duration::from_secs(60),
+        ..fast()
+    };
+    let (ordinary_sent, audit_sent) = (Arc::new(Fake::default()), Arc::new(Fake::default()));
+    let ordinary_relay = run(Relay::new(&t.db, t.outbox.clone(), ordinary_sent.clone(), slow.clone()));
+    let audit_relay = run(Relay::new(&t.db, audit.clone(), audit_sent.clone(), slow));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let msg = |subject: &str| {
+        OutboxMessage::new(
+            Subject::new(subject).unwrap(),
+            Bytes::from_static(b"{}"),
+            PartitionKey::new(["a"]),
+        )
+    };
+    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let first = t.outbox.enqueue(&mut tx, msg("kn.record.created.a")).await.unwrap();
+    let second = audit.enqueue(&mut tx, msg("kn.audit.a.b")).await.unwrap();
+    let receipts = kn_outbox::Outbox::commit_all(tx, vec![(&t.outbox, vec![first]), (&audit, vec![second])])
+        .await
+        .unwrap();
+    assert_eq!(receipts.len(), 2);
+
+    until("both relays publish", Duration::from_secs(10), || {
+        ordinary_sent.count() == 1 && audit_sent.count() == 1
+    })
+    .await;
+    ordinary_relay.stop().await;
+    audit_relay.stop().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn oldest_age_reads_the_oldest_head_of_both_tables(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let relay = relay_with(&t, Arc::new(Fake::default()), fast());
+    assert_eq!(relay.oldest_age().await.unwrap(), None, "an empty queue has no age");
+
+    let subject = Subject::new("kn.record.created.a").unwrap();
+    let msg = OutboxMessage::new(subject, Bytes::from_static(b"{}"), PartitionKey::new(["a"]));
+    write(&t, &scope, msg).await;
+    assert!(relay.oldest_age().await.unwrap().unwrap() < Duration::from_secs(60));
+
+    let mut tx = t.db.begin_platform("test: age the head").await.unwrap();
+    sqlx::query("UPDATE outbox SET created_at = now() - interval '1 hour'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(relay.oldest_age().await.unwrap().unwrap() >= Duration::from_secs(3599));
+}
