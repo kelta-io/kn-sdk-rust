@@ -135,6 +135,7 @@ impl Outbox {
         let seq = insert_tenant_row(tx.conn(), sql, partition, tenant, &msg).await?;
         Ok(PendingReceipt::new(
             tx.id(),
+            self.clone(),
             msg,
             Some(tenant),
             Queue::Tenant,
@@ -179,10 +180,19 @@ impl Outbox {
             }
         };
         tracing::debug!(label = tx.label(), subject = %msg.subject, ?queue, "platform enqueue");
-        Ok(PendingReceipt::new(tx.id(), msg, tenant, queue, partition, seq))
+        Ok(PendingReceipt::new(
+            tx.id(),
+            self.clone(),
+            msg,
+            tenant,
+            queue,
+            partition,
+            seq,
+        ))
     }
 
-    /// Commits `tx`, then turns `pending` into receipts and wakes this process's relay. A
+    /// Commits `tx`, then turns `pending` into receipts and wakes the relay of each receipt's own
+    /// outbox: a write's ordinary events and its audit event share one commit (spec p2/11). A
     /// pending receipt from another transaction is refused, and `tx` is rolled back.
     pub async fn commit(&self, tx: TenantTx<'_>, pending: Vec<PendingReceipt>) -> Result<Vec<OutboxReceipt>> {
         if let Some(foreign) = pending.iter().find(|p| p.tx != tx.id()) {
@@ -194,7 +204,7 @@ impl Outbox {
             return Err(error);
         }
         tx.commit().await?;
-        Ok(self.committed(pending))
+        Ok(Self::committed(pending))
     }
 
     /// [`Outbox::commit`] for a platform transaction.
@@ -212,7 +222,7 @@ impl Outbox {
             return Err(error);
         }
         tx.commit().await?;
-        Ok(self.committed(pending))
+        Ok(Self::committed(pending))
     }
 
     /// Commits `tx` once for messages of several outboxes (spec p2/11: an action's ordinary
@@ -234,7 +244,7 @@ impl Outbox {
         tx.commit().await?;
         Ok(parts
             .into_iter()
-            .flat_map(|(outbox, pending)| outbox.committed(pending))
+            .flat_map(|(_, pending)| Self::committed(pending))
             .collect())
     }
 
@@ -254,17 +264,17 @@ impl Outbox {
         tx.commit().await?;
         Ok(parts
             .into_iter()
-            .flat_map(|(outbox, pending)| outbox.committed(pending))
+            .flat_map(|(_, pending)| Self::committed(pending))
             .collect())
     }
 
-    fn committed(&self, pending: Vec<PendingReceipt>) -> Vec<OutboxReceipt> {
-        if !pending.is_empty() {
-            self.wake();
-        }
+    fn committed(pending: Vec<PendingReceipt>) -> Vec<OutboxReceipt> {
         pending
             .into_iter()
-            .map(|p| OutboxReceipt { message: p.message })
+            .map(|p| {
+                p.origin.wake();
+                OutboxReceipt { message: p.message }
+            })
             .collect()
     }
 
@@ -336,13 +346,23 @@ struct Committed {
 #[derive(Debug)]
 pub struct PendingReceipt {
     tx: TxId,
+    origin: Outbox,
     message: Committed,
 }
 
 impl PendingReceipt {
-    fn new(tx: TxId, msg: OutboxMessage, tenant: Option<TenantId>, queue: Queue, partition: i16, seq: i64) -> Self {
+    fn new(
+        tx: TxId,
+        origin: Outbox,
+        msg: OutboxMessage,
+        tenant: Option<TenantId>,
+        queue: Queue,
+        partition: i16,
+        seq: i64,
+    ) -> Self {
         Self {
             tx,
+            origin,
             message: Committed {
                 id: msg.id,
                 subject: msg.subject,

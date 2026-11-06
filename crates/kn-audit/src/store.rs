@@ -131,6 +131,24 @@ impl PendingStore {
         Ok(())
     }
 
+    /// [`Self::insert`] in a platform transaction writing `tenant`'s rows.
+    pub(crate) async fn insert_for(&self, tx: &mut PlatformTx<'_>, tenant: Uuid, record: NewPending<'_>) -> Result<()> {
+        sqlx::query(self.sql.insert)
+            .bind(record.id)
+            .bind(tenant)
+            .bind(record.lane)
+            .bind(record.producer)
+            .bind(record.schema_version)
+            .bind(record.digest)
+            .bind(record.payload)
+            .bind(record.platform_actor)
+            .bind(record.charged_bytes)
+            .bind(record.next_attempt.as_secs_f64())
+            .execute(tx.conn())
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn insert_platform(tx: &mut PlatformTx<'_>, record: NewPending<'_>) -> Result<()> {
         sqlx::query(PLATFORM_INSERT)
             .bind(record.id)

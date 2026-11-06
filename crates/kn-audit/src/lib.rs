@@ -40,5 +40,5 @@ pub use event::{
     PlatformAuditEvent, SCHEMA_VERSION, SecurityLine, Target, check_received, subject_of,
 };
 pub use metrics::Metrics;
-pub use queue::{AuditQueue, Intake, enqueue, enqueue_decided, enqueue_intake, enqueue_platform};
+pub use queue::{AuditQueue, Intake, enqueue, enqueue_decided, enqueue_for, enqueue_intake, enqueue_platform};
 pub use store::PendingStore;

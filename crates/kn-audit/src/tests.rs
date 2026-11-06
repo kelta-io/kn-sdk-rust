@@ -19,8 +19,8 @@ use crate::receipts::{Lookup, LookupItem, LookupRequest, ReceiptState};
 use crate::testing::{PLATFORM_PENDING_SQL, pending_sql};
 use crate::{
     Actor, AuditError, AuditEvent, AuditQueue, CapacitySettings, CapacityView, Client, Intake, Lane, Levels, Metrics,
-    PendingStore, PlatformActor, Result, StorageState, Target, digest, enqueue, enqueue_decided, enqueue_intake,
-    enqueue_platform, subject_of,
+    PendingStore, PlatformActor, Result, StorageState, Target, digest, enqueue, enqueue_decided, enqueue_for,
+    enqueue_intake, enqueue_platform, subject_of,
 };
 
 struct Fixture {
@@ -288,6 +288,18 @@ async fn decided_enqueue_skips_a_closed_lane_and_the_member_count(pool: PgPoolOp
     let event = profile(Actor::user(member), member);
     let receipt = enqueue_decided(&f.queue, &mut tx, event, decided).await.unwrap();
     commit(&f, tx, vec![receipt]).await;
+    assert_eq!(pending_count(&f).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_platform_transaction_writes_a_tenant_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect, CapacitySettings::default()).await;
+    let user = Uuid::now_v7();
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    let receipt = enqueue_for(&f.queue, &mut tx, f.scope.id(), profile(Actor::system(), user))
+        .await
+        .unwrap();
+    f.queue.outbox().commit_platform(tx, vec![receipt]).await.unwrap();
     assert_eq!(pending_count(&f).await, 1);
 }
 
