@@ -31,8 +31,8 @@ const PLATFORM_ASK: &str =
 const PLATFORM_DELETE: &str = "DELETE FROM platform_audit_pending p \
     USING unnest($1::uuid[], $2::bytea[]) AS s(event_id, digest) \
     WHERE p.event_id = s.event_id AND p.digest = s.digest";
-const PLATFORM_DUE: &str = "SELECT event_id, producer, schema_version, payload, NULL::text FROM platform_audit_pending \
-    WHERE next_attempt_at <= now() ORDER BY next_attempt_at, event_id LIMIT $1 FOR UPDATE SKIP LOCKED";
+const PLATFORM_DUE: &str = "SELECT event_id, producer, schema_version, payload, NULL::text AS platform_actor \
+    FROM platform_audit_pending WHERE next_attempt_at <= now() ORDER BY next_attempt_at, event_id LIMIT $1 FOR UPDATE SKIP LOCKED";
 const PLATFORM_MOVE: &str = "UPDATE platform_audit_pending SET next_attempt_at = now() + make_interval(secs => $2) \
     WHERE event_id = ANY($1)";
 
