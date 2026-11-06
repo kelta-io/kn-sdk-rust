@@ -2,14 +2,14 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 
 /// The consumers' OpenTelemetry instruments (spec p1/05 → Metrics contract), each recorded with
-/// the `consumer` attribute. `kn.events.consumer.dead_lettered` belongs to the work consumer and
-/// comes with it (Q11).
+/// the `consumer` attribute.
 #[derive(Clone, Debug)]
 pub struct ConsumerMetrics {
     lag: Gauge<u64>,
     processed: Counter<u64>,
     failed: Counter<u64>,
     discarded: Counter<u64>,
+    dead_lettered: Counter<u64>,
     reloaded: Counter<u64>,
     latency: Histogram<f64>,
 }
@@ -35,6 +35,10 @@ impl ConsumerMetrics {
             discarded: meter
                 .u64_counter("kn.events.consumer.discarded")
                 .with_description("Messages the tenant check discarded")
+                .build(),
+            dead_lettered: meter
+                .u64_counter("kn.events.consumer.dead_lettered")
+                .with_description("Messages moved to a durable dead letter")
                 .build(),
             reloaded: meter
                 .u64_counter("kn.events.consumer.reloaded")
@@ -78,6 +82,11 @@ impl ConsumerMetrics {
                 KeyValue::new("reason", reason),
             ],
         );
+    }
+
+    pub(crate) fn dead_lettered(&self, consumer: &str) {
+        self.dead_lettered
+            .add(1, &[KeyValue::new("consumer", consumer.to_owned())]);
     }
 
     pub(crate) fn reloaded(&self, consumer: &str) {

@@ -81,6 +81,7 @@ pub(crate) struct Statements {
     pub(crate) delete_platform: &'static str,
     pub(crate) stats_depth: &'static str,
     pub(crate) stats_dead: &'static str,
+    pub(crate) oldest_heads: &'static str,
     pub(crate) dead_list: &'static str,
     pub(crate) dead_replay_tenant: &'static str,
     pub(crate) dead_replay_platform: &'static str,
@@ -175,6 +176,13 @@ fn render(name: &'static str, p: &str) -> Statements {
              SELECT 'platform', partition, count(*)::bigint, \
                     extract(epoch FROM now() - min(created_at))::float8 \
              FROM {p}platform_outbox GROUP BY partition"
+        )),
+        oldest_heads: s(format!(
+            "SELECT extract(epoch FROM now() - (SELECT o.created_at FROM {p}outbox o \
+                        WHERE o.partition = p.partition ORDER BY o.seq LIMIT 1))::float8, \
+                    extract(epoch FROM now() - (SELECT o.created_at FROM {p}platform_outbox o \
+                        WHERE o.partition = p.partition ORDER BY o.seq LIMIT 1))::float8 \
+             FROM {p}outbox_partition p"
         )),
         stats_dead: s(format!(
             "SELECT (SELECT count(*) FROM {p}outbox_dead), (SELECT count(*) FROM {p}platform_outbox_dead)"
@@ -279,6 +287,7 @@ mod tests {
             sql.delete_platform,
             sql.stats_depth,
             sql.stats_dead,
+            sql.oldest_heads,
             sql.dead_list,
             sql.dead_replay_tenant,
             sql.dead_replay_platform,

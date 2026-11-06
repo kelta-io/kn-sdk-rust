@@ -27,6 +27,7 @@
 //! without configuring it.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -80,6 +81,10 @@ pub struct Assertion {
     /// `cexp` and `cjti`: the access token behind a `ws` route's handshake (spec p2/02 E10).
     /// Only with `amr` `oidc`; `None` on every other request.
     pub credential: Option<Credential>,
+    /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
+    /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
+    /// signature.
+    pub client_ip: Option<IpAddr>,
 }
 
 /// The access token a `ws` handshake was authenticated with, as the edge saw it (spec p2/02
@@ -346,6 +351,13 @@ impl Verifier {
             _ => return Err(AssertionError::Malformed("cexp and cjti go together")),
         };
 
+        // 15. The client address, when the edge resolved one (spec p2/11 C16).
+        let client_ip = match claims.cip.as_deref().map(str::parse::<IpAddr>) {
+            None => None,
+            Some(Ok(address)) => Some(address),
+            Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
+        };
+
         Ok(Assertion {
             tenant,
             subject,
@@ -353,6 +365,7 @@ impl Verifier {
             issued_at: iat,
             expires_at: exp,
             credential,
+            client_ip,
         })
     }
 }
@@ -386,6 +399,7 @@ struct Claims {
     htu: Option<String>,
     cexp: Option<i64>,
     cjti: Option<String>,
+    cip: Option<String>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -490,6 +504,37 @@ pub mod testing {
                 "tid": tenant.to_string(),
                 "htm": method,
                 "htu": path_and_query,
+            });
+            if let (Some(subject), Some(object)) = (subject, claims.as_object_mut()) {
+                object.insert("sub".to_owned(), json!(subject.to_string()));
+                object.insert("amr".to_owned(), json!("oidc"));
+            }
+            self.sign_claims(&claims)
+        }
+
+        /// [`TestSigner::for_request`] from the client address `client_ip`, the claim `cip`
+        /// (spec p2/11 C16).
+        pub fn for_request_from(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Option<Uuid>,
+            method: &str,
+            path_and_query: &str,
+            client_ip: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            let mut claims = json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "htm": method,
+                "htu": path_and_query,
+                "cip": client_ip,
             });
             if let (Some(subject), Some(object)) = (subject, claims.as_object_mut()) {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
@@ -604,8 +649,28 @@ mod tests {
                 issued_at: NOW,
                 expires_at: NOW + 30,
                 credential: None,
+                client_ip: None,
             }
         );
+    }
+
+    #[test]
+    fn cip_is_read_from_the_signed_claims() {
+        let (signer, verifier) = setup();
+        let read = |claims: Value| verify_at(&verifier, &signer.sign_claims(&claims), NOW);
+        assert_eq!(
+            read(with(claims(), "cip", json!("203.0.113.7"))).unwrap().client_ip,
+            Some("203.0.113.7".parse().unwrap())
+        );
+        assert_eq!(
+            read(with(claims(), "cip", json!("2001:db8::1"))).unwrap().client_ip,
+            Some("2001:db8::1".parse().unwrap())
+        );
+        assert_eq!(read(claims()).unwrap().client_ip, None);
+        assert!(matches!(
+            read(with(claims(), "cip", json!("not-an-address"))),
+            Err(AssertionError::Malformed(_))
+        ));
     }
 
     #[test]
