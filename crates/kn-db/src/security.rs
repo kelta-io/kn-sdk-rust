@@ -252,6 +252,14 @@ impl<'db> SecurityPreparingTx<'db> {
         }
     }
 
+    /// The platform transaction under this preparation, for a platform event of the write it
+    /// prepares (spec p2/11): an audit event scoped `platform` has to commit with a tenant
+    /// write that runs narrowed. No borrow can survive consuming narrow(), and nothing can
+    /// commit through a reference.
+    pub fn platform(&mut self) -> &mut PlatformTx<'db> {
+        &mut self.tx
+    }
+
     /// Consume completed Core preparation; no target argument, reverse path or DDL escape.
     /// Failure/cancellation drops the owned transaction, never a half-narrowed usable handle.
     pub async fn narrow(self) -> Result<TenantTx<'db>> {
