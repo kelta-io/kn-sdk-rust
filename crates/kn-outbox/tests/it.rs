@@ -1425,6 +1425,34 @@ async fn commit_wakes_both_relays(pool: PgPoolOptions, connect: PgConnectOptions
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_plain_commit_wakes_the_relay_of_each_receipt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let schema = SchemaName::parse("audit_queue").unwrap();
+    let audit = t.module_outbox(&schema).await;
+    let scope = t.tenant("acme").await;
+    let slow = RelaySettings {
+        poll: Duration::from_secs(60),
+        ..fast()
+    };
+    let sent = Arc::new(Fake::default());
+    let relay = run(Relay::new(&t.db, audit.clone(), sent.clone(), slow));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let subject = Subject::new("kn.audit.a.b").unwrap();
+    let msg = OutboxMessage::new(subject, Bytes::from_static(b"{}"), PartitionKey::new(["a"]));
+    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let pending = audit.enqueue(&mut tx, msg).await.unwrap();
+    // A write pipeline commits through its own outbox, whatever its hooks enqueued.
+    t.outbox.commit(tx, vec![pending]).await.unwrap();
+
+    until("the audit relay publishes", Duration::from_secs(10), || {
+        sent.count() == 1
+    })
+    .await;
+    relay.stop().await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn oldest_age_reads_the_oldest_head_of_both_tables(pool: PgPoolOptions, connect: PgConnectOptions) {
     let t = TestOutbox::provision(pool, connect).await;
     let scope = t.tenant("acme").await;

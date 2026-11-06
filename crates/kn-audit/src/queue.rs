@@ -82,6 +82,24 @@ impl AuditQueue {
         LaneDecided::mint()
     }
 
+    /// The lane check and the member count of [`enqueue`].
+    fn admit(&self, tenant: Uuid, event: &AuditEvent) -> Result<Lane> {
+        let lane = event.lane().ok_or(AuditError::Invalid("a tenant entry has a lane"))?;
+        if lane == Lane::Intake {
+            return Err(AuditError::Invalid("an intake entry goes through enqueue_intake"));
+        }
+        if let Err(closed) = self.capacity.check(tenant, lane) {
+            if lane == Lane::Containment {
+                self.capacity.containment_refused(tenant, event.entry.name);
+            }
+            return Err(closed);
+        }
+        if let Some(member) = event.member() {
+            self.capacity.count_member(tenant, member)?;
+        }
+        Ok(lane)
+    }
+
     async fn write(
         &self,
         tx: &mut TenantTx<'_>,
@@ -116,21 +134,38 @@ fn charged(bytes: u64) -> i64 {
 /// Writes a tenant event on `queue` in `tx`: the lane check, the member count, the queue row and
 /// the pending record. An `Err` must roll the action back.
 pub async fn enqueue(queue: &AuditQueue, tx: &mut TenantTx<'_>, event: AuditEvent) -> Result<PendingReceipt> {
-    let tenant = tx.tenant().as_uuid();
-    let lane = event.lane().ok_or(AuditError::Invalid("a tenant entry has a lane"))?;
-    if lane == Lane::Intake {
-        return Err(AuditError::Invalid("an intake entry goes through enqueue_intake"));
-    }
-    if let Err(closed) = queue.capacity.check(tenant, lane) {
-        if lane == Lane::Containment {
-            queue.capacity.containment_refused(tenant, event.entry.name);
-        }
-        return Err(closed);
-    }
-    if let Some(member) = event.member() {
-        queue.capacity.count_member(tenant, member)?;
-    }
+    let lane = queue.admit(tx.tenant().as_uuid(), &event)?;
     queue.write(tx, &event, lane, queue.producer).await
+}
+
+/// [`enqueue`] in a labelled platform transaction writing `tenant`'s rows: a package install or a
+/// sweep that changes a user (a core write pipeline's `Tx::PlatformFor`).
+pub async fn enqueue_for(
+    queue: &AuditQueue,
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    event: AuditEvent,
+) -> Result<PendingReceipt> {
+    let lane = queue.admit(tenant.as_uuid(), &event)?;
+    let rendered = event.render(Some(tenant.as_uuid()), queue.producer)?;
+    let receipt = queue
+        .outbox
+        .enqueue_platform(tx, EventScope::Tenant(tenant), rendered.message())
+        .await?;
+    let record = NewPending {
+        id: rendered.id,
+        lane: lane.as_str(),
+        producer: &rendered.producer,
+        schema_version: SCHEMA_VERSION,
+        digest: rendered.digest.as_bytes(),
+        payload: &rendered.body,
+        platform_actor: rendered.platform_actor.as_deref(),
+        charged_bytes: charged(queue.capacity.charge(event.observations)),
+        next_attempt: queue.capacity.republish(),
+    };
+    queue.store.insert_for(tx, tenant.as_uuid(), record).await?;
+    queue.capacity.touch(tenant.as_uuid());
+    Ok(receipt)
 }
 
 /// [`enqueue`] after the lane was decided: an attempt's outcome write and the window closer.
