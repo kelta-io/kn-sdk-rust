@@ -29,6 +29,7 @@ kn-db = { path = "crates/kn-db" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }
+kn-rate = { path = "crates/kn-rate" }
 kn-revocation = { path = "crates/kn-revocation" }
 kn-routes = { path = "crates/kn-routes" }
 kn-settings = { path = "crates/kn-settings" }
