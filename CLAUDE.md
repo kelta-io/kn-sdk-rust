@@ -228,9 +228,9 @@ when there is no creds file. No `stop`/`kill`/`restart`: a test of an outage kee
 
 ## Releases
 
-During Phase 2, follow the shared guide's release hold: merge green CI and pin unreleased
-source by exact commit; tags/releases wait until Phase 2 completion. Outside that hold,
-consumers pin a tag (`vX.Y.Z`) after a merge to `main`. CI runs `cargo semver-checks`
+The Phase 2 release hold ended 2026-11-06 (Craig). After a merge to `main`, tag it (`vX.Y.Z`,
+the workspace version) and create the GitHub release; consumers pin that tag. Pin an exact
+commit only for something unreleased. CI runs `cargo semver-checks`
 against the latest tag, so a breaking change needs a major (or, before 1.0, minor) bump.
 
 NATS connection readiness: `Nats::wait_connected` checks the client's actual state on events
@@ -256,8 +256,7 @@ the YAML copy remains byte-identical to the contract. Parsing rejects malformed 
 fields, names, duplicate/unsorted segments and empty descriptions.
 
 The source workspace version is 0.16.0 because the public map's value type changed from
-`Service` to `String`. Phase 2 holds tags and releases until completion: consumers pin exact
-source commits, with all shared SDK crates on the same commit.
+`Service` to `String`. Consumers pin one tag or exact commit for all shared SDK crates.
 
 `HttpLayers::set_timeout(Live<Duration>)` reads the timeout on every request. Build the live
 value from `Settings::live_platform()` when configuring the source itself: that view holds a
@@ -275,7 +274,6 @@ both, bind the expected tenant identity and compare the profile tenant. Profile 
 come from the current usable tenant snapshot, never the cached principal permission names.
 The edge applies platform and tenant sets together and supplies current grants to both.
 This schema delivery does not enable the tenant runtime compiler or claim acceptance success.
-No Phase 2 tags/releases are created.
 
 P2/14's `ConfigSubscription::with_invalidation` / `Broadcast::with_invalidation` hooks close
 security admission synchronously on an observed NATS disconnect, consumer gap/stream failure,
@@ -284,8 +282,8 @@ handlers alone restore state. Nats weakly holds callbacks, so dropping the ownin
 removes its hook. Callbacks must remain short and never perform remote I/O.
 
 Source version 0.18.0 adds the closed `ColumnType::TextArray` variant for p2/15. This
-extends an exhaustively matchable enum; Phase 2 consumers pin one exact SDK source for all
-crates. No tags or releases are created during the Phase 2 hold.
+extends an exhaustively matchable enum; Consumers pin one SDK tag or exact source for all
+crates.
 
 ## P2/17 prepared security transactions
 
