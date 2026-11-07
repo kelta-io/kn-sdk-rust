@@ -2159,6 +2159,112 @@ async fn security_preparation_narrows_one_connection_preserving_identity_locks_a
 }
 
 #[sqlx::test(migrations = false)]
+async fn view_read_sees_a_waited_writer_and_never_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    items(&f.db, &f.a, 1).await;
+    let authority = f.db.security_preparation_for_testing();
+    let (read, write) = authority.view_authorities();
+    let deadline = || tokio::time::Instant::now() + Duration::from_secs(10);
+
+    // Annex G01: the reader waits behind the writer's fence, then its next statement is fresh.
+    let writer = write.begin(&f.a, &[f.a.id()], deadline()).await.unwrap();
+    let mut writer = writer.narrow().await.unwrap();
+    assert!(writer.has_ui_input_guard());
+    insert_item(writer.conn(), f.a.id().as_uuid(), "written").await.unwrap();
+    let reader = tokio::spawn({
+        let db = f.db.clone();
+        let target = f.a.clone();
+        async move {
+            let authority = db.security_preparation_for_testing();
+            let (read, _) = authority.view_authorities();
+            let prepared = read
+                .begin(&target, tokio::time::Instant::now() + Duration::from_secs(10))
+                .await
+                .unwrap();
+            let mut tx = prepared.narrow().await.unwrap();
+            let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM item")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+            tx.rollback().await.unwrap();
+            seen
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!reader.is_finished(), "the reader waits for the writer's fence");
+    writer.commit().await.unwrap();
+    assert_eq!(reader.await.unwrap(), 2);
+
+    // Both fences are held, the role is reset, and the transaction stays read only.
+    let mut prepared = read.begin(&f.a, deadline()).await.unwrap();
+    let id = prepared.id();
+    let locks: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT classid::bigint, objid::bigint FROM pg_locks \
+         WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND objsubid = 2 AND mode = 'ShareLock' ORDER BY 1",
+    )
+    .fetch_all(prepared.conn())
+    .await
+    .unwrap();
+    assert!(locks.contains(&(
+        i64::from(crate::UI_INPUT_LOCK_CLASS),
+        i64::from(crate::UI_INPUT_LOCK_KEY)
+    )));
+    assert!(
+        locks
+            .iter()
+            .any(|(class, _)| *class == i64::from(crate::SECURITY_METADATA_LOCK_CLASS))
+    );
+    let mut tx = prepared.narrow().await.unwrap();
+    assert_eq!(tx.id(), id);
+    assert!(tx.has_ui_input_guard());
+    assert!(tx.has_security_metadata_guard());
+    let refused = insert_item(tx.conn(), f.a.id().as_uuid(), "never").await;
+    assert!(refused.is_err(), "a read preparation never writes");
+    tx.rollback().await.unwrap();
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn ui_input_fence_comes_first_and_excludes_global_writers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let authority = f.db.security_preparation_for_testing();
+    let (read, _) = authority.view_authorities();
+
+    // A late fence is refused and poisons the transaction: the caller replans outside its locks.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    tx.security_metadata_shared(f.a.id()).await.unwrap();
+    assert!(tx.ui_input_shared().await.is_err());
+    assert!(!tx.has_security_metadata_guard());
+    drop(tx);
+
+    let mut global = f.db.begin_platform("ui-input-writer").await.unwrap();
+    global.ui_input_exclusive().await.unwrap();
+    assert!(global.has_ui_input_guard());
+    let blocked = read
+        .begin(&f.a, tokio::time::Instant::now() + Duration::from_millis(150))
+        .await;
+    assert!(blocked.is_err(), "a global writer holds every reader off");
+    global.rollback().await.unwrap();
+
+    let mut shared = f.db.begin_platform("ui-input-reader").await.unwrap();
+    shared.ui_input_shared().await.unwrap();
+    assert!(
+        shared.ui_input_exclusive().await.is_err(),
+        "no shared-to-exclusive upgrade"
+    );
+    assert!(!shared.has_ui_input_guard());
+    drop(shared);
+
+    let next = read
+        .begin(&f.a, tokio::time::Instant::now() + Duration::from_secs(10))
+        .await
+        .unwrap();
+    let tx = next.narrow().await.unwrap();
+    tx.rollback().await.unwrap();
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn security_preparation_no_ddl_deadline_and_failed_guard_are_sticky(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
