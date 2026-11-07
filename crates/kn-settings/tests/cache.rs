@@ -60,6 +60,7 @@ fn tenant_layer(tenant: TenantId, value: Value) -> TenantLayer {
         edition: Some("FREE".into()),
         values: vec![TenantValue {
             scope: Scope::Tenant,
+            profile_id: None,
             key: KEY.into(),
             value,
         }],

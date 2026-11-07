@@ -1,6 +1,7 @@
 //! Resolution: the lowest allowed scope with a value wins, else the default (spec p1/04 →
 //! Resolution contract). Memory only: no I/O, no await.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use kn_db::TenantId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::model::{Definition, RESOLUTION_ORDER, Scope, Tier};
 use crate::registry::{Registry, TenantSnapshot};
@@ -31,6 +33,10 @@ pub enum LookupError {
 /// Where an effective value came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source<'a> {
+    /// The user's own value.
+    User(Uuid),
+    /// The value of the user's profile.
+    Profile(Uuid),
     /// The tenant's value.
     Tenant(TenantId),
     /// The value of the tenant's tier.
@@ -45,6 +51,8 @@ impl Source<'_> {
     /// The scope name: a [`Scope`] name or `default`.
     pub fn scope(&self) -> &'static str {
         match self {
+            Source::User(_) => Scope::User.as_str(),
+            Source::Profile(_) => Scope::Profile.as_str(),
             Source::Tenant(_) => Scope::Tenant.as_str(),
             Source::Tier(_) => Scope::Tier.as_str(),
             Source::Platform => Scope::Platform.as_str(),
@@ -52,10 +60,11 @@ impl Source<'_> {
         }
     }
 
-    /// The scope id as the API shows it: a tenant id, a tier code or `platform`; `None` for the
-    /// default.
+    /// The scope id as the API shows it: a user, profile or tenant id, a tier code or `platform`;
+    /// `None` for the default.
     pub fn scope_id(&self) -> Option<String> {
         match self {
+            Source::User(id) | Source::Profile(id) => Some(id.to_string()),
             Source::Tenant(t) => Some(t.to_string()),
             Source::Tier(t) => Some(t.code.clone()),
             Source::Platform => Some(Scope::Platform.as_str().to_owned()),
@@ -111,18 +120,40 @@ pub struct ChainEntry {
     pub value: Option<Value>,
 }
 
-/// What a lookup resolves against: the registry and, for a tenant context, that tenant's
-/// snapshot. Cheap to clone; holds no lock.
+/// What a lookup resolves against: the registry, for a tenant context that tenant's snapshot,
+/// and when given a caller's profile and own values. Cheap to clone; holds no lock.
 #[derive(Clone, Debug)]
 pub struct View {
     registry: Arc<Registry>,
     tenant: Option<Arc<TenantSnapshot>>,
+    profile: Option<Uuid>,
+    user: Option<(Uuid, Arc<HashMap<String, Value>>)>,
 }
 
 impl View {
     /// A view of `registry`, for `tenant` when given.
     pub fn new(registry: Arc<Registry>, tenant: Option<Arc<TenantSnapshot>>) -> Self {
-        Self { registry, tenant }
+        Self {
+            registry,
+            tenant,
+            profile: None,
+            user: None,
+        }
+    }
+
+    /// This view for a caller of `profile`: its values come from the tenant snapshot.
+    #[must_use]
+    pub fn with_profile(mut self, profile: Option<Uuid>) -> Self {
+        self.profile = profile;
+        self
+    }
+
+    /// This view for `user`, whose own `values` the caller read in the request's transaction
+    /// (spec p2/23 C3: nothing caches them).
+    #[must_use]
+    pub fn with_user(mut self, user: Uuid, values: HashMap<String, Value>) -> Self {
+        self.user = Some((user, Arc::new(values)));
+        self
     }
 
     /// The registry.
@@ -175,8 +206,23 @@ impl View {
     /// The value stored at `scope` for this context, if the context has an id for that scope.
     fn stored(&self, scope: Scope, key: &str) -> Option<Effective<'_>> {
         match scope {
-            // Not stored in Phase 1 (Q29): a context has no profile or user id yet.
-            Scope::User | Scope::Profile => None,
+            Scope::User => {
+                let (user, values) = self.user.as_ref()?;
+                values.get(key).map(|value| Effective {
+                    value,
+                    source: Source::User(*user),
+                })
+            }
+            Scope::Profile => {
+                let profile = self.profile?;
+                self.tenant
+                    .as_ref()?
+                    .profile_value(profile, key)
+                    .map(|value| Effective {
+                        value,
+                        source: Source::Profile(profile),
+                    })
+            }
             Scope::Tenant => {
                 let snapshot = self.tenant.as_ref()?;
                 snapshot.value(key).map(|value| Effective {
@@ -211,7 +257,8 @@ impl View {
                 continue;
             }
             let scope_id = match scope {
-                Scope::User | Scope::Profile => None,
+                Scope::User => self.user.as_ref().map(|(user, _)| user.to_string()),
+                Scope::Profile => self.profile.filter(|_| self.tenant.is_some()).map(|p| p.to_string()),
                 Scope::Tenant => self.tenant().map(|t| t.to_string()),
                 Scope::Tier => self.tier().map(|t| t.code.clone()),
                 Scope::Platform => Some(Scope::Platform.as_str().to_owned()),
@@ -371,6 +418,7 @@ mod tests {
                         .iter()
                         .map(|(k, v)| TenantValue {
                             scope: Scope::Tenant,
+                            profile_id: None,
                             key: (*k).into(),
                             value: v.clone(),
                         })
@@ -439,6 +487,102 @@ mod tests {
                     value: Some(json!(20)),
                 },
             ]
+        );
+    }
+
+    /// Spec p2/23 R8: user, profile, tenant, tier, platform, default, each with its source.
+    #[test]
+    fn precedence_walks_every_scope() {
+        let key = "query.page-size.default";
+        let scopes = [Scope::Platform, Scope::Tier, Scope::Tenant, Scope::Profile, Scope::User];
+        let defs = vec![definition(key, &scopes, json!(20))];
+        let (profile, other, user) = (Uuid::from_u128(21), Uuid::from_u128(22), Uuid::from_u128(23));
+        let base = view(
+            defs,
+            &[(key, json!(25))],
+            &[(key, json!(30))],
+            Some(("FREE", &[(key, json!(50))])),
+        );
+        let snapshot = base.snapshot().unwrap();
+        let mut layer = snapshot.to_layer(&[]);
+        layer.values.push(TenantValue {
+            scope: Scope::Profile,
+            profile_id: Some(profile),
+            key: key.into(),
+            value: json!(60),
+        });
+        let tenant = snapshot.tenant();
+        let base = View::new(
+            Arc::new(base.registry().clone()),
+            Some(Arc::new(TenantSnapshot::new(tenant, layer))),
+        );
+
+        assert_eq!(base.effective(key).unwrap().source, Source::Tenant(tenant));
+        let of_profile = base.clone().with_profile(Some(profile));
+        let effective = of_profile.effective(key).unwrap();
+        assert_eq!(effective.value, &json!(60));
+        assert_eq!(effective.source, Source::Profile(profile));
+        assert_eq!(effective.source.scope_id(), Some(profile.to_string()));
+        assert_eq!(
+            base.clone().with_profile(Some(other)).effective(key).unwrap().source,
+            Source::Tenant(tenant),
+            "another profile's value does not apply"
+        );
+
+        let values = HashMap::from([(key.to_owned(), json!(70))]);
+        let of_user = of_profile.clone().with_user(user, values);
+        let effective = of_user.effective(key).unwrap();
+        assert_eq!(effective.value, &json!(70));
+        assert_eq!(effective.source, Source::User(user));
+        assert_eq!(effective.source.scope(), "user");
+        let chain: Vec<&str> = of_user.chain(key).unwrap().iter().map(|e| e.scope).collect();
+        assert_eq!(chain, ["user", "profile", "tenant", "tier", "platform", "default"]);
+
+        assert_eq!(
+            of_profile
+                .with_user(user, HashMap::new())
+                .effective(key)
+                .unwrap()
+                .source,
+            Source::Profile(profile),
+            "no user value: the profile's"
+        );
+    }
+
+    /// A definition narrows the walk at the lower scopes too.
+    #[test]
+    fn a_user_value_of_a_scope_not_allowed_is_ignored() {
+        let key = "query.page-size.default";
+        let v = view(vec![definition(key, &ALL, json!(20))], &[], &[], Some(("FREE", &[])))
+            .with_user(Uuid::from_u128(23), HashMap::from([(key.to_owned(), json!(70))]));
+        assert_eq!(v.effective(key).unwrap().source, Source::Default);
+    }
+
+    /// The layers endpoint serves tenant values alone (spec p2/23), and the wire keeps its shape.
+    #[test]
+    fn a_layer_leaves_profile_and_user_values_out() {
+        let tenant = TenantId::from_uuid(Uuid::from_u128(9)).unwrap();
+        let value = |scope, profile_id| TenantValue {
+            scope,
+            profile_id,
+            key: "a.b".into(),
+            value: json!(1),
+        };
+        let snapshot = TenantSnapshot::new(
+            tenant,
+            TenantLayer {
+                tenant_id: tenant.as_uuid(),
+                edition: None,
+                values: vec![
+                    value(Scope::Tenant, None),
+                    value(Scope::Profile, Some(Uuid::from_u128(21))),
+                    value(Scope::User, None),
+                ],
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(snapshot.to_layer(&[]).values).unwrap(),
+            json!([{"scope": "tenant", "key": "a.b", "value": 1}])
         );
     }
 

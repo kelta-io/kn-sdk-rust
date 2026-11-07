@@ -10,9 +10,9 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
-    /// One user's value (not stored in Phase 1, spec p1/04 Q29).
+    /// One user's value (spec p2/23): read in the request's transaction, never cached.
     User,
-    /// One profile's value (not stored in Phase 1, Q29).
+    /// One profile's value (spec p2/23): part of the tenant snapshot.
     Profile,
     /// The tenant's value.
     Tenant,
@@ -132,11 +132,16 @@ pub struct PlatformValue {
     pub value: Value,
 }
 
-/// A tenant's stored value (`settings-layers.v1` → `tenantLayer.values`).
+/// A tenant's stored value (`settings-layers.v1` → `tenantLayer.values`). The wire carries scope
+/// `tenant` only; core's own [`crate::LayerSource`] adds its profile values (spec p2/23).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TenantValue {
-    /// [`Scope::Tenant`] in Phase 1.
+    /// [`Scope::Tenant`] or [`Scope::Profile`].
     pub scope: Scope,
+    /// The profile, exactly when `scope` is [`Scope::Profile`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<Uuid>,
     /// The setting key.
     pub key: String,
     /// The stored value; JSON `null` is a value.

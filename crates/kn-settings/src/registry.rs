@@ -185,24 +185,34 @@ pub struct TenantSnapshot {
     edition: Option<String>,
     code: Option<String>,
     values: HashMap<String, Value>,
+    profiles: HashMap<Uuid, HashMap<String, Value>>,
     pub(crate) epoch: (u64, u64),
 }
 
 impl TenantSnapshot {
-    /// The snapshot of `layer`. Values of any scope but [`Scope::Tenant`] are ignored (Phase 1).
+    /// The snapshot of `layer`: its tenant and profile values. A value of any other scope is
+    /// ignored: a user value is never in a snapshot (spec p2/23 C3).
     pub fn new(tenant: TenantId, layer: TenantLayer) -> Self {
         let code = edition_code(layer.edition.as_deref());
-        let values = layer
-            .values
-            .into_iter()
-            .filter(|v| v.scope == Scope::Tenant)
-            .map(|TenantValue { key, value, .. }| (key, value))
-            .collect();
+        let mut values = HashMap::new();
+        let mut profiles: HashMap<Uuid, HashMap<String, Value>> = HashMap::new();
+        for stored in layer.values {
+            match (stored.scope, stored.profile_id) {
+                (Scope::Tenant, _) => {
+                    values.insert(stored.key, stored.value);
+                }
+                (Scope::Profile, Some(profile)) => {
+                    profiles.entry(profile).or_default().insert(stored.key, stored.value);
+                }
+                _ => {}
+            }
+        }
         Self {
             tenant,
             edition: layer.edition,
             code,
             values,
+            profiles,
             epoch: (0, 0),
         }
     }
@@ -222,7 +232,13 @@ impl TenantSnapshot {
         self.values.get(key)
     }
 
-    /// The layer this snapshot holds, its values under `prefixes`.
+    /// The value of `key` for `profile`.
+    pub fn profile_value(&self, profile: Uuid, key: &str) -> Option<&Value> {
+        self.profiles.get(&profile)?.get(key)
+    }
+
+    /// The layer this snapshot serves other processes, its tenant values under `prefixes`: the
+    /// edge and kn-identity read no profile value (spec p2/23).
     pub fn to_layer(&self, prefixes: &[String]) -> TenantLayer {
         let mut values: Vec<TenantValue> = self
             .values
@@ -230,6 +246,7 @@ impl TenantSnapshot {
             .filter(|(k, _)| under_prefixes(k, prefixes))
             .map(|(key, value)| TenantValue {
                 scope: Scope::Tenant,
+                profile_id: None,
                 key: key.clone(),
                 value: value.clone(),
             })

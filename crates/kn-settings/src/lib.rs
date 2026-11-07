@@ -1,4 +1,5 @@
-//! Settings: typed runtime knobs with values at platform, tier and tenant scope (spec p1/04).
+//! Settings: typed runtime knobs with values at platform, tier, tenant, profile and user scope
+//! (spec p1/04, p2/23).
 //!
 //! One crate resolves settings in every process, so resolution never differs: core loads
 //! through `core-settings` (its own tables), kn-edge and kn-identity through core's internal

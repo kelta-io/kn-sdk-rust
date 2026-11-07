@@ -73,6 +73,9 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   kn-identity load with `HttpLayers` (bootstrap `KN_CORE_URL` and `KN_INTERNAL_TOKEN`, their
   own prefixes) and resolve with the same code as core. A warm lookup stays under 2 µs p99
   (`bench::resolve_warm`, gated in release builds).
+  A caller's context (spec p2/23): `View::with_profile` reads that profile's values from the
+  tenant snapshot; `View::with_user` takes the values the caller read in its transaction, and
+  nothing caches them. The layers wire stays scope `tenant`: `to_layer` leaves profile values out.
 - **Internal calls** carry `Authorization: Bearer <KN_INTERNAL_TOKEN>`; an `/internal/**`
   handler calls `kn_service::is_internal_caller` first.
 - **The caller comes only from `Kn-Assertion`** (spec p1/06 C22). A service builds one
