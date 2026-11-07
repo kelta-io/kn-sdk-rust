@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -3009,4 +3010,198 @@ async fn export_new_tenant_guard_is_atomic_owned_and_never_adopts_existing_schem
     drop(read);
     f.db.close().await;
     f.tdb.disconnect_others().await;
+}
+
+// Template databases (`TestDatabase::provision_from_template`).
+
+/// A fingerprint no earlier run used, so the first call builds its template.
+fn fresh_fingerprint() -> String {
+    format!("test-{}", Uuid::new_v4())
+}
+
+/// An empty database next to the `sqlx::test` one, for a second copy of a template.
+async fn extra_database(connect: &PgConnectOptions) -> (String, PgConnectOptions) {
+    let name = format!("kn_tpl_test_{}", Uuid::new_v4().simple());
+    let mut admin = PgConnection::connect_with(connect).await.unwrap();
+    admin
+        .execute(AssertSqlSafe(format!("CREATE DATABASE {}", quote_identifier(&name))))
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
+    let options = connect.clone().database(&name);
+    (name, options)
+}
+
+async fn drop_databases(connect: &PgConnectOptions, names: &[&str]) {
+    let mut admin = PgConnection::connect_with(connect).await.unwrap();
+    for name in names {
+        admin
+            .execute(AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                quote_identifier(name)
+            )))
+            .await
+            .unwrap();
+    }
+    admin.close().await.unwrap();
+}
+
+async fn template_exists(connect: &PgConnectOptions, fingerprint: &str) -> bool {
+    let mut admin = PgConnection::connect_with(connect).await.unwrap();
+    let exists = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+        .bind(crate::testing::template_name(fingerprint))
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
+    exists
+}
+
+#[sqlx::test(migrations = false)]
+async fn template_copies_are_migrated_isolated_and_keep_the_role_contract(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let fingerprint = fresh_fingerprint();
+    let built = AtomicUsize::new(0);
+    let first = TestDatabase::provision_from_template(pool.clone(), connect.clone(), &fingerprint, async |tdb| {
+        built.fetch_add(1, Ordering::SeqCst);
+        tdb.run_as_platform(FIXTURE).await;
+        // A pool left open must not block the copy.
+        let db = tdb.db();
+        let _ = tenant(&db, "built-in-template").await;
+    })
+    .await;
+    let (other, other_connect) = extra_database(&connect).await;
+    let second = TestDatabase::provision_from_template(pool, other_connect, &fingerprint, async |_| {
+        built.fetch_add(1, Ordering::SeqCst);
+    })
+    .await;
+    assert_eq!(built.load(Ordering::SeqCst), 1, "the second copy reuses the template");
+    assert_eq!(first.app_role(), second.app_role());
+    assert_ne!(first.name(), second.name());
+
+    // The copies hold the template's rows and run as the NOINHERIT app role with the default
+    // privileges the fixture granted to it (`session_user` at build time).
+    for tdb in [&first, &second] {
+        let db = tdb.db();
+        let a = tenant(&db, "a").await;
+        let mut tx = db.begin_tenant(&a).await.unwrap();
+        let role: String = sqlx::query_scalar("SELECT session_user::text")
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(role, tdb.app_role());
+        insert_item(tx.conn(), a.id().as_uuid(), "x").await.unwrap();
+        tx.commit().await.unwrap();
+        let mut conn = tdb.admin().await;
+        assert_eq!(
+            count(&mut conn, "tenant").await,
+            2,
+            "the template's tenant and this test's"
+        );
+        let owner: String = sqlx::query_scalar(
+            "SELECT pg_get_userbyid(datdba)::text FROM pg_database WHERE datname = current_database()",
+        )
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+        assert_eq!(owner, "kn_platform");
+        conn.close().await.unwrap();
+    }
+    // Writes in one copy do not reach the other.
+    let mut conn = first.admin().await;
+    assert_eq!(count(&mut conn, "item").await, 1);
+    conn.close().await.unwrap();
+    let mut conn = second.admin().await;
+    assert_eq!(count(&mut conn, "item").await, 1);
+    conn.close().await.unwrap();
+    let mut conn = connect_as_master(&connect).await;
+    let template = crate::testing::template_name(&fingerprint);
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = $1")
+        .bind(&template)
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 0);
+    conn.close().await.unwrap();
+    drop_databases(&connect, &[&other, &template]).await;
+}
+
+async fn connect_as_master(connect: &PgConnectOptions) -> PgConnection {
+    PgConnection::connect_with(connect).await.unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn concurrent_first_callers_build_one_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let fingerprint = fresh_fingerprint();
+    let built = Arc::new(AtomicUsize::new(0));
+    let mut names = Vec::new();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let (name, options) = extra_database(&connect).await;
+        names.push(name);
+        let (pool, fingerprint, built) = (pool.clone(), fingerprint.clone(), built.clone());
+        tasks.push(tokio::spawn(async move {
+            let tdb = TestDatabase::provision_from_template(pool, options, &fingerprint, async |tdb| {
+                built.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                tdb.run_as_platform(FIXTURE).await;
+            })
+            .await;
+            let mut conn = tdb.admin().await;
+            let tables = count(&mut conn, "tenant").await;
+            conn.close().await.unwrap();
+            tables
+        }));
+    }
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), 0, "every copy has the fixture's tables");
+    }
+    assert_eq!(built.load(Ordering::SeqCst), 1);
+    let template = crate::testing::template_name(&fingerprint);
+    let mut all: Vec<&str> = names.iter().map(String::as_str).collect();
+    all.push(&template);
+    drop_databases(&connect, &all).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failed_build_leaves_no_template_and_the_next_caller_builds(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let fingerprint = fresh_fingerprint();
+    let failed = {
+        let (pool, connect, fingerprint) = (pool.clone(), connect.clone(), fingerprint.clone());
+        tokio::spawn(async move {
+            TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+                tdb.run_as_platform("CREATE TABLE half_built (id int)").await;
+                panic!("the build fails");
+            })
+            .await
+        })
+        .await
+    };
+    assert!(failed.is_err());
+    assert!(!template_exists(&connect, &fingerprint).await);
+
+    let tdb = TestDatabase::provision_from_template(pool, connect.clone(), &fingerprint, async |tdb| {
+        tdb.run_as_platform("CREATE TABLE built (id int)").await;
+    })
+    .await;
+    let mut conn = tdb.admin().await;
+    let tables: Vec<String> = sqlx::query_scalar("SELECT tablename::text FROM pg_tables WHERE schemaname = 'public'")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(tables, ["built"], "the unfinished build is gone");
+    conn.close().await.unwrap();
+    drop_databases(&connect, &[&crate::testing::template_name(&fingerprint)]).await;
+}
+
+#[test]
+fn template_names_follow_the_fingerprint() {
+    use crate::testing::template_name;
+    let name = template_name("one");
+    assert_eq!(name, template_name("one"));
+    assert_ne!(name, template_name("two"));
+    assert!(name.starts_with("kn_tpl_") && name.len() == 39);
+    assert!(name.len() + "_app".len() <= 63);
 }

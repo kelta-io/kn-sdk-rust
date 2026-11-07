@@ -14,9 +14,9 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 | `crates/kn-config` | `Bootstrap` (the environment variables every kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`), `ServiceVars` (a service's own variables, declared as data), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span export; `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio) | p1/01, p1/03, p1/04 |
 | `crates/kn-service` | `Service`, `Process`, `serve()`, health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `InfoEntry` (`Service::info`: a service's live member of `/actuator/info`, never a secret), `Routes` (`method_not_allowed_fallback`, `route_layer`: middleware scoped to routes registered so far, preserving the table and JSON:API policies), `Service::fallback`, `body_limit` (`BodyLimit`, `PayloadTooLarge`: the live body limit on every service route, through `Service::body_limit` and `Service::payload_too_large`), `request_id` (`RequestId`: the `X-Request-Id` layer on every service route), `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `Credential` (a `ws` handshake's `cexp`/`cjti`, spec p2/02), `thumbprint`; feature `testing`: `testing::TestSigner`, `for_request`, `for_socket`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads) | p1/01, p1/04, p1/06, p1/08, p1/10 |
-| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, the view runtime's `ViewReadAuthority`/`ViewWriteAuthority` (made only from a `SecurityPreparationAuthority`: `READ COMMITTED`, read only or read write, global UI-input fence class `knui`, then tenant metadata, spec p2/29 annex §3), `ddl` (`DdlSession`, the closed `DdlOp` set, `ColumnType`, `names`), `migrate` (the job and `check_schema`), `testing` | p1/02, p1/07, p1/08, p2/05, p2/29 |
+| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, the view runtime's `ViewReadAuthority`/`ViewWriteAuthority` (made only from a `SecurityPreparationAuthority`: `READ COMMITTED`, read only or read write, global UI-input fence class `knui`, then tenant metadata, spec p2/29 annex §3), `ddl` (`DdlSession`, the closed `DdlOp` set, `ColumnType`, `names`), `migrate` (the job and `check_schema`), `testing` (`TestDatabase::provision`; `provision_from_template` + `migrations_fingerprint`: a migrated template copied per test, below) | p1/02, p1/07, p1/08, p2/05, p2/29 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`, `commit_all`/`commit_all_platform`: one transaction across two queues, waking each relay; `in_schema`/`connect_in`: a module's own outbox), `QueueSchema` (where the queue tables live: `core()` or `named(schema)`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay` (`oldest_age`: the queue head's age)/`RelaySettings`/`Publisher`, `dead` (`list`/`replay`/`discard` and their `*_in(schema)` forms), `Metrics` (attribute `outbox`: the schema), `testing` (DDL, `tables_sql_in`, `TestOutbox` and `module_outbox`, `check_queue_tables[_in]`, `catalog_exceptions[_in]`) | p1/05, p1/09b |
-| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`; `audit`: `KN_AUDIT`'s no-expiry WorkQueue), `work` (`Work`, `WorkHandler`: an explicit-ack pull consumer with redelivery, nak delay, handler timeout and a dead letter on the last delivery, spec p1/05, p2/11), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer`, `config_delivery`, `reloaded_delivery`) | p1/05, p1/04, p1/10 |
+| `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`; `audit`: `KN_AUDIT`'s no-expiry WorkQueue), `work` (`Work`, `WorkHandler`: an explicit-ack pull consumer with redelivery, nak delay, handler timeout and a dead letter on the last delivery, spec p1/05, p2/11), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`), `testing` (`NatsServer` (a container per test), `SharedNats` (one JetStream account of the host's shared server per test), `config_delivery`, `reloaded_delivery`) | p1/05, p1/04, p1/10 |
 | `crates/kn-jsonapi` | JSON:API 1.1 for every API route (agent guide rule 2): `negotiate` (`Policy`: families, implementation parameters, `ext`; `check_accept` `406`, `check_content_type` `415`, `admit` `400`; `Negotiate`, the tower layer), `QueryParams` (the admitted parameters, an extractor), `document` (`Resource`, `Relationship`, `Identifier`, `Document`, `ErrorObject`/`Source`, `errors`, `render`, `Rendered`: the one renderer, `application/vnd.api+json` and `jsonapi.version` `1.1`), `links` (`LinkBuilder`: `/{slug}/api/…` percent-encoded, `page_links`, `page_meta`), `check` (the document validator services use in tests) | p2/40 |
 | `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`; a `ws` route is GET-only, a service target, auth `required`, cors `edge`, spec p2/02 E1); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation; the `route` action's context `{amr}` (`oidc` or `pat`, spec p2/01): an evaluator must set it, or the request does not validate) | p1/10, p2/01 |
 | `crates/kn-audit` | audit events: `AuditEvent::builder`, `AuditEnvelope`, `details` (typed `details`, `problems_for(producer)` against the catalog), `catalog` (21 entries, kn-protocol's file vendored), `digest`, `AuditQueue` with `enqueue` / `enqueue_decided` / `enqueue_platform` / `enqueue_intake`, `CapacityView` (lanes, storage states, member limit; memory only), `PendingStore`, `pending::PendingPass` over a `PassSource`, `receipts` (the lookup's wire form), `check_received` (the writer's semantic check), `testing` (pending DDL) | p2/11 |
@@ -193,6 +193,38 @@ the snapshot (review it) and kn-core's migration together.
 
 Timing tests (`lag_p99_at_1k_per_second`) run alone: `.config/nextest.toml` gives them every
 test thread. A new timing test joins that filter.
+
+## Fast test fixtures
+
+Two per-test costs dominate a consumer's suite: migrating a fresh database, and a NATS
+container. Both have an opt-in shared form; `provision` and `NatsServer::start` are unchanged.
+
+**A migrated template database** (`kn_db::testing::TestDatabase::provision_from_template`). The
+first test on a Postgres server runs the `build` closure once, under a server-wide advisory
+lock (on the `DATABASE_URL` database), on a template named from the fingerprint; every test
+then gets its `sqlx::test` database as `CREATE DATABASE … TEMPLATE …`, a file copy. A build that
+panics leaves no template. The fingerprint must change when the build's result would: use
+`migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"))`; `TestDatabase::drop_templates`
+clears stale ones. Copies of one template share its app role (migrations grant default
+privileges to `session_user` by name), so a test must not alter that role. In kn-core:
+
+```rust
+pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+    let sets = [crate::schema::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"));
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
+}
+```
+
+**A shared NATS server** (`kn_nats::testing::SharedNats::acquire().await`). One container per
+host and image (named from the hostname, labelled, on the fixture bridge), 128 JetStream
+accounts `s0`…`s127`. A test leases an account (a file lock in the temp directory, so it holds
+across nextest's process-per-test) and the account is emptied at the lease: core's streams and
+buckets keep their real names and nothing leaks between tests. `url()`/`config()` carry the
+account's user and password in the URL; `Nats::connect` authenticates with a URL's userinfo
+when there is no creds file. No `stop`/`kill`/`restart`: a test of an outage keeps
+`NatsServer::start()`. `monitor_get` answers for the whole server. Raise the nextest
+`docker-fixtures` group's `max-threads` only for tests that still start their own containers.
 
 ## Releases
 

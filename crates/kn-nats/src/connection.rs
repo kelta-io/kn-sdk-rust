@@ -106,7 +106,15 @@ impl Nats {
             Some(path) => std::fs::read_to_string(path)
                 .and_then(|creds| ConnectOptions::with_credentials(&creds))
                 .map_err(|e| NatsError::Config(format!("NATS_CREDS_FILE {}: {e}", path.display())))?,
-            None => ConnectOptions::new(),
+            // A `nats://user:password@host` URL authenticates as that user (the test server's
+            // accounts, `testing::SharedNats`). The creds file wins; the userinfo is used as is.
+            None => match servers
+                .first()
+                .and_then(|server| server.username().zip(server.password()))
+            {
+                Some((user, password)) => ConnectOptions::with_user_and_password(user.to_owned(), password.to_owned()),
+                None => ConnectOptions::new(),
+            },
         };
         connect = connect
             .name(name)

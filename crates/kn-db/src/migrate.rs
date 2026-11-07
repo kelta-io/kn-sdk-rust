@@ -79,6 +79,15 @@ impl Migrations {
         format!("{HISTORY_TABLE_PREFIX}{}", self.repo)
     }
 
+    /// The embedded (up) migrations: version and checksum, for a test database template's name.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn checksums(&self) -> impl Iterator<Item = (i64, &[u8])> {
+        self.migrator
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration())
+            .map(|m| (m.version, m.checksum.as_ref()))
+    }
+
     /// The embedded (up) migrations: version and description.
     pub fn versions(&self) -> impl Iterator<Item = (i64, &str)> {
         self.migrator

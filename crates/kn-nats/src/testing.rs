@@ -6,11 +6,13 @@
 //! [`NatsServer::restart`] keeps the address clients reconnect to. The container ends itself
 //! after 2 hours if a test process dies before dropping the handle.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use futures::TryStreamExt as _;
 use kn_config::{Nats as NatsConfig, NatsBootstrap};
 use kn_db::TenantId;
 use uuid::Uuid;
@@ -186,6 +188,42 @@ fn same_server(client_id: &str, monitor: &str) -> Result<(), String> {
     }
 }
 
+/// JetStream is healthy on the monitor port and the client port is the same server.
+fn endpoint_ready(host: &str, port: u16, monitor_port: u16) -> Result<(), String> {
+    let health: serde_json::Value =
+        serde_json::from_str(&monitor_get_at(host, monitor_port, "/healthz?js-enabled-only=true")?)
+            .map_err(|e| e.to_string())?;
+    if health.get("status").and_then(serde_json::Value::as_str) != Some("ok") {
+        return Err("JetStream is not healthy".to_owned());
+    }
+    let client_id = client_server_id(&format!("{host}:{port}"))?;
+    same_server(&client_id, &monitor_get_at(host, monitor_port, "/varz")?)
+}
+
+fn monitor_get_at(host: &str, monitor_port: u16, path: &str) -> Result<String, String> {
+    let addr = format!("{host}:{monitor_port}");
+    let mut stream = TcpStream::connect_timeout(
+        &addr.parse().map_err(|e| format!("{addr}: {e}"))?,
+        Duration::from_secs(2),
+    )
+    .map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    write!(stream, "GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(stream);
+    let mut status = String::new();
+    reader.read_line(&mut status).map_err(|e| e.to_string())?;
+    if !status.contains(" 200 ") {
+        return Err(format!("{path}: {}", status.trim()));
+    }
+    let mut response = String::new();
+    reader.read_to_string(&mut response).map_err(|e| e.to_string())?;
+    Ok(response
+        .split_once("\r\n\r\n")
+        .map_or(response.clone(), |(_, body)| body.to_owned()))
+}
+
 impl NatsServer {
     /// Starts a server (`nats-server -js -m 8222`) and waits until it accepts clients.
     ///
@@ -254,13 +292,7 @@ impl NatsServer {
     }
 
     fn ready(&self) -> Result<(), String> {
-        let health: serde_json::Value =
-            serde_json::from_str(&self.monitor_get("/healthz?js-enabled-only=true")?).map_err(|e| e.to_string())?;
-        if health.get("status").and_then(serde_json::Value::as_str) != Some("ok") {
-            return Err("JetStream is not healthy".to_owned());
-        }
-        let client_id = client_server_id(&format!("{}:{}", self.host, self.port))?;
-        same_server(&client_id, &self.monitor_get("/varz")?)
+        endpoint_ready(&self.host, self.port, self.monitor_port)
     }
 
     fn wait_ready(&self) -> Result<(), String> {
@@ -297,27 +329,7 @@ impl NatsServer {
 
     /// The body of a monitoring endpoint (`/connz`, `/jsz`, `/healthz`).
     pub fn monitor_get(&self, path: &str) -> Result<String, String> {
-        let addr = format!("{}:{}", self.host, self.monitor_port);
-        let mut stream = TcpStream::connect_timeout(
-            &addr.parse().map_err(|e| format!("{addr}: {e}"))?,
-            Duration::from_secs(2),
-        )
-        .map_err(|e| e.to_string())?;
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .map_err(|e| e.to_string())?;
-        write!(stream, "GET {path} HTTP/1.0\r\nHost: {addr}\r\n\r\n").map_err(|e| e.to_string())?;
-        let mut reader = BufReader::new(stream);
-        let mut status = String::new();
-        reader.read_line(&mut status).map_err(|e| e.to_string())?;
-        if !status.contains(" 200 ") {
-            return Err(format!("{path}: {}", status.trim()));
-        }
-        let mut response = String::new();
-        reader.read_to_string(&mut response).map_err(|e| e.to_string())?;
-        Ok(response
-            .split_once("\r\n\r\n")
-            .map_or(response.clone(), |(_, body)| body.to_owned()))
+        monitor_get_at(&self.host, self.monitor_port, path)
     }
 
     /// Stops the server (SIGTERM, then SIGKILL after 2 seconds); its JetStream data stays.
@@ -345,6 +357,292 @@ impl NatsServer {
     pub fn restart(&self) {
         self.stop();
         self.start_again();
+    }
+}
+
+/// Accounts the shared server defines (`s0` … `s127`): the most tests that can hold one at once.
+const SHARED_ACCOUNTS: usize = 128;
+const SHARED_PASSWORD: &str = "kn-nats-shared-test";
+const SHARED_LABEL: &str = "io.kelta.testing.nats-shared";
+const SHARED_LEASE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The server config: one JetStream account per slot, each with the user of the same name.
+fn shared_config() -> String {
+    let mut config = String::from("accounts {\n");
+    for slot in 0..SHARED_ACCOUNTS {
+        config.push_str(&format!(
+            "  s{slot} {{ jetstream: enabled, users: [{{user: s{slot}, password: \"{SHARED_PASSWORD}\"}}] }}\n"
+        ));
+    }
+    config.push_str("}\n");
+    config
+}
+
+/// The shared container's name: one per host and image, so test processes of one machine (or
+/// runner pod) share a server and the leases below, which are files of that machine's temp
+/// directory, cover every user of it.
+fn shared_name() -> String {
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .or_else(|| command_output("hostname"))
+        .unwrap_or_default();
+    // `DefaultHasher::new()` has fixed keys: every process of one build computes the same name.
+    let mut hasher = DefaultHasher::new();
+    (host.trim(), NATS_IMAGE).hash(&mut hasher);
+    let hex = format!("{:016x}", hasher.finish());
+    format!("kn-nats-shared-{hex}")
+}
+
+fn command_output(program: &str) -> Option<String> {
+    let out = Command::new(program).output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// `host:port` of a published container port.
+fn published(name: &str, container_port: u16) -> Result<(String, u16), String> {
+    let line = docker(&["port", name, &format!("{container_port}/tcp")])?;
+    let first = line.lines().next().unwrap_or_default();
+    let (host, port) = first
+        .rsplit_once(':')
+        .ok_or_else(|| format!("docker port {name}: {line}"))?;
+    let port = port.parse::<u16>().map_err(|e| format!("docker port {name}: {e}"))?;
+    Ok((host.to_owned(), port))
+}
+
+/// What `docker inspect` says about the shared container: `None` when there is none.
+fn shared_state(name: &str) -> Result<Option<String>, String> {
+    let format = format!("{{{{index .Config.Labels \"{SHARED_LABEL}\"}}}} {{{{.Config.Image}}}} {{{{.State.Status}}}}");
+    match docker(&["inspect", "-f", &format, name]) {
+        Ok(out) => {
+            let mut parts = out.split_whitespace();
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some("v1"), Some(image), Some(status)) if image == NATS_IMAGE => Ok(Some(status.to_owned())),
+                _ => Err(format!("{name} exists but is not the owned shared NATS fixture")),
+            }
+        }
+        Err(e) if e.contains("No such") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Starts the shared server if no one has, and returns its host, client port and monitor port
+/// once it is ready. Concurrent callers race on the container name: Docker lets one create it.
+fn shared_endpoint() -> Result<(String, u16, u16), String> {
+    let name = shared_name();
+    let deadline = Instant::now() + READY_TIMEOUT;
+    let mut attempts = 0;
+    let mut last_error = String::new();
+    while Instant::now() < deadline {
+        match shared_state(&name)? {
+            Some(status) if status == "running" => {
+                let (host, port) = published(&name, 4222)?;
+                let (_, monitor_port) = published(&name, 8222)?;
+                match endpoint_ready(&host, port, monitor_port) {
+                    Ok(()) => return Ok((host, port, monitor_port)),
+                    Err(e) => last_error = e,
+                }
+            }
+            // Created a moment ago by another process, or restarting: look again.
+            Some(status) if status == "created" || status == "restarting" => {}
+            Some(_) => {
+                let _ = docker(&["rm", "-f", &name]);
+            }
+            None => {
+                attempts += 1;
+                if attempts > 10 {
+                    return Err(format!("could not start {name}: {last_error}"));
+                }
+                match start_shared(&name) {
+                    Ok(()) => {}
+                    Err(e) if e.contains("already in use") => {}
+                    Err(e) => {
+                        // A port taken by something else: remove the half-made container.
+                        let _ = docker(&["rm", "-f", &name]);
+                        last_error = e;
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let logs = docker(&["logs", &name]).unwrap_or_default();
+    Err(format!("{name} did not become ready: {last_error}; {logs}"))
+}
+
+fn start_shared(name: &str) -> Result<(), String> {
+    let host = fixture_network()?;
+    let (port, monitor_port) = (random_port(), random_port());
+    let client = format!("{host}:{port}:4222");
+    let monitor = format!("{host}:{monitor_port}:8222");
+    let label = format!("{SHARED_LABEL}=v1");
+    let config = format!("KN_NATS_CONFIG={}", shared_config());
+    // `--rm`: the container goes away when its 2 hours end, and the next caller starts a new one.
+    docker(&[
+        "run",
+        "-d",
+        "--rm",
+        "--name",
+        name,
+        "--label",
+        &label,
+        "--network",
+        FIXTURE_NETWORK,
+        "-p",
+        &client,
+        "-p",
+        &monitor,
+        "-e",
+        &config,
+        "--entrypoint",
+        "sh",
+        NATS_IMAGE,
+        "-c",
+        "printf '%s' \"$KN_NATS_CONFIG\" > /tmp/kn-nats.conf && exec timeout -s INT 7200 nats-server -js -m 8222 -c /tmp/kn-nats.conf",
+    ])
+    .map(|_| ())
+}
+
+/// One test's own JetStream account on the host's shared NATS server (feature `testing`).
+///
+/// [`NatsServer::start`] gives a test a container of its own, about three seconds each. Many
+/// tests share one instead: the first caller on a host starts a server with
+/// 128 accounts, and [`SharedNats::acquire`] leases one account to the test (a file lock in the
+/// temp directory, released when the handle drops or the process dies). An account has its own
+/// streams, key-value buckets, consumers and subjects, so a test provisions the core streams
+/// under their real names and sees nothing of any other test. The account is emptied when
+/// leased, so a test never meets the previous holder's streams.
+///
+/// There is no `stop`, `kill` or `restart`: a server other tests use must stay up. A test of
+/// reconnects or an outage keeps [`NatsServer::start`]. `monitor_get` answers for the whole
+/// server (`/connz` lists every test's connections); the container ends after 2 hours.
+///
+/// ```ignore
+/// let nats = SharedNats::acquire().await;
+/// let client = Nats::connect(&nats.config(), "kn-core", NatsOptions::default())?;
+/// kn_nats::streams::provision(&client, &CORE_STREAMS, StreamDecl::defaults).await?;
+/// ```
+#[derive(Debug)]
+pub struct SharedNats {
+    account: String,
+    host: String,
+    port: u16,
+    monitor_port: u16,
+    // Held for the lease: the lock ends with the file.
+    _lease: std::fs::File,
+}
+
+impl SharedNats {
+    /// Leases a free account, starting the shared server first when none runs, and empties it.
+    ///
+    /// # Panics
+    ///
+    /// When Docker is missing, the server does not start or every account is leased for two
+    /// minutes: a test cannot run without it.
+    pub async fn acquire() -> Self {
+        match Self::try_acquire().await {
+            Ok(shared) => shared,
+            Err(e) => panic!("shared NATS test server: {e}"),
+        }
+    }
+
+    async fn try_acquire() -> Result<Self, String> {
+        let (host, port, monitor_port) = tokio::task::spawn_blocking(shared_endpoint)
+            .await
+            .map_err(|e| e.to_string())??;
+        let dir = std::env::temp_dir().join(shared_name());
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let deadline = Instant::now() + SHARED_LEASE_TIMEOUT;
+        let (slot, lease) = loop {
+            let start = usize::try_from(Uuid::new_v4().as_u128() % SHARED_ACCOUNTS as u128).unwrap_or(0);
+            let mut taken = None;
+            for offset in 0..SHARED_ACCOUNTS {
+                let slot = (start + offset) % SHARED_ACCOUNTS;
+                let path = dir.join(format!("slot-{slot}"));
+                let file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                match file.try_lock() {
+                    Ok(()) => {
+                        taken = Some((slot, file));
+                        break;
+                    }
+                    Err(std::fs::TryLockError::WouldBlock) => {}
+                    Err(std::fs::TryLockError::Error(e)) => return Err(format!("{}: {e}", path.display())),
+                }
+            }
+            if let Some(found) = taken {
+                break found;
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("all {SHARED_ACCOUNTS} accounts are leased"));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        let shared = Self {
+            account: format!("s{slot}"),
+            host,
+            port,
+            monitor_port,
+            _lease: lease,
+        };
+        shared.empty().await?;
+        Ok(shared)
+    }
+
+    /// Deletes every stream of the account (key-value buckets are streams), and with them their
+    /// consumers.
+    async fn empty(&self) -> Result<(), String> {
+        let options =
+            async_nats::ConnectOptions::with_user_and_password(self.account.clone(), SHARED_PASSWORD.to_owned());
+        let url = format!("nats://{}:{}", self.host, self.port);
+        let client = tokio::time::timeout(READY_TIMEOUT, options.connect(url))
+            .await
+            .map_err(|_| "connect to the shared server timed out".to_owned())?
+            .map_err(|e| format!("connect to the shared server: {e}"))?;
+        let jetstream = async_nats::jetstream::new(client);
+        let names: Vec<String> = jetstream
+            .stream_names()
+            .try_collect()
+            .await
+            .map_err(|e| format!("list the account's streams: {e}"))?;
+        for name in names {
+            jetstream
+                .delete_stream(&name)
+                .await
+                .map_err(|e| format!("delete stream {name}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The account's name (`s0` … `s127`), which is also its user.
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+
+    /// `nats://<account>:<password>@<gateway>:<port>`: the account's credentials are in the URL.
+    pub fn url(&self) -> String {
+        format!(
+            "nats://{0}:{SHARED_PASSWORD}@{1}:{2}",
+            self.account, self.host, self.port
+        )
+    }
+
+    /// The bootstrap config pointing at this account.
+    pub fn config(&self) -> NatsConfig {
+        match NatsBootstrap::from_vars([("NATS_URL", self.url())]) {
+            Ok(bootstrap) => bootstrap.nats,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// The body of a monitoring endpoint of the whole server (`/jsz`, `/healthz`).
+    pub fn monitor_get(&self, path: &str) -> Result<String, String> {
+        monitor_get_at(&self.host, self.monitor_port, path)
     }
 }
 
@@ -433,6 +731,44 @@ mod tests {
         let (address, server) = greeting("INFO {}\r\n");
         assert!(client_server_id(&address).is_err());
         server.join().unwrap();
+    }
+
+    #[test]
+    fn shared_config_defines_every_account_once() {
+        let config = shared_config();
+        for slot in 0..SHARED_ACCOUNTS {
+            assert_eq!(config.matches(&format!("  s{slot} {{")).count(), 1, "s{slot}");
+            assert!(config.contains(&format!("user: s{slot},")));
+        }
+        assert_eq!(config.matches("jetstream: enabled").count(), SHARED_ACCOUNTS);
+        assert!(shared_name().starts_with("kn-nats-shared-"));
+        assert_eq!(shared_name(), shared_name());
+    }
+
+    #[tokio::test]
+    async fn a_leased_account_is_empty() {
+        let shared = SharedNats::acquire().await;
+        let client =
+            async_nats::ConnectOptions::with_user_and_password(shared.account().to_owned(), SHARED_PASSWORD.to_owned())
+                .connect(shared.url().rsplit_once('@').unwrap().1.to_owned())
+                .await
+                .unwrap();
+        let client = client;
+        let jetstream = async_nats::jetstream::new(client);
+        for name in ["LEFTOVER_ONE", "LEFTOVER_TWO"] {
+            jetstream
+                .create_stream(async_nats::jetstream::stream::Config {
+                    name: name.to_owned(),
+                    subjects: vec![format!("{}.>", name.to_lowercase())],
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        // What the next holder of this account goes through when it leases it.
+        shared.empty().await.unwrap();
+        let names: Vec<String> = jetstream.stream_names().try_collect().await.unwrap();
+        assert!(names.is_empty(), "{names:?}");
     }
 
     #[test]
