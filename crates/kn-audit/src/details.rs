@@ -139,6 +139,8 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `ui.safe-mode.entered` (kn-dev spec p2/41): the actor is the caller.
+    "ui.safe-mode.entered" => UiSafeModeEntered {}
     /// `tenant.created`.
     "tenant.created" => TenantCreated {}
     /// `tenant.status-changed`.
