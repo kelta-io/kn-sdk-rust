@@ -418,6 +418,67 @@ impl<'db> TenantTx<'db> {
         DdlSession::open(self, lock_timeout).await
     }
 
+    /// Runs `statement`, a static row-lock statement (`SELECT … FOR [NO KEY] UPDATE | SHARE`) whose
+    /// `$1` is the tenant and `$2` the row's id, with its lock wait bounded by `timeout` (capped
+    /// by what the deadline leaves), then restores the `lock_timeout` it found (spec p2/32 §9.5:
+    /// a definition write locks its collection row first, and `FOR SHARE` holders that overtake
+    /// it must not make it wait without end). Answers whether a row was locked. A lock not
+    /// granted in time fails with [`DbError::LockTimeout`], and the transaction then has only to
+    /// roll back. The statement must carry [`TenantTx::tenant_predicate`] as `$1`.
+    pub async fn lock_row_within(
+        &mut self,
+        timeout: Duration,
+        statement: &'static str,
+        id: uuid::Uuid,
+    ) -> Result<bool> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        let deadline = self.deadline();
+        let timeout = match deadline {
+            Some(deadline) => timeout.min(
+                deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or(DbError::Database(deadline_error()))?,
+            ),
+            None => timeout,
+        };
+        let tenant = self.tenant().as_uuid();
+        let limit = self
+            .statement_limit()
+            .map(|limit| security::lock_statement_limit(limit, timeout));
+        let span = self.span.clone();
+        // Poisoned until the previous `lock_timeout` is back, so a failure in between leaves a
+        // transaction that can only roll back.
+        self.set_poisoned(true);
+        let conn: &mut PgConnection = &mut self.tx;
+        let locked = bounded(deadline, async {
+            before_statement(&mut *conn, deadline, limit).await?;
+            let found: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+                .fetch_one(&mut *conn)
+                .await?;
+            // Only a number is interpolated.
+            conn.execute(AssertSqlSafe(format!("SET LOCAL lock_timeout = '{}'", millis(timeout))))
+                .await?;
+            let row = sqlx::query(AssertSqlSafe(statement))
+                .bind(tenant)
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+            sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+                .bind(found)
+                .execute(&mut *conn)
+                .await?;
+            Ok::<_, sqlx::Error>(row.is_some())
+        })
+        .instrument(span)
+        .await
+        .map_err(DbError::from)?;
+        self.set_poisoned(false);
+        Ok(locked)
+    }
+
     /// Whether a DDL session left this transaction unusable.
     pub fn is_poisoned(&self) -> bool {
         self.poisoned.failed()
