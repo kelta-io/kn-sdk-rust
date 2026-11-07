@@ -39,5 +39,6 @@ pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{
     CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, PLATFORM_ROLE,
     PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingConn,
-    SecurityPreparingTx, TenantConn, TenantTx, TxId,
+    SecurityPreparingTx, TenantConn, TenantTx, TxId, UI_INPUT_LOCK_CLASS, UI_INPUT_LOCK_KEY, ViewReadAuthority,
+    ViewReadPreparation, ViewWriteAuthority, ViewWritePreparation,
 };

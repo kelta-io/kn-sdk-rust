@@ -31,6 +31,8 @@ mod security;
 use security::TransactionSecurity;
 pub use security::{
     SECURITY_METADATA_LOCK_CLASS, SecurityPreparationAuthority, SecurityPreparingConn, SecurityPreparingTx,
+    UI_INPUT_LOCK_CLASS, UI_INPUT_LOCK_KEY, ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority,
+    ViewWritePreparation,
 };
 
 /// The NOLOGIN, BYPASSRLS role that owns the database and every kn table. A platform

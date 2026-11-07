@@ -5,6 +5,13 @@ use super::*;
 /// Reserved two-int advisory-lock namespace (`knsm`), disjoint from bigint and DDL locks.
 pub const SECURITY_METADATA_LOCK_CLASS: i32 = 0x6b6e_736d;
 
+/// Reserved two-int advisory-lock namespace (`knui`) of the view runtime's global UI-input
+/// fence (P2/29 annex §3). One fixed key; the universal order is UI input, then tenant metadata,
+/// then every lower lock.
+pub const UI_INPUT_LOCK_CLASS: i32 = 0x6b6e_7569;
+/// The one key of [`UI_INPUT_LOCK_CLASS`]; the API takes no caller key.
+pub const UI_INPUT_LOCK_KEY: i32 = 1;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Guard {
     Shared,
@@ -18,6 +25,7 @@ pub(super) struct TransactionSecurity {
     pub(super) deadline: Option<Instant>,
     pub(super) statement_limit: Option<Duration>,
     guards: BTreeMap<TenantId, Guard>,
+    ui_input: Option<Guard>,
     pub(super) export_writes: Option<export_snapshot::ExportWriteProof>,
 }
 impl TransactionSecurity {
@@ -35,6 +43,34 @@ impl TransactionSecurity {
     }
     pub(super) fn has(&self, tenant: TenantId) -> bool {
         !self.failed() && self.guards.contains_key(&tenant)
+    }
+    fn has_ui_input(&self) -> bool {
+        !self.failed() && self.ui_input.is_some()
+    }
+}
+
+/// How a preparation opens and fences its one transaction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Program {
+    /// P2/17: read write, exclusive metadata footprint, no UI-input fence.
+    Security,
+    /// P2/29 read: read only, UI input shared, then the target's metadata shared.
+    ViewRead,
+    /// P2/29 write: read write, UI input shared, then the sorted metadata footprint exclusive.
+    ViewWrite,
+}
+impl Program {
+    fn access(self) -> &'static str {
+        match self {
+            Self::ViewRead => "READ ONLY",
+            Self::Security | Self::ViewWrite => "READ WRITE",
+        }
+    }
+    fn read_only(self) -> &'static str {
+        match self {
+            Self::ViewRead => "on",
+            Self::Security | Self::ViewWrite => "off",
+        }
     }
 }
 
@@ -75,7 +111,40 @@ pub struct SecurityPreparingTx<'db> {
     target: TenantScope,
     application_role: String,
     tenant_limits: Timeouts,
+    program: Program,
 }
+
+/// The view runtime's read capability (P2/29 annex §3, direction B). Distinct from
+/// [`ViewWriteAuthority`], with no conversion between them: what it begins is `READ ONLY` for
+/// the whole physical transaction, and nothing here can raise it.
+///
+/// ```compile_fail
+/// use kn_db::{ViewReadAuthority, ViewWriteAuthority};
+/// fn promote(read: ViewReadAuthority) -> ViewWriteAuthority { read.into() }
+/// ```
+#[derive(Debug)]
+pub struct ViewReadAuthority {
+    db: Db,
+}
+
+/// The view runtime's write capability: `READ WRITE`, UI input shared, sorted exclusive
+/// metadata footprint. Its narrowed session has no DDL.
+#[derive(Debug)]
+pub struct ViewWriteAuthority {
+    db: Db,
+}
+
+/// A fenced privileged read phase: the fixed observation program runs on [`Self::conn`], then
+/// [`Self::narrow`] consumes it. It cannot commit, and [`SecurityPreparingConn`] takes only
+/// single fixed `SELECT`s.
+#[must_use = "an incomplete preparation rolls back when dropped"]
+#[derive(Debug)]
+pub struct ViewReadPreparation<'db>(SecurityPreparingTx<'db>);
+
+/// The write twin of [`ViewReadPreparation`].
+#[must_use = "an incomplete preparation rolls back when dropped"]
+#[derive(Debug)]
+pub struct ViewWritePreparation<'db>(SecurityPreparingTx<'db>);
 
 impl Db {
     /// Explicit bootstrap wiring: construct the normal Db and dedicated preparation authority
@@ -105,6 +174,16 @@ impl SecurityPreparationAuthority {
         }
     }
 
+    /// The two view capabilities, over the same pool and timeouts. Only the holder of this
+    /// bootstrap authority can make them.
+    #[must_use]
+    pub fn view_authorities(&self) -> (ViewReadAuthority, ViewWriteAuthority) {
+        (
+            ViewReadAuthority { db: self.db.clone() },
+            ViewWriteAuthority { db: self.db.clone() },
+        )
+    }
+
     /// Fresh RC transaction for one immutable target. The declared footprint must contain
     /// it; all exclusive metadata guards are acquired in UUID order before conn() exists.
     /// The caller's finite monotonic deadline covers acquisition, reads, narrowing and DML.
@@ -115,7 +194,7 @@ impl SecurityPreparationAuthority {
         footprint: &[TenantId],
         deadline: Instant,
     ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db {
-        self.begin_program(target, footprint, deadline, None, Location::caller())
+        self.begin_program(target, footprint, deadline, None, Program::Security, Location::caller())
     }
 
     /// P2/20 migrated writer: acquire its complete utility footprint before P2/17 metadata.
@@ -134,6 +213,7 @@ impl SecurityPreparationAuthority {
             &tenants,
             deadline,
             Some((catalog, footprint.to_vec())),
+            Program::Security,
             Location::caller(),
         )
     }
@@ -144,80 +224,173 @@ impl SecurityPreparationAuthority {
         footprint: &[TenantId],
         deadline: Instant,
         export: Option<(Option<ExportGuardMode>, Vec<ExportWriteTarget>)>,
+        program: Program,
         began_at: &'static Location<'static>,
     ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db + use<'db> {
-        let target = target.clone();
-        let footprint: std::collections::BTreeSet<_> = footprint.iter().copied().collect();
-        async move {
-            if !footprint.contains(&target.id()) {
-                return Err(DbError::SecurityBoundary("declared footprint omits target"));
-            }
-            let remaining = remaining(deadline)?;
-            let limits = self.db.timeouts.platform("security-prepare");
-            let tenant_limits = self.db.timeouts.tenant(&target);
-            let span = tracing::info_span!("db.security_prepare", target = %target.id());
-            let sql = format!(
-                "BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE; SELECT \
+        begin_preparation(&self.db, target, footprint, deadline, export, program, began_at)
+    }
+}
+
+impl ViewReadAuthority {
+    /// READ COMMITTED READ ONLY, then UI input shared, then the target's metadata shared. RC is
+    /// deliberate: each statement after the fences has a fresh snapshot, so a reader that waited
+    /// for a writer sees its commit (annex G01).
+    #[track_caller]
+    pub fn begin<'db>(
+        &'db self,
+        target: &TenantScope,
+        deadline: Instant,
+    ) -> impl Future<Output = Result<ViewReadPreparation<'db>>> + Send + 'db {
+        let prepared = begin_preparation(
+            &self.db,
+            target,
+            &[target.id()],
+            deadline,
+            None,
+            Program::ViewRead,
+            Location::caller(),
+        );
+        async move { prepared.await.map(ViewReadPreparation) }
+    }
+}
+
+impl ViewWriteAuthority {
+    /// READ COMMITTED READ WRITE, then UI input shared, then the sorted footprint exclusive.
+    #[track_caller]
+    pub fn begin<'db>(
+        &'db self,
+        target: &TenantScope,
+        footprint: &[TenantId],
+        deadline: Instant,
+    ) -> impl Future<Output = Result<ViewWritePreparation<'db>>> + Send + 'db {
+        let prepared = begin_preparation(
+            &self.db,
+            target,
+            footprint,
+            deadline,
+            None,
+            Program::ViewWrite,
+            Location::caller(),
+        );
+        async move { prepared.await.map(ViewWritePreparation) }
+    }
+}
+
+impl<'db> ViewReadPreparation<'db> {
+    /// Physical transaction identity, retained through narrowing.
+    pub fn id(&self) -> TxId {
+        self.0.id()
+    }
+    /// The fixed observation program's executor: single `SELECT`s only.
+    pub fn conn(&mut self) -> SecurityPreparingConn<'_> {
+        self.0.conn()
+    }
+    /// Reset to the application role and the exact tenant; the transaction stays read only.
+    pub async fn narrow(self) -> Result<TenantTx<'db>> {
+        self.0.narrow().await
+    }
+}
+
+impl<'db> ViewWritePreparation<'db> {
+    /// Physical transaction identity, retained through narrowing.
+    pub fn id(&self) -> TxId {
+        self.0.id()
+    }
+    /// The fixed observation program's executor: single `SELECT`s only.
+    pub fn conn(&mut self) -> SecurityPreparingConn<'_> {
+        self.0.conn()
+    }
+    /// Reset to the application role and the exact tenant, with no DDL and no way back.
+    pub async fn narrow(self) -> Result<TenantTx<'db>> {
+        self.0.narrow().await
+    }
+}
+
+fn begin_preparation<'db>(
+    db: &'db Db,
+    target: &TenantScope,
+    footprint: &[TenantId],
+    deadline: Instant,
+    export: Option<(Option<ExportGuardMode>, Vec<ExportWriteTarget>)>,
+    program: Program,
+    began_at: &'static Location<'static>,
+) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db + use<'db> {
+    let target = target.clone();
+    let footprint: std::collections::BTreeSet<_> = footprint.iter().copied().collect();
+    async move {
+        if !footprint.contains(&target.id()) {
+            return Err(DbError::SecurityBoundary("declared footprint omits target"));
+        }
+        let remaining = remaining(deadline)?;
+        let limits = db.timeouts.platform("security-prepare");
+        let tenant_limits = db.timeouts.tenant(&target);
+        let span = tracing::info_span!("db.security_prepare", target = %target.id());
+        let sql = format!(
+            "BEGIN ISOLATION LEVEL READ COMMITTED {}; SELECT \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true), \
                  set_config('lock_timeout', '{}', true)",
-                millis(limits.statement.min(remaining)),
-                millis(limits.idle_in_transaction.min(remaining)),
-                millis(remaining)
-            );
-            let mut tx = tokio::time::timeout(
-                limits.acquire.min(remaining),
-                crate::tx::begin_detached(&self.db.pool, sql),
-            )
+            program.access(),
+            millis(limits.statement.min(remaining)),
+            millis(limits.idle_in_transaction.min(remaining)),
+            millis(remaining)
+        );
+        let mut tx = tokio::time::timeout(limits.acquire.min(remaining), crate::tx::begin_detached(&db.pool, sql))
             .instrument(span.clone())
             .await
             .map_err(|_| DbError::PoolTimeout)??;
-            // Validate the actual session role before elevation. Connection-time role overrides,
-            // inheritance, superuser/BYPASSRLS and ownership must never survive as the app role.
-            let (application_role, invalid): (String, bool) = bounded(Some(deadline), async {
+        // Validate the actual session role before elevation. Connection-time role overrides,
+        // inheritance, superuser/BYPASSRLS and ownership must never survive as the app role.
+        let (application_role, invalid): (String, bool) = bounded(Some(deadline), async {
                 sqlx::query_as("SELECT session_user::text, (current_user <> session_user OR r.rolsuper OR r.rolinherit OR r.rolbypassrls OR EXISTS (SELECT 1 FROM pg_database d WHERE d.datname = current_database() AND d.datdba = r.oid) OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relowner = r.oid AND n.nspname NOT IN ('pg_catalog', 'information_schema'))) FROM pg_roles r WHERE r.rolname = session_user")
                     .fetch_one(&mut *tx).await
             }).await?;
-            if invalid {
-                return Err(DbError::SecurityBoundary("application session role is not restricted"));
-            }
-            bounded(
-                Some(deadline),
-                sqlx::query("SET LOCAL ROLE kn_platform").execute(&mut *tx),
-            )
-            .await?;
-            let mut platform = PlatformTx {
-                tx,
-                id: TxId::next(),
-                label: "security-prepare",
-                span: span.clone(),
-                watchdog: Watchdog::start(
-                    "security-prepare",
-                    "security-prepare",
-                    began_at,
-                    self.db.options.long_transaction_warning,
-                    &span,
-                ),
-                security: TransactionSecurity {
-                    deadline: Some(deadline),
-                    statement_limit: Some(limits.statement),
-                    ..Default::default()
-                },
-                _db: PhantomData,
-            };
-            if let Some((catalog, targets)) = export {
-                platform.export_write_guards(catalog, &targets).await?;
-            }
-            for tenant in footprint {
-                platform.security_metadata_exclusive(tenant).await?;
-            }
-            Ok(SecurityPreparingTx {
-                tx: platform,
-                target,
-                application_role,
-                tenant_limits,
-            })
+        if invalid {
+            return Err(DbError::SecurityBoundary("application session role is not restricted"));
         }
+        bounded(
+            Some(deadline),
+            sqlx::query("SET LOCAL ROLE kn_platform").execute(&mut *tx),
+        )
+        .await?;
+        let mut platform = PlatformTx {
+            tx,
+            id: TxId::next(),
+            label: "security-prepare",
+            span: span.clone(),
+            watchdog: Watchdog::start(
+                "security-prepare",
+                "security-prepare",
+                began_at,
+                db.options.long_transaction_warning,
+                &span,
+            ),
+            security: TransactionSecurity {
+                deadline: Some(deadline),
+                statement_limit: Some(limits.statement),
+                ..Default::default()
+            },
+            _db: PhantomData,
+        };
+        if let Some((catalog, targets)) = export {
+            platform.export_write_guards(catalog, &targets).await?;
+        }
+        if program != Program::Security {
+            platform.ui_input_shared().await?;
+        }
+        for tenant in footprint {
+            match program {
+                Program::ViewRead => platform.security_metadata_shared(tenant).await?,
+                Program::Security | Program::ViewWrite => platform.security_metadata_exclusive(tenant).await?,
+            }
+        }
+        Ok(SecurityPreparingTx {
+            tx: platform,
+            target,
+            application_role,
+            tenant_limits,
+            program,
+        })
     }
 }
 
@@ -304,7 +477,7 @@ impl<'db> SecurityPreparingTx<'db> {
                 .fetch_one(&mut *self.tx.tx)).await?;
         if role != self.application_role
             || isolation != "read committed"
-            || read_only != "off"
+            || read_only != self.program.read_only()
             || binding != self.target.id().to_string()
         {
             return Err(DbError::SecurityBoundary("role or scope reset verification failed"));
@@ -410,7 +583,62 @@ async fn lock(
     }
 }
 
+async fn ui_input(conn: &mut PgConnection, state: &mut TransactionSecurity, requested: Guard) -> Result<()> {
+    if state.failed() {
+        state.failed = true;
+        return Err(DbError::SecurityBoundary("transaction is unusable"));
+    }
+    if let Some(held) = state.ui_input {
+        if held == Guard::Exclusive || requested == Guard::Shared {
+            return Ok(());
+        }
+        state.failed = true;
+        return Err(DbError::SecurityBoundary(
+            "UI-input shared-to-exclusive upgrade forbidden",
+        ));
+    }
+    // The universal order: nothing below this fence may already be held (annex §3). A late
+    // acquisition is refused, so the caller replans outside its locks.
+    if state.has_metadata() {
+        state.failed = true;
+        return Err(DbError::SecurityBoundary("UI-input fence after a metadata guard"));
+    }
+    let sql = match requested {
+        Guard::Shared => "SELECT pg_advisory_xact_lock_shared($1, $2)",
+        Guard::Exclusive => "SELECT pg_advisory_xact_lock($1, $2)",
+    };
+    state.failed = true; // cancellation before the await completes must poison the retained handle
+    let result = bounded(state.deadline, async {
+        before_statement(conn, state.deadline, state.statement_limit).await?;
+        sqlx::query(sql)
+            .bind(UI_INPUT_LOCK_CLASS)
+            .bind(UI_INPUT_LOCK_KEY)
+            .execute(conn)
+            .await
+    })
+    .await;
+    match result {
+        Ok(_) => {
+            state.failed = false;
+            state.ui_input = Some(requested);
+            Ok(())
+        }
+        Err(error) => {
+            state.failed = true;
+            Err(error.into())
+        }
+    }
+}
+
 impl TenantTx<'_> {
+    /// The UI-input fence of a tenant writer, before its metadata fence (P2/29 annex §3).
+    pub async fn ui_input_shared(&mut self) -> Result<()> {
+        ui_input(&mut self.tx, &mut self.poisoned, Guard::Shared).await
+    }
+    /// Whether this usable transaction holds the UI-input fence.
+    pub fn has_ui_input_guard(&self) -> bool {
+        self.poisoned.has_ui_input()
+    }
     /// Acquire a shared metadata fence before any user lock or row access (P2/17 B).
     pub async fn security_metadata_shared(&mut self, tenant: TenantId) -> Result<()> {
         self.security_metadata(tenant, Guard::Shared).await
@@ -442,6 +670,18 @@ impl TenantTx<'_> {
     }
 }
 impl PlatformTx<'_> {
+    /// The UI-input fence, shared: a privileged observation or a tenant-scoped writer.
+    pub async fn ui_input_shared(&mut self) -> Result<()> {
+        ui_input(&mut self.tx, &mut self.security, Guard::Shared).await
+    }
+    /// The UI-input fence, exclusive: a labelled writer of a global UI input (annex §3).
+    pub async fn ui_input_exclusive(&mut self) -> Result<()> {
+        ui_input(&mut self.tx, &mut self.security, Guard::Exclusive).await
+    }
+    /// Whether this usable transaction holds the UI-input fence.
+    pub fn has_ui_input_guard(&self) -> bool {
+        self.security.has_ui_input()
+    }
     /// Shared guard for a labelled privileged admission/observation read path.
     pub async fn security_metadata_shared(&mut self, tenant: TenantId) -> Result<()> {
         lock(&mut self.tx, &mut self.security, tenant, Guard::Shared).await
