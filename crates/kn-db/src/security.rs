@@ -274,6 +274,27 @@ impl ViewWriteAuthority {
         );
         async move { prepared.await.map(ViewWritePreparation) }
     }
+    /// [`Self::begin`] for a config write: the export footprint comes first, so the order is
+    /// export, UI input, metadata, as for every writer.
+    #[track_caller]
+    pub fn begin_with_export_guards<'db>(
+        &'db self,
+        target: &TenantScope,
+        footprint: &[ExportWriteTarget],
+        deadline: Instant,
+    ) -> impl Future<Output = Result<ViewWritePreparation<'db>>> + Send + 'db {
+        let tenants: Vec<_> = footprint.iter().map(|entry| entry.scope.id()).collect();
+        let prepared = begin_preparation(
+            &self.db,
+            target,
+            &tenants,
+            deadline,
+            Some((None, footprint.to_vec())),
+            Program::ViewWrite,
+            Location::caller(),
+        );
+        async move { prepared.await.map(ViewWritePreparation) }
+    }
 }
 
 impl<'db> ViewReadPreparation<'db> {
