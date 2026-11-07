@@ -82,7 +82,9 @@ fn ceil_div(numerator: u128, denominator: u128) -> u128 {
 /// A period rounded up to a whole nanosecond, at least one, so a rate above one a nanosecond is
 /// slowed to it rather than minted.
 fn period(numerator: u128, denominator: u128) -> u64 {
-    u64::try_from(ceil_div(numerator, denominator)).unwrap_or(u64::MAX).max(1)
+    u64::try_from(ceil_div(numerator, denominator))
+        .unwrap_or(u64::MAX)
+        .max(1)
 }
 
 /// One decision of one key.

@@ -113,7 +113,10 @@ impl Share {
 fn revision<T: Serialize>(value: &T) -> String {
     // A struct serializes its fields in declaration order, so these bytes are canonical.
     let bytes = serde_json::to_vec(value).unwrap_or_default();
-    Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// What limits one tenant's members.
@@ -136,7 +139,11 @@ impl TenantPolicy {
         Ok(Self {
             tenant,
             per_day: optional_u64(API_CALLS_PER_DAY, per_day, 0, u64::MAX)?,
-            share: if share.is_null() { None } else { Some(Share::parse(share)?) },
+            share: if share.is_null() {
+                None
+            } else {
+                Some(Share::parse(share)?)
+            },
             burst_seconds: bounded(BURST_SECONDS, burst_seconds, 1, 300)?,
         })
     }
@@ -220,7 +227,11 @@ pub struct PathRule {
 impl PathRule {
     /// Whether `method` and `path` match: a segment boundary, never a sibling prefix.
     pub fn matches(&self, method: &str, path: &str) -> bool {
-        if self.methods.as_ref().is_some_and(|methods| !methods.iter().any(|m| m == method)) {
+        if self
+            .methods
+            .as_ref()
+            .is_some_and(|methods| !methods.iter().any(|m| m == method))
+        {
             return false;
         }
         let prefix = self.path_prefix.trim_end_matches('/');
@@ -375,7 +386,10 @@ mod tests {
 
     #[test]
     fn rule_methods_overlap_is_refused() {
-        let rules = [rule("/a", Some(&["GET"]), 5, 5), rule("/a/", Some(&["GET", "POST"]), 5, 5)];
+        let rules = [
+            rule("/a", Some(&["GET"]), 5, 5),
+            rule("/a/", Some(&["GET", "POST"]), 5, 5),
+        ];
         assert_eq!(rule_problems(&rules), [RuleProblem::DuplicateMethod(1)]);
         let apart = [rule("/a", Some(&["GET"]), 5, 5), rule("/a", Some(&["POST"]), 5, 5)];
         assert!(rule_problems(&apart).is_empty());
@@ -383,9 +397,16 @@ mod tests {
 
     #[test]
     fn burst_and_prefix_are_checked() {
-        assert_eq!(rule_problems(&[rule("/a", None, 1, 2)]), [RuleProblem::BurstAboveRate(0)]);
+        assert_eq!(
+            rule_problems(&[rule("/a", None, 1, 2)]),
+            [RuleProblem::BurstAboveRate(0)]
+        );
         for bad in ["/a/../b", "/a/%2e", "/a//b", "/./a"] {
-            assert_eq!(rule_problems(&[rule(bad, None, 1, 1)]), [RuleProblem::Prefix(0)], "{bad}");
+            assert_eq!(
+                rule_problems(&[rule(bad, None, 1, 1)]),
+                [RuleProblem::Prefix(0)],
+                "{bad}"
+            );
         }
         assert!(rule_problems(&[rule("/", None, 1, 1)]).is_empty());
     }

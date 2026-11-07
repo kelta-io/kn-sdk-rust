@@ -26,7 +26,12 @@ pub const RENEW_AFTER_MS: u64 = 20_000;
 
 /// The body of [`CONTEXTS_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename = "context-create", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename = "context-create",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub struct ContextCreate {
     /// The edge process's incarnation.
     pub incarnation_id: Uuid,
@@ -34,7 +39,12 @@ pub struct ContextCreate {
 
 /// The body of [`RENEW_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename = "context-renew", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename = "context-renew",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub struct ContextRenew {
     /// The context.
     pub context_id: Uuid,
@@ -85,7 +95,12 @@ pub enum Realm {
 
 /// The body of [`CLOSE_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename = "close-through", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename = "close-through",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub struct CloseThrough {
     /// The context.
     pub context_id: Uuid,

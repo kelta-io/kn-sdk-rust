@@ -312,7 +312,11 @@ mod tests {
     #[test]
     fn ipv6_counts_by_its_64_and_mapped_ipv4_by_itself() {
         let policy = policy(json!([rule("app", "/a", 10)]), json!([]), Value::Null, Value::Null);
-        let key = |client| preauth_keys(&policy, &facts("GET", Surface::App, "/a", client))[0].hash.clone();
+        let key = |client| {
+            preauth_keys(&policy, &facts("GET", Surface::App, "/a", client))[0]
+                .hash
+                .clone()
+        };
         assert_eq!(key("2001:db8:0:1::1"), key("2001:db8:0:1:ffff::2"));
         assert_ne!(key("2001:db8:0:1::1"), key("2001:db8:0:2::1"));
         assert_eq!(key("::ffff:192.0.2.1"), key("192.0.2.1"));
@@ -334,7 +338,12 @@ mod tests {
 
     #[test]
     fn a_mapped_cidr_exempts_ipv4() {
-        let policy = policy(json!([rule("app", "/a", 10)]), json!(["::ffff:192.0.2.0/120"]), Value::Null, Value::Null);
+        let policy = policy(
+            json!([rule("app", "/a", 10)]),
+            json!(["::ffff:192.0.2.0/120"]),
+            Value::Null,
+            Value::Null,
+        );
         assert!(preauth_keys(&policy, &facts("GET", Surface::App, "/a", "192.0.2.9")).is_empty());
     }
 
