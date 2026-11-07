@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "serde",
  "serde_json",
