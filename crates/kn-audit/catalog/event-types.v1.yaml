@@ -56,6 +56,18 @@ eventTypes:
     audit: false
     since: p1/03
     examples: [examples/config-changed.tenant.json, examples/config-changed.platform.json]
+  - eventType: kn.config.reload
+    displayName: "Configuration reload requested"
+    description: "An operator asked every process to rebuild one cached config type wholesale (kn config refresh); handlers take it as a reloaded delivery."
+    category: config
+    payload: config-reload.v1.schema.json
+    subject: kn.config.reload
+    stream: KN_CONFIG
+    scope: tenant-or-platform
+    producers: ["kn-core"]
+    audit: false
+    since: p2/41
+    examples: [examples/config-reload.tenant.json, examples/config-reload.platform.json]
   - eventType: kn.cache.invalidated
     displayName: "Cache entry invalidated"
     description: "Drop one cache entry on every process that holds it."
@@ -323,6 +335,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["method", "permission", "authMethod"], "properties": {"method": {"type": "string", "pattern": "^[A-Z]+$", "maxLength": 10}, "permission": {"type": ["string", "null"], "maxLength": 100}, "authMethod": {"type": "string", "enum": ["jwt", "pat"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p2/11
     examples: [examples/audit.access.denied.json, examples/audit.access.denied.closed.json]
+  - eventType: ui.safe-mode.entered
+    displayName: "Safe mode entered"
+    description: "A user entered safe mode, which shows the packaged admin screens instead of the tenant's (kn-dev spec p2/41)."
+    category: ui
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.ui.safe-mode.entered
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p2/41
+    examples: [examples/audit.ui.safe-mode.entered.json]
   - eventType: tenant.created
     displayName: "Tenant created"
     description: "A tenant was provisioned."
