@@ -1916,6 +1916,52 @@ async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOpti
     assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
 }
 
+/// Spec p2/27: `LockTableShare` waits for a writer in flight no longer than the session's
+/// `lock_timeout`, and once granted holds until the transaction ends.
+#[sqlx::test(migrations = false)]
+async fn lock_table_share_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    ddl.apply(&DdlOp::CreateSchema).await.unwrap();
+    for op in user_table_ops("lines") {
+        ddl.apply(&op).await.unwrap();
+    }
+    ddl.finish().await.unwrap();
+    tx.commit().await.unwrap();
+    let lock = DdlOp::LockTableShare { table: "lines".into() };
+    let table = format!("{}.lines", f.a.data_schema().quoted());
+
+    let mut writer = f.tdb.admin().await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; LOCK TABLE {table} IN ROW EXCLUSIVE MODE"
+    )))
+    .execute(&mut writer)
+    .await
+    .unwrap();
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = tx.ddl(Duration::from_millis(200)).await.unwrap();
+    let started = Instant::now();
+    let error = ddl.apply(&lock).await.unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    drop(ddl);
+    tx.rollback().await.unwrap();
+    sqlx::raw_sql("ROLLBACK").execute(&mut writer).await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    ddl.apply(&lock).await.unwrap();
+    ddl.finish().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "SET lock_timeout = '100ms'; LOCK TABLE {table} IN ROW EXCLUSIVE MODE"
+    )))
+    .execute(&mut writer)
+    .await
+    .unwrap_err();
+    tx.commit().await.unwrap();
+}
+
 /// Spec p1/07, DDL engine contract: one tenant's sessions are serialized by the advisory lock;
 /// one that waits past `lock_timeout` fails with `LockTimeout`. Another tenant is not blocked.
 #[sqlx::test(migrations = false)]
