@@ -22,6 +22,8 @@ entity Route = {
 
 // (spec p2/01) The context carries how the caller's credential was verified: the assertion's
 // `amr`, `oidc` (an OIDC access token) or `pat` (a personal access token).
+// (spec p2/25) A guest admission is a User with the fixed entity id `guest`, `userType` `GUEST`
+// and `platformAdmin` false, and `amr` is `none`.
 action "route" appliesTo {
   principal: [User],
   resource: [Route],

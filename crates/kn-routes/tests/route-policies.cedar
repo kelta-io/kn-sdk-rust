@@ -13,6 +13,11 @@ when { if resource has permission then principal.permissions.contains(resource.p
 forbid (principal, action == Action::"route", resource)
 when { resource.tags.contains("admin") && principal.userType == "PORTAL" };
 
+// Nor do guests (spec p2/25), a second line behind the route validator.
+@id("guest-not-admin")
+forbid (principal, action == Action::"route", resource)
+when { resource.tags.contains("admin") && principal.userType == "GUEST" };
+
 // A personal access token never issues credentials: minting a PAT or a sign-in link needs a
 // signed-in session (spec p2/01 C2). Routes that issue credentials carry the tag.
 @id("pat-no-credential-issuance")
