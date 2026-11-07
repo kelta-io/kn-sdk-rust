@@ -1,16 +1,21 @@
 //! P2/20: utility fences precede the first repeatable-read MVCC query.
-use super::security::remaining;
+use super::security::{lock_statement_limit, remaining};
 use super::*;
 use crate::tenant::quote_identifier;
 
 const CATALOG: &str = "public.kn_export_catalog_guard";
 const TENANT_GUARD: &str = "_kn_export_snapshot_guard";
 
-/// Strongest required writer mode, chosen before any lower-level lock.
+/// Strongest required writer mode, chosen before any lower-level lock. Declared from weakest to
+/// strongest, as PostgreSQL ranks the lock modes, so `max` keeps the stronger of two.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ExportGuardMode {
     /// Normal protected changes; compatible with other writers.
     RowExclusive,
+    /// The catalog guard only (P2/31 C12): holds catalog writers still while admitting exports
+    /// and other `SHARE` holders. It fences no export, so it never proves a catalog write
+    /// ([`PlatformTx::has_export_catalog_guard`]), and a tenant guard refuses it.
+    Share,
     /// Destructive relation/schema lifecycle; never upgrade from RowExclusive.
     AccessExclusive,
 }
@@ -18,8 +23,14 @@ impl ExportGuardMode {
     fn sql(self) -> &'static str {
         match self {
             Self::RowExclusive => "ROW EXCLUSIVE",
+            Self::Share => "SHARE",
             Self::AccessExclusive => "ACCESS EXCLUSIVE",
         }
+    }
+    /// Whether holding this mode fences exports out of the guarded state, so its holder may
+    /// write that state.
+    fn fences_exports(self) -> bool {
+        self != Self::Share
     }
 }
 
@@ -217,20 +228,47 @@ impl ExportSnapshotAuthority {
 
     /// Begin RO-RR and obtain BOTH utility fences before ANY query, including setup SELECTs.
     /// The immutable scope is a routing hint; Core must prove it against this snapshot.
+    /// Each fence waits for as long as the deadline leaves.
     #[track_caller]
     pub fn begin<'db>(
         &'db self,
         target: &TenantScope,
         deadline: Instant,
     ) -> impl Future<Output = Result<ExportPreparingRead<'db>>> + Send + 'db {
+        self.begin_fenced(target, None, deadline, Location::caller())
+    }
+
+    /// [`Self::begin`] with a lock budget apart from the deadline (P2/31 R41): each fence waits
+    /// at most `lock_budget`, or what the deadline leaves if that is less, and a fence not
+    /// granted in time fails with [`DbError::LockTimeout`]. `lock_timeout` stays at that value
+    /// until the transaction narrows.
+    #[track_caller]
+    pub fn begin_budgeted<'db>(
+        &'db self,
+        target: &TenantScope,
+        lock_budget: Duration,
+        deadline: Instant,
+    ) -> impl Future<Output = Result<ExportPreparingRead<'db>>> + Send + 'db {
+        self.begin_fenced(target, Some(lock_budget), deadline, Location::caller())
+    }
+
+    fn begin_fenced<'db>(
+        &'db self,
+        target: &TenantScope,
+        lock_budget: Option<Duration>,
+        deadline: Instant,
+        began_at: &'static Location<'static>,
+    ) -> impl Future<Output = Result<ExportPreparingRead<'db>>> + Send + 'db + use<'db> {
         let target = target.clone();
-        let began_at = Location::caller();
         async move {
             let budget = remaining(deadline)?;
             let limits = self.db.timeouts.platform("export-snapshot");
             let tenant_limits = self.db.timeouts.tenant(&target);
             let relation = tenant_relation(&target);
             let span = tracing::info_span!("db.export_snapshot", target = %target.id());
+            let statement_limit = lock_budget.map_or(limits.statement, |lock_budget| {
+                lock_statement_limit(limits.statement, lock_budget)
+            });
             // Utility statements only. In particular, neither role validation nor set_config
             // may establish a snapshot before a writer releases either guard.
             let sql = format!(
@@ -240,9 +278,9 @@ impl ExportSnapshotAuthority {
                  SET LOCAL lock_timeout = '{}'; SET LOCAL ROLE kn_platform; \
                  LOCK TABLE ONLY {CATALOG} IN SHARE MODE; \
                  LOCK TABLE ONLY {relation} IN SHARE MODE",
-                millis(limits.statement.min(budget)),
+                millis(statement_limit.min(budget)),
                 millis(limits.idle_in_transaction.min(budget)),
-                millis(budget)
+                millis(lock_budget.map_or(budget, |lock_budget| lock_budget.min(budget)))
             );
             let conn = tokio::time::timeout(limits.acquire.min(budget), self.db.pool.acquire())
                 .instrument(span.clone())
@@ -260,7 +298,7 @@ impl ExportSnapshotAuthority {
                     "export application session role is not restricted",
                 ));
             }
-            let mut security = TransactionSecurity::with_statement_limit(limits.statement);
+            let mut security = TransactionSecurity::with_statement_limit(statement_limit);
             security.deadline = Some(deadline);
             Ok(ExportPreparingRead {
                 tx,
@@ -339,7 +377,7 @@ impl<'db> ExportPreparingRead<'db> {
         bounded(Some(deadline), self.tx.execute(AssertSqlSafe(reset))).await?;
         bounded(Some(deadline), async {
             barrier.await;
-            Ok(())
+            Ok::<_, sqlx::Error>(())
         })
         .await?;
         let (role,isolation,readonly,binding):(String,String,String,String)=bounded(Some(deadline),sqlx::query_as("SELECT current_user::text,current_setting('transaction_isolation'),current_setting('transaction_read_only'),current_setting('app.current_tenant_id')").fetch_one(&mut *self.tx)).await?;
@@ -391,7 +429,11 @@ async fn writer_guards(
             "export footprint must precede metadata and cannot be extended",
         ));
     }
-    if catalog.is_none() && targets.iter().any(|target| target.create) {
+    if targets.iter().any(|target| target.mode == ExportGuardMode::Share) {
+        state.failed = true;
+        return Err(DbError::SecurityBoundary("SHARE is for the catalog guard only"));
+    }
+    if catalog.is_none_or(|mode| !mode.fences_exports()) && targets.iter().any(|target| target.create) {
         state.failed = true;
         return Err(DbError::SecurityBoundary(
             "new tenant export guard requires catalog footprint",
@@ -437,7 +479,7 @@ async fn writer_guards(
             .execute(&mut *conn)
             .await?;
         }
-        Ok(())
+        Ok::<_, sqlx::Error>(())
     })
     .await;
     if result.is_ok() {
@@ -462,14 +504,16 @@ impl PlatformTx<'_> {
                 .as_ref()
                 .is_some_and(|proof| proof.matches(scope))
     }
-    /// Whether the completed original footprint included the catalog relation.
+    /// Whether the completed original footprint holds the catalog relation in a mode that lets
+    /// this transaction write catalog state. [`ExportGuardMode::Share`] does not: an export runs
+    /// beside it.
     pub fn has_export_catalog_guard(&self) -> bool {
         !self.security.failed()
             && self
                 .security
                 .export_writes
                 .as_ref()
-                .is_some_and(|proof| proof.catalog.is_some())
+                .is_some_and(|proof| proof.catalog.is_some_and(ExportGuardMode::fences_exports))
     }
     /// Complete catalog-then-UUID-sorted utility write footprint before lower locks.
     pub async fn export_write_guards(

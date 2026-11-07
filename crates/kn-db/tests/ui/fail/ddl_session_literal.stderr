@@ -1,5 +1,7 @@
-error[E0451]: field `tx` of struct `DdlSession` is private
- --> tests/ui/fail/ddl_session_literal.rs:7:29
+error: cannot construct `DdlSession<'_, '_>` with struct literal syntax due to private fields
+ --> tests/ui/fail/ddl_session_literal.rs:7:16
   |
 7 |     let _ddl = DdlSession { tx: &mut tx };
-  |                             ^^ private field
+  |                ^^^^^^^^^^   ----------- private field
+  |
+  = note: ...and other private fields `lock_timeout` and `restore_lock_timeout` that were not provided

@@ -34,6 +34,7 @@ pub use security::{
     UI_INPUT_LOCK_CLASS, UI_INPUT_LOCK_KEY, ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority,
     ViewWritePreparation,
 };
+pub(crate) use security::{lock_statement_limit, remaining};
 
 /// The NOLOGIN, BYPASSRLS role that owns the database and every kn table. A platform
 /// transaction switches to it with `SET LOCAL ROLE` (spec p1/02, role contract).
@@ -399,8 +400,13 @@ impl<'db> TenantTx<'db> {
     /// [`DbError::LockTimeout`]. The session borrows this transaction until
     /// [`DdlSession::finish`]; dropped unfinished, it leaves the transaction poisoned, and a
     /// poisoned transaction refuses every statement and its commit.
+    ///
+    /// On a transaction with a deadline, `lock_timeout` is capped by what the deadline leaves,
+    /// and every statement of the session runs inside it; past it the session fails and the
+    /// transaction stays poisoned.
     pub async fn ddl(&mut self, lock_timeout: Duration) -> Result<DdlSession<'_, 'db>> {
         if self.poisoned.failed() {
+            self.poisoned.failed = true;
             return Err(DbError::SecurityBoundary("transaction is unusable"));
         }
         if self.poisoned.no_ddl {
@@ -423,6 +429,14 @@ impl<'db> TenantTx<'db> {
 
     pub(crate) fn span(&self) -> &Span {
         &self.span
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.poisoned.deadline
+    }
+
+    pub(crate) fn statement_limit(&self) -> Option<Duration> {
+        self.poisoned.statement_limit
     }
 
     pub(crate) fn raw(&mut self) -> &mut PgConnection {
@@ -650,7 +664,7 @@ fn poisoned_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument(DbError::DdlUnfinished.to_string())
 }
 
-async fn before_statement(
+pub(crate) async fn before_statement(
     conn: &mut PgConnection,
     deadline: Option<Instant>,
     statement_limit: Option<Duration>,
@@ -671,14 +685,14 @@ fn deadline_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument("security transaction deadline elapsed".into())
 }
 
-async fn bounded<T>(
+pub(crate) async fn bounded<T, E: From<sqlx::Error>>(
     deadline: Option<Instant>,
-    future: impl Future<Output = std::result::Result<T, sqlx::Error>>,
-) -> std::result::Result<T, sqlx::Error> {
+    future: impl Future<Output = std::result::Result<T, E>>,
+) -> std::result::Result<T, E> {
     match deadline {
         Some(deadline) => tokio::time::timeout_at(deadline, future)
             .await
-            .map_err(|_| deadline_error())?,
+            .map_err(|_| E::from(deadline_error()))?,
         None => future.await,
     }
 }

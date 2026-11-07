@@ -39,6 +39,7 @@ fn definition(key: &str, scopes: &[Scope], default: Value) -> Definition {
         write_permission: "CUSTOMIZE_APPLICATION".into(),
         user_editable: false,
         protected: false,
+        guard: false,
         owner: "module:kn-edge".into(),
     }
 }

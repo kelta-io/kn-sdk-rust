@@ -92,6 +92,9 @@ pub struct Definition {
     /// A tenant-scope write also needs the platform-admin grant.
     #[serde(default)]
     pub protected: bool,
+    /// A guard setting: a PAT may not write it (spec p2/31 R49).
+    #[serde(default)]
+    pub guard: bool,
     /// `core` or `module:<id>`: the package the definition comes from.
     pub owner: String,
 }

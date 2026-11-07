@@ -58,20 +58,50 @@ enum Program {
     ViewRead,
     /// P2/29 write: read write, UI input shared, then the sorted metadata footprint exclusive.
     ViewWrite,
+    /// P2/31 apply: read write, catalog guard `SHARE`, tenant guard `ACCESS EXCLUSIVE`, UI input
+    /// shared, then the target's metadata exclusive. The one program that keeps DDL.
+    Apply,
 }
 impl Program {
     fn access(self) -> &'static str {
         match self {
             Self::ViewRead => "READ ONLY",
-            Self::Security | Self::ViewWrite => "READ WRITE",
+            Self::Security | Self::ViewWrite | Self::Apply => "READ WRITE",
         }
     }
     fn read_only(self) -> &'static str {
         match self {
             Self::ViewRead => "on",
-            Self::Security | Self::ViewWrite => "off",
+            Self::Security | Self::ViewWrite | Self::Apply => "off",
         }
     }
+}
+
+/// How long a preparation may wait: `lock_budget` caps each lock wait apart from the deadline
+/// (none: a lock may wait for what the deadline leaves).
+#[derive(Clone, Copy, Debug)]
+struct Waits {
+    lock_budget: Option<Duration>,
+    deadline: Instant,
+}
+impl From<Instant> for Waits {
+    fn from(deadline: Instant) -> Self {
+        Self {
+            lock_budget: None,
+            deadline,
+        }
+    }
+}
+
+/// What `statement_timeout` must leave a statement that waits `lock_wait` for a lock beyond the
+/// wait itself, so `lock_timeout` ends the wait first.
+const LOCK_WAIT_MARGIN: Duration = Duration::from_secs(1);
+
+/// The statement limit of a statement that may wait `lock_wait` for a lock: `statement`, raised
+/// if it would cancel the wait first, since a lock not granted must surface as
+/// [`DbError::LockTimeout`] and never as [`DbError::StatementTimeout`].
+pub(crate) fn lock_statement_limit(statement: Duration, lock_wait: Duration) -> Duration {
+    statement.max(lock_wait.saturating_add(LOCK_WAIT_MARGIN))
 }
 
 /// Dedicated bootstrap authority. Ordinary `Db` clones cannot manufacture it.
@@ -101,6 +131,15 @@ pub struct SecurityPreparationAuthority {
 /// async fn escaped(mut tx: SecurityPreparingTx<'_>) {
 ///     let executor = tx.conn();
 ///     let tenant = tx.narrow().await;
+///     sqlx::query("SELECT 1").execute(executor).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use kn_db::SecurityPreparingTx;
+/// async fn escaped(mut tx: SecurityPreparingTx<'_>) {
+///     let executor = tx.conn();
+///     let tenant = tx.narrow_for_apply().await;
 ///     sqlx::query("SELECT 1").execute(executor).await;
 /// }
 /// ```
@@ -194,7 +233,14 @@ impl SecurityPreparationAuthority {
         footprint: &[TenantId],
         deadline: Instant,
     ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db {
-        self.begin_program(target, footprint, deadline, None, Program::Security, Location::caller())
+        self.begin_program(
+            target,
+            footprint,
+            deadline.into(),
+            None,
+            Program::Security,
+            Location::caller(),
+        )
     }
 
     /// P2/20 migrated writer: acquire its complete utility footprint before P2/17 metadata.
@@ -211,9 +257,37 @@ impl SecurityPreparationAuthority {
         self.begin_program(
             target,
             &tenants,
-            deadline,
+            deadline.into(),
             Some((catalog, footprint.to_vec())),
             Program::Security,
+            Location::caller(),
+        )
+    }
+
+    /// The config apply transaction (P2/31 R30): READ COMMITTED READ WRITE, then, in the
+    /// universal order, catalog guard `SHARE`, tenant guard `ACCESS EXCLUSIVE`, UI input shared
+    /// and the target's metadata exclusive. Each lock waits at most `lock_budget`, or what
+    /// `deadline` leaves if that is less, and one not granted in time fails with
+    /// [`DbError::LockTimeout`]. That limit stays in force on [`SecurityPreparingTx::conn`], where
+    /// Core takes any lock of its own below these, until
+    /// [`SecurityPreparingTx::narrow_for_apply`] consumes the preparation.
+    #[track_caller]
+    pub fn begin_apply<'db>(
+        &'db self,
+        target: &TenantScope,
+        lock_budget: Duration,
+        deadline: Instant,
+    ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db {
+        let guard = ExportWriteTarget::existing(target.clone(), ExportGuardMode::AccessExclusive);
+        self.begin_program(
+            target,
+            &[target.id()],
+            Waits {
+                lock_budget: Some(lock_budget),
+                deadline,
+            },
+            Some((Some(ExportGuardMode::Share), vec![guard])),
+            Program::Apply,
             Location::caller(),
         )
     }
@@ -222,12 +296,12 @@ impl SecurityPreparationAuthority {
         &'db self,
         target: &TenantScope,
         footprint: &[TenantId],
-        deadline: Instant,
+        waits: Waits,
         export: Option<(Option<ExportGuardMode>, Vec<ExportWriteTarget>)>,
         program: Program,
         began_at: &'static Location<'static>,
     ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db + use<'db> {
-        begin_preparation(&self.db, target, footprint, deadline, export, program, began_at)
+        begin_preparation(&self.db, target, footprint, waits, export, program, began_at)
     }
 }
 
@@ -245,7 +319,7 @@ impl ViewReadAuthority {
             &self.db,
             target,
             &[target.id()],
-            deadline,
+            deadline.into(),
             None,
             Program::ViewRead,
             Location::caller(),
@@ -267,7 +341,7 @@ impl ViewWriteAuthority {
             &self.db,
             target,
             footprint,
-            deadline,
+            deadline.into(),
             None,
             Program::ViewWrite,
             Location::caller(),
@@ -288,7 +362,7 @@ impl ViewWriteAuthority {
             &self.db,
             target,
             &tenants,
-            deadline,
+            deadline.into(),
             Some((None, footprint.to_vec())),
             Program::ViewWrite,
             Location::caller(),
@@ -331,11 +405,12 @@ fn begin_preparation<'db>(
     db: &'db Db,
     target: &TenantScope,
     footprint: &[TenantId],
-    deadline: Instant,
+    waits: Waits,
     export: Option<(Option<ExportGuardMode>, Vec<ExportWriteTarget>)>,
     program: Program,
     began_at: &'static Location<'static>,
 ) -> impl Future<Output = Result<SecurityPreparingTx<'db>>> + Send + 'db + use<'db> {
+    let Waits { lock_budget, deadline } = waits;
     let target = target.clone();
     let footprint: std::collections::BTreeSet<_> = footprint.iter().copied().collect();
     async move {
@@ -345,6 +420,9 @@ fn begin_preparation<'db>(
         let remaining = remaining(deadline)?;
         let limits = db.timeouts.platform("security-prepare");
         let tenant_limits = db.timeouts.tenant(&target);
+        let statement_limit = lock_budget.map_or(limits.statement, |lock_budget| {
+            lock_statement_limit(limits.statement, lock_budget)
+        });
         let span = tracing::info_span!("db.security_prepare", target = %target.id());
         let sql = format!(
             "BEGIN ISOLATION LEVEL READ COMMITTED {}; SELECT \
@@ -354,7 +432,7 @@ fn begin_preparation<'db>(
             program.access(),
             millis(limits.statement.min(remaining)),
             millis(limits.idle_in_transaction.min(remaining)),
-            millis(remaining)
+            millis(lock_budget.map_or(remaining, |lock_budget| lock_budget.min(remaining)))
         );
         let mut tx = tokio::time::timeout(limits.acquire.min(remaining), crate::tx::begin_detached(&db.pool, sql))
             .instrument(span.clone())
@@ -388,7 +466,7 @@ fn begin_preparation<'db>(
             ),
             security: TransactionSecurity {
                 deadline: Some(deadline),
-                statement_limit: Some(limits.statement),
+                statement_limit: Some(statement_limit),
                 ..Default::default()
             },
             _db: PhantomData,
@@ -402,7 +480,9 @@ fn begin_preparation<'db>(
         for tenant in footprint {
             match program {
                 Program::ViewRead => platform.security_metadata_shared(tenant).await?,
-                Program::Security | Program::ViewWrite => platform.security_metadata_exclusive(tenant).await?,
+                Program::Security | Program::ViewWrite | Program::Apply => {
+                    platform.security_metadata_exclusive(tenant).await?
+                }
             }
         }
         Ok(SecurityPreparingTx {
@@ -415,7 +495,7 @@ fn begin_preparation<'db>(
     }
 }
 
-pub(super) fn remaining(deadline: Instant) -> Result<Duration> {
+pub(crate) fn remaining(deadline: Instant) -> Result<Duration> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|duration| !duration.is_zero())
@@ -454,15 +534,39 @@ impl<'db> SecurityPreparingTx<'db> {
         &mut self.tx
     }
 
-    /// Consume completed Core preparation; no target argument, reverse path or DDL escape.
+    /// Consume completed Core preparation; no target argument or reverse path, and the
+    /// narrowed transaction refuses DDL. An apply preparation is refused: it narrows with
+    /// [`Self::narrow_for_apply`], the one narrowing that keeps DDL.
     /// Failure/cancellation drops the owned transaction, never a half-narrowed usable handle.
     pub async fn narrow(self) -> Result<TenantTx<'db>> {
         self.narrow_after_reset(std::future::ready(())).await
     }
 
+    /// Consume a [`SecurityPreparationAuthority::begin_apply`] preparation, exactly as
+    /// [`Self::narrow`] does, except that [`TenantTx::ddl`] stays available: a config apply
+    /// changes the tenant's schema in its one transaction (P2/31 C12). A closed purpose, like
+    /// [`TenantTx::ddl`] itself: no new role, the session's closed `DdlOp` set on the
+    /// transaction's own data schema, and any other program is refused. `lock_timeout` becomes
+    /// the tenant statement limit, as in [`Self::narrow`].
+    pub async fn narrow_for_apply(self) -> Result<TenantTx<'db>> {
+        if self.program != Program::Apply {
+            return Err(DbError::SecurityBoundary("only an apply preparation keeps DDL"));
+        }
+        self.reset_to_tenant(std::future::ready(()), false).await
+    }
+
     // Private barrier seam: unit tests pause the real transition after role reset. No
     // operator/test endpoint or cross-crate completion flag is exposed.
-    pub(crate) async fn narrow_after_reset(mut self, after_reset: impl Future<Output = ()>) -> Result<TenantTx<'db>> {
+    pub(crate) async fn narrow_after_reset(self, after_reset: impl Future<Output = ()>) -> Result<TenantTx<'db>> {
+        if self.program == Program::Apply {
+            return Err(DbError::SecurityBoundary(
+                "an apply preparation narrows with narrow_for_apply",
+            ));
+        }
+        self.reset_to_tenant(after_reset, true).await
+    }
+
+    async fn reset_to_tenant(mut self, after_reset: impl Future<Output = ()>, no_ddl: bool) -> Result<TenantTx<'db>> {
         if !self.tx.security.has(self.target.id()) || self.tx.security.failed() {
             return Err(DbError::SecurityBoundary("preparation is incomplete or unusable"));
         }
@@ -490,7 +594,7 @@ impl<'db> SecurityPreparingTx<'db> {
         bounded(Some(deadline), self.tx.tx.execute(AssertSqlSafe(sql))).await?;
         bounded(Some(deadline), async {
             after_reset.await;
-            Ok(())
+            Ok::<_, sqlx::Error>(())
         })
         .await?;
         let (role, isolation, read_only, binding): (String, String, String, String) = bounded(Some(deadline),
@@ -512,7 +616,7 @@ impl<'db> SecurityPreparingTx<'db> {
             ..
         } = self.tx;
         security.failed = false;
-        security.no_ddl = true;
+        security.no_ddl = no_ddl;
         security.statement_limit = Some(self.tenant_limits.statement);
         Ok(TenantTx {
             tx: export_snapshot::TenantTransaction::Sqlx(tx),
