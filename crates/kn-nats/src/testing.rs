@@ -55,6 +55,14 @@ pub fn reloaded_delivery() -> ConfigDelivery {
     ConfigDelivery::reloaded()
 }
 
+/// A `kn.config.reload` delivery of `collection` for `tenant` (`None`: every tenant).
+pub fn requested_reload_delivery(collection: &str, tenant: Option<TenantId>) -> ConfigDelivery {
+    ConfigDelivery::requested(crate::config::ConfigReload {
+        collection: collection.to_owned(),
+        tenant_id: tenant.map(|t| t.as_uuid()),
+    })
+}
+
 /// The image the tests run; the same one `kn-dev/compose.yaml` runs.
 pub const NATS_IMAGE: &str =
     "nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73";

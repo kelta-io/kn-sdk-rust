@@ -245,7 +245,12 @@ consumer (durable, acked, dead-lettered) comes with its first user.
 `apply(&ConfigDelivery, update)`. Deliveries come from a `ConfigDispatcher` (handlers per
 collection, subscribed to `kn.config.<collection>.>`) or from `local_echo(&OutboxReceipt)`, the
 writer's own committed event; one `eventId` applies once inside the duplicate window, and
-`Reloaded` always applies.
+`Reloaded` always applies. An operator's `kn config refresh` (kn-dev spec p2/41) enqueues
+`kn.config.reload` (`{collection, tenantId|null}`, on the one subject `kn.config.reload`) with
+`enqueue_reload` / `enqueue_platform_reload`; the dispatcher (which subscribes to it beside
+`kn.config.<collection>.>`) hands it to that collection's handlers only, as a `Reloaded`
+delivery (`requested_reload()` names the collection and tenant). `KN_CONFIG`'s `kn.config.>`
+already holds the subject, so no `kn streams sync` is needed before the first publish.
 
 **Testing** (feature `testing`). `kn_outbox::testing::TestOutbox` is a `sqlx::test` database with
 the outbox tables and a tenant fixture; `kn_nats::testing::NatsServer` runs `nats-server -js` in
