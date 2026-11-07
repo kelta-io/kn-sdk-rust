@@ -115,7 +115,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   1–38 and scale 0–precision, spec p2/05), `DropColumn`, `AddReference`, `CreateIndex`/`DropIndex`
   (`ix_<t>_<c>`, `uq_<t>_<c>`), `CreateUniqueKey`/`DropUniqueKey` (1–31 field or audit columns,
   index `uc_<t>_<h>` on `(tenant_id, <columns>)`, spec p2/05 D6), `DropTable`, `EnableRls`,
-  `CreatePolicy`. Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
+  `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end). Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
   `uc_` index): callers compute a name from the definition to find an object or map a `23505`,
   never parse one.
   The template's keys (`TableKey::ALL`) are `pk_<t>`, `tk_<t>` and `ck_<t>_tenant`, a constant

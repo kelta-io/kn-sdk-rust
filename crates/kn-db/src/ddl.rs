@@ -515,6 +515,13 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// `LOCK TABLE … IN SHARE MODE` until the transaction ends: it waits for the table's writers
+    /// in flight and holds new ones, under the session's `lock_timeout` (spec p2/27: a rollup's
+    /// backfill must see every child row).
+    LockTableShare {
+        /// The table.
+        table: String,
+    },
 }
 
 /// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
@@ -732,6 +739,9 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 "CREATE POLICY {} ON {table} FOR ALL USING {expression} WITH CHECK {expression}",
                 names::POLICY
             )]
+        }
+        DdlOp::LockTableShare { table } => {
+            vec![format!("LOCK TABLE {} IN SHARE MODE", qualified(&table_name(table)?))]
         }
     })
 }
@@ -1325,6 +1335,10 @@ mod tests {
                 unique: true,
             }),
             r#"CREATE UNIQUE INDEX "uq_lines_sku" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" ("tenant_id", "sku")"#
+        );
+        assert_eq!(
+            one(DdlOp::LockTableShare { table: "lines".into() }),
+            r#"LOCK TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" IN SHARE MODE"#
         );
         assert_eq!(
             one(DdlOp::DropIndex {
