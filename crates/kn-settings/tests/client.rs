@@ -100,6 +100,7 @@ fn tenant_layer(tenant: TenantId, edition: Option<&str>, values: &[(&str, Value)
             .iter()
             .map(|(k, v)| TenantValue {
                 scope: Scope::Tenant,
+                profile_id: None,
                 key: (*k).into(),
                 value: v.clone(),
             })

@@ -69,6 +69,7 @@ async fn resolve_warm() {
                 .step_by(3)
                 .map(|i| TenantValue {
                     scope: Scope::Tenant,
+                    profile_id: None,
                     key: format!("bench.key-{i}.value"),
                     value: json!(i),
                 })
