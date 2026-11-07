@@ -8,7 +8,7 @@ all exclusive metadata guards in UUID order before returning `SecurityPreparingT
 The read-phase executor accepts fixed single SELECTs only; no savepoints, named cursor
 control, multi-statements or DML. Core must complete its business authorization/last-admin
 checks before consuming `narrow()`. This returns the exact declared target TenantTx with
-application role/RLS restored and sticky no-DDL state, preserving TxId, physical transaction,
+application role/RLS restored and sticky no-DDL state (`begin_apply` and `narrow_for_apply`, spec p2/31, are the one path that keeps DDL), preserving TxId, physical transaction,
 locks, original deadline and watchdog. Neither an arbitrary PlatformTx nor ordinary Db clone
 can manufacture this conversion. The SDK does not prove that Core's business SQL is correct.
 

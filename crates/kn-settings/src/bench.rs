@@ -35,6 +35,7 @@ fn layers() -> Layers {
             write_permission: "CUSTOMIZE_APPLICATION".into(),
             user_editable: false,
             protected: false,
+            guard: false,
             owner: "core".into(),
         })
         .collect();

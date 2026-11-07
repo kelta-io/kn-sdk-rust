@@ -31,7 +31,10 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
-pub use ddl::{ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, ReferenceTarget, SystemColumn, TableKey};
+pub use ddl::{
+    ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, ReferenceTarget,
+    SystemColumn, TableKey,
+};
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
 pub use predicate::{Predicate, TableTenancy, UserTable};

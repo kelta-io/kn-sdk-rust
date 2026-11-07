@@ -3012,6 +3012,600 @@ async fn export_new_tenant_guard_is_atomic_owned_and_never_adopts_existing_schem
     f.tdb.disconnect_others().await;
 }
 
+// Plan and apply prerequisites (spec p2/31 R30, R41, R45, C12).
+
+fn soon(duration: Duration) -> tokio::time::Instant {
+    tokio::time::Instant::now() + duration
+}
+
+fn guard_relation(scope: &TenantScope) -> String {
+    format!("{}._kn_export_snapshot_guard", scope.data_schema().as_str())
+}
+
+/// The guard and fence locks of the one transaction waiting for a lock in this database, as
+/// `<lock>:<mode>`, the lock it waits for first; empty while nothing waits.
+async fn waiter_locks(admin: &mut PgConnection, scope: &TenantScope) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT CASE \
+             WHEN l.relation = 'public.kn_export_catalog_guard'::regclass THEN 'catalog' \
+             WHEN l.relation = $1::regclass THEN 'tenant' \
+             WHEN l.locktype = 'advisory' AND l.classid = $2::bigint::oid THEN 'ui' \
+             WHEN l.locktype = 'advisory' AND l.classid = $3::bigint::oid THEN 'metadata' \
+             END || ':' || l.mode \
+         FROM pg_locks l \
+         WHERE l.pid = (SELECT w.pid FROM pg_locks w WHERE NOT w.granted AND w.database = \
+                        (SELECT oid FROM pg_database WHERE datname = current_database()) LIMIT 1) \
+           AND (l.relation IN ('public.kn_export_catalog_guard'::regclass, $1::regclass) \
+                OR (l.locktype = 'advisory' AND l.classid IN ($2::bigint::oid, $3::bigint::oid))) \
+         ORDER BY l.granted, l.locktype DESC, l.relation",
+    )
+    .bind(guard_relation(scope))
+    .bind(i64::from(crate::UI_INPUT_LOCK_CLASS))
+    .bind(i64::from(crate::SECURITY_METADATA_LOCK_CLASS))
+    .fetch_all(admin)
+    .await
+    .unwrap()
+}
+
+/// Starts an apply behind `holder` and checks what it waits for and already holds, then releases.
+async fn assert_apply_waits(f: &Fixture, holder: crate::PlatformTx<'_>, waits: &str, held: &[&str]) {
+    let authority = f.db.security_preparation_for_testing();
+    let start = authority.begin_apply(&f.a, Duration::from_secs(20), soon(Duration::from_secs(30)));
+    let observe = async {
+        let mut admin = f.tdb.admin().await;
+        let stop = soon(Duration::from_secs(10));
+        loop {
+            let mut locks = waiter_locks(&mut admin, &f.a).await;
+            if !locks.is_empty() {
+                let first = locks.remove(0);
+                assert_eq!(first, waits);
+                locks.sort();
+                assert_eq!(locks, held, "behind {waits}");
+                break;
+            }
+            assert!(tokio::time::Instant::now() < stop, "the apply never waited for {waits}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        holder.rollback().await.unwrap();
+    };
+    let (preparing, ()) = tokio::join!(start, observe);
+    preparing
+        .unwrap()
+        .narrow_for_apply()
+        .await
+        .unwrap()
+        .rollback()
+        .await
+        .unwrap();
+}
+
+/// A provider whose statement limit is far below any lock budget here.
+struct TightStatements;
+
+impl TxTimeouts for TightStatements {
+    fn tenant(&self, _scope: &TenantScope) -> Timeouts {
+        self.platform("tenant")
+    }
+
+    fn platform(&self, _label: &'static str) -> Timeouts {
+        Timeouts {
+            acquire: Duration::from_secs(5),
+            statement: Duration::from_millis(100),
+            idle_in_transaction: Duration::from_secs(30),
+        }
+    }
+}
+
+async fn lock_timeout(conn: impl Executor<'_, Database = Postgres>) -> String {
+    sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(conn)
+        .await
+        .unwrap()
+}
+
+#[test]
+fn export_guard_modes_rank_as_postgres_does() {
+    use crate::ExportGuardMode::{AccessExclusive, RowExclusive, Share};
+    assert!(RowExclusive < Share && Share < AccessExclusive);
+    assert_eq!(Share.max(AccessExclusive), AccessExclusive);
+    assert_eq!(RowExclusive.max(Share), Share);
+}
+
+#[sqlx::test(migrations = false)]
+async fn share_catalog_guard_admits_share_and_exports_and_blocks_writers(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::ExportGuardMode::{RowExclusive, Share};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let mut first = f.db.begin_platform("test: share").await.unwrap();
+    first.export_write_guards(Some(Share), &[]).await.unwrap();
+    assert!(
+        !first.has_export_catalog_guard(),
+        "SHARE fences no export, so it proves no catalog write"
+    );
+    let mut second = f.db.begin_platform("test: second share").await.unwrap();
+    second.export_write_guards(Some(Share), &[]).await.unwrap();
+
+    let (_, export) = f.db.security_preparation_for_testing().with_export_snapshot();
+    let read = export.begin(&f.a, soon(Duration::from_secs(5))).await.unwrap();
+    drop(read);
+
+    let mut writer = f.db.begin_platform("test: catalog writer").await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '100ms'")
+        .execute(writer.conn())
+        .await
+        .unwrap();
+    let error = writer.export_write_guards(Some(RowExclusive), &[]).await.unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    writer.rollback().await.unwrap();
+
+    second.rollback().await.unwrap();
+    first.rollback().await.unwrap();
+    let mut writer = f.db.begin_platform("test: catalog writer").await.unwrap();
+    writer.export_write_guards(Some(RowExclusive), &[]).await.unwrap();
+    assert!(writer.has_export_catalog_guard());
+    writer.rollback().await.unwrap();
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn share_is_refused_on_a_tenant_guard(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let target = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::Share);
+
+    let mut tx = f.db.begin_platform("test: share on a tenant").await.unwrap();
+    let error = tx
+        .export_write_guards(None, std::slice::from_ref(&target))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+    assert!(!tx.has_export_write_guard(&f.a));
+    assert!(tx.commit().await.is_err());
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let error = tx.export_write_guard(ExportGuardMode::Share).await.unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+    assert!(tx.commit().await.is_err());
+
+    // Beside a stronger entry for the same tenant it is still refused, not merged away.
+    let authority = f.db.security_preparation_for_testing();
+    let strong = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::AccessExclusive);
+    let error = authority
+        .begin_with_export_guards(&f.a, None, &[strong, target], soon(Duration::from_secs(5)))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+
+    // A new tenant writes the catalog, which SHARE does not allow.
+    let fresh = tenant(&f.db, "fresh").await;
+    let mut tx = f.db.begin_platform("test: new tenant under share").await.unwrap();
+    let error = tx
+        .export_write_guards(
+            Some(ExportGuardMode::Share),
+            &[ExportWriteTarget::new_tenant(fresh.clone())],
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+    drop(tx);
+    assert!(!schema_exists(&f, fresh.data_schema()).await);
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn apply_takes_its_locks_in_the_universal_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let catalog = "catalog:ShareLock";
+    let tenant_guard = "tenant:AccessExclusiveLock";
+    let ui = "ui:ShareLock";
+    let metadata = "metadata:ExclusiveLock";
+
+    let mut holder = f.db.begin_platform("test: catalog holder").await.unwrap();
+    holder
+        .export_write_guards(Some(ExportGuardMode::RowExclusive), &[])
+        .await
+        .unwrap();
+    assert_apply_waits(&f, holder, catalog, &[]).await;
+
+    let mut holder = f.db.begin_platform("test: tenant guard holder").await.unwrap();
+    let row = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive);
+    holder.export_write_guards(None, &[row]).await.unwrap();
+    assert_apply_waits(&f, holder, tenant_guard, &[catalog]).await;
+
+    let mut holder = f.db.begin_platform("test: UI input holder").await.unwrap();
+    holder.ui_input_exclusive().await.unwrap();
+    assert_apply_waits(&f, holder, ui, &[catalog, tenant_guard]).await;
+
+    let mut holder = f.db.begin_platform("test: metadata holder").await.unwrap();
+    holder.security_metadata_exclusive(f.a.id()).await.unwrap();
+    assert_apply_waits(&f, holder, metadata, &[catalog, tenant_guard, ui]).await;
+
+    // Another tenant's metadata is no part of this footprint.
+    let mut other = f.db.begin_platform("test: other tenant").await.unwrap();
+    other.security_metadata_exclusive(f.b.id()).await.unwrap();
+    let authority = f.db.security_preparation_for_testing();
+    let mut preparing = authority
+        .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    let (isolation, read_only): (String, String) =
+        sqlx::query_as("SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')")
+            .fetch_one(preparing.conn())
+            .await
+            .unwrap();
+    assert_eq!((isolation.as_str(), read_only.as_str()), ("read committed", "off"));
+    drop(preparing);
+    other.rollback().await.unwrap();
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn lock_budget_expires_before_the_deadline(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let budget = Duration::from_millis(200);
+    let deadline = Duration::from_secs(30);
+    // A statement limit below the budget must not turn a busy lock into a statement timeout.
+    let tight = f.db.clone().with_timeouts(Arc::new(TightStatements));
+    for db in [f.db.clone(), tight] {
+        let authority = db.security_preparation_for_testing();
+        let mut holder = f.db.begin_platform("test: tenant guard holder").await.unwrap();
+        holder.security_metadata_exclusive(f.a.id()).await.unwrap();
+        let started = Instant::now();
+        let error = authority.begin_apply(&f.a, budget, soon(deadline)).await.unwrap_err();
+        assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        holder.rollback().await.unwrap();
+
+        // A second apply: the same answer, from the tenant guard.
+        let first = authority.begin_apply(&f.a, budget, soon(deadline)).await.unwrap();
+        let error = authority.begin_apply(&f.a, budget, soon(deadline)).await.unwrap_err();
+        assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+        // A plan during an apply waits the same way.
+        let (_, export) = db.security_preparation_for_testing().with_export_snapshot();
+        let error = export.begin_budgeted(&f.a, budget, soon(deadline)).await.unwrap_err();
+        assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+        drop(first);
+    }
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn lock_budget_is_capped_by_the_deadline_and_stays_for_core_locks(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let authority = f.db.security_preparation_for_testing();
+
+    let mut preparing = authority
+        .begin_apply(&f.a, Duration::from_millis(250), soon(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    assert_eq!(lock_timeout(preparing.conn()).await, "250ms");
+
+    // Core's administrator lock, on the preparation's own connection.
+    let mut admin = f.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut admin).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(4242)")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let error: DbError = sqlx::query("SELECT pg_advisory_xact_lock(4242)")
+        .execute(preparing.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    drop(preparing);
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+
+    let mut preparing = authority
+        .begin_apply(&f.a, Duration::from_secs(3600), soon(Duration::from_secs(5)))
+        .await
+        .unwrap();
+    let wait: i64 = sqlx::query_scalar("SELECT setting::bigint FROM pg_settings WHERE name = 'lock_timeout'")
+        .fetch_one(preparing.conn())
+        .await
+        .unwrap();
+    assert!((1..=5000).contains(&wait), "{wait}");
+    drop(preparing);
+
+    let (_, export) = authority.with_export_snapshot();
+    let mut read = export
+        .begin_budgeted(&f.a, Duration::from_millis(250), soon(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    assert_eq!(lock_timeout(read.conn()).await, "250ms");
+    drop(read);
+    let mut read = export.begin(&f.a, soon(Duration::from_secs(5))).await.unwrap();
+    let wait: i64 = sqlx::query_scalar("SELECT setting::bigint FROM pg_settings WHERE name = 'lock_timeout'")
+        .fetch_one(read.conn())
+        .await
+        .unwrap();
+    assert!((1000..=5000).contains(&wait), "begin keeps the remaining time: {wait}");
+    drop(read);
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn narrow_for_apply_keeps_ddl_on_one_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    for (index, db) in [f.single(), f.single_via_pgbouncer()].into_iter().enumerate() {
+        let authority = db.security_preparation_for_testing();
+        let mut preparing = authority
+            .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(60)))
+            .await
+            .unwrap();
+        let id = preparing.id();
+        let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(preparing.conn())
+            .await
+            .unwrap();
+        let mut tx = preparing.narrow_for_apply().await.unwrap();
+        assert_eq!(tx.id(), id);
+        assert_eq!(tx.tenant(), f.a.id());
+        assert!(tx.has_security_metadata_guard());
+        assert!(tx.has_ui_input_guard());
+        assert!(tx.has_export_write_guard());
+        assert_ne!(current_user(&mut tx).await, "kn_platform");
+        assert_eq!(lock_timeout(tx.conn()).await, "30s", "the tenant statement limit");
+        let same: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(same, backend);
+
+        let table = format!("applied_{index}");
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        for op in user_table_ops(&table) {
+            ddl.apply(&op).await.unwrap();
+        }
+        assert!(ddl.catalog().await.unwrap().tables.contains_key(&table));
+        ddl.finish().await.unwrap();
+        assert_ne!(current_user(&mut tx).await, "kn_platform");
+        tx.commit().await.unwrap();
+
+        // The pool's one connection comes back clean.
+        let mut next = db.begin_tenant(&f.b).await.unwrap();
+        assert_ne!(current_user(&mut next).await, "kn_platform");
+        assert_eq!(lock_timeout(next.conn()).await, "0");
+        next.rollback().await.unwrap();
+        db.close().await;
+    }
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_narrowing_refuses_the_other_program(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let authority = f.db.security_preparation_for_testing();
+
+    let preparing = authority
+        .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    let error = preparing.narrow().await.unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+
+    let preparing = authority
+        .begin(&f.a, &[f.a.id()], soon(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    let error = preparing.narrow_for_apply().await.unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+
+    // Both refusals rolled back: the locks are free, and plain narrow still has no DDL.
+    let mut tx = authority
+        .begin(&f.a, &[f.a.id()], soon(Duration::from_secs(10)))
+        .await
+        .unwrap()
+        .narrow()
+        .await
+        .unwrap();
+    let error = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+    assert!(tx.is_poisoned());
+    assert!(tx.commit().await.is_err());
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn ddl_under_an_elapsed_deadline_fails_and_poisons(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    tx.bound_security_deadline(soon(Duration::from_millis(50))).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let error = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap_err();
+    assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
+    assert!(tx.is_poisoned());
+    assert!(sqlx::query("SELECT 1").execute(tx.conn()).await.is_err());
+    assert!(tx.commit().await.is_err());
+
+    // Inside an open session: apply fails, and nothing clears the poison.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    tx.bound_security_deadline(soon(Duration::from_millis(300))).unwrap();
+    let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    ddl.apply(&DdlOp::CreateSchema).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert!(ddl.apply(&DdlOp::CreateTable { table: "late".into() }).await.is_err());
+    assert!(ddl.catalog().await.is_err());
+    assert!(ddl.lock_public_targets(DDL_LOCK_TIMEOUT).await.is_err());
+    assert!(ddl.finish().await.is_err());
+    assert!(tx.is_poisoned());
+    assert!(tx.commit().await.is_err());
+
+    // Waiting for the DDL lock ends at the deadline, not at the longer lock timeout.
+    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    let held = holder.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    tx.bound_security_deadline(soon(Duration::from_millis(200))).unwrap();
+    let started = Instant::now();
+    assert!(tx.ddl(Duration::from_secs(60)).await.is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(tx.is_poisoned());
+    drop(tx);
+    held.finish().await.unwrap();
+    holder.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn finish_restores_the_lock_budget_in_force(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let authority = f.db.security_preparation_for_testing();
+    let mut tx = authority
+        .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(20)))
+        .await
+        .unwrap()
+        .narrow_for_apply()
+        .await
+        .unwrap();
+    let before = lock_timeout(tx.conn()).await;
+    assert_ne!(before, "0");
+    let mut ddl = tx.ddl(Duration::from_millis(700)).await.unwrap();
+    ddl.lock_public_targets(Duration::from_millis(900)).await.unwrap();
+    ddl.finish().await.unwrap();
+    assert_eq!(lock_timeout(tx.conn()).await, before);
+    tx.rollback().await.unwrap();
+
+    // A deadline set on an ordinary transaction finds no budget, and restores that.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '1234ms'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.bound_security_deadline(soon(Duration::from_secs(20))).unwrap();
+    tx.ddl(Duration::from_millis(700))
+        .await
+        .unwrap()
+        .finish()
+        .await
+        .unwrap();
+    assert_eq!(lock_timeout(tx.conn()).await, "1234ms");
+    tx.rollback().await.unwrap();
+
+    // Without a deadline, the session ends on the default, as it always has.
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '1234ms'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.ddl(Duration::from_millis(700))
+        .await
+        .unwrap()
+        .finish()
+        .await
+        .unwrap();
+    assert_eq!(lock_timeout(tx.conn()).await, "0");
+    tx.rollback().await.unwrap();
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn public_target_lock_contends_across_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    assert_ne!(crate::PUBLIC_DDL_LOCK_CLASS, crate::ddl::DDL_LOCK_CLASS);
+    assert_ne!(crate::PUBLIC_DDL_LOCK_CLASS, crate::SECURITY_METADATA_LOCK_CLASS);
+    assert_ne!(crate::PUBLIC_DDL_LOCK_CLASS, crate::UI_INPUT_LOCK_CLASS);
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let timeout = Duration::from_millis(200);
+    let tight = f.single_via_pgbouncer().with_timeouts(Arc::new(TightStatements));
+    for (first_db, second_db) in [
+        (f.single(), f.single_via_pgbouncer()),
+        (f.single_via_pgbouncer(), tight),
+    ] {
+        let first_authority = first_db.security_preparation_for_testing();
+        let second_authority = second_db.security_preparation_for_testing();
+        let deadline = soon(Duration::from_secs(20));
+        let mut first = first_authority
+            .begin_apply(&f.a, timeout, deadline)
+            .await
+            .unwrap()
+            .narrow_for_apply()
+            .await
+            .unwrap();
+        let mut ddl = first.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        ddl.lock_public_targets(Duration::from_secs(2)).await.unwrap();
+        ddl.lock_public_targets(Duration::from_secs(2)).await.unwrap();
+
+        let mut second = second_authority
+            .begin_apply(&f.b, timeout, deadline)
+            .await
+            .unwrap()
+            .narrow_for_apply()
+            .await
+            .unwrap();
+        let mut other = second.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let started = Instant::now();
+        let error = other.lock_public_targets(timeout).await.unwrap_err();
+        assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        drop(other);
+        second.rollback().await.unwrap();
+
+        ddl.finish().await.unwrap();
+        first.commit().await.unwrap();
+
+        // The commit released it; the rollback left the one connection usable.
+        let mut second = second_db.begin_tenant(&f.b).await.unwrap();
+        let mut other = second.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        other.lock_public_targets(timeout).await.unwrap();
+        other.finish().await.unwrap();
+        second.commit().await.unwrap();
+        first_db.close().await;
+        second_db.close().await;
+    }
+    f.tdb.disconnect_others().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn public_target_timeout_governs_later_apply_until_finish(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut setup = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = setup.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    ddl.apply(&DdlOp::CreateSchema).await.unwrap();
+    for op in user_table_ops("shared") {
+        ddl.apply(&op).await.unwrap();
+    }
+    ddl.finish().await.unwrap();
+    setup.commit().await.unwrap();
+
+    // Someone reads the table, so the ALTER below has to wait for its lock.
+    let mut reader = f.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut reader).await.unwrap();
+    let lock = format!("LOCK TABLE {}.shared IN ACCESS SHARE MODE", f.a.data_schema().as_str());
+    reader.execute(AssertSqlSafe(lock)).await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    tx.bound_security_deadline(soon(Duration::from_secs(30))).unwrap();
+    let mut ddl = tx.ddl(Duration::from_secs(20)).await.unwrap();
+    ddl.lock_public_targets(Duration::from_millis(200)).await.unwrap();
+    let started = Instant::now();
+    let error = ddl
+        .apply(&DdlOp::AddColumn {
+            table: "shared".into(),
+            column: "extra".into(),
+            column_type: ColumnType::Text,
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(ddl);
+    tx.rollback().await.unwrap();
+    sqlx::query("ROLLBACK").execute(&mut reader).await.unwrap();
+}
+
 // Template databases (`TestDatabase::provision_from_template`).
 
 /// A fingerprint no earlier run used, so the first call builds its template.

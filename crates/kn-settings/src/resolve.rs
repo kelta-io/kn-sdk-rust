@@ -286,6 +286,18 @@ mod tests {
     use super::*;
     use crate::model::{Exposure, Layers, PlatformValue, TenantLayer, TenantValue};
 
+    #[test]
+    fn guard_defaults_to_false_and_round_trips() {
+        let mut value = serde_json::to_value(definition("a.b", &[Scope::Tenant], json!(1))).unwrap();
+        assert_eq!(value["guard"], json!(false));
+        value.as_object_mut().unwrap().remove("guard");
+        let read: Definition = serde_json::from_value(value.clone()).unwrap();
+        assert!(!read.guard);
+        value["guard"] = json!(true);
+        let read: Definition = serde_json::from_value(value).unwrap();
+        assert!(read.guard);
+    }
+
     pub(crate) fn definition(key: &str, scopes: &[Scope], default: Value) -> Definition {
         Definition {
             key: key.into(),
@@ -299,6 +311,7 @@ mod tests {
             write_permission: "CUSTOMIZE_APPLICATION".into(),
             user_editable: false,
             protected: false,
+            guard: false,
             owner: "core".into(),
         }
     }

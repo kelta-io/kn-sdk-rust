@@ -36,6 +36,7 @@ fn layers(platform: u64) -> Layers {
             write_permission: "CUSTOMIZE_APPLICATION".into(),
             user_editable: false,
             protected: false,
+            guard: false,
             owner: "core".into(),
         }],
         tiers: vec![Tier {

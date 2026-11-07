@@ -11,6 +11,11 @@
 //! switches back to the app role; a session dropped unfinished poisons the transaction, which
 //! then refuses every statement and its commit.
 //!
+//! On a transaction with a deadline every session statement runs inside it, `lock_timeout` is
+//! capped by what it leaves, and [`DdlSession::finish`] restores the `lock_timeout` the session
+//! found. DDL on a shared `public` target takes [`DdlSession::lock_public_targets`] first (spec
+//! p2/31 R30).
+//!
 //! Every user table has the template of spec p1/07 (Storage contract, item 3): `id`,
 //! `tenant_id`, the audit columns, its primary key, `UNIQUE (tenant_id, id)`, the `CHECK` that
 //! pins `tenant_id` to the schema's tenant (spec p2/12: no foreign key to `public.tenant`, so a
@@ -24,16 +29,24 @@ use std::time::Duration;
 
 use sha2::{Digest as _, Sha256};
 use sqlx::{AssertSqlSafe, Executor as _, Row as _};
+use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::error::{DbError, Result};
 use crate::options::millis;
 use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, TenantScope, check_identifier, quote_identifier};
-use crate::tx::{BINDING, PLATFORM_ROLE, TenantTx};
+use crate::tx::{BINDING, PLATFORM_ROLE, TenantTx, before_statement, bounded, lock_statement_limit, remaining};
 
 /// The first key of the per-tenant advisory lock every DDL session takes ("kndd" in ASCII); the
 /// second is folded from the tenant id.
 pub const DDL_LOCK_CLASS: i32 = 0x6B6E_6464;
+
+/// The first key of the one platform advisory lock that DDL on a shared `public` target takes
+/// ("kndp" in ASCII, spec p2/31 R30): such DDL locks the shared table for every tenant until
+/// commit, so two applies must never hold those locks at once.
+pub const PUBLIC_DDL_LOCK_CLASS: i32 = 0x6B6E_6470;
+/// The one key of [`PUBLIC_DDL_LOCK_CLASS`]; the API takes no caller key.
+pub const PUBLIC_DDL_LOCK_KEY: i32 = 1;
 
 /// The contract's policy expression on `column` (spec p1/02, policy contract).
 pub(crate) fn policy_expression(column: &str) -> String {
@@ -861,6 +874,10 @@ pub struct CatalogPolicy {
 #[must_use = "a DdlSession dropped unfinished poisons its transaction; call finish()"]
 pub struct DdlSession<'t, 'db> {
     tx: &'t mut TenantTx<'db>,
+    /// The `lock_timeout` in force in this session.
+    lock_timeout: Duration,
+    /// The `lock_timeout`, in milliseconds, the session found, on a transaction with a deadline.
+    restore_lock_timeout: Option<i64>,
 }
 
 impl fmt::Debug for DdlSession<'_, '_> {
@@ -877,6 +894,8 @@ impl<'t, 'db> DdlSession<'t, 'db> {
     /// [`DdlSession::finish`]: an open that fails leaves it so.
     pub(crate) async fn open(tx: &'t mut TenantTx<'db>, lock_timeout: Duration) -> Result<Self> {
         tx.set_poisoned(true);
+        let deadline = tx.deadline();
+        let lock_timeout = capped(deadline, lock_timeout)?;
         // Only numbers and a constant are interpolated.
         let sql = format!(
             "SET LOCAL lock_timeout = '{}'; SET LOCAL ROLE {PLATFORM_ROLE}; \
@@ -885,8 +904,28 @@ impl<'t, 'db> DdlSession<'t, 'db> {
             ddl_lock_key(tx.tenant()),
         );
         let span = tx.span().clone();
-        tx.raw().execute(AssertSqlSafe(sql)).instrument(span).await?;
-        Ok(Self { tx })
+        let restore_lock_timeout = bounded(deadline, async {
+            before_session_statement(tx, lock_timeout).await?;
+            let found = match deadline {
+                Some(_) => Some(
+                    sqlx::query_scalar(
+                        "SELECT setting::bigint FROM pg_catalog.pg_settings WHERE name = 'lock_timeout'",
+                    )
+                    .fetch_one(tx.raw())
+                    .await?,
+                ),
+                None => None,
+            };
+            tx.raw().execute(AssertSqlSafe(sql)).await?;
+            Ok::<_, sqlx::Error>(found)
+        })
+        .instrument(span)
+        .await?;
+        Ok(Self {
+            tx,
+            lock_timeout,
+            restore_lock_timeout,
+        })
     }
 
     /// The data schema this session changes.
@@ -894,17 +933,48 @@ impl<'t, 'db> DdlSession<'t, 'db> {
         self.tx.data_schema()
     }
 
+    /// Takes the one platform lock for DDL on a shared `public` target ([`PUBLIC_DDL_LOCK_CLASS`],
+    /// held until the transaction ends), before the [`DdlOp`]s that name such a target (spec
+    /// p2/31 R30). `kn-db` cannot know a target: the caller decides. `lock_timeout` becomes
+    /// `timeout`, capped by what the deadline leaves, for this lock and every later
+    /// [`Self::apply`] until [`Self::finish`]. A lock not granted in time fails with
+    /// [`DbError::LockTimeout`], and the transaction then has only to roll back.
+    pub async fn lock_public_targets(&mut self, timeout: Duration) -> Result<()> {
+        let deadline = self.tx.deadline();
+        let timeout = capped(deadline, timeout)?;
+        self.lock_timeout = timeout;
+        // Only numbers and constants are interpolated.
+        let sql = format!(
+            "SET LOCAL lock_timeout = '{}'; \
+             SELECT pg_advisory_xact_lock({PUBLIC_DDL_LOCK_CLASS}, {PUBLIC_DDL_LOCK_KEY})",
+            millis(timeout),
+        );
+        let span = self.tx.span().clone();
+        let tx = &mut *self.tx;
+        bounded(deadline, async {
+            before_session_statement(tx, timeout).await?;
+            tx.raw().execute(AssertSqlSafe(sql)).await
+        })
+        .instrument(span)
+        .await?;
+        Ok(())
+    }
+
     /// Runs `op` on the data schema.
     pub async fn apply(&mut self, op: &DdlOp) -> Result<()> {
         let statements = render(self.tx.scope(), op)?;
+        let deadline = self.tx.deadline();
+        let lock_timeout = self.lock_timeout;
         let span = self.tx.span().clone();
         for statement in statements {
             tracing::debug!(parent: &span, statement = %statement, "ddl");
-            self.tx
-                .raw()
-                .execute(AssertSqlSafe(statement))
-                .instrument(span.clone())
-                .await?;
+            let tx = &mut *self.tx;
+            bounded(deadline, async {
+                before_session_statement(tx, lock_timeout).await?;
+                tx.raw().execute(AssertSqlSafe(statement)).await
+            })
+            .instrument(span.clone())
+            .await?;
         }
         Ok(())
     }
@@ -913,22 +983,60 @@ impl<'t, 'db> DdlSession<'t, 'db> {
     /// row-level security and policies.
     pub async fn catalog(&mut self) -> Result<DataCatalog> {
         let schema = self.tx.data_schema().as_str().to_owned();
+        let deadline = self.tx.deadline();
+        let lock_timeout = self.lock_timeout;
         let span = self.tx.span().clone();
-        read_catalog(self.tx, &schema).instrument(span).await
+        let tx = &mut *self.tx;
+        bounded(deadline, async {
+            before_session_statement(tx, lock_timeout).await?;
+            read_catalog(tx, &schema).await
+        })
+        .instrument(span)
+        .await
     }
 
-    /// Ends the session: back to the app role and the default `lock_timeout`. The transaction
-    /// is usable again.
+    /// Ends the session: back to the app role and the `lock_timeout` the session found, or, on
+    /// a transaction without a deadline, the default. The transaction is usable again.
     pub async fn finish(self) -> Result<()> {
+        // Only a number is interpolated.
+        let sql = match self.restore_lock_timeout {
+            Some(found) => Cow::Owned(format!("SET LOCAL ROLE NONE; SET LOCAL lock_timeout = '{found}'")),
+            None => Cow::Borrowed("SET LOCAL ROLE NONE; SET LOCAL lock_timeout TO DEFAULT"),
+        };
+        let deadline = self.tx.deadline();
+        let lock_timeout = self.lock_timeout;
         let span = self.tx.span().clone();
-        self.tx
-            .raw()
-            .execute("SET LOCAL ROLE NONE; SET LOCAL lock_timeout TO DEFAULT")
-            .instrument(span)
-            .await?;
-        self.tx.set_poisoned(false);
+        let tx = self.tx;
+        bounded(deadline, async {
+            before_session_statement(tx, lock_timeout).await?;
+            tx.raw().execute(AssertSqlSafe(sql)).await
+        })
+        .instrument(span)
+        .await?;
+        tx.set_poisoned(false);
         Ok(())
     }
+}
+
+/// `timeout`, or what `deadline` leaves if that is less. An elapsed deadline is refused.
+fn capped(deadline: Option<Instant>, timeout: Duration) -> Result<Duration> {
+    match deadline {
+        Some(deadline) => Ok(timeout.min(remaining(deadline)?)),
+        None => Ok(timeout),
+    }
+}
+
+/// The transaction's per-statement step for a session statement, whose lock wait must end at
+/// `lock_timeout` and not at the statement limit.
+async fn before_session_statement(
+    tx: &mut TenantTx<'_>,
+    lock_timeout: Duration,
+) -> std::result::Result<(), sqlx::Error> {
+    let deadline = tx.deadline();
+    let limit = tx
+        .statement_limit()
+        .map(|limit| lock_statement_limit(limit, lock_timeout));
+    before_statement(tx.raw(), deadline, limit).await
 }
 
 fn on_delete(code: &str) -> Option<CatalogOnDelete> {
@@ -1341,6 +1449,23 @@ mod tests {
         assert!(name.ends_with(&format!("_{hex}")), "{name}");
         assert_ne!(name, names::unique(&table, "customer_reference_numbe2"));
         assert_eq!(names::bounded(&"x".repeat(63)), "x".repeat(63));
+    }
+
+    #[test]
+    fn a_deadline_caps_a_lock_timeout() {
+        let long = Duration::from_secs(3600);
+        assert_eq!(capped(None, long).unwrap(), long);
+        let near = Instant::now() + Duration::from_secs(60);
+        assert!(capped(Some(near), long).unwrap() <= Duration::from_secs(60));
+        let far = Instant::now() + long;
+        assert_eq!(
+            capped(Some(far), Duration::from_secs(1)).unwrap(),
+            Duration::from_secs(1)
+        );
+        assert!(matches!(
+            capped(Some(Instant::now()), long),
+            Err(DbError::SecurityBoundary(_))
+        ));
     }
 
     #[test]
