@@ -24,36 +24,53 @@ pub const CONTEXT_LIFETIME_MS: u64 = 60_000;
 /// When a context asks to be renewed.
 pub const RENEW_AFTER_MS: u64 = 20_000;
 
+/// One body's `kind`, a field of its own. Serde's `tag` on a struct only writes the field: reading
+/// it back under `deny_unknown_fields` fails, and without that nothing checks it.
+macro_rules! kind {
+    ($name:ident, $value:literal) => {
+        #[doc = concat!("The `kind` `", $value, "`.")]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum $name {
+            /// The one value.
+            #[default]
+            #[serde(rename = $value)]
+            Kind,
+        }
+    };
+}
+
+kind!(ContextCreateKind, "context-create");
+kind!(ContextRenewKind, "context-renew");
+kind!(ContextKind, "context");
+kind!(CloseThroughKind, "close-through");
+kind!(DecisionKind, "decision");
+
 /// The body of [`CONTEXTS_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename = "context-create",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContextCreate {
+    /// `context-create`.
+    pub kind: ContextCreateKind,
     /// The edge process's incarnation.
     pub incarnation_id: Uuid,
 }
 
 /// The body of [`RENEW_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename = "context-renew",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContextRenew {
+    /// `context-renew`.
+    pub kind: ContextRenewKind,
     /// The context.
     pub context_id: Uuid,
 }
 
 /// A context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename = "context", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Context {
+    /// `context`.
+    pub kind: ContextKind,
     /// The context.
     pub context_id: Uuid,
     /// The clock epoch it belongs to.
@@ -70,6 +87,7 @@ impl Context {
     /// A context with the fixed lifetimes.
     pub fn new(context_id: Uuid, clock_epoch: Uuid) -> Self {
         Self {
+            kind: ContextKind::Kind,
             context_id,
             clock_epoch,
             lifetime_ms: CONTEXT_LIFETIME_MS,
@@ -95,13 +113,10 @@ pub enum Realm {
 
 /// The body of [`CLOSE_PATH`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename = "close-through",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CloseThrough {
+    /// `close-through`.
+    pub kind: CloseThroughKind,
     /// The context.
     pub context_id: Uuid,
     /// The realm.
@@ -328,8 +343,10 @@ impl From<KeyKind> for LimitingKey {
 
 /// The body of a `200` from [`ADMIT_PATH`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename = "decision", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Decision {
+    /// `decision`.
+    pub kind: DecisionKind,
     /// Echoed.
     pub context_id: Uuid,
     /// Echoed.
@@ -370,6 +387,41 @@ mod tests {
         let parsed: Admission = serde_json::from_value(body.clone()).unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(parsed, Admission::Guest(_)));
         assert_eq!(serde_json::to_value(&parsed).ok(), Some(body));
+    }
+
+    fn round_trips<T>(body: serde_json::Value)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug,
+    {
+        let parsed: T = serde_json::from_value(body.clone()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(serde_json::to_value(&parsed).ok(), Some(body.clone()));
+        let mut wrong = body.clone();
+        wrong["kind"] = json!("other");
+        assert!(serde_json::from_value::<T>(wrong).is_err(), "another kind");
+        let mut missing = body.clone();
+        missing.as_object_mut().map(|object| object.remove("kind"));
+        assert!(serde_json::from_value::<T>(missing).is_err(), "no kind");
+        let mut extra = body;
+        extra["extra"] = json!(1);
+        assert!(serde_json::from_value::<T>(extra).is_err(), "an unknown field");
+    }
+
+    #[test]
+    fn every_body_reads_back_what_it_writes() {
+        round_trips::<ContextCreate>(json!({"kind": "context-create", "incarnationId": ID}));
+        round_trips::<ContextRenew>(json!({"kind": "context-renew", "contextId": ID}));
+        round_trips::<Context>(json!({
+            "kind": "context", "contextId": ID, "clockEpoch": ID, "lifetimeMs": 60000,
+            "window": 4096, "renewAfterMs": 20000,
+        }));
+        round_trips::<CloseThrough>(json!({
+            "kind": "close-through", "contextId": ID, "realm": {"kind": "ip"}, "closedThrough": 3,
+        }));
+        round_trips::<Decision>(json!({
+            "kind": "decision", "contextId": ID, "sequence": 1, "policyRevision": "a",
+            "decision": "allow", "limitingKey": "none", "burst": 10, "remaining": 9,
+            "retryAfterMs": null, "phase": "postauth", "realm": {"kind": "tenant", "tenantId": ID},
+        }));
     }
 
     #[test]
