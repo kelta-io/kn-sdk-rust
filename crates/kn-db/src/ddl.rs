@@ -169,6 +169,9 @@ pub enum ColumnType {
     Jsonb,
     /// `uuid`.
     Uuid,
+    /// `bytea`: an encrypted field's envelope (spec p2/21). No storage type maps to it: a field
+    /// takes it only from its `encrypted` attribute.
+    Bytea,
     /// `numeric(<precision>,<scale>)`: precision 1 to 38, scale 0 to the precision. A value
     /// outside that is refused by [`render`] (construct it with [`ColumnType::numeric`] to check
     /// early).
@@ -182,7 +185,7 @@ pub enum ColumnType {
 
 impl ColumnType {
     /// Every column type without a type modifier ([`ColumnType::Numeric`] is the one with one).
-    pub const ALL: [ColumnType; 10] = [
+    pub const ALL: [ColumnType; 11] = [
         ColumnType::Text,
         ColumnType::TextArray,
         ColumnType::Integer,
@@ -193,6 +196,7 @@ impl ColumnType {
         ColumnType::Timestamptz,
         ColumnType::Jsonb,
         ColumnType::Uuid,
+        ColumnType::Bytea,
     ];
 
     /// `numeric(<precision>,<scale>)`, checked: precision 1 to 38, scale 0 to the precision.
@@ -236,6 +240,7 @@ impl ColumnType {
             ColumnType::Timestamptz => "timestamp with time zone",
             ColumnType::Jsonb => "jsonb",
             ColumnType::Uuid => "uuid",
+            ColumnType::Bytea => "bytea",
             ColumnType::Numeric { precision, scale } => {
                 return Cow::Owned(format!("numeric({precision},{scale})"));
             }
