@@ -2158,6 +2158,30 @@ async fn security_preparation_narrows_one_connection_preserving_identity_locks_a
     f.tdb.disconnect_others().await;
 }
 
+/// A view write that also writes config holds the export footprint, and every guard's order
+/// is export, UI input, metadata: the footprint cannot be added once metadata is held.
+#[sqlx::test(migrations = false)]
+async fn view_write_declares_its_export_footprint(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+    let authority = f.db.security_preparation_for_testing();
+    let (_, write) = authority.view_authorities();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let target = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive);
+    let prepared = write.begin_with_export_guards(&f.a, &[target], deadline).await.unwrap();
+    let tx = prepared.narrow().await.unwrap();
+    assert!(tx.has_export_write_guard());
+    assert!(tx.has_ui_input_guard());
+    assert!(tx.has_security_metadata_guard());
+    tx.rollback().await.unwrap();
+
+    let prepared = write.begin(&f.a, &[f.a.id()], deadline).await.unwrap();
+    let mut tx = prepared.narrow().await.unwrap();
+    assert!(!tx.has_export_write_guard());
+    assert!(tx.export_write_guard(ExportGuardMode::RowExclusive).await.is_err());
+}
+
 #[sqlx::test(migrations = false)]
 async fn view_read_sees_a_waited_writer_and_never_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
