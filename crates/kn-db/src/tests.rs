@@ -3845,3 +3845,50 @@ fn template_names_follow_the_fingerprint() {
     assert!(name.starts_with("kn_tpl_") && name.len() == 39);
     assert!(name.len() + "_app".len() <= 63);
 }
+
+/// Spec p2/32 §9.5: a bounded row lock waits at most its timeout, fails with `LockTimeout`, and
+/// restores the `lock_timeout` it found once it has the row.
+#[sqlx::test(migrations = false)]
+async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const LOCK: &str = "SELECT 1 FROM item WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
+    let f = fixture(pool, connect).await;
+    let id = items(&f.db, &f.a, 1).await[0];
+
+    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    sqlx::query("SELECT 1 FROM item WHERE tenant_id = $1 AND id = $2 FOR SHARE")
+        .bind(f.a.id().as_uuid())
+        .bind(id)
+        .execute(holder.conn())
+        .await
+        .unwrap();
+
+    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let started = Instant::now();
+    let error = waiter
+        .lock_row_within(Duration::from_millis(200), LOCK, id)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(waiter.is_poisoned());
+    waiter.rollback().await.unwrap();
+    holder.commit().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let before: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert!(tx.lock_row_within(Duration::from_millis(200), LOCK, id).await.unwrap());
+    assert!(
+        !tx.lock_row_within(Duration::from_millis(200), LOCK, Uuid::now_v7())
+            .await
+            .unwrap()
+    );
+    let after: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    tx.commit().await.unwrap();
+}
