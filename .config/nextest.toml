@@ -16,5 +16,5 @@ threads-required = "num-test-threads"
 
 # Preserve every assertion/deadline while limiting simultaneous isolated server provisioning.
 [[profile.default.overrides]]
-filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name))'
+filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name)) | (package(kn-nats) & test(=testing::tests::a_leased_account_is_empty))'
 test-group = 'docker-fixtures'

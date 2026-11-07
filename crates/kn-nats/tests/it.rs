@@ -8,7 +8,7 @@ use std::time::Duration;
 use kn_db::TenantId;
 use kn_nats::config::{ConfigChange, ConfigChanged};
 use kn_nats::streams::{CORE_STREAMS, KN_CONFIG, KN_INVAL, Provisioned, StreamValues};
-use kn_nats::testing::NatsServer;
+use kn_nats::testing::{NatsServer, SharedNats};
 use kn_nats::{
     Broadcast, BroadcastSettings, Delivery, EventContext, Nats, NatsOptions, Owner, PlatformEvent, StreamDecl, Tenancy,
     event_types,
@@ -481,4 +481,63 @@ async fn shared_fixture_bridge_keeps_servers_storage_and_lifecycle_independent()
     let c = connect(&replacement, "fixture-c").await;
     assert!(c.jetstream().get_stream("KN_CONFIG").await.is_err());
     assert_eq!(b_stream.info().await.unwrap().state.messages, 2);
+}
+
+// Shared server: one account per test.
+
+async fn connect_shared(shared: &SharedNats, name: &str) -> Nats {
+    let nats = Nats::connect(&shared.config(), name, NatsOptions::default()).unwrap();
+    nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    nats
+}
+
+#[tokio::test]
+async fn shared_accounts_isolate_streams_of_the_same_name() {
+    let (a, b) = (SharedNats::acquire().await, SharedNats::acquire().await);
+    assert_ne!(a.account(), b.account());
+    let (nats_a, nats_b) = (
+        connect_shared(&a, "shared-a").await,
+        connect_shared(&b, "shared-b").await,
+    );
+    // Core's streams, under their real names, in both accounts at once.
+    provision(&nats_a).await;
+    provision(&nats_b).await;
+    kn_nats::buckets::provision(&nats_a, &kn_nats::buckets::CORE_BUCKETS)
+        .await
+        .unwrap();
+    kn_nats::streams::check(&nats_a, &CORE_STREAMS, "test").await.unwrap();
+
+    // A message in one account does not reach the other's stream.
+    let subject = format!("kn.test.{}", Uuid::now_v7());
+    let stream = nats_a.jetstream().clone();
+    let one = stream
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ISOLATED".into(),
+            subjects: vec![subject.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let other = nats_b.jetstream().clone();
+    // The same subject in the other account is free, and the stream starts empty.
+    let mut two = other
+        .create_stream(async_nats::jetstream::stream::Config {
+            name: "ISOLATED".into(),
+            subjects: vec![subject.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    stream.publish(subject, "one".into()).await.unwrap().await.unwrap();
+    assert_eq!(two.info().await.unwrap().state.messages, 0);
+    let mut one = one;
+    assert_eq!(one.info().await.unwrap().state.messages, 1);
+}
+
+#[tokio::test]
+async fn shared_leases_use_one_server() {
+    let (a, b) = (SharedNats::acquire().await, SharedNats::acquire().await);
+    let host = |s: &SharedNats| s.url().rsplit_once('@').unwrap().1.to_owned();
+    assert_eq!(host(&a), host(&b));
+    assert!(a.monitor_get("/healthz?js-enabled-only=true").is_ok());
 }

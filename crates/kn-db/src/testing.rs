@@ -7,11 +7,15 @@
 //! the rest of the role contract (owner `kn_platform`, its own NOINHERIT app role), so every
 //! statement under test runs as an app role, as in production. Start the cluster with kn-dev's
 //! `eval "$(scripts/test-db.sh up)"`; CI's `postgres: true` does the same.
+//!
+//! A suite that migrates in every test uses [`TestDatabase::provision_from_template`] instead:
+//! one migrated template per server, copied for each test.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use kn_config::{Database, DatabaseBootstrap};
+use sha2::{Digest as _, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection, Row as _};
 
@@ -48,51 +52,13 @@ impl TestDatabase {
     ///
     /// When `DATABASE_URL` is not a superuser or the cluster has no `kn_platform`.
     pub async fn provision(_pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        let name = setup(
-            connect.get_database().map(str::to_owned).ok_or("no database"),
-            "sqlx::test database",
-        );
+        let name = database_name(&connect);
         let mut admin = setup(PgConnection::connect_with(&connect).await, "connect as DATABASE_URL");
-        let (superuser, platform): (bool, bool) = setup(
-            sqlx::query_as(
-                "SELECT rolsuper, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kn_platform') \
-                 FROM pg_roles WHERE rolname = current_user",
-            )
-            .fetch_one(&mut admin)
-            .await,
-            "read the DATABASE_URL role",
-        );
-        assert!(
-            superuser,
-            "DATABASE_URL must name a superuser (kn-dev scripts/test-db.sh)"
-        );
-        assert!(
-            platform,
-            "the test cluster has no kn_platform role; start it with kn-dev scripts/test-db.sh"
-        );
-        let (collate, ctype): (String, String) = setup(
-            sqlx::query_as("SELECT datcollate::text, datctype::text FROM pg_database WHERE datname = $1")
-                .bind(&name)
-                .fetch_one(&mut admin)
-                .await,
-            "read the database's collation",
-        );
-        assert!(
-            collate == "C" && ctype == "C",
-            "the test cluster creates databases with collation {collate} and ctype {ctype}; kn needs C \
-             (spec p1/08 X10): restart it with kn-dev scripts/test-db.sh up"
-        );
+        require_contract_cluster(&mut admin).await;
+        require_c_collation(&mut admin, &name).await;
         let app_role = role_name(&name, "app");
         let app_password = uuid::Uuid::new_v4().simple().to_string();
-        let sql = format!(
-            "DROP ROLE IF EXISTS {role}; \
-             CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{app_password}'; \
-             GRANT {PLATFORM_ROLE} TO {role}; \
-             ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
-            role = quote_identifier(&app_role),
-            db = quote_identifier(&name),
-        );
-        setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
+        create_app_role(&mut admin, &name, &app_role, &app_password).await;
         setup(admin.close().await, "close");
         Self {
             name,
@@ -100,6 +66,141 @@ impl TestDatabase {
             app_role,
             app_password,
         }
+    }
+
+    /// [`TestDatabase::provision`] for a database that starts migrated: the first caller on a
+    /// Postgres server runs `build` once on a *template* database, and every caller then gets
+    /// the `sqlx::test` database as a `CREATE DATABASE … TEMPLATE` copy of it, a file copy that
+    /// takes milliseconds where a migration takes seconds.
+    ///
+    /// `fingerprint` names the template: it must change whenever what `build` produces would
+    /// (hash the migrations and the version of the steps with [`migrations_fingerprint`]). A
+    /// template with that fingerprint is never rebuilt, so a stale one outlives the change that
+    /// should have replaced it; [`TestDatabase::drop_templates`] clears them.
+    ///
+    /// `build` gets a database provisioned like [`TestDatabase::provision`]'s and migrates it
+    /// (`kn_db::migrate::run(&tdb.database(), …)`, or `run_as_platform`). It runs under a
+    /// server-wide advisory lock, so test binaries that start together build one template and
+    /// the others wait; a build that panics or dies leaves no template behind. Close the pools
+    /// it opens: a copy needs a template nobody is connected to (stray sessions are ended).
+    ///
+    /// Every database copied from one template shares its app role (`app_role()` is the same
+    /// for all of them), because migrations grant privileges to `session_user` by name (kn-core
+    /// `0001`'s default privileges). A test must not alter or drop that role. Its password is
+    /// derived from the template's name: the test cluster is not a secret store.
+    ///
+    /// ```ignore
+    /// #[sqlx::test(migrations = false)]
+    /// async fn a_test(pool: PgPoolOptions, connect: PgConnectOptions) {
+    ///     let tdb = TestDatabase::provision_from_template(pool, connect, &FINGERPRINT, async |tdb| {
+    ///         kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default())
+    ///             .await
+    ///             .unwrap();
+    ///     })
+    ///     .await;
+    /// }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`TestDatabase::provision`], when `build` panics, or when `DATABASE_URL` is not set.
+    pub async fn provision_from_template<B>(
+        _pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        fingerprint: &str,
+        build: B,
+    ) -> Self
+    where
+        B: AsyncFnOnce(&TestDatabase),
+    {
+        let name = database_name(&connect);
+        let template = template_name(fingerprint);
+        let app_role = format!("{template}_app");
+        let app_password = template_password(&template);
+
+        // Advisory locks are per database, so the lock lives on the `DATABASE_URL` database
+        // every test binary of the server shares, not on the `sqlx::test` one.
+        let master_url = setup(std::env::var("DATABASE_URL"), "DATABASE_URL");
+        let master = setup(master_url.parse::<PgConnectOptions>(), "DATABASE_URL");
+        let mut admin = setup(PgConnection::connect_with(&master).await, "connect as DATABASE_URL");
+        require_contract_cluster(&mut admin).await;
+        let (class, key) = template_lock(&template);
+        setup(
+            sqlx::query("SELECT pg_advisory_lock($1, $2)")
+                .bind(class)
+                .bind(key)
+                .execute(&mut admin)
+                .await,
+            "take the template lock",
+        );
+        let built: bool = setup(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+                .bind(&template)
+                .fetch_one(&mut admin)
+                .await,
+            "look for the template",
+        );
+        if !built {
+            let building = format!("{template}_b");
+            let drop_stale = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote_identifier(&building));
+            setup(
+                admin.execute(AssertSqlSafe(drop_stale)).await,
+                "drop an unfinished template",
+            );
+            let create = format!("CREATE DATABASE {}", quote_identifier(&building));
+            setup(admin.execute(AssertSqlSafe(create)).await, "create the template");
+            require_c_collation(&mut admin, &building).await;
+            create_app_role(&mut admin, &building, &app_role, &app_password).await;
+            let tdb = Self {
+                admin: connect.clone().database(&building),
+                name: building.clone(),
+                app_role: app_role.clone(),
+                app_password: app_password.clone(),
+            };
+            build(&tdb).await;
+            tdb.disconnect_others().await;
+            let publish = format!(
+                "ALTER DATABASE {} RENAME TO {}",
+                quote_identifier(&building),
+                quote_identifier(&template)
+            );
+            setup(admin.execute(AssertSqlSafe(publish)).await, "publish the template");
+        }
+        // The lock ends with the session. Copies need none: they only read the template.
+        setup(admin.close().await, "close");
+
+        let mut admin = setup(PgConnection::connect_with(&master).await, "connect as DATABASE_URL");
+        // One statement per message: both refuse to run in the transaction a batch makes.
+        let (db, template) = (quote_identifier(&name), quote_identifier(&template));
+        let drop = format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)");
+        setup(admin.execute(AssertSqlSafe(drop)).await, "drop the empty test database");
+        let copy = format!("CREATE DATABASE {db} TEMPLATE {template} OWNER {PLATFORM_ROLE}");
+        setup(admin.execute(AssertSqlSafe(copy)).await, "copy the template");
+        setup(admin.close().await, "close");
+        Self {
+            name,
+            admin: connect,
+            app_role,
+            app_password,
+        }
+    }
+
+    /// Drops every template [`TestDatabase::provision_from_template`] built on the server
+    /// `connect` names (and keeps the app roles, which other databases may still use), e.g. after
+    /// a change its fingerprint did not cover.
+    pub async fn drop_templates(connect: &PgConnectOptions) {
+        let mut admin = setup(PgConnection::connect_with(connect).await, "connect as DATABASE_URL");
+        let names: Vec<String> = setup(
+            sqlx::query_scalar("SELECT datname::text FROM pg_database WHERE datname LIKE 'kn\\_tpl\\_%'")
+                .fetch_all(&mut admin)
+                .await,
+            "list the templates",
+        );
+        for name in names {
+            let sql = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote_identifier(&name));
+            setup(admin.execute(AssertSqlSafe(sql)).await, "drop a template");
+        }
+        setup(admin.close().await, "close");
     }
 
     /// The database's name.
@@ -254,6 +355,113 @@ impl TestDatabase {
         setup(admin.close().await, "close");
         (role, password)
     }
+}
+
+fn database_name(connect: &PgConnectOptions) -> String {
+    setup(
+        connect.get_database().map(str::to_owned).ok_or("no database"),
+        "sqlx::test database",
+    )
+}
+
+/// The cluster must give the test its role contract: a superuser and `kn_platform`.
+async fn require_contract_cluster(admin: &mut PgConnection) {
+    let (superuser, platform): (bool, bool) = setup(
+        sqlx::query_as(
+            "SELECT rolsuper, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kn_platform') \
+             FROM pg_roles WHERE rolname = current_user",
+        )
+        .fetch_one(&mut *admin)
+        .await,
+        "read the DATABASE_URL role",
+    );
+    assert!(
+        superuser,
+        "DATABASE_URL must name a superuser (kn-dev scripts/test-db.sh)"
+    );
+    assert!(
+        platform,
+        "the test cluster has no kn_platform role; start it with kn-dev scripts/test-db.sh"
+    );
+}
+
+async fn require_c_collation(admin: &mut PgConnection, database: &str) {
+    let (collate, ctype): (String, String) = setup(
+        sqlx::query_as("SELECT datcollate::text, datctype::text FROM pg_database WHERE datname = $1")
+            .bind(database)
+            .fetch_one(&mut *admin)
+            .await,
+        "read the database's collation",
+    );
+    assert!(
+        collate == "C" && ctype == "C",
+        "the test cluster creates databases with collation {collate} and ctype {ctype}; kn needs C \
+         (spec p1/08 X10): restart it with kn-dev scripts/test-db.sh up"
+    );
+}
+
+/// Creates the app role (LOGIN NOINHERIT, member of `kn_platform`) and gives `kn_platform` the
+/// database.
+async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, password: &str) {
+    let sql = format!(
+        "DROP ROLE IF EXISTS {role}; \
+         CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{password}'; \
+         GRANT {PLATFORM_ROLE} TO {role}; \
+         ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
+        role = quote_identifier(role),
+        db = quote_identifier(database),
+    );
+    setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
+}
+
+/// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
+const TEMPLATE_REVISION: u32 = 1;
+
+fn template_digest(fingerprint: &str) -> [u8; 32] {
+    Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()
+}
+
+/// `kn_tpl_` and 32 hex digits of the fingerprint's digest: a valid identifier whatever the
+/// fingerprint holds, and short enough for `<name>_app` and `<name>_b`.
+pub(crate) fn template_name(fingerprint: &str) -> String {
+    format!("kn_tpl_{}", hex(&template_digest(fingerprint)[..16]))
+}
+
+fn template_password(template: &str) -> String {
+    hex(&Sha256::digest(format!("kn-db template password\n{template}"))[..16])
+}
+
+/// Two `int4`s for `pg_advisory_lock`: the class "kntp" and four bytes of the digest.
+fn template_lock(template: &str) -> (i32, i32) {
+    let digest = Sha256::digest(template);
+    (
+        0x6b6e_7470,
+        i32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]),
+    )
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// A fingerprint for [`TestDatabase::provision_from_template`]: every embedded migration of
+/// `sets` (repo, version, checksum) and `extra`, for whatever else the build depends on (the
+/// version of the post-migrate steps, e.g. `env!("CARGO_PKG_VERSION")`).
+pub fn migrations_fingerprint(sets: &[Migrations], extra: &str) -> String {
+    let mut digest = Sha256::new();
+    for set in sets {
+        digest.update(set.repo());
+        for (version, checksum) in set.checksums() {
+            digest.update(version.to_be_bytes());
+            digest.update(checksum);
+        }
+    }
+    digest.update(extra);
+    hex(&digest.finalize())
 }
 
 /// A role name unique to the database: its name is 63 bytes (sqlx's hash of the test path), the
