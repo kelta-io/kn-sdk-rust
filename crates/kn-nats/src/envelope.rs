@@ -63,6 +63,8 @@ pub mod event_types {
     pub const RECORD_DELETED: &str = "record.deleted";
     /// A config row or platform resource changed.
     pub const CONFIG_CHANGED: &str = "kn.config.changed";
+    /// An operator asked every process to rebuild one config collection (spec p2/41).
+    pub const CONFIG_RELOAD: &str = "kn.config.reload";
     /// A cache entry must be evicted.
     pub const CACHE_INVALIDATED: &str = "kn.cache.invalidated";
 }

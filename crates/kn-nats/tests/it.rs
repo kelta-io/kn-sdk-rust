@@ -541,3 +541,80 @@ async fn shared_leases_use_one_server() {
     assert_eq!(host(&a), host(&b));
     assert!(a.monitor_get("/healthz?js-enabled-only=true").is_ok());
 }
+
+/// Publishes `kn.config.reload` the way the relay does: the outbox message of
+/// `reload_message`, with the relay's headers.
+async fn publish_reload(nats: &Nats, collection: &str, tenant: Option<TenantId>) {
+    let msg = kn_nats::config::reload_message(collection, tenant, &EventContext::default()).unwrap();
+    let mut headers = vec![
+        ("Nats-Msg-Id".to_owned(), msg.id.to_string()),
+        ("Kelta-Outbox-Seq".to_owned(), "1".to_owned()),
+    ];
+    if let Some(tenant) = tenant {
+        headers.push(("X-Tenant-Id".to_owned(), tenant.to_string()));
+    }
+    let out = OutgoingMessage {
+        subject: msg.subject.as_str().to_owned(),
+        headers,
+        payload: msg.payload,
+        id: msg.id,
+    };
+    nats.send(out).await.unwrap().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reload_event_delivers_reloaded() {
+    use kn_nats::config::ConfigDispatcher;
+
+    let server = NatsServer::start();
+    let nats = connect(&server, "config-reload").await;
+    provision(&nats).await;
+    let cancel = CancellationToken::new();
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let handler = |name: &'static str| {
+        let sent = sent.clone();
+        move |delivery: kn_nats::config::ConfigDelivery| {
+            let sent = sent.clone();
+            async move {
+                let reload = delivery.requested_reload().map(|r| (r.collection.clone(), r.tenant()));
+                sent.send((name, delivery.is_reloaded(), reload)).unwrap();
+                Ok(())
+            }
+        }
+    };
+    let subscription = ConfigDispatcher::new()
+        .on("fields", handler("fields"))
+        .on("tiers", handler("tiers"))
+        .subscribe(&nats, "config-reload", quick(), &cancel)
+        .await
+        .unwrap();
+    let stop = cancel.clone();
+    let runner = tokio::spawn(async move { subscription.run(stop).await });
+    let tenant = TenantId::generate();
+    publish_reload(&nats, "fields", Some(tenant)).await;
+    publish_reload(&nats, "unknown", None).await;
+    publish_reload(&nats, "tiers", None).await;
+    publish_config(&nats, tenant, "fields").await;
+    let mut next = async || {
+        tokio::time::timeout(Duration::from_secs(10), received.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(
+        next().await,
+        ("fields", true, Some(("fields".to_owned(), Some(tenant))))
+    );
+    assert_eq!(next().await, ("tiers", true, Some(("tiers".to_owned(), None))));
+    assert_eq!(
+        next().await,
+        ("fields", false, None),
+        "row events still flow beside reloads"
+    );
+    cancel.cancel();
+    runner.await.unwrap();
+    assert!(
+        received.try_recv().is_err(),
+        "a reload of an unfollowed collection reaches no handler"
+    );
+}

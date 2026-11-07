@@ -7,6 +7,12 @@
 //! `reloaded` one after its consumer recreated itself), and [`local_echo`] makes one from an
 //! [`OutboxReceipt`], which exists only after the enqueuing transaction committed. So a cache
 //! that refreshes on one pod without the broadcast does not compile (kn-dev rule 3).
+//!
+//! An operator's `kn config refresh` (spec p2/41 → Direct database updates) enqueues
+//! `kn.config.reload` ([`ConfigReload`], on [`RELOAD_SUBJECT`]) with [`enqueue_reload`] or
+//! [`enqueue_platform_reload`]. The dispatcher hands it to the handlers of that one collection
+//! as a `reloaded` delivery ([`ConfigDelivery::is_reloaded`]), so each registry rebuilds in its
+//! own handler and a row deleted by SQL drops out too.
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
@@ -16,8 +22,8 @@ use std::time::{Duration, Instant};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_config::Live;
-use kn_db::TenantId;
-use kn_outbox::OutboxReceipt;
+use kn_db::{PlatformTx, TenantId, TenantTx};
+use kn_outbox::{EventScope, Outbox, OutboxError, OutboxMessage, OutboxReceipt, PartitionKey, PendingReceipt, Subject};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -25,7 +31,7 @@ use uuid::Uuid;
 use crate::broadcast::{Broadcast, BroadcastSettings, Delivery};
 use crate::connection::Nats;
 use crate::consumer::{Owner, Verdict, check_tenant};
-use crate::envelope::{PlatformEvent, event_types};
+use crate::envelope::{EventContext, PlatformEvent, event_types};
 use crate::error::Result;
 use crate::streams::{KN_CONFIG, MIN_DUPLICATE_WINDOW};
 
@@ -71,6 +77,103 @@ pub fn subject(collection: &str, tenant: Option<TenantId>) -> String {
     }
 }
 
+/// The one subject of `kn.config.reload`, for tenant and platform reloads alike (spec p2/41).
+/// `KN_CONFIG`'s `kn.config.>` already holds it; its tenancy is tenant or platform.
+pub const RELOAD_SUBJECT: &str = "kn.config.reload";
+
+/// The payload of `kn.config.reload`
+/// (`kn-protocol/schemas/events/config-reload.v1.schema.json`): rebuild the registries of one
+/// collection or platform resource, for one tenant or (`tenantId` null) every tenant. The
+/// envelope's `tenantId` equals the payload's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigReload {
+    /// The collection name, or the platform resource name.
+    pub collection: String,
+    /// The tenant; `None` (`null`) for every tenant.
+    pub tenant_id: Option<Uuid>,
+}
+
+impl ConfigReload {
+    /// The tenant, when the reload names one and it is a valid tenant id.
+    pub fn tenant(&self) -> Option<TenantId> {
+        self.tenant_id.and_then(|id| TenantId::from_uuid(id).ok())
+    }
+}
+
+/// Why a reload was not enqueued.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReloadError {
+    /// The collection is not one subject token (empty, or holds `.`, `*`, `>` or white space).
+    #[error("invalid config type {0:?}: it must be one subject token")]
+    InvalidCollection(String),
+    /// The event did not serialize.
+    #[error("kn.config.reload payload: {0}")]
+    Payload(#[from] serde_json::Error),
+    /// The outbox refused the message.
+    #[error(transparent)]
+    Outbox(#[from] OutboxError),
+}
+
+/// `true` when `collection` is one subject token, as `kn.config.<collection>.>` needs.
+fn is_token(collection: &str) -> bool {
+    !collection.is_empty()
+        && !collection
+            .chars()
+            .any(|c| matches!(c, '.' | '*' | '>') || c.is_whitespace() || c.is_control())
+}
+
+/// The outbox message of `kn.config.reload` for `collection`: `tenant`'s registries, or every
+/// tenant's with `None`. The message id is the envelope's `eventId`.
+pub fn reload_message(
+    collection: &str,
+    tenant: Option<TenantId>,
+    context: &EventContext,
+) -> std::result::Result<OutboxMessage, ReloadError> {
+    if !is_token(collection) {
+        return Err(ReloadError::InvalidCollection(collection.to_owned()));
+    }
+    let tenant_id = tenant.map(|t| t.as_uuid());
+    let event = PlatformEvent::new(
+        event_types::CONFIG_RELOAD,
+        tenant_id,
+        context,
+        ConfigReload {
+            collection: collection.to_owned(),
+            tenant_id,
+        },
+    );
+    let owner = tenant.map(|t| t.to_string()).unwrap_or_default();
+    let key = PartitionKey::new([owner.as_str(), collection]);
+    Ok(OutboxMessage::new(Subject::new(RELOAD_SUBJECT)?, event.to_bytes()?, key).with_id(event.event_id))
+}
+
+/// Enqueues `kn.config.reload` for `collection` as a tenant event of `tx`'s tenant. Commit it
+/// with [`Outbox::commit`]; every subscribed process then rebuilds that collection's
+/// registries. KN_CONFIG needs no new subject (its `kn.config.>` holds this one).
+pub async fn enqueue_reload(
+    outbox: &Outbox,
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    context: &EventContext,
+) -> std::result::Result<PendingReceipt, ReloadError> {
+    let msg = reload_message(collection, Some(tx.tenant()), context)?;
+    Ok(outbox.enqueue(tx, msg).await?)
+}
+
+/// Enqueues `kn.config.reload` for `collection` as a platform event (`tenantId` null: every
+/// tenant), in a labelled `PlatformTx`.
+pub async fn enqueue_platform_reload(
+    outbox: &Outbox,
+    tx: &mut PlatformTx<'_>,
+    collection: &str,
+    context: &EventContext,
+) -> std::result::Result<PendingReceipt, ReloadError> {
+    let msg = reload_message(collection, None, context)?;
+    Ok(outbox.enqueue_platform(tx, EventScope::Platform, msg).await?)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Broadcast,
@@ -85,6 +188,8 @@ enum Kind {
         source: Source,
     },
     Reloaded,
+    /// `kn.config.reload`: a rebuild of one collection, routed only to its handlers.
+    Requested(ConfigReload),
 }
 
 /// Proof that a `ConfigChanged` event arrived from the broadcast or was committed on this
@@ -109,6 +214,12 @@ impl ConfigDelivery {
         Self { kind: Kind::Reloaded }
     }
 
+    pub(crate) fn requested(reload: ConfigReload) -> Self {
+        Self {
+            kind: Kind::Requested(reload),
+        }
+    }
+
     /// A broadcast delivery of `event` from `owner`, for tests (feature `testing`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn received(event: PlatformEvent<ConfigChanged>, owner: Owner) -> Self {
@@ -119,20 +230,31 @@ impl ConfigDelivery {
     pub fn change(&self) -> ConfigChange {
         match &self.kind {
             Kind::Event { event, .. } => event.payload.change,
-            Kind::Reloaded => ConfigChange::Reloaded,
+            Kind::Reloaded | Kind::Requested(_) => ConfigChange::Reloaded,
         }
     }
 
-    /// `true` for a `reloaded` delivery.
+    /// `true` for a `reloaded` delivery: after a consumer recreated itself, at the backstop,
+    /// or for a `kn.config.reload` of this handler's collection ([`Self::requested_reload`]).
     pub fn is_reloaded(&self) -> bool {
-        matches!(self.kind, Kind::Reloaded)
+        matches!(self.kind, Kind::Reloaded | Kind::Requested(_))
+    }
+
+    /// The `kn.config.reload` this delivery carries: its collection and tenant (`None`: every
+    /// tenant). `None` for every other delivery. A handler may rebuild only that tenant, or
+    /// rebuild wholesale as for any `reloaded` delivery.
+    pub fn requested_reload(&self) -> Option<&ConfigReload> {
+        match &self.kind {
+            Kind::Requested(reload) => Some(reload),
+            _ => None,
+        }
     }
 
     /// The whole event; `None` for `reloaded`.
     pub fn platform_event(&self) -> Option<&PlatformEvent<ConfigChanged>> {
         match &self.kind {
             Kind::Event { event, .. } => Some(event),
-            Kind::Reloaded => None,
+            Kind::Reloaded | Kind::Requested(_) => None,
         }
     }
 
@@ -186,10 +308,17 @@ impl ConfigDelivery {
 }
 
 /// The delivery of a committed config event for the process that wrote it, so the writer sees
-/// its own write at once (R22). `None` when the receipt is not a `kn.config.changed` event.
+/// its own write at once (R22). `None` when the receipt is not a `kn.config.changed` or
+/// `kn.config.reload` event.
 /// The NATS delivery of the same event carries the same `eventId`, so a registry applies it
 /// once inside the duplicate window.
 pub fn local_echo(receipt: &OutboxReceipt) -> Option<ConfigDelivery> {
+    if receipt.subject().as_str() == RELOAD_SUBJECT {
+        let event: PlatformEvent<ConfigReload> = serde_json::from_slice(receipt.payload()).ok()?;
+        let tenant = receipt.tenant().map(|t| t.as_uuid());
+        let valid = event.event_id == receipt.id() && event.tenant_id == tenant;
+        return reload_of(event, valid).map(ConfigDelivery::requested);
+    }
     let event: PlatformEvent<ConfigChanged> = serde_json::from_slice(receipt.payload()).ok()?;
     if event.event_type != event_types::CONFIG_CHANGED || event.event_id != receipt.id() {
         return None;
@@ -204,6 +333,14 @@ pub fn local_echo(receipt: &OutboxReceipt) -> Option<ConfigDelivery> {
         return None;
     }
     Some(ConfigDelivery::event(event, owner, Source::LocalEcho))
+}
+
+/// The payload of a `kn.config.reload` event whose envelope agrees with it, else `None`.
+fn reload_of(event: PlatformEvent<ConfigReload>, valid: bool) -> Option<ConfigReload> {
+    let agrees = event.event_type == event_types::CONFIG_RELOAD
+        && event.tenant_id == event.payload.tenant_id
+        && is_token(&event.payload.collection);
+    (valid && agrees).then_some(event.payload)
 }
 
 /// The event ids a registry applied, kept for the duplicate window.
@@ -364,8 +501,14 @@ impl ConfigDispatcher {
     }
 
     /// Hands `delivery` to its handlers; the first error is returned after every handler ran.
+    /// A `kn.config.reload` goes to its collection's handlers only; any other `reloaded`
+    /// delivery to every handler.
     pub async fn deliver(&self, delivery: ConfigDelivery) -> std::result::Result<(), HandlerError> {
-        let handlers: Vec<&Handler> = match delivery.collection() {
+        let target = match &delivery.kind {
+            Kind::Requested(reload) => Some(reload.collection.as_str()),
+            _ => delivery.collection(),
+        };
+        let handlers: Vec<&Handler> = match target {
             Some(collection) => self.handlers.get(collection).into_iter().flatten().collect(),
             None => self.handlers.values().flatten().collect(),
         };
@@ -387,8 +530,9 @@ impl ConfigDispatcher {
         }
     }
 
-    /// Subscribes to `kn.config.<name>.>` for every registered name, on `KN_CONFIG`. Call it
-    /// before the registries' initial load, then [`ConfigSubscription::run`] after it.
+    /// Subscribes to `kn.config.<name>.>` for every registered name, and to
+    /// [`RELOAD_SUBJECT`] when there is one, on `KN_CONFIG`. Call it before the registries'
+    /// initial load, then [`ConfigSubscription::run`] after it.
     pub async fn subscribe(
         self,
         nats: &Nats,
@@ -396,7 +540,7 @@ impl ConfigDispatcher {
         settings: impl Into<Live<BroadcastSettings>>,
         cancel: &CancellationToken,
     ) -> Result<ConfigSubscription> {
-        let filters = self.collections().map(|c| format!("kn.config.{c}.>")).collect();
+        let filters = self.filters();
         let broadcast = Broadcast::subscribe(nats, KN_CONFIG, filters, consumer, settings, cancel).await?;
         Ok(ConfigSubscription {
             broadcast,
@@ -407,12 +551,24 @@ impl ConfigDispatcher {
         })
     }
 
+    /// The consumer's filter subjects.
+    fn filters(&self) -> Vec<String> {
+        let mut filters: Vec<String> = self.collections().map(|c| format!("kn.config.{c}.>")).collect();
+        if !filters.is_empty() {
+            filters.push(RELOAD_SUBJECT.to_owned());
+        }
+        filters
+    }
+
     /// Turns a broadcast delivery into config deliveries.
     fn received(delivery: Delivery) -> Option<ConfigDelivery> {
         let received = match delivery {
             Delivery::Reloaded => return Some(ConfigDelivery::reloaded()),
             Delivery::Message(received) => received,
         };
+        if received.subject == RELOAD_SUBJECT {
+            return Self::received_reload(&received);
+        }
         let event: PlatformEvent<ConfigChanged> = match serde_json::from_slice(&received.payload) {
             Ok(event) => event,
             Err(error) => {
@@ -427,6 +583,28 @@ impl ConfigDispatcher {
             return None;
         }
         Some(ConfigDelivery::event(event, received.owner, Source::Broadcast))
+    }
+
+    /// A `kn.config.reload` message: the envelope, the payload and the owner the tenant check
+    /// found must agree.
+    fn received_reload(received: &crate::consumer::Received) -> Option<ConfigDelivery> {
+        let event: PlatformEvent<ConfigReload> = match serde_json::from_slice(&received.payload) {
+            Ok(event) => event,
+            Err(error) => {
+                tracing::warn!(subject = %received.subject, %error, "config reload discarded: unreadable payload");
+                return None;
+            }
+        };
+        let owner = match received.owner {
+            Owner::Tenant(t) => Some(t.as_uuid()),
+            Owner::Platform => None,
+        };
+        let valid = event.tenant_id == owner;
+        let reload = reload_of(event, valid);
+        if reload.is_none() {
+            tracing::warn!(subject = %received.subject, "config reload discarded: type, tenant or collection does not match");
+        }
+        reload.map(ConfigDelivery::requested)
     }
 }
 
@@ -699,6 +877,173 @@ mod tests {
             check_config_message("kn.config.tiers.changed", None, br#"{"tenantId":null}"#),
             Verdict::Accept(Owner::Platform)
         );
+    }
+
+    fn reload_received(
+        subject: &str,
+        owner: Owner,
+        envelope: Option<TenantId>,
+        payload: Option<TenantId>,
+        collection: &str,
+    ) -> Delivery {
+        let event = PlatformEvent::new(
+            event_types::CONFIG_RELOAD,
+            envelope.map(|t| t.as_uuid()),
+            &crate::envelope::EventContext::default(),
+            ConfigReload {
+                collection: collection.into(),
+                tenant_id: payload.map(|t| t.as_uuid()),
+            },
+        );
+        Delivery::Message(crate::consumer::Received {
+            subject: subject.into(),
+            payload: bytes::Bytes::from(event.to_bytes().unwrap()),
+            owner,
+            message_id: Some(event.event_id),
+            outbox_seq: Some(1),
+            stream_seq: 1,
+        })
+    }
+
+    #[test]
+    fn a_reload_message_becomes_a_reloaded_delivery_of_its_collection() {
+        let tenant = TenantId::generate();
+        let d = ConfigDispatcher::received(reload_received(
+            RELOAD_SUBJECT,
+            Owner::Tenant(tenant),
+            Some(tenant),
+            Some(tenant),
+            "profiles",
+        ))
+        .unwrap();
+        assert!(d.is_reloaded());
+        assert_eq!(d.change(), ConfigChange::Reloaded);
+        assert_eq!(d.requested_reload().unwrap().collection, "profiles");
+        assert_eq!(d.requested_reload().unwrap().tenant(), Some(tenant));
+        assert_eq!(d.event_id(), None, "a reload always applies");
+        assert_eq!(d.tenant(), None);
+        assert!(!d.is_platform());
+        let platform =
+            ConfigDispatcher::received(reload_received(RELOAD_SUBJECT, Owner::Platform, None, None, "tenants"))
+                .unwrap();
+        assert_eq!(platform.requested_reload().unwrap().tenant_id, None);
+        // The envelope, the payload and the owner must agree; the collection is one token.
+        let other = TenantId::generate();
+        for bad in [
+            reload_received(
+                RELOAD_SUBJECT,
+                Owner::Tenant(tenant),
+                Some(tenant),
+                Some(other),
+                "profiles",
+            ),
+            reload_received(RELOAD_SUBJECT, Owner::Tenant(tenant), Some(tenant), None, "profiles"),
+            reload_received(RELOAD_SUBJECT, Owner::Platform, None, Some(tenant), "profiles"),
+            reload_received(
+                RELOAD_SUBJECT,
+                Owner::Tenant(other),
+                Some(tenant),
+                Some(tenant),
+                "profiles",
+            ),
+            reload_received(RELOAD_SUBJECT, Owner::Platform, None, None, "a.b"),
+            reload_received(RELOAD_SUBJECT, Owner::Platform, None, None, ""),
+        ] {
+            assert!(ConfigDispatcher::received(bad).is_none());
+        }
+        // A ConfigChanged payload on the reload subject is not a reload.
+        let changed_event = PlatformEvent::new(
+            event_types::CONFIG_CHANGED,
+            None,
+            &crate::envelope::EventContext::default(),
+            changed("tiers"),
+        );
+        let wrong = Delivery::Message(crate::consumer::Received {
+            subject: RELOAD_SUBJECT.into(),
+            payload: bytes::Bytes::from(changed_event.to_bytes().unwrap()),
+            owner: Owner::Platform,
+            message_id: None,
+            outbox_seq: None,
+            stream_seq: 1,
+        });
+        assert!(ConfigDispatcher::received(wrong).is_none());
+    }
+
+    #[tokio::test]
+    async fn dispatcher_routes_a_reload_to_its_collection_only() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (f, t) = (seen.clone(), seen.clone());
+        let dispatcher = ConfigDispatcher::new()
+            .on("fields", move |d: ConfigDelivery| {
+                f.lock().unwrap().push(("fields", d.is_reloaded()));
+                async { Ok(()) }
+            })
+            .on("tiers", move |d: ConfigDelivery| {
+                t.lock().unwrap().push(("tiers", d.is_reloaded()));
+                async { Ok(()) }
+            });
+        let reload = |collection: &str| {
+            ConfigDelivery::requested(ConfigReload {
+                collection: collection.into(),
+                tenant_id: Some(TenantId::generate().as_uuid()),
+            })
+        };
+        dispatcher.deliver(reload("fields")).await.unwrap();
+        dispatcher.deliver(reload("unknown")).await.unwrap();
+        assert_eq!(*seen.lock().unwrap(), [("fields", true)]);
+        assert_eq!(
+            dispatcher.filters(),
+            ["kn.config.fields.>", "kn.config.tiers.>", RELOAD_SUBJECT]
+        );
+        assert!(ConfigDispatcher::new().filters().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_registry_applies_every_reload() {
+        let registry = ConfigRegistry::new(0_u32);
+        let reload = ConfigDelivery::requested(ConfigReload {
+            collection: "fields".into(),
+            tenant_id: None,
+        });
+        let bump = |n: Arc<u32>, _: &ConfigDelivery| async move { Ok::<_, std::convert::Infallible>(*n + 1) };
+        assert!(registry.apply(&reload, bump).await.unwrap());
+        assert!(registry.apply(&reload, bump).await.unwrap());
+        assert!(!registry.has_applied_or_pending(&reload));
+        assert_eq!(*registry.get(), 2);
+    }
+
+    #[test]
+    fn reload_messages_pass_the_tenant_check() {
+        let tenant = TenantId::generate();
+        let context = crate::envelope::EventContext::default();
+        let tenant_msg = reload_message("profiles", Some(tenant), &context).unwrap();
+        assert_eq!(tenant_msg.subject.as_str(), RELOAD_SUBJECT);
+        let event: PlatformEvent<ConfigReload> = serde_json::from_slice(&tenant_msg.payload).unwrap();
+        assert_eq!(event.event_id, tenant_msg.id);
+        assert_eq!(event.event_type, event_types::CONFIG_RELOAD);
+        assert_eq!(
+            check_config_message(RELOAD_SUBJECT, Some(&tenant.to_string()), &tenant_msg.payload),
+            Verdict::Accept(Owner::Tenant(tenant))
+        );
+        let platform_msg = reload_message("tenants", None, &context).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&platform_msg.payload).unwrap();
+        assert_eq!(body["tenantId"], serde_json::Value::Null);
+        assert_eq!(
+            body["payload"],
+            serde_json::json!({"collection": "tenants", "tenantId": null})
+        );
+        assert_eq!(
+            check_config_message(RELOAD_SUBJECT, None, &platform_msg.payload),
+            Verdict::Accept(Owner::Platform)
+        );
+        assert!(matches!(
+            reload_message("a.b", None, &context),
+            Err(ReloadError::InvalidCollection(_))
+        ));
+        assert!(matches!(
+            reload_message("", None, &context),
+            Err(ReloadError::InvalidCollection(_))
+        ));
     }
 
     #[tokio::test]

@@ -62,13 +62,15 @@ pub const KELTA_RECORDS: StreamDecl = StreamDecl {
 };
 
 /// `ConfigChanged`: tenant events on `kn.config.<collection>.changed.<tenantId>`, platform
-/// events on `kn.config.<resource>.changed`.
+/// events on `kn.config.<resource>.changed`; `kn.config.reload` (spec p2/41), a tenant or a
+/// platform event on its one subject, which `kn.config.>` already holds.
 pub const KN_CONFIG: StreamDecl = StreamDecl {
     name: "KN_CONFIG",
     subjects: &["kn.config.>"],
     tenancy: &[
         ("kn.config.*.changed.*", Tenancy::Tenant),
         ("kn.config.*.changed", Tenancy::Platform),
+        ("kn.config.reload", Tenancy::TenantOrPlatform),
     ],
     max_age: DAY,
     duplicate_window: MIN_DUPLICATE_WINDOW,
@@ -541,5 +543,9 @@ mod tests {
             Some(Tenancy::Tenant)
         );
         assert_eq!(KN_CONFIG.tenancy_of("kn.config.fields"), None);
+        assert_eq!(
+            KN_CONFIG.tenancy_of("kn.config.reload"),
+            Some(Tenancy::TenantOrPlatform)
+        );
     }
 }
