@@ -175,7 +175,8 @@ fn refusal_lists_each_problem_on_its_own_line() {
 /// Spec p2/25: only a core route under a tenant admits a guest, never admin, issuer or `ws`.
 #[test]
 fn guest_route_rules() {
-    let guest = json!({"id": "core.api", "owner": "core", "path": "/api/**", "auth": "guest", "permission": "API_ACCESS"});
+    let guest =
+        json!({"id": "core.api", "owner": "core", "path": "/api/**", "auth": "guest", "permission": "API_ACCESS"});
     validate(&[route(guest.clone())], &ApiPrefixes::default()).unwrap();
     let with = |key: &str, value: serde_json::Value| {
         let mut r = guest.clone();
@@ -190,8 +191,14 @@ fn guest_route_rules() {
     };
     let cases = [
         (with("tenant", json!(false)), "a guest route needs a tenant"),
-        (with("tags", json!(["admin"])), "a route tagged admin cannot admit a guest"),
-        (with("base", json!("issuer")), "a route on the issuer base cannot admit a guest"),
+        (
+            with("tags", json!(["admin"])),
+            "a route tagged admin cannot admit a guest",
+        ),
+        (
+            with("base", json!("issuer")),
+            "a route on the issuer base cannot admit a guest",
+        ),
         (with("owner", json!("kn-notify")), "only core routes can admit a guest"),
         (socket, "a ws route needs auth required"),
     ];
