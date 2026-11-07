@@ -32,6 +32,9 @@ impl fmt::Display for Refused {
 
 const RESERVED_AFTER_SLUG: [&str; 2] = ["internal", "actuator"];
 
+/// The one package whose routes may admit a guest, so a module cannot open itself (spec p2/25).
+const GUEST_OWNER: &str = "core";
+
 fn is_id(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=128).contains(&b.len())
@@ -63,8 +66,8 @@ const MAX_BODY_BYTES: u64 = 1_073_741_824;
 
 /// Checks a whole table (spec p1/10 → Validation): the schema's rules, unique ids, no two
 /// routes a request could match with equal specificity, nothing exposed after a slug under
-/// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), and the `/api/`
-/// prefixes of other services. Every problem is reported.
+/// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), the `guest` rules
+/// (spec p2/25), and the `/api/` prefixes of other services. Every problem is reported.
 pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused> {
     let mut problems = Vec::new();
     let mut one = |route: &Route, reason: String| {
@@ -141,6 +144,22 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
             }
             if route.cors != Cors::Edge {
                 one(route, "a ws route needs cors edge".into());
+            }
+        }
+        if route.auth == Auth::Guest {
+            // Spec p2/25: anonymous callers reach one tenant's public data, through core, and
+            // never an admin, sign-in or socket route.
+            if !route.tenant {
+                one(route, "a guest route needs a tenant".into());
+            }
+            if route.tags.iter().any(|tag| tag == "admin") {
+                one(route, "a route tagged admin cannot admit a guest".into());
+            }
+            if route.base == Base::Issuer {
+                one(route, "a route on the issuer base cannot admit a guest".into());
+            }
+            if route.owner != GUEST_OWNER {
+                one(route, format!("only {GUEST_OWNER} routes can admit a guest"));
             }
         }
         if let Some(p) = &pattern {

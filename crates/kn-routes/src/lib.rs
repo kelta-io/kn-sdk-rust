@@ -347,6 +347,9 @@ pub enum Auth {
     Optional,
     /// A valid credential is needed.
     Required,
+    /// A sent credential is checked as on a `required` route; none admits a guest where the
+    /// tenant has one (spec p2/25).
+    Guest,
 }
 
 /// Timeout defaults and streaming.

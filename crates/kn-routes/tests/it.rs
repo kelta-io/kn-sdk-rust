@@ -172,6 +172,43 @@ fn refusal_lists_each_problem_on_its_own_line() {
     assert_eq!(refused.to_string().lines().count(), 2);
 }
 
+/// Spec p2/25: only a core route under a tenant admits a guest, never admin, issuer or `ws`.
+#[test]
+fn guest_route_rules() {
+    let guest =
+        json!({"id": "core.api", "owner": "core", "path": "/api/**", "auth": "guest", "permission": "API_ACCESS"});
+    validate(&[route(guest.clone())], &ApiPrefixes::default()).unwrap();
+    let with = |key: &str, value: serde_json::Value| {
+        let mut r = guest.clone();
+        r[key] = value;
+        reasons(&[route(r)])
+    };
+    let socket = {
+        let mut r = guest.clone();
+        r["kind"] = json!("ws");
+        r["methods"] = json!(["GET"]);
+        reasons(&[route(r)])
+    };
+    let cases = [
+        (with("tenant", json!(false)), "a guest route needs a tenant"),
+        (
+            with("tags", json!(["admin"])),
+            "a route tagged admin cannot admit a guest",
+        ),
+        (
+            with("base", json!("issuer")),
+            "a route on the issuer base cannot admit a guest",
+        ),
+        (with("owner", json!("kn-notify")), "only core routes can admit a guest"),
+        (socket, "a ws route needs auth required"),
+    ];
+    for (found, expected) in cases {
+        assert!(found.iter().any(|reason| reason.contains(expected)), "{found:?}");
+    }
+    let parsed: Route = serde_json::from_value(serde_json::to_value(route(guest)).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap()["auth"], "guest");
+}
+
 #[test]
 fn ws_route_rules() {
     // spec p2/02 E1: the realtime socket's route passes
