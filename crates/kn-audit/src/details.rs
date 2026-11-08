@@ -141,6 +141,25 @@ details! {
     }
     /// `ui.safe-mode.entered` (kn-dev spec p2/41): the actor is the caller.
     "ui.safe-mode.entered" => UiSafeModeEntered {}
+    /// `vault-credential.created` (kn-dev spec p3/05 C19): a tenant credential was created.
+    "vault-credential.created" => VaultCredentialCreated { credential_type: String, secret_set: bool, properties: serde_json::Value }
+    /// `vault-credential.updated`: the changed item attributes and the properties after the write.
+    "vault-credential.updated" => VaultCredentialUpdated { changed: Vec<String>, properties: serde_json::Value }
+    /// `vault-credential.secret-set`.
+    "vault-credential.secret-set" => VaultCredentialSecretSet {}
+    /// `vault-credential.secret-cleared`: `explicit`, `binding-changed` or `unopenable`.
+    "vault-credential.secret-cleared" => VaultCredentialSecretCleared { reason: String }
+    /// `vault-credential.deleted`.
+    "vault-credential.deleted" => VaultCredentialDeleted { credential_type: String }
+    /// `vault-credential.tested`.
+    "vault-credential.tested" => VaultCredentialTested { status: String, code: String }
+    /// `vault-credential.read`, coalesced per credential, capability and principal.
+    "vault-credential.read" => VaultCredentialRead {
+        capability: String,
+        consumer: String,
+        coalescing: Coalescing,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
     /// `tenant.created`.
     "tenant.created" => TenantCreated {}
     /// `tenant.status-changed`.
@@ -149,6 +168,25 @@ details! {
     "platform-admin.granted" => PlatformAdminGranted { grantee_tenant_id: Uuid }
     /// `platform-admin.revoked`.
     "platform-admin.revoked" => PlatformAdminRevoked { grantee_tenant_id: Uuid }
+    /// `platform-credential.created` (kn-dev spec p3/05 C19): a platform credential was created.
+    "platform-credential.created" => PlatformCredentialCreated { credential_type: String, secret_set: bool, properties: serde_json::Value }
+    /// `platform-credential.updated`: the changed item attributes and the properties after the write.
+    "platform-credential.updated" => PlatformCredentialUpdated { changed: Vec<String>, properties: serde_json::Value }
+    /// `platform-credential.secret-set`.
+    "platform-credential.secret-set" => PlatformCredentialSecretSet {}
+    /// `platform-credential.secret-cleared`: `explicit`, `binding-changed` or `unopenable`.
+    "platform-credential.secret-cleared" => PlatformCredentialSecretCleared { reason: String }
+    /// `platform-credential.deleted`.
+    "platform-credential.deleted" => PlatformCredentialDeleted { credential_type: String }
+    /// `platform-credential.tested`.
+    "platform-credential.tested" => PlatformCredentialTested { status: String, code: String }
+    /// `platform-credential.read`, coalesced per credential, capability and principal.
+    "platform-credential.read" => PlatformCredentialRead {
+        capability: String,
+        consumer: String,
+        coalescing: Coalescing,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {

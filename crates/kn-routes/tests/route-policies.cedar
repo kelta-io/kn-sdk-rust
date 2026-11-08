@@ -23,3 +23,10 @@ when { resource.tags.contains("admin") && principal.userType == "GUEST" };
 @id("pat-no-credential-issuance")
 forbid (principal, action == Action::"route", resource)
 when { resource.tags.contains("credential-issuance") && context.amr == "pat" };
+
+// A session-only route needs a signed-in session: a personal access token, a guest and any
+// credential the edge does not name `oidc` are refused, so a missing or unknown `amr` fails closed
+// (kn-dev spec p3/05 C11: the platform credentials). Core checks again.
+@id("pat-no-session-only")
+forbid (principal, action == Action::"route", resource)
+when { resource.tags.contains("session-only") && context.amr != "oidc" };

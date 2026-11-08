@@ -350,6 +350,111 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
     since: p2/41
     examples: [examples/audit.ui.safe-mode.entered.json]
+  - eventType: vault-credential.created
+    displayName: "Credential created"
+    description: "A credential was created; `secretSet` says whether it came with a secret."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["credentialType", "secretSet", "properties"], "properties": {"credentialType": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$", "maxLength": 100}, "secretSet": {"type": "boolean"}, "properties": {"type": "object", "description": "The non-secret properties as stored."}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.created.json]
+  - eventType: vault-credential.updated
+    displayName: "Credential updated"
+    description: "Item attributes of a credential changed; names the changed attributes and the new properties."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.updated
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["changed", "properties"], "properties": {"changed": {"type": "array", "uniqueItems": true, "maxItems": 16, "items": {"type": "string", "maxLength": 64}}, "properties": {"type": "object"}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.updated.json]
+  - eventType: vault-credential.secret-set
+    displayName: "Credential secret set"
+    description: "A secret was set or replaced (every supplied secret, never compared with the stored one)."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.secret-set
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.secret-set.json]
+  - eventType: vault-credential.secret-cleared
+    displayName: "Credential secret cleared"
+    description: "A secret was removed: by the caller, by a binding change, or by `kn protection clear` on an envelope that does not open."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.secret-cleared
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["explicit", "binding-changed", "unopenable"]}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.secret-cleared.json]
+  - eventType: vault-credential.deleted
+    displayName: "Credential deleted"
+    description: "A credential, its secret and its tests were deleted."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.deleted
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["credentialType"], "properties": {"credentialType": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$", "maxLength": 100}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.deleted.json]
+  - eventType: vault-credential.tested
+    displayName: "Credential tested"
+    description: "A credential's test ran; its status and code."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.tested
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["status", "code"], "properties": {"status": {"type": "string", "enum": ["PASSED", "FAILED"]}, "code": {"type": "string", "enum": ["OK", "SECRET_MISSING", "SECRET_UNAVAILABLE", "TLS_REQUIRED", "DESTINATION_BLOCKED", "UNREACHABLE", "TIMEOUT", "TLS_FAILED", "REJECTED", "INSUFFICIENT_ACCESS", "UNEXPECTED_ANSWER"]}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.tested.json]
+  - eventType: vault-credential.read
+    displayName: "Credential read"
+    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.read
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p3/05
+    examples: [examples/audit.vault-credential.read.json]
   - eventType: tenant.created
     displayName: "Tenant created"
     description: "A tenant was provisioned."
@@ -406,6 +511,104 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["granteeTenantId"], "properties": {"granteeTenantId": {"type": "string", "format": "uuid"}}}
     since: p2/11
     examples: [examples/audit.platform-admin.revoked.json]
+  - eventType: platform-credential.created
+    displayName: "Platform credential created"
+    description: "A credential was created; `secretSet` says whether it came with a secret."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.created
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["credentialType", "secretSet", "properties"], "properties": {"credentialType": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$", "maxLength": 100}, "secretSet": {"type": "boolean"}, "properties": {"type": "object", "description": "The non-secret properties as stored."}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.created.json]
+  - eventType: platform-credential.updated
+    displayName: "Platform credential updated"
+    description: "Item attributes of a credential changed; names the changed attributes and the new properties."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.updated
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["changed", "properties"], "properties": {"changed": {"type": "array", "uniqueItems": true, "maxItems": 16, "items": {"type": "string", "maxLength": 64}}, "properties": {"type": "object"}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.updated.json]
+  - eventType: platform-credential.secret-set
+    displayName: "Platform credential secret set"
+    description: "A secret was set or replaced (every supplied secret, never compared with the stored one)."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.secret-set
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.secret-set.json]
+  - eventType: platform-credential.secret-cleared
+    displayName: "Platform credential secret cleared"
+    description: "A secret was removed: by the caller, by a binding change, or by `kn protection clear` on an envelope that does not open."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.secret-cleared
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["explicit", "binding-changed", "unopenable"]}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.secret-cleared.json]
+  - eventType: platform-credential.deleted
+    displayName: "Platform credential deleted"
+    description: "A credential, its secret and its tests were deleted."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.deleted
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["credentialType"], "properties": {"credentialType": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$", "maxLength": 100}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.deleted.json]
+  - eventType: platform-credential.tested
+    displayName: "Platform credential tested"
+    description: "A credential's test ran; its status and code."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.tested
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["status", "code"], "properties": {"status": {"type": "string", "enum": ["PASSED", "FAILED"]}, "code": {"type": "string", "enum": ["OK", "SECRET_MISSING", "SECRET_UNAVAILABLE", "TLS_REQUIRED", "DESTINATION_BLOCKED", "UNREACHABLE", "TIMEOUT", "TLS_FAILED", "REJECTED", "INSUFFICIENT_ACCESS", "UNEXPECTED_ANSWER"]}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.tested.json]
+  - eventType: platform-credential.read
+    displayName: "Platform credential read"
+    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.platform-credential.read
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p3/05
+    examples: [examples/audit.platform-credential.read.json]
   - eventType: kn.notify.email.queued
     displayName: "Email queued"
     description: "Private delivery work atomically committed with a notification message; IDs only, no outward mail event."

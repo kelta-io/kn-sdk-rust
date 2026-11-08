@@ -8,3 +8,5 @@
 # kn-revocation is on the edge's authorization path: the marker grammar, the writer's TTL rule
 # and the view that refuses revoked tokens (spec p1/09b, spec p1/10).
 /crates/kn-revocation/                 @cklinker
+# kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18).
+/crates/kn-egress/                     @cklinker
