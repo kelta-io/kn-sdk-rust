@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.22.3"
+version = "0.23.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -26,6 +26,7 @@ print_stdout = "warn"
 kn-audit = { path = "crates/kn-audit" }
 kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
+kn-jobs = { path = "crates/kn-jobs" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }

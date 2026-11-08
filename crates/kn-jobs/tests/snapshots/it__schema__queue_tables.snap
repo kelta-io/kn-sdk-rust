@@ -1,0 +1,50 @@
+---
+source: crates/kn-jobs/tests/it.rs
+expression: shape
+---
+job_queue: rls enabled, forced
+  column id uuid not null
+  column tenant_id uuid not null
+  column kind text not null
+  column payload jsonb not null
+  column run_at timestamp with time zone not null
+  column attempts integer not null default 0
+  column max_attempts integer not null
+  column backoff_seconds integer not null
+  column timeout_seconds integer not null
+  column lease uuid
+  column leased_until timestamp with time zone
+  column last_error text
+  column created_at timestamp with time zone not null default now()
+  constraint job_queue_attempts_check: CHECK ((attempts >= 0))
+  constraint job_queue_backoff_seconds_check: CHECK ((backoff_seconds >= 0))
+  constraint job_queue_check: CHECK (((lease IS NULL) = (leased_until IS NULL)))
+  constraint job_queue_max_attempts_check: CHECK ((max_attempts >= 1))
+  constraint job_queue_pkey: PRIMARY KEY (id)
+  constraint job_queue_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
+  constraint job_queue_tenant_id_id_key: UNIQUE (tenant_id, id)
+  constraint job_queue_timeout_seconds_check: CHECK ((timeout_seconds >= 1))
+  index job_queue_due: btree (run_at, id) WHERE (lease IS NULL)
+  index job_queue_leased: btree (leased_until, tenant_id) WHERE (lease IS NOT NULL)
+  index job_queue_pkey: btree (id)
+  index job_queue_tenant_id_id_key: btree (tenant_id, id)
+  policy tenant_isolation for *
+job_queue_dead: rls enabled, forced
+  column id uuid not null
+  column tenant_id uuid not null
+  column kind text not null
+  column payload jsonb not null
+  column attempts integer not null
+  column max_attempts integer not null
+  column backoff_seconds integer not null
+  column timeout_seconds integer not null
+  column last_error text
+  column reason text not null
+  column created_at timestamp with time zone not null default now()
+  column dead_at timestamp with time zone not null default now()
+  constraint job_queue_dead_pkey: PRIMARY KEY (id)
+  constraint job_queue_dead_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
+  constraint job_queue_dead_tenant_id_id_key: UNIQUE (tenant_id, id)
+  index job_queue_dead_pkey: btree (id)
+  index job_queue_dead_tenant_id_id_key: btree (tenant_id, id)
+  policy tenant_isolation for *
