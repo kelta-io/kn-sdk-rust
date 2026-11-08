@@ -136,7 +136,8 @@ fn sanitize_login(login: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Target {
-    /// `pat`, `claim-link`, `oauth-client`, `grant`, `route`, `tenant` or `user`.
+    /// `pat`, `claim-link`, `oauth-client`, `grant`, `route`, `tenant`, `user`, `credential` or
+    /// `platform-credential`.
     #[serde(rename = "type")]
     pub target_type: String,
     /// The id.

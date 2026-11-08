@@ -1,0 +1,29 @@
+[package]
+name = "kn-egress"
+description = "The outbound guard for calls to a destination a tenant chose (kn-dev spec p3/05 C18)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+futures.workspace = true
+http.workspace = true
+kn-config.workspace = true
+reqwest = { workspace = true, features = ["rustls", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+webpki-roots = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "process"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
