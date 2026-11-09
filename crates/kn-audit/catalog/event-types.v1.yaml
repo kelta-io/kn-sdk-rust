@@ -31,7 +31,7 @@ eventTypes:
     producers: ["kn-core"]
     audit: false
     since: p1/05
-    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json]
+    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json, examples/record-changed.workflow.json]
   - eventType: record.deleted
     displayName: "Record deleted"
     description: "A record was deleted through the write pipeline."
@@ -455,6 +455,51 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p3/05
     examples: [examples/audit.vault-credential.read.json]
+  - eventType: config-git.push-requested
+    displayName: "Save to git requested"
+    description: "A user asked to save the tenant's configuration to git (kn-dev spec p3/15 C4): the push's copied connection and whether the request came by session or personal access token. The target is the push."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.config-git.push-requested
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["via", "credential", "repository", "environment"], "properties": {"via": {"type": "string", "enum": ["session", "pat"]}, "credential": {"type": "string", "maxLength": 100}, "repository": {"type": "string", "maxLength": 201}, "environment": {"type": "string", "maxLength": 63}}}
+    since: p3/15
+    examples: [examples/audit.config-git.push-requested.json]
+  - eventType: config-git.content-sent
+    displayName: "Configuration sent to git"
+    description: "A push is about to send file content to GitHub (kn-dev spec p3/15 C6), written before the first call that carries it, whatever the push's final status. Counts only, no path or value."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.config-git.content-sent
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["repository", "branch", "written", "removed"], "properties": {"repository": {"type": "string", "maxLength": 201}, "branch": {"type": "string", "maxLength": 200}, "written": {"type": "integer", "minimum": 0}, "removed": {"type": "integer", "minimum": 0}}}
+    since: p3/15
+    examples: [examples/audit.config-git.content-sent.json]
+  - eventType: config-git.pushed
+    displayName: "Configuration saved to git"
+    description: "A push committed the tenant's configuration on its save branch and kept or opened the pull request (kn-dev spec p3/15 C7)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.config-git.pushed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["repository", "baseBranch", "branch", "commit", "pullRequestNumber", "written", "removed"], "properties": {"repository": {"type": "string", "maxLength": 201}, "baseBranch": {"type": "string", "maxLength": 200}, "branch": {"type": "string", "maxLength": 200}, "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "pullRequestNumber": {"type": "integer", "minimum": 1}, "written": {"type": "integer", "minimum": 0}, "removed": {"type": "integer", "minimum": 0}}}
+    since: p3/15
+    examples: [examples/audit.config-git.pushed.json]
   - eventType: audit.retention-applied
     displayName: "Audit retention applied"
     description: "An armed core.audit.retention run deleted the tenant's audit entries older than its cutoff (kn-dev spec p3/04 C10). Written once per run that deleted rows; a dry run writes none."

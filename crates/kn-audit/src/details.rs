@@ -160,6 +160,21 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `config-git.push-requested` (kn-dev spec p3/15 C14): the target is the push; `via` is
+    /// `session` or `pat`; the copied connection's credential name, repository and environment.
+    "config-git.push-requested" => ConfigGitPushRequested { via: String, credential: String, repository: String, environment: String }
+    /// `config-git.content-sent`: written before the first GitHub call that carries file content.
+    "config-git.content-sent" => ConfigGitContentSent { repository: String, branch: String, written: u64, removed: u64 }
+    /// `config-git.pushed`: a push committed on its save branch and kept or opened the pull request.
+    "config-git.pushed" => ConfigGitPushed {
+        repository: String,
+        base_branch: String,
+        branch: String,
+        commit: String,
+        pull_request_number: u64,
+        written: u64,
+        removed: u64,
+    }
     /// `audit.retention-applied` (kn-dev spec p3/04 C10): an armed audit sweep's cutoff (RFC 3339)
     /// and the entries it deleted, at least one.
     "audit.retention-applied" => AuditRetentionApplied { cutoff: String, deleted: u64 }

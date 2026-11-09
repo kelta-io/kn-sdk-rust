@@ -40,6 +40,7 @@ fn definition(key: &str, scopes: &[Scope], default: Value) -> Definition {
         user_editable: false,
         protected: false,
         guard: false,
+        local: false,
         owner: "module:kn-edge".into(),
     }
 }

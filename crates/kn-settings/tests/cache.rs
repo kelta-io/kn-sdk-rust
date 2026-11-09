@@ -37,6 +37,7 @@ fn layers(platform: u64) -> Layers {
             user_editable: false,
             protected: false,
             guard: false,
+            local: false,
             owner: "core".into(),
         }],
         tiers: vec![Tier {
