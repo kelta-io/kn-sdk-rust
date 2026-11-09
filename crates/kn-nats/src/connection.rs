@@ -120,7 +120,7 @@ impl Nats {
             .name(name)
             .retry_on_initial_connect()
             .max_reconnects(None)
-            .reconnect_delay_callback(move |_attempts| delay)
+            .reconnect_delay_callback(move |attempts| attempt_delay(attempts, delay))
             .connection_timeout(options.connection_timeout)
             .request_timeout(Some(options.request_timeout))
             .event_callback(move |event| {
@@ -278,6 +278,13 @@ async fn wait_connected_state(
     }
 }
 
+/// The wait before connect attempt `attempts` (async-nats counts from 1, and from 1 again after
+/// each loss): none before the first, so a process and a reconnect start at once, then `delay`
+/// between attempts (R19). A constant callback would delay every first connect by `delay`.
+fn attempt_delay(attempts: usize, delay: Duration) -> Duration {
+    if attempts <= 1 { Duration::ZERO } else { delay }
+}
+
 /// Only `MaxPayloadExceeded` is permanent (spec p1/05 C12, Q6).
 fn classify(error: jetstream::context::PublishError) -> PublishFailure {
     match error.kind() {
@@ -313,6 +320,15 @@ mod tests {
         task.await.unwrap();
         drop(sender);
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_first_attempt_is_immediate_and_retries_wait() {
+        let delay = Duration::from_secs(2);
+        assert_eq!(attempt_delay(0, delay), Duration::ZERO);
+        assert_eq!(attempt_delay(1, delay), Duration::ZERO);
+        assert_eq!(attempt_delay(2, delay), delay);
+        assert_eq!(attempt_delay(10, delay), delay);
     }
 
     #[tokio::test(start_paused = true)]
