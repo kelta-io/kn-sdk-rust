@@ -443,6 +443,15 @@ pub struct FileEntry {
     pub lane: Option<Lane>,
     /// The JSON Schema of `details`, on an audit entry.
     pub details_schema: Option<serde_json::Value>,
+    /// True: a flow may start on its events (kn-dev spec p3/09 C2).
+    #[serde(default)]
+    pub triggerable: bool,
+    /// The system permission a flow's writer needs, on a triggerable entry.
+    #[serde(default)]
+    pub read_permission: Option<String>,
+    /// The JSON Schema of the event runs' `$.input`, on a triggerable entry.
+    #[serde(default)]
+    pub input_schema: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -481,6 +490,18 @@ mod tests {
                 entry.name
             );
             assert_eq!(entry.producers, found.producers, "{}", entry.name);
+        }
+    }
+
+    #[test]
+    fn triggerable_entries_carry_their_permission_and_input() {
+        let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
+        assert_eq!(triggerable.len(), 8);
+        for entry in triggerable {
+            assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
+            assert_eq!(entry.read_permission.as_deref(), Some("MANAGE_USERS"), "{}", entry.event_type);
+            let input = entry.input_schema.unwrap();
+            assert_eq!(Some(&input["properties"]["details"]), entry.details_schema.as_ref(), "{}", entry.event_type);
         }
     }
 
