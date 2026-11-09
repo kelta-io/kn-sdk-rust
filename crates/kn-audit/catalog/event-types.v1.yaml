@@ -455,6 +455,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p3/05
     examples: [examples/audit.vault-credential.read.json]
+  - eventType: audit.retention-applied
+    displayName: "Audit retention applied"
+    description: "An armed core.audit.retention run deleted the tenant's audit entries older than its cutoff (kn-dev spec p3/04 C10). Written once per run that deleted rows; a dry run writes none."
+    category: audit
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.audit.retention-applied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["cutoff", "deleted"], "properties": {"cutoff": {"type": "string", "format": "date-time"}, "deleted": {"type": "integer", "minimum": 1}}}
+    since: p3/04
+    examples: [examples/audit.audit.retention-applied.json]
   - eventType: tenant.created
     displayName: "Tenant created"
     description: "A tenant was provisioned."
