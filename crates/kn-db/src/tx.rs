@@ -327,8 +327,29 @@ pub struct TenantTx<'db> {
     /// Set while a [`DdlSession`] is open, and left set when one is dropped unfinished or fails
     /// to open: every later statement and the commit are refused (spec p1/07 Q4).
     poisoned: TransactionSecurity,
+    /// [`TenantTx::bound_statements`]: every statement's `statement_timeout` ends by then.
+    pub(super) bound: Option<Instant>,
+    /// Open savepoints, innermost last ([`TenantTx::savepoint`]).
+    pub(super) savepoints: u32,
     _watchdog: Watchdog,
     _db: PhantomData<&'db Db>,
+}
+
+/// An open savepoint of a [`TenantTx`] ([`TenantTx::savepoint`]): released or rolled back to,
+/// innermost first, in the transaction that opened it. Dropped, it stays open until the
+/// transaction ends, which releases or discards it with everything else.
+#[derive(Debug)]
+#[must_use = "release the savepoint or roll back to it"]
+pub struct Savepoint {
+    tx: TxId,
+    depth: u32,
+}
+
+impl Savepoint {
+    fn name(&self) -> String {
+        // Only a number is interpolated.
+        format!("kn_sp_{}", self.depth)
+    }
 }
 
 impl fmt::Debug for TenantTx<'_> {
@@ -354,6 +375,8 @@ impl<'db> TenantTx<'db> {
             scope,
             span,
             poisoned: TransactionSecurity::default(),
+            bound: None,
+            savepoints: 0,
             _db: PhantomData,
         }
     }
@@ -386,12 +409,94 @@ impl<'db> TenantTx<'db> {
             poisoned: self.poisoned.failed(),
             deadline: self.poisoned.deadline,
             statement_limit: self.poisoned.statement_limit,
+            bound: self.bound,
             failure: if self.poisoned.deadline.is_some() {
                 Some(&mut self.poisoned.failed)
             } else {
                 None
             },
         }
+    }
+
+    /// Bounds every later statement through [`TenantTx::conn`] by `until` (kn-dev spec p3/06
+    /// C13): before each one, `statement_timeout` becomes the smaller of the transaction's own
+    /// limit and what is left until `until`, at least 1 ms, so a statement past it fails in the
+    /// database with [`DbError::StatementTimeout`] and the connection stays usable (roll back to
+    /// a [`Savepoint`] to go on). Nothing is dropped mid-statement and nothing is poisoned:
+    /// unlike a security deadline, a failed statement leaves the transaction to its caller.
+    /// `None` ends the bound and restores the transaction's own limit now. A security
+    /// transaction's deadline, when it has one, keeps deciding.
+    pub async fn bound_statements(&mut self, until: Option<Instant>) -> Result<()> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        self.bound = until;
+        if until.is_none()
+            && self.poisoned.deadline.is_none()
+            && let Some(limit) = self.poisoned.statement_limit
+        {
+            let span = self.span.clone();
+            sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+                .bind(millis(limit).to_string())
+                .execute(&mut *self.tx)
+                .instrument(span)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Opens a savepoint (kn-dev spec p3/06 C7): a part of the transaction that
+    /// [`TenantTx::rollback_to_savepoint`] undoes, statements that failed in it included, while
+    /// what came before it stays. Savepoints nest; each is released or rolled back to innermost
+    /// first.
+    pub async fn savepoint(&mut self) -> Result<Savepoint> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        let savepoint = Savepoint {
+            tx: self.id,
+            depth: self.savepoints + 1,
+        };
+        let span = self.span.clone();
+        self.tx
+            .execute(AssertSqlSafe(format!("SAVEPOINT {}", savepoint.name())))
+            .instrument(span)
+            .await?;
+        self.savepoints = savepoint.depth;
+        Ok(savepoint)
+    }
+
+    /// Releases `savepoint`: what it did joins the transaction.
+    pub async fn release_savepoint(&mut self, savepoint: Savepoint) -> Result<()> {
+        self.end_savepoint(savepoint, "RELEASE SAVEPOINT {}").await
+    }
+
+    /// Rolls back to `savepoint` and releases it: the transaction is as it was when the savepoint
+    /// opened, and usable again after a statement in it failed.
+    pub async fn rollback_to_savepoint(&mut self, savepoint: Savepoint) -> Result<()> {
+        self.end_savepoint(savepoint, "ROLLBACK TO SAVEPOINT {}; RELEASE SAVEPOINT {}")
+            .await
+    }
+
+    async fn end_savepoint(&mut self, savepoint: Savepoint, statement: &str) -> Result<()> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        if savepoint.tx != self.id || savepoint.depth != self.savepoints {
+            return Err(DbError::SecurityBoundary(
+                "a savepoint ends innermost first, in its own transaction",
+            ));
+        }
+        let span = self.span.clone();
+        self.tx
+            .execute(AssertSqlSafe(statement.replace("{}", &savepoint.name())))
+            .instrument(span)
+            .await?;
+        self.savepoints = savepoint.depth - 1;
+        Ok(())
     }
 
     /// Opens a DDL session on the tenant's data schema (spec p1/07 Q4): sets `lock_timeout`,
@@ -588,6 +693,7 @@ impl<'db> PlatformTx<'db> {
             poisoned: self.security.failed(),
             deadline: self.security.deadline,
             statement_limit: self.security.statement_limit,
+            bound: None,
             failure: if self.security.deadline.is_some() {
                 Some(&mut self.security.failed)
             } else {
@@ -665,6 +771,7 @@ pub struct TenantConn<'c> {
     poisoned: bool,
     deadline: Option<Instant>,
     statement_limit: Option<Duration>,
+    bound: Option<Instant>,
     failure: Option<&'c mut bool>,
 }
 
@@ -742,6 +849,30 @@ pub(crate) async fn before_statement(
     Ok(())
 }
 
+/// [`TenantTx::bound_statements`]: `statement_timeout` is the smaller of `statement_limit` and
+/// what is left until `bound`, at least 1 ms, so a statement past it is cancelled by the
+/// database (`57014`) rather than dropped here. Only without a security deadline, which decides
+/// on its own.
+async fn before_bounded(
+    conn: &mut PgConnection,
+    deadline: Option<Instant>,
+    bound: Option<Instant>,
+    statement_limit: Option<Duration>,
+) -> std::result::Result<(), sqlx::Error> {
+    let (None, Some(bound)) = (deadline, bound) else {
+        return Ok(());
+    };
+    let left = bound
+        .checked_duration_since(Instant::now())
+        .unwrap_or_default()
+        .max(Duration::from_millis(1));
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(millis(statement_limit.map_or(left, |limit| limit.min(left))).to_string())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 fn deadline_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument("security transaction deadline elapsed".into())
 }
@@ -788,6 +919,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         let completion = QueryCompletion::new(self.failure);
         let stream = futures::stream::once(async move {
             bounded(deadline, before_statement(self.conn, deadline, self.statement_limit)).await?;
+            before_bounded(self.conn, deadline, self.bound, self.statement_limit).await?;
             Ok::<_, sqlx::Error>(self.conn.fetch_many(query))
         })
         .try_flatten()
@@ -818,6 +950,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         Box::pin(async move {
             let result = bounded(self.deadline, async move {
                 before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                before_bounded(self.conn, self.deadline, self.bound, self.statement_limit).await?;
                 self.conn.fetch_optional(query).await
             })
             .await;
@@ -843,6 +976,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         Box::pin(async move {
             let result = bounded(self.deadline, async move {
                 before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                before_bounded(self.conn, self.deadline, self.bound, self.statement_limit).await?;
                 self.conn.prepare_with(sql, parameters).await
             })
             .await;
@@ -864,6 +998,7 @@ impl<'c> Executor<'c> for TenantConn<'c> {
         Box::pin(async move {
             let result = bounded(self.deadline, async move {
                 before_statement(self.conn, self.deadline, self.statement_limit).await?;
+                before_bounded(self.conn, self.deadline, self.bound, self.statement_limit).await?;
                 self.conn.describe(sql).await
             })
             .await;

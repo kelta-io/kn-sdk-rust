@@ -3892,3 +3892,93 @@ async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: P
     assert_eq!(before, after);
     tx.commit().await.unwrap();
 }
+
+/// Kn-dev spec p3/06 C7: a savepoint undoes its own part only, a failed statement in it
+/// included, and savepoints end innermost first.
+#[sqlx::test(migrations = false)]
+async fn savepoints_undo_their_own_part(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
+    insert_item(tx.conn(), tenant, "kept").await.unwrap();
+
+    let undone = tx.savepoint().await.unwrap();
+    insert_item(tx.conn(), tenant, "undone").await.unwrap();
+    tx.rollback_to_savepoint(undone).await.unwrap();
+    assert_eq!(count(tx.conn(), "item").await, 1, "the rolled-back part is gone");
+
+    let failed = tx.savepoint().await.unwrap();
+    let error = sqlx::query("SELECT 1 / 0").execute(tx.conn()).await.unwrap_err();
+    assert!(matches!(DbError::from(error), DbError::Database(_)));
+    tx.rollback_to_savepoint(failed).await.unwrap();
+    assert_eq!(
+        count(tx.conn(), "item").await,
+        1,
+        "usable again after a failed statement"
+    );
+
+    let outer = tx.savepoint().await.unwrap();
+    insert_item(tx.conn(), tenant, "released").await.unwrap();
+    let inner = tx.savepoint().await.unwrap();
+    let refused = tx.release_savepoint(outer).await.unwrap_err();
+    assert!(matches!(refused, DbError::SecurityBoundary(_)), "{refused:?}");
+    tx.rollback_to_savepoint(inner).await.unwrap();
+    // The outer savepoint was consumed by the refused call; the transaction still commits it.
+    tx.commit().await.unwrap();
+
+    let mut read = f.db.begin_tenant(&f.a).await.unwrap();
+    assert_eq!(count(read.conn(), "item").await, 2, "kept and released");
+    read.commit().await.unwrap();
+}
+
+/// Kn-dev spec p3/06 C13: a bound cancels a statement in the database at what is left of it,
+/// the connection stays usable, and ending the bound restores the transaction's own limit.
+#[sqlx::test(migrations = false)]
+async fn bounded_statements_time_out_in_the_database(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut database = f.tdb.database();
+    database.pool_max = 1;
+    let options = DbOptions {
+        min_idle: 0,
+        tenant_statement_timeout: Duration::from_secs(30),
+        acquire_timeout: Duration::from_secs(5),
+        ..DbOptions::default()
+    };
+    let db = Db::connect(&database, options).unwrap();
+    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+
+    tx.bound_statements(Some(tokio::time::Instant::now() + Duration::from_millis(300)))
+        .await
+        .unwrap();
+    let step = tx.savepoint().await.unwrap();
+    let started = Instant::now();
+    let error: DbError = sqlx::query("SELECT pg_sleep(30)")
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::StatementTimeout), "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "cancelled at the bound, not the limit"
+    );
+    tx.rollback_to_savepoint(step).await.unwrap();
+
+    // Past the bound, a statement gets 1 ms and fails the same way.
+    let late = tx.savepoint().await.unwrap();
+    let error: DbError = sqlx::query("SELECT pg_sleep(1)")
+        .execute(tx.conn())
+        .await
+        .unwrap_err()
+        .into();
+    assert!(matches!(error, DbError::StatementTimeout), "{error:?}");
+    tx.rollback_to_savepoint(late).await.unwrap();
+
+    tx.bound_statements(None).await.unwrap();
+    let limit: String = sqlx::query_scalar("SELECT current_setting('statement_timeout')")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(limit, "30s", "the transaction's own limit is back");
+    tx.commit().await.unwrap();
+}
