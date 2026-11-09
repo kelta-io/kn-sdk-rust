@@ -521,6 +521,7 @@ impl<'db> SecurityPreparingTx<'db> {
                 poisoned,
                 deadline: self.tx.security.deadline,
                 statement_limit: self.tx.security.statement_limit,
+                bound: None,
                 failure: Some(&mut self.tx.security.failed),
             },
         }
@@ -624,6 +625,8 @@ impl<'db> SecurityPreparingTx<'db> {
             scope: self.target,
             span,
             poisoned: security,
+            bound: None,
+            savepoints: 0,
             _watchdog: watchdog,
             _db: PhantomData,
         })

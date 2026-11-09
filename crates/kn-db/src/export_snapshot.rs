@@ -342,6 +342,7 @@ impl<'db> ExportPreparingRead<'db> {
                 poisoned: self.security.failed(),
                 deadline: self.security.deadline,
                 statement_limit: self.security.statement_limit,
+                bound: None,
                 failure: Some(&mut self.security.failed),
             },
         }
@@ -399,6 +400,8 @@ impl<'db> ExportPreparingRead<'db> {
             scope: self.target,
             span: self.span,
             poisoned: self.security,
+            bound: None,
+            savepoints: 0,
             _watchdog: self.watchdog,
             _db: PhantomData,
         })
