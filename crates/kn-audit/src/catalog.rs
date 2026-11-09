@@ -499,9 +499,19 @@ mod tests {
         assert_eq!(triggerable.len(), 8);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
-            assert_eq!(entry.read_permission.as_deref(), Some("MANAGE_USERS"), "{}", entry.event_type);
+            assert_eq!(
+                entry.read_permission.as_deref(),
+                Some("MANAGE_USERS"),
+                "{}",
+                entry.event_type
+            );
             let input = entry.input_schema.unwrap();
-            assert_eq!(Some(&input["properties"]["details"]), entry.details_schema.as_ref(), "{}", entry.event_type);
+            assert_eq!(
+                Some(&input["properties"]["details"]),
+                entry.details_schema.as_ref(),
+                "{}",
+                entry.event_type
+            );
         }
     }
 
