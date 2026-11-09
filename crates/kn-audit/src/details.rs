@@ -160,6 +160,9 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `audit.retention-applied` (kn-dev spec p3/04 C10): an armed audit sweep's cutoff (RFC 3339)
+    /// and the entries it deleted, at least one.
+    "audit.retention-applied" => AuditRetentionApplied { cutoff: String, deleted: u64 }
     /// `tenant.created`.
     "tenant.created" => TenantCreated {}
     /// `tenant.status-changed`.
