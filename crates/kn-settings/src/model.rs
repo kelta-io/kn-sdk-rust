@@ -95,6 +95,10 @@ pub struct Definition {
     /// A guard setting: a PAT may not write it (spec p2/31 R49).
     #[serde(default)]
     pub guard: bool,
+    /// A local setting (kn-dev spec p3/15 C2): its values are this environment's own, in no tree,
+    /// export or plan. Only with `allowed_scopes` `[tenant]`.
+    #[serde(default)]
+    pub local: bool,
     /// `core` or `module:<id>`: the package the definition comes from.
     pub owner: String,
 }
