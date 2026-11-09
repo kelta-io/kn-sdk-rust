@@ -222,8 +222,8 @@ backoff 50 ms → 2 s. Metrics: `kn.outbox.depth`, `kn.outbox.oldest_age_seconds
 | `idle_in_transaction_timeout` | `events.outbox.relay.idle-in-transaction-timeout-ms` | 15 s |
 | `stats_interval` | `events.outbox.stats-interval-ms` | 15 s |
 
-**NATS.** `Nats::connect(&config.nats, binary, NatsOptions::default())` returns at once and
-reconnects forever (2 s apart), named after the binary, with `NATS_CREDS_FILE` when set.
+**NATS.** `Nats::connect(&config.nats, binary, NatsOptions::default())` returns at once, makes its
+first attempt at once and reconnects forever (2 s apart), named after the binary, with `NATS_CREDS_FILE` when set.
 `streams::provision(&nats, &decls, values)` creates missing streams and updates subjects, max
 age and duplicate window (`migrate` runs it); a storage or retention mismatch fails and names
 both values. `streams::check(&nats, &decls, migrate_command)` is `serve`'s startup check; its
