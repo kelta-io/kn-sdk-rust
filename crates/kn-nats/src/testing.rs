@@ -419,14 +419,32 @@ fn published(name: &str, container_port: u16) -> Result<(String, u16), String> {
     Ok((host.to_owned(), port))
 }
 
+/// How long the shared container may stay in one state other than `running` before a caller
+/// removes it: a creator that died between `docker create` and `docker start`, or an exited
+/// container Docker's `--rm` did not take away. Docker moves a healthy one on well within it.
+const SHARED_STUCK_AFTER: Duration = Duration::from_secs(10);
+
+/// One instance of the shared container, as `docker inspect` describes it. The id tells two
+/// instances of the same name apart: a caller removes only the instance it looked at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SharedInstance {
+    id: String,
+    status: String,
+}
+
 /// What `docker inspect` says about the shared container: `None` when there is none.
-fn shared_state(name: &str) -> Result<Option<String>, String> {
-    let format = format!("{{{{index .Config.Labels \"{SHARED_LABEL}\"}}}} {{{{.Config.Image}}}} {{{{.State.Status}}}}");
-    match docker(&["inspect", "-f", &format, name]) {
+fn shared_state(name: &str) -> Result<Option<SharedInstance>, String> {
+    let format = format!(
+        "{{{{index .Config.Labels \"{SHARED_LABEL}\"}}}} {{{{.Config.Image}}}} {{{{.Id}}}} {{{{.State.Status}}}}"
+    );
+    match docker(&["inspect", "--type", "container", "-f", &format, name]) {
         Ok(out) => {
             let mut parts = out.split_whitespace();
-            match (parts.next(), parts.next(), parts.next()) {
-                (Some("v1"), Some(image), Some(status)) if image == NATS_IMAGE => Ok(Some(status.to_owned())),
+            match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                (Some("v1"), Some(image), Some(id), Some(status)) if image == NATS_IMAGE => Ok(Some(SharedInstance {
+                    id: id.to_owned(),
+                    status: status.to_owned(),
+                })),
                 _ => Err(format!("{name} exists but is not the owned shared NATS fixture")),
             }
         }
@@ -436,60 +454,96 @@ fn shared_state(name: &str) -> Result<Option<String>, String> {
 }
 
 /// Starts the shared server if no one has, and returns its host, client port and monitor port
-/// once it is ready. Concurrent callers race on the container name: Docker lets one create it.
+/// once it is ready.
 fn shared_endpoint() -> Result<(String, u16, u16), String> {
-    let name = shared_name();
+    shared_endpoint_named(&shared_name())
+}
+
+/// Concurrent callers (one per nextest process) race on the container name: Docker lets one
+/// create it, and the others wait for it to run. Every path loops until [`READY_TIMEOUT`],
+/// never a count of attempts, and the error names the last Docker failure and the last state
+/// seen. A caller removes a container only by the id it inspected, and only once that instance
+/// stayed in one non-running state for [`SHARED_STUCK_AFTER`]: never one another caller is
+/// still starting, nor a newer instance of the same name.
+fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
     let deadline = Instant::now() + READY_TIMEOUT;
-    let mut attempts = 0;
-    let mut last_error = String::new();
+    let mut last_error = String::from("none");
+    let mut last_state = String::from("not looked at");
+    // The instance in a non-running state and since when it has been in it.
+    let mut waiting: Option<(SharedInstance, Instant)> = None;
     while Instant::now() < deadline {
-        match shared_state(&name)? {
-            Some(status) if status == "running" => {
-                let (host, port) = published(&name, 4222)?;
-                let (_, monitor_port) = published(&name, 8222)?;
-                match endpoint_ready(&host, port, monitor_port) {
-                    Ok(()) => return Ok((host, port, monitor_port)),
+        match shared_state(name)? {
+            Some(instance) if instance.status == "running" => {
+                last_state = format!("running ({})", short_id(&instance.id));
+                waiting = None;
+                let ready = published(name, 4222).and_then(|(host, port)| {
+                    let (_, monitor_port) = published(name, 8222)?;
+                    endpoint_ready(&host, port, monitor_port).map(|()| (host, port, monitor_port))
+                });
+                match ready {
+                    Ok(endpoint) => return Ok(endpoint),
                     Err(e) => last_error = e,
                 }
             }
-            // Created a moment ago by another process, or restarting: look again.
-            Some(status) if status == "created" || status == "restarting" => {}
-            Some(_) => {
-                let _ = docker(&["rm", "-f", &name]);
-            }
-            None => {
-                attempts += 1;
-                if attempts > 10 {
-                    return Err(format!("could not start {name}: {last_error}"));
-                }
-                match start_shared(&name) {
-                    Ok(()) => {}
-                    Err(e) if e.contains("already in use") => {}
-                    Err(e) => {
-                        // A port taken by something else: remove the half-made container.
-                        let _ = docker(&["rm", "-f", &name]);
+            // Created a moment ago and being started by another caller, restarting, being
+            // removed by Docker (`--rm`), or exited and about to be: wait for it to move on.
+            Some(instance) => {
+                last_state = format!("{} ({})", instance.status, short_id(&instance.id));
+                let since = match &waiting {
+                    Some((seen, since)) if *seen == instance => *since,
+                    _ => {
+                        let now = Instant::now();
+                        waiting = Some((instance.clone(), now));
+                        now
+                    }
+                };
+                if since.elapsed() >= SHARED_STUCK_AFTER && instance.status != "removing" {
+                    // Stuck: its creator died, or `--rm` did not take it. The id, not the name,
+                    // so a newer instance someone else just created survives.
+                    if let Err(e) = docker(&["rm", "-f", &instance.id]) {
                         last_error = e;
                     }
+                    waiting = None;
+                }
+            }
+            None => {
+                last_state = String::from("absent");
+                waiting = None;
+                match start_shared(name) {
+                    Ok(()) => {}
+                    // Another caller won the name (`Conflict … already in use`): wait for it.
+                    Err(e) => last_error = e,
                 }
             }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let logs = docker(&["logs", &name]).unwrap_or_default();
-    Err(format!("{name} did not become ready: {last_error}; {logs}"))
+    let logs = docker(&["logs", name]).unwrap_or_default();
+    Err(format!(
+        "{name} did not become ready within {READY_TIMEOUT:?}; last state: {last_state}; last error: {last_error}; logs: {logs}"
+    ))
 }
 
+fn short_id(id: &str) -> &str {
+    id.get(..12).unwrap_or(id)
+}
+
+/// Creates and starts the shared container. Create and start are two steps so a failed start
+/// (a port taken by something else) removes this caller's own instance by id, never one another
+/// caller made under the same name.
 fn start_shared(name: &str) -> Result<(), String> {
     let host = fixture_network()?;
     let (port, monitor_port) = (random_port(), random_port());
+    if port == monitor_port {
+        return Err(format!("{name}: picked the same port twice, {port}"));
+    }
     let client = format!("{host}:{port}:4222");
     let monitor = format!("{host}:{monitor_port}:8222");
     let label = format!("{SHARED_LABEL}=v1");
     let config = format!("KN_NATS_CONFIG={}", shared_config());
     // `--rm`: the container goes away when its 2 hours end, and the next caller starts a new one.
-    docker(&[
-        "run",
-        "-d",
+    let id = docker(&[
+        "create",
         "--rm",
         "--name",
         name,
@@ -508,8 +562,12 @@ fn start_shared(name: &str) -> Result<(), String> {
         NATS_IMAGE,
         "-c",
         "printf '%s' \"$KN_NATS_CONFIG\" > /tmp/kn-nats.conf && exec timeout -s INT 7200 nats-server -js -m 8222 -c /tmp/kn-nats.conf",
-    ])
-    .map(|_| ())
+    ])?;
+    if let Err(e) = docker(&["start", &id]) {
+        let _ = docker(&["rm", "-f", &id]);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// One test's own JetStream account on the host's shared NATS server (feature `testing`).
@@ -777,6 +835,55 @@ mod tests {
         shared.empty().await.unwrap();
         let names: Vec<String> = jetstream.stream_names().try_collect().await.unwrap();
         assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// Removes a test's own shared container, by name, when the test ends.
+    struct RemoveOnDrop(String);
+
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = docker(&["rm", "-f", &self.0]);
+        }
+    }
+
+    fn fresh_shared_name() -> RemoveOnDrop {
+        RemoveOnDrop(format!("kn-nats-shared-test-{}", Uuid::new_v4().simple()))
+    }
+
+    /// The start of a CI run: many processes ask for a server no one has started yet. Every
+    /// caller gets the one server, none gives up after a few "already in use" answers.
+    #[test]
+    fn concurrent_callers_on_a_fresh_name_share_one_server() {
+        let name = fresh_shared_name();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+        let callers: Vec<_> = (0..16)
+            .map(|_| {
+                let (name, barrier) = (name.0.clone(), barrier.clone());
+                thread::spawn(move || {
+                    barrier.wait();
+                    shared_endpoint_named(&name)
+                })
+            })
+            .collect();
+        let endpoints: Vec<_> = callers.into_iter().map(|c| c.join().unwrap()).collect();
+        let first = endpoints[0].as_ref().unwrap();
+        for endpoint in &endpoints {
+            assert_eq!(endpoint.as_ref().unwrap(), first);
+        }
+        assert_eq!(shared_state(&name.0).unwrap().unwrap().status, "running");
+    }
+
+    /// A creator that died between `docker create` and `docker start` leaves a `created`
+    /// container: the next caller removes that instance and starts its own.
+    #[test]
+    fn a_container_stuck_in_created_is_replaced() {
+        let name = fresh_shared_name();
+        let label = format!("{SHARED_LABEL}=v1");
+        let stuck = docker(&["create", "--rm", "--name", &name.0, "--label", &label, NATS_IMAGE]).unwrap();
+        shared_endpoint_named(&name.0).unwrap();
+        let running = shared_state(&name.0).unwrap().unwrap();
+        assert_eq!(running.status, "running");
+        assert_ne!(running.id, stuck);
     }
 
     #[test]
