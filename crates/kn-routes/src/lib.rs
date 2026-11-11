@@ -486,6 +486,12 @@ mod tests {
         assert_eq!(decide(&["credential-issuance"], "pat"), Decision::Deny);
         assert_eq!(decide(&["credential-issuance"], "oidc"), Decision::Allow);
         assert_eq!(decide(&[], "pat"), Decision::Allow);
+        // kn-dev spec p4/02 C18: a service principal is bound by every PAT rule.
+        assert_eq!(decide(&["credential-issuance"], "service"), Decision::Deny);
+        assert_eq!(decide(&["session-only"], "service"), Decision::Deny);
+        assert_eq!(decide(&["session-only"], "pat"), Decision::Deny);
+        assert_eq!(decide(&["session-only"], "oidc"), Decision::Allow);
+        assert_eq!(decide(&[], "service"), Decision::Allow);
         // A request without the context does not validate: the edge must always set it.
         let schema = policies::schema();
         assert!(

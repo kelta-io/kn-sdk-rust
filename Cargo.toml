@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.27.3"
+version = "0.28.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -27,6 +27,7 @@ kn-audit = { path = "crates/kn-audit" }
 kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
 kn-egress = { path = "crates/kn-egress" }
+kn-jose = { path = "crates/kn-jose" }
 kn-jobs = { path = "crates/kn-jobs" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
 kn-nats = { path = "crates/kn-nats" }
@@ -40,6 +41,8 @@ kn-template = { path = "crates/kn-template" }
 
 # JetStream, KV and the client; NATS server >= 2.11 (ROADMAP → Library picks, spike h).
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
+# ES256 signing and verification (kn-jose, spec p4/02 C1): the crypto the TLS stacks already link.
+aws-lc-rs = "1.19"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
 # The route check (spec p1/10; spike b): in-process Cedar, strict validation.

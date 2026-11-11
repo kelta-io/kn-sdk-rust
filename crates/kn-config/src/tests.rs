@@ -147,41 +147,6 @@ fn encryption_key_must_be_32_bytes_base64() {
 }
 
 #[test]
-fn blank_module_signing_key_disables_install() {
-    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", "")])).unwrap();
-    assert!(b.module_signing_keys.is_empty());
-    assert!(!b.can_install_external_modules());
-}
-
-#[test]
-fn module_signing_keys_accept_pkcs8_p256_blocks() {
-    let two = format!("{}{}", pkcs8_key(1), pkcs8_key(2));
-    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", &two)])).unwrap();
-    assert_eq!(b.module_signing_keys.len(), 2);
-    assert!(b.can_install_external_modules());
-
-    // Today's manifests pass the PEM on one line with literal `\n`.
-    let one_line = pkcs8_key(3).replace('\n', "\\n");
-    let b = Bootstrap::from_vars(with(&[("KELTA_MODULE_SIGNING_KEY", &one_line)])).unwrap();
-    assert_eq!(b.module_signing_keys.len(), 1);
-    assert_eq!(b.module_signing_keys[0].expose(), &pkcs8_key(3));
-}
-
-#[test]
-fn module_signing_keys_refuse_sec1_and_garbage() {
-    let problem = problem_for(
-        with(&[("KELTA_MODULE_SIGNING_KEY", &sec1_key())]),
-        "KELTA_MODULE_SIGNING_KEY",
-    );
-    assert!(problem.starts_with("SEC1 keys are refused"), "{problem}");
-    let problem = problem_for(
-        with(&[("KELTA_MODULE_SIGNING_KEY", "not a key")]),
-        "KELTA_MODULE_SIGNING_KEY",
-    );
-    assert_eq!(problem, "must be one or more PKCS#8 PEM blocks");
-}
-
-#[test]
 fn assertion_public_keys_accept_p256_spki_blocks() {
     let two = format!("{}{}", public_key(1), public_key(2));
     let b = Bootstrap::from_vars(with(&[("KN_ASSERTION_PUBLIC_KEYS", &two)])).unwrap();
@@ -255,24 +220,14 @@ fn all_errors_reported_together() {
 
 #[test]
 fn secrets_redacted_in_debug_and_display() {
-    let signing = pkcs8_key(4);
     let b = Bootstrap::from_vars(with(&[
         ("DATABASE_URL", "postgres://kelta:url-pass-123@db/kelta"),
         ("DATABASE_PASSWORD", "env-pass-456"),
         ("NATS_URL", "nats://user:nats-pass-789@nats:4222"),
-        ("KELTA_MODULE_SIGNING_KEY", &signing),
     ]))
     .unwrap();
-    let signing_body = signing.lines().nth(1).unwrap();
     for shown in [format!("{b:?}"), b.to_string()] {
-        for secret in [
-            "url-pass-123",
-            "env-pass-456",
-            "nats-pass-789",
-            KEY,
-            TOKEN,
-            signing_body,
-        ] {
+        for secret in ["url-pass-123", "env-pass-456", "nats-pass-789", KEY, TOKEN] {
             assert!(!shown.contains(secret), "printed a secret: {shown}");
         }
         assert!(shown.contains("<redacted>"));
@@ -286,7 +241,6 @@ fn errors_never_print_the_value() {
         ("DATABASE_URL", "jdbc:postgresql://db/sekrit-db"),
         ("NATS_URL", "http://sekrit-nats"),
         ("KELTA_ENCRYPTION_KEY", "sekrit-key"),
-        ("KELTA_MODULE_SIGNING_KEY", "sekrit-pem"),
         ("KN_INTERNAL_TOKEN", "sekrit-token"),
         ("KN_ASSERTION_PUBLIC_KEYS", "sekrit-keys"),
         ("SERVER_PORT", "sekrit-port"),
