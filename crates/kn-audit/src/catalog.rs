@@ -413,6 +413,110 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: None,
         producers: &["kn-core"],
     },
+    CatalogEntry {
+        name: "module-version.fetched",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-version.fetch-failed",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-version.deleted",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "platform-module-version.registered",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "platform-module-version.updated",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "platform-module-version.deleted",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-principal.created",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-principal.grants-changed",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-principal.suspended",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-principal.resumed",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "module-principal.retired",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "service-token.issued",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "module-signing-key.rotated",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
 ];
 
 /// The audit entry `name`.
@@ -476,7 +580,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 40);
+        assert_eq!(file.len(), 53);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -529,7 +633,9 @@ mod tests {
                 "password.changed",
                 "claim-link.revoked",
                 "pat.revoked",
-                "user.status-changed"
+                "user.status-changed",
+                "module-principal.suspended",
+                "module-principal.retired"
             ]
         );
     }
