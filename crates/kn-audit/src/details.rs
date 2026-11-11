@@ -205,6 +205,49 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `module-version.fetched` (kn-dev spec p4/01 C20): a tenant admin fetched a version into the
+    /// tenant's own store; the target is the version.
+    "module-version.fetched" => ModuleVersionFetched { module_id: String, version: String, tier: String, url: String, manifest_sha256: String, bytes: u64 }
+    /// `module-version.fetch-failed`: the error code, `MODULE_FETCH_FAILED`'s reason (else `null`)
+    /// and the URL's host; no target.
+    "module-version.fetch-failed" => ModuleVersionFetchFailed { code: String, reason: Option<String>, host: String }
+    /// `module-version.deleted`.
+    "module-version.deleted" => ModuleVersionDeleted { module_id: String, version: String }
+    /// `platform-module-version.registered` (kn-dev spec p4/01 C20).
+    "platform-module-version.registered" => PlatformModuleVersionRegistered { module_id: String, version: String, tier: String, url: String, manifest_sha256: String, bytes: u64 }
+    /// `platform-module-version.updated`: withdrawn (`true`) or restored (`false`).
+    "platform-module-version.updated" => PlatformModuleVersionUpdated { module_id: String, version: String, withdrawn: bool }
+    /// `platform-module-version.deleted`.
+    "platform-module-version.deleted" => PlatformModuleVersionDeleted { module_id: String, version: String }
+    /// `module-principal.created` (kn-dev spec p4/02 C16): the install's service principal, its
+    /// service profile and the consented grants.
+    "module-principal.created" => ModulePrincipalCreated { install_id: Uuid, module_id: String, profile_id: Uuid, grants: Vec<String> }
+    /// `module-principal.grants-changed`: the grants an upgrade added and removed.
+    "module-principal.grants-changed" => ModulePrincipalGrantsChanged { install_id: Uuid, added: Vec<String>, removed: Vec<String> }
+    /// `module-principal.suspended`.
+    "module-principal.suspended" => ModulePrincipalSuspended { install_id: Uuid }
+    /// `module-principal.resumed`.
+    "module-principal.resumed" => ModulePrincipalResumed { install_id: Uuid }
+    /// `module-principal.retired`.
+    "module-principal.retired" => ModulePrincipalRetired { install_id: Uuid }
+    /// `service-token.issued` (kn-dev spec p4/02 C25), coalesced per principal.
+    "service-token.issued" => ServiceTokenIssued {
+        jti: Uuid,
+        expires_at: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `module-signing-key.rotated` (kn-dev spec p4/02 C3, C25): the ring's keys, never a private key.
+    "module-signing-key.rotated" => ModuleSigningKeyRotated {
+        purpose: String,
+        emergency: bool,
+        reason: Option<String>,
+        trigger: String,
+        activated_kid: String,
+        retired_kid: Option<String>,
+        discarded_kids: Vec<String>,
+        next_kid: String,
+    }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {
