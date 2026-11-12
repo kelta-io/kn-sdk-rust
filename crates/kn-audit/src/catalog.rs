@@ -517,6 +517,70 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: None,
         producers: &["kn-core"],
     },
+    CatalogEntry {
+        name: "tenant-module.installed",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.upgraded",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.enabled",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.disabled",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.uninstalled",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.failed",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.notice-failed",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.apply-refused",
+        category: "module",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
 ];
 
 /// The audit entry `name`.
@@ -580,7 +644,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 53);
+        assert_eq!(file.len(), 61);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -635,7 +699,10 @@ mod tests {
                 "pat.revoked",
                 "user.status-changed",
                 "module-principal.suspended",
-                "module-principal.retired"
+                "module-principal.retired",
+                "tenant-module.disabled",
+                "tenant-module.uninstalled",
+                "tenant-module.failed"
             ]
         );
     }

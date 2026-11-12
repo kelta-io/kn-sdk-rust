@@ -248,6 +248,56 @@ details! {
         discarded_kids: Vec<String>,
         next_kid: String,
     }
+    /// `tenant-module.installed` (kn-dev spec p4/03 C14, C31): what the admin consented to; the
+    /// target is the install.
+    "tenant-module.installed" => TenantModuleInstalled {
+        module_id: String,
+        version: String,
+        source: String,
+        origin: String,
+        apply_id: Uuid,
+        grants: Vec<String>,
+        egress: Vec<String>,
+        credentials: Vec<String>,
+    }
+    /// `tenant-module.upgraded` (kn-dev spec p4/03 C24, C25): each widening as `<kind>:<pointer>`,
+    /// and the grants the new version added and removed.
+    "tenant-module.upgraded" => TenantModuleUpgraded {
+        module_id: String,
+        from_version: String,
+        to_version: String,
+        apply_id: Uuid,
+        widened: Vec<String>,
+        added: Vec<String>,
+        removed: Vec<String>,
+    }
+    /// `tenant-module.enabled` (kn-dev spec p4/03 C23).
+    "tenant-module.enabled" => TenantModuleEnabled { module_id: String, version: String }
+    /// `tenant-module.disabled` (kn-dev spec p4/03 C23).
+    "tenant-module.disabled" => TenantModuleDisabled { module_id: String, version: String }
+    /// `tenant-module.uninstalled` (kn-dev spec p4/03 C27–C29): the package rows removed and kept.
+    "tenant-module.uninstalled" => TenantModuleUninstalled {
+        module_id: String,
+        version: String,
+        apply_id: Uuid,
+        remove_data: bool,
+        removed: u64,
+        kept: u64,
+    }
+    /// `tenant-module.failed` (kn-dev spec p4/03 C21, C22): the `installed` or `upgraded` notice's
+    /// code, `MODULE_NOTICE_REFUSED` or `MODULE_NOTICE_UNDELIVERED`.
+    "tenant-module.failed" => TenantModuleFailed { module_id: String, version: String, code: String }
+    /// `tenant-module.notice-failed` (kn-dev spec p4/03 C22): an `enabled`, `disabled` or
+    /// `uninstalled` notice that was refused or not delivered.
+    "tenant-module.notice-failed" => TenantModuleNoticeFailed { module_id: String, event: String, code: String }
+    /// `tenant-module.apply-refused` (kn-dev spec p4/03 C3): `module_id` is `null` when the request
+    /// named nothing the caller can see, `plan_digest` when it sent no well-formed digest.
+    "tenant-module.apply-refused" => TenantModuleApplyRefused {
+        operation: String,
+        module_id: Option<String>,
+        plan_digest: Option<String>,
+        code: String,
+    }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {
