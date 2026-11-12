@@ -153,10 +153,15 @@ details! {
     "vault-credential.deleted" => VaultCredentialDeleted { credential_type: String }
     /// `vault-credential.tested`.
     "vault-credential.tested" => VaultCredentialTested { status: String, code: String }
-    /// `vault-credential.read`, coalesced per credential, capability and principal.
+    /// `vault-credential.read`, coalesced per credential, capability and principal. A module's read
+    /// (`modules.credential`, kn-dev spec p4/04 C24) has the install's service principal as the
+    /// actor, `consumer` `module:<id>`, and the install, the module id and the module's `purpose`.
     "vault-credential.read" => VaultCredentialRead {
         capability: String,
         consumer: String,
+        #[serde(skip_serializing_if = "Option::is_none")] tenant_module: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")] module_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -275,6 +280,22 @@ details! {
     "tenant-module.enabled" => TenantModuleEnabled { module_id: String, version: String }
     /// `tenant-module.disabled` (kn-dev spec p4/03 C23).
     "tenant-module.disabled" => TenantModuleDisabled { module_id: String, version: String }
+    /// `tenant-module.degraded` (kn-dev spec p4/04 C31): the install's breaker opened; `code` is the
+    /// last counted failure's.
+    "tenant-module.degraded" => TenantModuleDegraded {
+        module_id: String,
+        version: String,
+        code: String,
+        consecutive_failures: u64,
+    }
+    /// `tenant-module.recovered` (kn-dev spec p4/04 C30, C31): a healthy probe closed the breaker.
+    "tenant-module.recovered" => TenantModuleRecovered { module_id: String, version: String }
+    /// `tenant-module.settings-changed` (kn-dev spec p4/04 C20): the changed keys, never a value.
+    "tenant-module.settings-changed" => TenantModuleSettingsChanged {
+        module_id: String,
+        version: String,
+        keys: Vec<String>,
+    }
     /// `tenant-module.uninstalled` (kn-dev spec p4/03 C27–C29): the package rows removed and kept.
     "tenant-module.uninstalled" => TenantModuleUninstalled {
         module_id: String,
