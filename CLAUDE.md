@@ -367,5 +367,8 @@ ANY SELECT (including setup). Narrowing preserves the exact target/backend/TxId 
 restores verified application role and makes no-DDL permanent. Core must prove current
 subject/field authority, bundle, owned guard identities, package/schema coherence and bounds.
 Writer `export_write_guard(s)` / `begin_with_export_guards` predeclare strongest modes before
-metadata; destructive lifecycle never upgrades late. Core/Identity writer migration and all
+metadata; destructive lifecycle never upgrades late. `TenantTx::export_write_guard_within(mode,
+timeout)` bounds the tenant guard's wait like `lock_row_within` bounds a row's: `LockTimeout`
+after `timeout` (capped by the deadline), the found `lock_timeout` restored once granted (kn-dev
+spec p4/03 C23: a module's enable and disable). Core/Identity writer migration and all
 native/deployed P2/20 proofs are separate prerequisites; this is not a complete export feature.
