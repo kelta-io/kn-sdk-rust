@@ -421,6 +421,7 @@ async fn writer_guards(
     state: &mut TransactionSecurity,
     catalog: Option<ExportGuardMode>,
     targets: &[ExportWriteTarget],
+    lock_wait: Option<Duration>,
 ) -> Result<()> {
     if state.failed()
         || state.export_writes.is_some()
@@ -455,8 +456,30 @@ async fn writer_guards(
         }
     }
     state.failed = true;
+    // A bounded wait is capped by what the deadline leaves, and the statement limit makes room
+    // for it, so `lock_timeout` ends the wait first.
+    let lock_wait = match (lock_wait, state.deadline) {
+        (Some(wait), Some(deadline)) => Some(wait.min(remaining(deadline)?)),
+        (wait, _) => wait,
+    };
+    let statement_limit = match lock_wait {
+        Some(wait) => state.statement_limit.map(|limit| lock_statement_limit(limit, wait)),
+        None => state.statement_limit,
+    };
     let result = bounded(state.deadline, async {
-        before_statement(conn, state.deadline, state.statement_limit).await?;
+        before_statement(conn, state.deadline, statement_limit).await?;
+        let found = match lock_wait {
+            Some(wait) => {
+                let found: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+                    .fetch_one(&mut *conn)
+                    .await?;
+                // Only a number is interpolated.
+                conn.execute(AssertSqlSafe(format!("SET LOCAL lock_timeout = '{}'", millis(wait))))
+                    .await?;
+                Some(found)
+            }
+            None => None,
+        };
         if let Some(mode) = catalog {
             sqlx::query(AssertSqlSafe(format!(
                 "LOCK TABLE ONLY {CATALOG} IN {} MODE",
@@ -481,6 +504,12 @@ async fn writer_guards(
             )))
             .execute(&mut *conn)
             .await?;
+        }
+        if let Some(found) = found {
+            sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+                .bind(found)
+                .execute(&mut *conn)
+                .await?;
         }
         Ok::<_, sqlx::Error>(())
     })
@@ -524,7 +553,7 @@ impl PlatformTx<'_> {
         catalog: Option<ExportGuardMode>,
         targets: &[ExportWriteTarget],
     ) -> Result<()> {
-        writer_guards(&mut self.tx, &mut self.security, catalog, targets).await
+        writer_guards(&mut self.tx, &mut self.security, catalog, targets, None).await
     }
 }
 impl TenantTx<'_> {
@@ -544,6 +573,22 @@ impl TenantTx<'_> {
             &mut self.poisoned,
             None,
             &[ExportWriteTarget::existing(self.scope.clone(), mode)],
+            None,
+        )
+        .await
+    }
+    /// [`Self::export_write_guard`] with its wait bounded by `timeout` (capped by what the
+    /// deadline leaves), then the `lock_timeout` it found restored (kn-dev spec p4/03 C23: a
+    /// module's enable and disable take the tenant guard under `config.apply.lock-timeout-ms`).
+    /// A guard not granted in time fails with [`DbError::LockTimeout`], and the transaction then
+    /// has only to roll back.
+    pub async fn export_write_guard_within(&mut self, mode: ExportGuardMode, timeout: Duration) -> Result<()> {
+        writer_guards(
+            &mut self.tx,
+            &mut self.poisoned,
+            None,
+            &[ExportWriteTarget::existing(self.scope.clone(), mode)],
+            Some(timeout),
         )
         .await
     }

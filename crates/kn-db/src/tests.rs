@@ -3893,6 +3893,56 @@ async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: P
     tx.commit().await.unwrap();
 }
 
+/// Kn-dev spec p4/03 C23: a bounded tenant guard waits at most its timeout behind an export,
+/// fails with `LockTimeout` and leaves a transaction that only rolls back; once granted, it
+/// holds the guard and restores the `lock_timeout` it found.
+#[sqlx::test(migrations = false)]
+async fn export_write_guard_within_is_bounded_and_restores(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::{ExportGuardMode, ExportWriteTarget};
+    let f = fixture(pool, connect).await;
+    export_guards_fixture(&f).await;
+
+    let mut holder = f.db.begin_platform("test: export holder").await.unwrap();
+    holder
+        .export_write_guards(
+            None,
+            &[ExportWriteTarget::existing(
+                f.a.clone(),
+                ExportGuardMode::AccessExclusive,
+            )],
+        )
+        .await
+        .unwrap();
+    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let started = Instant::now();
+    let error = waiter
+        .export_write_guard_within(ExportGuardMode::RowExclusive, Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(waiter.is_poisoned());
+    assert!(!waiter.has_export_write_guard());
+    waiter.rollback().await.unwrap();
+    holder.rollback().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let before = lock_timeout(tx.conn()).await;
+    tx.export_write_guard_within(ExportGuardMode::RowExclusive, Duration::from_millis(200))
+        .await
+        .unwrap();
+    assert!(tx.has_export_write_guard());
+    assert!(!tx.is_poisoned());
+    assert_eq!(lock_timeout(tx.conn()).await, before);
+    assert!(
+        tx.export_write_guard_within(ExportGuardMode::RowExclusive, Duration::from_millis(200))
+            .await
+            .is_err(),
+        "the footprint cannot be extended"
+    );
+    tx.rollback().await.unwrap();
+}
+
 /// Kn-dev spec p3/06 C7: a savepoint undoes its own part only, a failed statement in it
 /// included, and savepoints end innermost first.
 #[sqlx::test(migrations = false)]
