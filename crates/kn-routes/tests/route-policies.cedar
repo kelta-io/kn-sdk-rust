@@ -18,14 +18,16 @@ when { resource.tags.contains("admin") && principal.userType == "PORTAL" };
 forbid (principal, action == Action::"route", resource)
 when { resource.tags.contains("admin") && principal.userType == "GUEST" };
 
-// A personal access token never issues credentials: minting a PAT or a sign-in link needs a
-// signed-in session (spec p2/01 C2). Routes that issue credentials carry the tag.
+// Only a signed-in session issues credentials: minting a PAT or a sign-in link needs one (spec
+// p2/01 C2). A personal access token, a service principal's token (kn-dev spec p4/02 C18) and any
+// credential the edge does not name `oidc` are refused, so an unknown `amr` fails closed. Routes
+// that issue credentials carry the tag.
 @id("pat-no-credential-issuance")
 forbid (principal, action == Action::"route", resource)
-when { resource.tags.contains("credential-issuance") && context.amr == "pat" };
+when { resource.tags.contains("credential-issuance") && context.amr != "oidc" };
 
-// A session-only route needs a signed-in session: a personal access token, a guest and any
-// credential the edge does not name `oidc` are refused, so a missing or unknown `amr` fails closed
+// A session-only route needs a signed-in session: a personal access token, a service principal's
+// token (kn-dev spec p4/02 C23), a guest and any credential the edge does not name `oidc` are refused, so a missing or unknown `amr` fails closed
 // (kn-dev spec p3/05 C11: the platform credentials). Core checks again.
 @id("pat-no-session-only")
 forbid (principal, action == Action::"route", resource)

@@ -42,13 +42,15 @@ runtime setting. A `KN_*` variable not listed here is an error, so a typo fails 
 | `NATS_URL` | yes | — | one or more `nats://` / `tls://` URLs, comma-separated |
 | `NATS_CREDS_FILE` | no | unset = no NATS authentication | path of a readable NATS credentials file (JWT and NKey seed), read once at connect; a rotated file takes effect on restart |
 | `KELTA_ENCRYPTION_KEY` | yes | — | Base64 of exactly 32 bytes |
-| `KELTA_MODULE_SIGNING_KEY` | no | blank | blank, or one or more PKCS#8 PEM P-256 private keys (literal `\n` allowed); blank = external modules cannot be installed |
 | `KN_INTERNAL_TOKEN` | yes | — | 32–512 characters without whitespace, the same in every process of one deployment; `Authorization: Bearer` on `/internal/**` |
 | `KN_ASSERTION_PUBLIC_KEYS` | yes | — | one or more SPKI PEM P-256 public keys (`PUBLIC KEY` blocks, literal `\n` allowed): the keys kn-edge signs `Kn-Assertion` with. Not secret. List a new key here before the edge signs with it |
 | `SERVER_PORT` | no | `8080` | integer 1–65535 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset = no export | `http://` or `https://` base URL; spans go to `<url>/v1/traces`, metrics to `<url>/v1/metrics` every 60 s |
 | `OTEL_SERVICE_NAME` | no | the binary name | text |
 | `KN_LOG` | no | `info` | `tracing` EnvFilter directives |
+
+`KELTA_MODULE_SIGNING_KEY` is gone (kn-dev spec p4/02 C1): core generates its module signing keys
+itself and keeps them sealed in the credentials vault, so no private key is an environment value.
 
 Every problem is reported in one run, one line per variable (`config error: NAME: problem`),
 never with the value, and the process exits `78`. The snapshot
@@ -97,12 +99,39 @@ and sends it in `Kn-Assertion`; a service learns its caller only from it. `Verif
 checks, in order, and every failure is `401`: one header value; a compact JWS with `alg`
 `ES256` and a `kid`; a listed `kid`; the signature; `iss` = `kn-edge`; `aud` = the service's
 name; `exp - iat` ≤ 60 s; `exp` and `iat` within 5 s of skew; `tid` a UUID; `sub` and `amr`
-(`oidc` or `pat`) together or not at all; `htm` = the request method; `htu` = the request's
+(`oidc`, `pat` or `service`: `Amr`) together or not at all; `htm` = the request method; `htu` = the request's
 path and query, exactly. The `kid` is the RFC 7638 thumbprint of the public key.
 
 Rotate a key in three steps: list the new public key in `KN_ASSERTION_PUBLIC_KEYS` everywhere,
 switch the edge's signing key, then remove the old public key. Tests sign with
 `kn_service::assertion::testing::TestSigner` (feature `testing`, dev-dependencies only).
+
+A rule that limits a PAT limits a module's service principal too (kn-dev spec p4/02 C18): write
+it as `amr != Some(Amr::Oidc)`, never `amr == Some(Amr::Pat)`. `TestSigner::for_request_as` signs
+for a `pat` or `service` caller.
+
+## Signed module calls (`kn-jose`)
+
+Contract: [`kn-dev/specs/p4/02-service-principals.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p4/02-service-principals.md)
+and kn-protocol `module/openapi.yaml` → Authenticating the platform. ES256 only, on `aws-lc-rs`:
+
+- `SigningKey::generate` makes a P-256 key and its PKCS#8 document as a `Secret<Vec<u8>>` to
+  seal; `SigningKey::from_pkcs8` reads one back. The `kid` is the RFC 7638 thumbprint, derived
+  from the private key, never stored apart from it.
+- `KeySet` keeps the usable keys of a JWK set (`EC`, `P-256`, `use` `sig` or absent, `alg`
+  `ES256` or absent; at most 64 KiB) and writes the document core serves.
+- `JwksCache` (over a `KeySource` that enforces the deadline, no redirect and the cap): a stale
+  set refreshes before use, an unknown `kid` refreshes at most once per `Intervals::min_refresh`
+  and single-flight, a failed fetch keeps the old set, and an unknown `kid` while the last fetch
+  failed is `KeyLookup::Unavailable` (`503`).
+- `call::CallClaims::bind` and `sign` make a module-call assertion; `call::normalize_base_url`
+  and `call::path_escapes` are C9's rules.
+- `verify::CallVerifier` runs a module's checks M1–M12 in order (`verify` with a cache,
+  `verify_with` with a fixed set) and refuses with the first failing check (`401`) or
+  `Unavailable` (`503`). The tests run kn-protocol's `module-call-vectors.json`, vendored in
+  `crates/kn-jose/tests/fixtures/`.
+- `grant` is core's principal grant request: `GrantClaims::sign`, and `grant::verify` (C20's
+  header, key and signature checks) for kn-identity.
 
 ## Database access (`kn-db`)
 

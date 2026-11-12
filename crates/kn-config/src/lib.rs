@@ -21,7 +21,7 @@ use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use p256::pkcs8::{DecodePrivateKey as _, DecodePublicKey as _};
+use p256::pkcs8::DecodePublicKey as _;
 use url::Url;
 
 pub use live::Live;
@@ -89,13 +89,6 @@ pub const SCHEMA: &[VarSpec] = &[
         default: None,
         secret: true,
         format: "Base64 of exactly 32 bytes",
-    },
-    VarSpec {
-        name: "KELTA_MODULE_SIGNING_KEY",
-        required: false,
-        default: None,
-        secret: true,
-        format: "blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed",
     },
     VarSpec {
         name: "KN_INTERNAL_TOKEN",
@@ -201,8 +194,6 @@ pub struct Bootstrap {
     pub nats: Nats,
     /// The AES-256 master key (`KELTA_ENCRYPTION_KEY`).
     pub encryption_key: Secret<[u8; 32]>,
-    /// PKCS#8 PEM P-256 keys that sign external-module assertions; the first one signs.
-    pub module_signing_keys: Vec<Secret<String>>,
     /// The shared secret of internal calls between kn processes (`KN_INTERNAL_TOKEN`, spec
     /// p1/04 Q6): sent and checked as `Authorization: Bearer` on `/internal/**`.
     pub internal_token: Secret<String>,
@@ -350,11 +341,6 @@ impl Bootstrap {
         Self::parse(&collect_vars(vars), Vec::new(), declared)
     }
 
-    /// `false` when `KELTA_MODULE_SIGNING_KEY` is blank: external modules cannot be installed.
-    pub fn can_install_external_modules(&self) -> bool {
-        !self.module_signing_keys.is_empty()
-    }
-
     fn parse(
         vars: &BTreeMap<String, String>,
         mut errors: Vec<ConfigError>,
@@ -368,7 +354,6 @@ impl Bootstrap {
         let database = r.database();
         let nats = r.nats();
         let encryption_key = r.required("KELTA_ENCRYPTION_KEY", parse_encryption_key);
-        let module_signing_keys = r.optional("KELTA_MODULE_SIGNING_KEY", parse_module_signing_keys);
         let internal_token = r.required("KN_INTERNAL_TOKEN", parse_internal_token);
         let assertion_public_keys = r.required("KN_ASSERTION_PUBLIC_KEYS", parse_assertion_public_keys);
         let server_port = r.with_default("SERVER_PORT", |v| parse_int::<u16>(v, 1, u16::MAX));
@@ -396,7 +381,6 @@ impl Bootstrap {
                 database,
                 nats,
                 encryption_key: Secret::new(encryption_key),
-                module_signing_keys: module_signing_keys.flatten().unwrap_or_default(),
                 internal_token: Secret::new(internal_token),
                 assertion_public_keys,
                 server_port: port,
@@ -576,11 +560,6 @@ impl fmt::Display for Bootstrap {
             None => writeln!(f, "NATS_CREDS_FILE=(unset)")?,
         }
         writeln!(f, "KELTA_ENCRYPTION_KEY=<redacted>")?;
-        writeln!(
-            f,
-            "KELTA_MODULE_SIGNING_KEY={}",
-            redacted_or_unset(!self.module_signing_keys.is_empty())
-        )?;
         writeln!(f, "KN_INTERNAL_TOKEN=<redacted>")?;
         writeln!(
             f,
@@ -819,46 +798,12 @@ fn parse_internal_token(value: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-fn parse_module_signing_keys(value: &str) -> Result<Vec<Secret<String>>, String> {
-    const BEGIN: &str = "-----BEGIN ";
-    const END: &str = "-----END PRIVATE KEY-----";
-    // Today's deployments pass the PEM on one line with literal `\n` separators.
-    let text = value.replace("\\n", "\n");
-    let mut rest = text.trim();
-    let mut keys = Vec::new();
-    while !rest.is_empty() {
-        let Some(label) = rest
-            .strip_prefix(BEGIN)
-            .and_then(|r| r.split_once("-----"))
-            .map(|(l, _)| l)
-        else {
-            return Err("must be one or more PKCS#8 PEM blocks".into());
-        };
-        if label == "EC PRIVATE KEY" {
-            return Err("SEC1 keys are refused; convert to PKCS#8 (openssl pkcs8 -topk8 -nocrypt)".into());
-        }
-        if label != "PRIVATE KEY" {
-            return Err("every block must be a PKCS#8 PRIVATE KEY".into());
-        }
-        let Some(end) = rest.find(END) else {
-            return Err("a PEM block has no END line".into());
-        };
-        let block = &rest[..end + END.len()];
-        if p256::SecretKey::from_pkcs8_pem(block).is_err() {
-            return Err(format!("key {} is not a P-256 PKCS#8 private key", keys.len() + 1));
-        }
-        keys.push(Secret::new(format!("{block}\n")));
-        rest = rest[end + END.len()..].trim_start();
-    }
-    Ok(keys)
-}
-
 /// Every block must be an SPKI `PUBLIC KEY` of P-256. A problem names the block by number, never
 /// its text: a private key pasted here by mistake must not reach the log.
 fn parse_assertion_public_keys(value: &str) -> Result<Vec<String>, String> {
     const BEGIN: &str = "-----BEGIN ";
     const END: &str = "-----END PUBLIC KEY-----";
-    // Like KELTA_MODULE_SIGNING_KEY, the PEM may come on one line with literal `\n` separators.
+    // The PEM may come on one line with literal `\n` separators.
     let text = value.replace("\\n", "\n");
     let mut rest = text.trim();
     let mut keys = Vec::new();

@@ -8,7 +8,6 @@ DATABASE_POOL_MAX            optional default=10     secret=false integer 1-200
 NATS_URL                     required default=-      secret=false one or more nats:// or tls:// URLs, comma-separated (passwords redacted)
 NATS_CREDS_FILE              optional default=-      secret=false path to a readable NATS credentials file (user JWT and NKey seed); unset = no NATS authentication
 KELTA_ENCRYPTION_KEY         required default=-      secret=true  Base64 of exactly 32 bytes
-KELTA_MODULE_SIGNING_KEY     optional default=-      secret=true  blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed
 KN_INTERNAL_TOKEN            required default=-      secret=true  32-512 characters without whitespace, the same in every process of one deployment
 KN_ASSERTION_PUBLIC_KEYS     required default=-      secret=false one or more PEM P-256 public keys (SPKI PUBLIC KEY blocks), the keys kn-edge signs Kn-Assertion with; list a new key here before the edge signs with it
 SERVER_PORT                  optional default=8080   secret=false integer 1-65535

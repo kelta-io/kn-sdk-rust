@@ -17,7 +17,7 @@
 //! 8. `exp` has not passed, allowing [`CLOCK_SKEW_SECS`];
 //! 9. `iat` is not in the future, allowing [`CLOCK_SKEW_SECS`];
 //! 10. `tid` is a UUID;
-//! 11. `sub` (a UUID) and `amr` (`oidc` or `pat`) are both present or both absent;
+//! 11. `sub` (a UUID) and `amr` (`oidc`, `pat` or `service`) are both present or both absent;
 //! 12. `htm` is the request method;
 //! 13. `htu` is the request's path and query, exactly (spec p1/10 X12).
 //!
@@ -57,12 +57,39 @@ pub const CLOCK_SKEW_SECS: i64 = 5;
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
 /// How the caller signed in, from the `amr` claim.
+///
+/// A rule that limits `pat` limits `service` too: write it as `amr != Some(Amr::Oidc)`, never
+/// `amr == Some(Amr::Pat)` (kn-dev spec p4/02 C18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Amr {
     /// An OIDC session.
     Oidc,
     /// A personal access token.
     Pat,
+    /// A module's service principal token (kn-dev spec p4/02 C23): kn-identity's access token
+    /// with `auth_method` `service`.
+    Service,
+}
+
+impl Amr {
+    /// The claim value: `oidc`, `pat` or `service`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Oidc => "oidc",
+            Self::Pat => "pat",
+            Self::Service => "service",
+        }
+    }
+
+    /// The method a claim value names.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "oidc" => Some(Self::Oidc),
+            "pat" => Some(Self::Pat),
+            "service" => Some(Self::Service),
+            _ => None,
+        }
+    }
 }
 
 /// A verified assertion.
@@ -317,11 +344,7 @@ impl Verifier {
             (None, None) => (None, None),
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
-                let amr = match amr {
-                    "oidc" => Amr::Oidc,
-                    "pat" => Amr::Pat,
-                    _ => return Err(AssertionError::Malformed("amr is not oidc or pat")),
-                };
+                let amr = Amr::parse(amr).ok_or(AssertionError::Malformed("amr is not oidc, pat or service"))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
@@ -424,7 +447,7 @@ pub mod testing {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{AssertionKeys, ISSUER, thumbprint};
+    use super::{Amr, AssertionKeys, ISSUER, thumbprint};
 
     /// Signs assertions with a random P-256 key.
     pub struct TestSigner {
@@ -510,6 +533,33 @@ pub mod testing {
                 object.insert("amr".to_owned(), json!("oidc"));
             }
             self.sign_claims(&claims)
+        }
+
+        /// [`TestSigner::for_request`] for `subject` signed in by `amr` (`pat` or `service`
+        /// callers in a consumer's tests).
+        pub fn for_request_as(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            amr: Amr,
+            method: &str,
+            path_and_query: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": amr.as_str(),
+                "htm": method,
+                "htu": path_and_query,
+            }))
         }
 
         /// [`TestSigner::for_request`] from the client address `client_ip`, the claim `cip`
@@ -717,6 +767,37 @@ mod tests {
             .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse().unwrap())
             .unwrap();
         assert_eq!(assertion.credential.map(|c| c.jti), Some("j-2".to_owned()));
+    }
+
+    #[test]
+    fn amr_service_round_trips() {
+        let (signer, verifier) = setup();
+        let assertion = verify_at(
+            &verifier,
+            &signer.sign_claims(&with(claims(), "amr", json!("service"))),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::Service));
+        // Like a PAT, a service caller carries no credential claims (spec p2/02 E10).
+        let with_credential = with(
+            with(with(claims(), "amr", json!("service")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&with_credential), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+        for amr in [Amr::Oidc, Amr::Pat, Amr::Service] {
+            assert_eq!(Amr::parse(amr.as_str()), Some(amr));
+        }
+        assert_eq!(Amr::parse("Service"), None);
+        let token = signer.for_request_as(AUD, tenant(), user(), Amr::Service, "GET", PATH);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::Service));
     }
 
     #[test]

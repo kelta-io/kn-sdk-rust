@@ -1,0 +1,262 @@
+//! Core's principal grant request (spec p4/02 C20; kn-protocol
+//! `schemas/modules/principal-grant.v1.schema.json`): the RFC 7523 assertion core sends to
+//! kn-identity's `POST /internal/oauth2/token`.
+//!
+//! [`verify`] runs C20's checks (3) to (5): the header before any key lookup, the `kid` in core's
+//! `principal-grant` keys, the signature. kn-identity runs (6) onwards on the returned claims
+//! with its own clock, tenants and principals ([`GrantClaims::check_time`] is (7)).
+
+use serde::{Deserialize, Serialize};
+
+use crate::cache::{Intervals, JwksCache, KeyLookup, KeySource};
+use crate::jws::{DecodeError, HeaderError, KeyError, SigningKey, check_header, decode};
+
+/// The grant request's `typ`.
+pub const GRANT_TYP: &str = "kn-principal-grant+jwt";
+
+/// The grant request's `iss`.
+pub const GRANT_ISSUER: &str = "kn-core";
+
+/// The grant type (RFC 7523 §2.1).
+pub const JWT_BEARER: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+
+/// The largest grant request kn-identity reads (the form's `assertion` cap).
+pub const MAX_GRANT_BYTES: usize = 8 * 1024;
+
+/// The grant request's lifetime core signs (`exp = iat + 30`).
+pub const GRANT_LIFETIME_SECONDS: i64 = 30;
+
+/// The longest `exp − iat` kn-identity admits.
+pub const MAX_GRANT_LIFETIME_SECONDS: i64 = 60;
+
+/// How far ahead `iat` may be (C20 (7)).
+pub const MAX_GRANT_IAT_AHEAD_SECONDS: i64 = 5;
+
+/// The claims (C20).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantClaims {
+    /// [`GRANT_ISSUER`].
+    pub iss: String,
+    /// The service principal's user id.
+    pub sub: String,
+    /// `{issuer base}/{slug}` of the principal's tenant.
+    pub aud: String,
+    /// The principal's tenant.
+    pub tenant_id: String,
+    /// Issued at, Unix seconds.
+    pub iat: i64,
+    /// `iat + 30`.
+    pub exp: i64,
+    /// A random UUIDv4.
+    pub jti: String,
+}
+
+impl GrantClaims {
+    /// The claims for `principal` of `tenant_id` at the issuer `audience`, issued at `iat`.
+    pub fn new(principal: &str, tenant_id: &str, audience: &str, iat: i64, jti: String) -> Self {
+        Self {
+            iss: GRANT_ISSUER.to_owned(),
+            sub: principal.to_owned(),
+            aud: audience.to_owned(),
+            tenant_id: tenant_id.to_owned(),
+            iat,
+            exp: iat + GRANT_LIFETIME_SECONDS,
+            jti,
+        }
+    }
+
+    /// The compact JWS of these claims, signed by `key` (the `principal-grant` ring's `current`).
+    pub fn sign(&self, key: &SigningKey) -> Result<String, KeyError> {
+        key.sign(GRANT_TYP, self)
+    }
+
+    /// C20 (7): `exp` after `now`, `iat` at most 5 s ahead, `exp − iat` at most 60.
+    pub fn check_time(&self, now: i64) -> bool {
+        self.exp > now
+            && self.iat <= now + MAX_GRANT_IAT_AHEAD_SECONDS
+            && self.exp - self.iat <= MAX_GRANT_LIFETIME_SECONDS
+            && self.exp >= self.iat
+    }
+}
+
+/// Why a grant request failed C20 (3) to (5). Every reason but [`GrantError::Unavailable`] is
+/// `invalid_grant`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum GrantError {
+    /// Not a compact JWS of at most 8 KiB, or claims that are not the contract's.
+    #[error("malformed")]
+    Malformed,
+    /// (3) the header.
+    #[error("header: {0}")]
+    Header(HeaderError),
+    /// (4) the `kid` is not one of core's keys.
+    #[error("unknown kid")]
+    UnknownKid,
+    /// (4) the `kid` is unknown and the last refresh failed: `503` `temporarily_unavailable`.
+    #[error("core's keys are unavailable")]
+    Unavailable,
+    /// (5) the signature.
+    #[error("signature")]
+    Signature,
+}
+
+impl GrantError {
+    /// A short label for the `security` line and the outcome metric.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Malformed => "malformed",
+            Self::Header(HeaderError::Typ) => "typ",
+            Self::Header(HeaderError::Alg) => "alg",
+            Self::Header(HeaderError::Crit) => "crit",
+            Self::Header(HeaderError::Kid) => "kid",
+            Self::UnknownKid => "unknown_kid",
+            Self::Unavailable => "keys_unavailable",
+            Self::Signature => "signature",
+        }
+    }
+}
+
+/// C20 (3) to (5) on `assertion`, the key from `keys` (core's `principal-grant` JWKS). Answers the
+/// claims; kn-identity checks (6) onwards.
+pub async fn verify<S: KeySource>(
+    assertion: &str,
+    keys: &JwksCache<S>,
+    intervals: Intervals,
+) -> Result<GrantClaims, GrantError> {
+    let decoded = decode(assertion, MAX_GRANT_BYTES).map_err(|error| match error {
+        DecodeError::TooLarge | DecodeError::Malformed => GrantError::Malformed,
+    })?;
+    let kid = check_header(&decoded.header, GRANT_TYP).map_err(GrantError::Header)?;
+    let key = match keys.key(kid, intervals).await {
+        KeyLookup::Found(key) => key,
+        KeyLookup::Unknown => return Err(GrantError::UnknownKid),
+        KeyLookup::Unavailable => return Err(GrantError::Unavailable),
+    };
+    if !decoded.verifies_with(&key) {
+        return Err(GrantError::Signature);
+    }
+    serde_json::from_value(serde_json::Value::Object(decoded.claims)).map_err(|_| GrantError::Malformed)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::cache::testing::FakeSource;
+    use crate::call::{CallClaims, CallSubject, OutgoingCall};
+    use crate::jwk::KeySet;
+
+    const INTERVALS: Intervals = Intervals {
+        refresh: Duration::from_secs(300),
+        min_refresh: Duration::from_secs(10),
+    };
+
+    fn cache(keys: &[&SigningKey]) -> JwksCache<Arc<FakeSource>> {
+        let set = KeySet::new(keys.iter().map(|k| k.public_key().clone()).collect());
+        JwksCache::new(Arc::new(FakeSource::serving(
+            &serde_json::to_vec(&set.document()).unwrap(),
+        )))
+    }
+
+    fn claims() -> GrantClaims {
+        GrantClaims::new(
+            "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+            "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+            "https://auth.example.com/acme",
+            1_000,
+            "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e6".to_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_signed_grant_verifies_and_round_trips() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = cache(&[&key]);
+        let token = claims().sign(&key).unwrap();
+        assert_eq!(verify(&token, &keys, INTERVALS).await.unwrap(), claims());
+        assert_eq!(claims().exp, 1_030);
+    }
+
+    #[tokio::test]
+    async fn a_module_call_assertion_is_never_a_grant() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = cache(&[&key]);
+        let call = OutgoingCall {
+            method: "GET",
+            base_url: "https://modules.example.com",
+            path: "/health",
+            query: None,
+            body: b"",
+            content_type: None,
+            idempotency_key: None,
+            access_token: None,
+        };
+        let subject = CallSubject {
+            issuer: "https://platform.example.com/api/modules",
+            install_id: "i",
+            tenant_id: "t",
+            tenant_slug: "acme",
+            caller: None,
+        };
+        let assertion = CallClaims::bind(subject, &call, 1_000, 30, "j".to_owned())
+            .sign(&key)
+            .unwrap();
+        assert_eq!(
+            verify(&assertion, &keys, INTERVALS).await.unwrap_err(),
+            GrantError::Header(HeaderError::Typ)
+        );
+        // The right typ signed by a key core's grant ring does not list (a module-call key).
+        let (module_call_key, _) = SigningKey::generate().unwrap();
+        let token = claims().sign(&module_call_key).unwrap();
+        assert_eq!(
+            verify(&token, &keys, INTERVALS).await.unwrap_err(),
+            GrantError::UnknownKid
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tampered_or_unparsable_grant_is_refused() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = cache(&[&key]);
+        let token = claims().sign(&key).unwrap();
+        let mut parts: Vec<String> = token.split('.').map(str::to_owned).collect();
+        let mut other = claims();
+        other.sub = "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0999".to_owned();
+        parts[1] = crate::b64url(serde_json::to_vec(&other).unwrap());
+        assert_eq!(
+            verify(&parts.join("."), &keys, INTERVALS).await.unwrap_err(),
+            GrantError::Signature
+        );
+        assert_eq!(
+            verify("a.b", &keys, INTERVALS).await.unwrap_err(),
+            GrantError::Malformed
+        );
+        let extra = key
+            .sign(GRANT_TYP, &serde_json::json!({"iss": "kn-core", "scope": "x"}))
+            .unwrap();
+        assert_eq!(
+            verify(&extra, &keys, INTERVALS).await.unwrap_err(),
+            GrantError::Malformed
+        );
+    }
+
+    #[test]
+    fn the_time_check_is_c20_7() {
+        let grant = claims();
+        assert!(grant.check_time(1_000));
+        assert!(grant.check_time(995)); // iat 5 s ahead.
+        assert!(!grant.check_time(994));
+        assert!(!grant.check_time(1_030)); // exp not after now.
+        let mut long = claims();
+        long.exp = long.iat + 61;
+        assert!(!long.check_time(1_000));
+        let mut backwards = claims();
+        backwards.exp = backwards.iat - 1;
+        assert!(!backwards.check_time(backwards.exp - 1));
+    }
+}

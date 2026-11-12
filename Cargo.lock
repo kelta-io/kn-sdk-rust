@@ -153,6 +153,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
 dependencies = [
  "aws-lc-sys",
+ "untrusted 0.7.1",
  "zeroize",
 ]
 
@@ -1744,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "bytes",
  "futures",
@@ -1767,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1779,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -1797,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "bytes",
  "futures",
@@ -1815,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "futures",
  "insta",
@@ -1834,8 +1835,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-jose"
+version = "0.28.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "kn-config",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "kn-jsonapi"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1850,7 +1866,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1874,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1898,7 +1914,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1909,7 +1925,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -1929,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -1940,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1967,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "axum",
  "futures",
@@ -1988,7 +2004,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -2003,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "kn-template"
-version = "0.27.3"
+version = "0.28.0"
 dependencies = [
  "kn-config",
  "minijinja",
@@ -2945,7 +2961,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -3056,7 +3072,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -4283,6 +4299,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"
