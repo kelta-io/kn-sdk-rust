@@ -9,11 +9,20 @@
 //! Proxy variables are ignored, no redirect is followed, TLS is verified against the hostname with
 //! the webpki roots plus the optional extra CA file, and connect, total and size limits hold
 //! (rule 8). Nothing ambient is sent: no cookies, no default headers.
+//!
+//! [`Egress::send`] buffers the answer. [`Egress::send_streaming`] answers at the response head
+//! and yields the body as it arrives, under an idle timeout, an optional whole-call deadline and a
+//! byte cap counted while streaming. [`Egress::upgrade`] sends an HTTP/1.1 upgrade request (a
+//! WebSocket handshake) and hands back the `101`'s headers and the connection (kn-dev spec p4/06
+//! C14). All three run the same guard on their one connection.
 
 mod client;
 mod policy;
 mod roots;
 
-pub use client::{Egress, EgressError, Limits, Lookup, Request, Response, SystemLookup};
+pub use client::{
+    BodyStream, Egress, EgressError, Limits, Lookup, Request, Response, StreamLimits, Streamed, SystemLookup, Upgrade,
+    Upgraded, UpgradedIo,
+};
 pub use policy::{Blocked, Cidr, Policy, PolicyError};
 pub use roots::{EXTRA_CA_VAR, Roots, RootsError};

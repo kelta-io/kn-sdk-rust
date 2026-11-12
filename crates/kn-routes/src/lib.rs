@@ -4,6 +4,7 @@
 //! on every table it fetches. The address check (an upstream without an address) is the edge's
 //! own: it needs the edge's bootstrap values.
 
+pub mod module;
 mod pattern;
 pub mod policies;
 mod prefixes;
@@ -251,7 +252,9 @@ impl fmt::Display for Method {
     }
 }
 
-/// The upstreams a route may name. The module host widens the list in Phase 3.
+/// The upstreams a route may name. The list is closed: a module's routes target `kn-core`, which
+/// makes the signed module call, so the edge never has a module upstream (kn-dev spec p4/06 C12,
+/// [`module`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Service {
     /// Core.
@@ -289,6 +292,11 @@ pub enum Handler {
     /// `404 NOT_FOUND`: reserves a segment.
     #[serde(rename = "not-found")]
     NotFound,
+    /// The tenant's module routes (kn-dev spec p4/06 C9): a request that matches this route is
+    /// decided against the derived routes of the tenant document ([`module`]), and the matched
+    /// one is the route for every later step.
+    #[serde(rename = "module-routes")]
+    ModuleRoutes,
 }
 
 /// A route's target.

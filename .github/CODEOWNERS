@@ -13,3 +13,6 @@
 # kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02).
 /crates/kn-jose/                       @cklinker
 /crates/kn-module/                     @cklinker
+# kn-routes holds the route table's rules and a module's route checks: what the edge may serve
+# for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9).
+/crates/kn-routes/                     @cklinker

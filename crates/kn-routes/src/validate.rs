@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::{ApiPrefixes, Auth, Base, Cors, Kind, Method, Pattern, Route, Segment, Service, Target};
+use crate::{ApiPrefixes, Auth, Base, Cors, Handler, Kind, Method, Pattern, Route, Segment, Service, Target, module};
 
 /// One reason a table is refused, with the routes it concerns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ fn is_id(s: &str) -> bool {
 }
 
 /// `^[a-z][a-z0-9-]{0,max-1}$`.
-fn is_name(s: &str, max: usize) -> bool {
+pub(crate) fn is_name(s: &str, max: usize) -> bool {
     let b = s.as_bytes();
     (1..=max).contains(&b.len())
         && b[0].is_ascii_lowercase()
@@ -53,12 +53,18 @@ fn is_name(s: &str, max: usize) -> bool {
 }
 
 /// `^[A-Z][A-Z0-9_]{0,99}$`.
-fn is_permission(s: &str) -> bool {
+pub(crate) fn is_permission(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=100).contains(&b.len())
         && b[0].is_ascii_uppercase()
         && b.iter()
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
+}
+
+/// A package name, or `module:<moduleId>` for a module's derived routes (kn-dev spec p4/06 C3):
+/// no other owner takes a colon.
+fn is_owner(s: &str) -> bool {
+    is_name(s, 64) || module::owner_module_id(s).is_some()
 }
 
 const MAX_TIMEOUT_MS: u64 = 86_400_000;
@@ -67,7 +73,8 @@ const MAX_BODY_BYTES: u64 = 1_073_741_824;
 /// Checks a whole table (spec p1/10 → Validation): the schema's rules, unique ids, no two
 /// routes a request could match with equal specificity, nothing exposed after a slug under
 /// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), the `guest` rules
-/// (spec p2/25), and the `/api/` prefixes of other services. Every problem is reported.
+/// (spec p2/25), the `module-routes` handler's rules (kn-dev spec p4/06 C9), and the `/api/`
+/// prefixes of other services. Every problem is reported.
 pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused> {
     let mut problems = Vec::new();
     let mut one = |route: &Route, reason: String| {
@@ -82,8 +89,11 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         if !is_id(&route.id) {
             one(route, "id does not match ^[a-z0-9][a-z0-9.-]{0,127}$".into());
         }
-        if !is_name(&route.owner, 64) {
-            one(route, "owner does not match ^[a-z][a-z0-9-]{0,63}$".into());
+        if !is_owner(&route.owner) {
+            one(
+                route,
+                "owner does not match ^[a-z][a-z0-9-]{0,63}$ or ^module:[a-z][a-z0-9-]{0,62}$".into(),
+            );
         }
         let pattern = match Pattern::parse(&route.path) {
             Ok(p) => Some(p),
@@ -146,6 +156,16 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
                 one(route, "a ws route needs cors edge".into());
             }
         }
+        if route.target == Target::Handler(Handler::ModuleRoutes) {
+            // kn-dev spec p4/06 C9: the one platform row that reserves the module segment and
+            // hands the rest of the path to the tenant's derived routes.
+            if !route.tenant {
+                one(route, "the module-routes handler needs a tenant".into());
+            }
+            if !pattern.as_ref().is_some_and(Pattern::has_rest) {
+                one(route, "the module-routes handler's path must end with /**".into());
+            }
+        }
         if route.auth == Auth::Guest {
             // Spec p2/25: anonymous callers reach one tenant's public data, through core, and
             // never an admin, sign-in or socket route.
@@ -196,6 +216,19 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         }
     }
 
+    let module_handlers: Vec<&Route> = routes
+        .iter()
+        .filter(|r| r.target == Target::Handler(Handler::ModuleRoutes))
+        .collect();
+    if module_handlers.len() > 1 {
+        let mut ids: Vec<String> = module_handlers.iter().map(|r| r.id.clone()).collect();
+        ids.sort();
+        problems.push(Problem {
+            routes: ids,
+            reason: "only one route may target the module-routes handler".into(),
+        });
+    }
+
     for (i, a) in routes.iter().enumerate() {
         for (j, b) in routes.iter().enumerate().skip(i + 1) {
             let (Some(pa), Some(pb)) = (&patterns[i], &patterns[j]) else {
@@ -224,7 +257,7 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
 
 /// Two routes a request could match with no winner (Matching 5): same base and tenant flag,
 /// a method in common, overlapping patterns, and equal specificity on every rule.
-fn ambiguous(a: &Route, pa: &Pattern, b: &Route, pb: &Pattern) -> bool {
+pub(crate) fn ambiguous(a: &Route, pa: &Pattern, b: &Route, pb: &Pattern) -> bool {
     a.base == b.base
         && a.tenant == b.tenant
         && a.methods.is_some() == b.methods.is_some()
@@ -276,4 +309,101 @@ pub fn top_level_segments(routes: &[Route], issuer_path: Option<&str>) -> BTreeS
         segments.insert(first.to_owned());
     }
     segments
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn route(value: serde_json::Value) -> Route {
+        let mut base = json!({
+            "id": "x", "owner": "test", "base": "root", "tenant": true, "path": "/x",
+            "target": {"service": "kn-core"}, "auth": "required"
+        });
+        for (k, v) in value.as_object().unwrap() {
+            base[k] = v.clone();
+        }
+        serde_json::from_value(base).unwrap()
+    }
+
+    fn reasons(routes: &[Route]) -> Vec<String> {
+        validate(routes, &ApiPrefixes::default())
+            .expect_err("should be refused")
+            .0
+            .into_iter()
+            .map(|p| format!("{}: {}", p.routes.join(","), p.reason))
+            .collect()
+    }
+
+    #[test]
+    fn module_owner_is_the_only_owner_with_a_colon() {
+        let longest = format!("module:m{}", "a".repeat(62));
+        for owner in ["core", "kn-edge", "module:acc-billing", longest.as_str()] {
+            validate(&[route(json!({"owner": owner}))], &ApiPrefixes::default())
+                .unwrap_or_else(|e| panic!("{owner}: {e}"));
+        }
+        let too_long = format!("module:m{}", "a".repeat(63));
+        for owner in [
+            "module:",
+            "module:Acc",
+            "module:1abc",
+            "module:a:b",
+            "modules:acc",
+            "tenant:acc",
+            "core:acc",
+            ":acc",
+            "module:acc billing",
+            too_long.as_str(),
+        ] {
+            assert_eq!(
+                reasons(&[route(json!({"owner": owner}))]),
+                ["x: owner does not match ^[a-z][a-z0-9-]{0,63}$ or ^module:[a-z][a-z0-9-]{0,62}$"],
+                "{owner}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_module_routes_handler_under_a_tenant_rest_path() {
+        let handler = |id: &str, extra: serde_json::Value| {
+            let mut value = json!({
+                "id": id, "owner": "core", "path": "/modules/**",
+                "target": {"handler": "module-routes"}, "auth": "public"
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                value[k] = v.clone();
+            }
+            route(value)
+        };
+        // Core's row (kn-dev spec p4/06 C9): every method, cors edge.
+        let core = handler("core.modules.routes", json!({}));
+        assert_eq!(core.target, Target::Handler(Handler::ModuleRoutes));
+        validate(std::slice::from_ref(&core), &ApiPrefixes::default()).unwrap();
+        // A derived route below it is more specific and lists its methods: no ambiguity.
+        let derived = route(json!({
+            "id": "module.acc-x.plans", "owner": "module:acc-x", "path": "/modules/acc-x/plans",
+            "methods": ["GET"], "permission": "API_ACCESS", "responseHeaders": "module"
+        }));
+        validate(&[core.clone(), derived], &ApiPrefixes::default()).unwrap();
+
+        assert_eq!(
+            reasons(&[handler("a", json!({"tenant": false}))]),
+            ["a: the module-routes handler needs a tenant"]
+        );
+        for path in ["/modules", "/modules/*", "/"] {
+            assert_eq!(
+                reasons(&[handler("a", json!({"path": path}))]),
+                ["a: the module-routes handler's path must end with /**"],
+                "{path}"
+            );
+        }
+        assert_eq!(
+            reasons(&[core, handler("b", json!({"path": "/other/**"}))]),
+            ["b,core.modules.routes: only one route may target the module-routes handler"]
+        );
+    }
 }

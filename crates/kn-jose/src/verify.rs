@@ -1,4 +1,5 @@
-//! A module's checks of a platform call, M1–M12 in order (spec p4/02 → What a module must verify;
+//! A module's checks of a platform call, M1–M12 and M14 in order (spec p4/02 → What a module must
+//! verify; kn-dev spec p4/06 C15 for M14: the `route` claim is bound to the route path;
 //! kn-protocol `module/openapi.yaml` → Authenticating the platform). M13 (the install is one the
 //! module knows) is the module's own data, so it is left to the caller.
 //!
@@ -14,13 +15,14 @@ use serde_json::{Map, Value};
 
 use crate::cache::{Intervals, JwksCache, KeyLookup, KeySource};
 use crate::call::{
-    CALL_TYP, Caller, MAX_ASSERTION_BYTES, MAX_LIFETIME_SECONDS, MAX_SKEW_SECONDS, PROTOCOL_VERSION, normalize_base_url,
+    CALL_TYP, Caller, MAX_ASSERTION_BYTES, MAX_LIFETIME_SECONDS, MAX_SKEW_SECONDS, PROTOCOL_VERSION, RouteClaim,
+    is_route_path, normalize_base_url,
 };
 use crate::jwk::{KeySet, PublicKey};
 use crate::jws::{Decoded, check_header, decode};
 use crate::{same_bytes, sha256_b64url};
 
-/// One of the checks M1–M12.
+/// One of the checks M1–M12 and M14 (M13 is the module's own data).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Check {
     /// `Authorization: Bearer` with a compact JWS of at most 8 KiB.
@@ -47,10 +49,13 @@ pub enum Check {
     M11,
     /// `jti`.
     M12,
+    /// The `route` claim is present exactly on a call at or below `{base path}/routes` (kn-dev
+    /// spec p4/06 C15).
+    M14,
 }
 
 impl Check {
-    /// `M1` … `M12`.
+    /// `M1` … `M12`, `M14`.
     pub fn name(self) -> &'static str {
         match self {
             Self::M1 => "M1",
@@ -65,6 +70,7 @@ impl Check {
             Self::M10 => "M10",
             Self::M11 => "M11",
             Self::M12 => "M12",
+            Self::M14 => "M14",
         }
     }
 }
@@ -195,6 +201,15 @@ impl VerifiedCall {
             .get("caller")
             .and_then(|caller| serde_json::from_value(caller.clone()).ok())
     }
+
+    /// `route`: `Some` exactly on a route call (M14 checked it against the path, and that it is
+    /// well formed). On a route call the body, query and headers are the caller's input: on a
+    /// `public` route (no `caller`), anyone's.
+    pub fn route(&self) -> Option<RouteClaim> {
+        self.claims
+            .get("route")
+            .and_then(|route| serde_json::from_value(route.clone()).ok())
+    }
 }
 
 /// Why a verifier cannot be configured.
@@ -253,7 +268,7 @@ impl CallVerifier {
         format!("{}/.well-known/jwks.json", self.issuer)
     }
 
-    /// M1–M12, the key from `keys` (M3's cache of the issuer's JWKS), at `now` (Unix seconds).
+    /// M1–M12 and M14, the key from `keys` (M3's cache of the issuer's JWKS), at `now` (Unix seconds).
     pub async fn verify<S: KeySource>(
         &self,
         request: &CallRequest<'_>,
@@ -271,7 +286,7 @@ impl CallVerifier {
         self.finish(admitted, &key, request, now, replay)
     }
 
-    /// M1–M12 against a fixed set: an unknown `kid` is refused (M3).
+    /// M1–M12 and M14 against a fixed set: an unknown `kid` is refused (M3).
     pub fn verify_with(
         &self,
         request: &CallRequest<'_>,
@@ -314,7 +329,7 @@ impl CallVerifier {
         Ok(Admitted { decoded, kid })
     }
 
-    /// M4–M12.
+    /// M4–M12, then M14.
     fn finish(
         &self,
         admitted: Admitted,
@@ -384,6 +399,21 @@ impl CallVerifier {
         if !replay.admit(jti, exp + self.skew, now) {
             return Err(refuse(Check::M12, "jti replayed"));
         }
+        // M14 (after M12, as the contract orders it): a route call's content is its caller's, so
+        // the claim that marks one is bound to the path a module routes on. M9 already tied the
+        // signed `htu` to the request URL, and M6 the audience to this module's base URL.
+        let below = request.url.strip_prefix(self.audience.as_str()).unwrap_or("");
+        let path = below.split('?').next().unwrap_or(below);
+        match (is_route_path(path), claims.get("route")) {
+            (false, None) => {}
+            (true, Some(route)) => {
+                if serde_json::from_value::<RouteClaim>(route.clone()).is_err() {
+                    return Err(refuse(Check::M14, "route claim malformed"));
+                }
+            }
+            (true, None) => return Err(refuse(Check::M14, "route path without a route claim")),
+            (false, Some(_)) => return Err(refuse(Check::M14, "route claim off a route path")),
+        }
         Ok(VerifiedCall {
             kid,
             claims: decoded.claims,
@@ -406,7 +436,8 @@ mod tests {
     use crate::call::{CallClaims, CallSubject, OutgoingCall};
     use crate::jws::SigningKey;
 
-    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (adff833).
+    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (e0c7f96:
+    /// kn-dev spec p4/06 adds M14's cases).
     fn vectors() -> Value {
         serde_json::from_str(include_str!("../tests/fixtures/module-call-vectors.json")).unwrap()
     }
@@ -493,8 +524,110 @@ mod tests {
                 failing.insert(check.to_owned());
             }
         }
-        for n in 1..=12 {
+        for n in (1..=12).chain([14]) {
             assert!(failing.contains(&format!("M{n}")), "no failing vector for M{n}");
+        }
+        // kn-dev spec p4/06 C14: the admitted route calls carry what the contract says.
+        let admitted = |name: &str| {
+            let vector = vectors["vectors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["name"] == name)
+                .unwrap_or_else(|| panic!("no vector {name}"));
+            let owned = Owned::of(vector);
+            verifier
+                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+                .unwrap()
+        };
+        let public = admitted("route-public-with-raw-body");
+        let route = public.route().unwrap();
+        assert_eq!(route.key, "stripe-webhook");
+        assert_eq!(route.client.as_deref(), Some("203.0.113.7"));
+        assert!(public.caller().is_none(), "a public route call names no caller");
+        let required = admitted("route-required-with-caller");
+        assert!(required.route().unwrap().client.is_none());
+        assert_eq!(required.caller().unwrap().user_type, "INTERNAL");
+        assert!(admitted("route-at-the-prefix").route().is_some());
+        assert!(
+            admitted("route-socket-handshake-without-token")
+                .claims
+                .get("ath")
+                .is_none()
+        );
+        // Every call off a route path is admitted without the claim.
+        assert!(
+            admitted(vectors["vectors"][0]["name"].as_str().unwrap())
+                .route()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_malformed_route_claim_is_refused() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = KeySet::new(vec![key.public_key().clone()]);
+        let verifier = CallVerifier::new(ISSUER, BASE, 30).unwrap();
+        let verify = |path: &str, route: Option<Value>| {
+            let call = OutgoingCall {
+                method: "GET",
+                base_url: BASE,
+                path,
+                query: Some("a=/routes/x"),
+                body: b"",
+                content_type: None,
+                idempotency_key: None,
+                access_token: None,
+            };
+            let subject = CallSubject {
+                issuer: ISSUER,
+                install_id: "i",
+                tenant_id: "t",
+                tenant_slug: "acme",
+                caller: None,
+                route: None,
+            };
+            let claims = CallClaims::bind(subject, &call, 1_000, 30, "jti".to_owned());
+            let mut claims = serde_json::to_value(&claims).unwrap();
+            if let Some(route) = route {
+                claims["route"] = route;
+            }
+            let authorization = format!("Bearer {}", key.sign(CALL_TYP, &claims).unwrap());
+            let url = claims["htu"].as_str().unwrap().to_owned();
+            let request = CallRequest {
+                method: "GET",
+                url: &url,
+                authorization: Some(&authorization),
+                content_type: None,
+                idempotency_key: None,
+                access_token: None,
+                body: b"",
+            };
+            verifier.verify_with(&request, &keys, 1_000, &MemoryReplayGuard::default())
+        };
+        let good = serde_json::json!({"key": "plans", "url": "https://platform.example.com/acme/modules/x/plans"});
+        assert!(verify("/routes/plans", Some(good.clone())).is_ok());
+        // A query that names `/routes` does not make a route path.
+        assert!(verify("/health", None).is_ok());
+        assert_eq!(
+            verify("/health", Some(good)).unwrap_err(),
+            refuse(Check::M14, "route claim off a route path")
+        );
+        assert_eq!(
+            verify("/routes/plans", None).unwrap_err(),
+            refuse(Check::M14, "route path without a route claim")
+        );
+        for malformed in [
+            serde_json::json!("plans"),
+            serde_json::json!({"key": "plans"}),
+            serde_json::json!({"key": "plans", "url": 7}),
+            serde_json::json!({"key": "plans", "url": "https://x", "extra": true}),
+            Value::Null,
+        ] {
+            assert_eq!(
+                verify("/routes/plans", Some(malformed)).unwrap_err(),
+                refuse(Check::M14, "route claim malformed")
+            );
         }
     }
 
@@ -575,6 +708,7 @@ mod tests {
             tenant_id: "t",
             tenant_slug: "acme",
             caller: None,
+            route: None,
         };
         let claims = CallClaims::bind(subject, &call, now, 30, format!("jti-{now}"));
         (format!("Bearer {}", claims.sign(key).unwrap()), claims.htu)

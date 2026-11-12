@@ -1,5 +1,5 @@
 {
-  "description": "Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module's own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.",
+  "description": "Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + \"/routes\"` or below it carries a `route` claim, and no other call does. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module's own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.",
   "key": {
     "kty": "EC",
     "crv": "P-256",
@@ -699,6 +699,140 @@
       "expect": {
         "ok": false,
         "check": "M11"
+      }
+    },
+    {
+      "name": "route-public-with-raw-body",
+      "description": "A `public` route call (kn-dev spec p4/06 C14): the body is the caller's bytes as received (not UTF-8 here), `route` carries the public URL and the client address, and there is no `caller`.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/webhooks/stripe?x=1",
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "stripe-signature": "t=1762851600,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy93ZWJob29rcy9zdHJpcGU_eD0xIiwiYm9keV9zaGEyNTYiOiJyTXVVV19fYzZBMm1Jc1lkbUdMem5DQkdzaDZBS21UZ0VJNWJlOEJUNGljIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImMxZDJlM2Y0LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMTQwMSIsImhjdCI6ImFwcGxpY2F0aW9uL2pzb247IGNoYXJzZXQ9dXRmLTgiLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicm91dGUiOnsia2V5Ijoic3RyaXBlLXdlYmhvb2siLCJ1cmwiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FjbWUvbW9kdWxlcy9leGFtcGxlL3dlYmhvb2tzL3N0cmlwZT94PTEiLCJjbGllbnQiOiIyMDMuMC4xMTMuNyJ9fQ.0sc4qPRtuzr26iVSIUH1U_0z_tq48IWVXzrZ1i4EJ--PrmPrRXrkDN7_GEsKdTLLEkoeWkY5EhdNlS9VHRypMQ"
+        },
+        "body": "eyJpZCI6ImV2dF8xIiwiYiI6Iv/+ACJ9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-required-with-caller",
+      "description": "A `required` route call: `caller` names the signed-in user, `route` has no `client`, and the query is the caller's, byte for byte.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/plans?page%5Bsize%5D=2",
+        "headers": {
+          "accept": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL3BsYW5zP3BhZ2UlNUJzaXplJTVEPTIiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDAyIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInJvdXRlIjp7ImtleSI6InBsYW5zIiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9wbGFucz9wYWdlJTVCc2l6ZSU1RD0yIn0sImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9fQ.2TNKRUh0YB6xLiD4yZODwIp0iCar-U6fJ0JqlhMU5KDrA9weusMKJ9VXosT6D2sx_GD_f6IbAhC33HZR3VZwCQ"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-at-the-prefix",
+      "description": "The route whose path is `/`: the call's path is `{base path}/routes` itself.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes",
+        "headers": {
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzIiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImMxZDJlM2Y0LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMTQwMyIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJyb3V0ZSI6eyJrZXkiOiJyb290IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZSJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.inH96gJqGm0s6KxldOJx5L8cn7QMdmoBh9J5HdmaebySR_G6GB1j09nLUELcMJYdP5tlnh0V6cKlJA_jUUbSlg"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-socket-handshake-without-token",
+      "description": "A `ws` route's handshake (C19): a `GET` with the empty body's hash and no `Kn-Access-Token`, so no `ath`.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/live",
+        "headers": {
+          "sec-websocket-protocol": "chat.v1",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL2xpdmUiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA0Iiwicm91dGUiOnsia2V5IjoibGl2ZSIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvbGl2ZSJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.4adWOv3jqnzaSMMhhPue8VpFEf5dX5hkacSUyKTXadu-8-SDiwXtSKDDJyjjTdk5uiT7U4H8RAq0thDlnqJRYg"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-path-without-route-claim",
+      "description": "A call at or below `{base path}/routes` without a `route` claim (M14): every other check passes.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/plans?page%5Bsize%5D=2",
+        "headers": {
+          "accept": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL3BsYW5zP3BhZ2UlNUJzaXplJTVEPTIiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA1IiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9fQ.CPDr92O4EfyWRWNNrveCpePGtKbX3Lgfo-54Ypp7wdy6iFCJM1fEbNHJmwTaA7DDq1nagGbX-L6u01553P8mfw"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
+      }
+    },
+    {
+      "name": "route-claim-on-a-lifecycle-path",
+      "description": "A `route` claim on a call whose path is not at or below `{base path}/routes` (M14): a route call is never taken for a lifecycle notice or an action.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA2IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJyb3V0ZSI6eyJrZXkiOiJzdHJpcGUtd2ViaG9vayIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvd2ViaG9va3Mvc3RyaXBlP3g9MSJ9fQ.NibrIdLrCasf3a4LEMP2rJAc8RgXjSQdOhZijelYr52cs2dRLDpCDRRyt2kLlQfkGZrIOJGEg02nKTlTCzZhYQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
+      }
+    },
+    {
+      "name": "route-claim-on-a-routes-lookalike-path",
+      "description": "`/routesx` is not below `/routes`: the prefix ends at a segment boundary.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routesx/plans",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzeC9wbGFucyIsImJvZHlfc2hhMjU2IjoiNDdERVFwajhIQlNhLV9USW1XLTVKQ2V1UWVSa201Tk1wSldaRzNoU3VGVSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJjMWQyZTNmNC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDE0MDciLCJyb3V0ZSI6eyJrZXkiOiJzdHJpcGUtd2ViaG9vayIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvd2ViaG9va3Mvc3RyaXBlP3g9MSJ9fQ.f3ciM0We3tPh2hb2TtJV4iqgBridlGwO3n6ckWLkQGhYOxaOv0Qruli_PqHMqBAEw7wbwxmAmAyjM65Eb4hkmQ"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
       }
     },
     {

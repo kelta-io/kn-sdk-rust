@@ -202,6 +202,7 @@ mod tests {
             tenant_id: "t",
             tenant_slug: "acme",
             caller: None,
+            route: None,
         };
         let assertion = CallClaims::bind(subject, &call, 1_000, 30, "j".to_owned())
             .sign(&key)
