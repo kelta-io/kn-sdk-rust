@@ -468,7 +468,7 @@ eventTypes:
     examples: [examples/audit.vault-credential.tested.json]
   - eventType: vault-credential.read
     displayName: "Credential read"
-    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`."
+    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`. A module's read (`modules.credential`, kn-dev spec p4/04 C24) has the install's service principal as the actor, `consumer` `module:<id>`, and `tenantModule`, `moduleId` and `purpose`."
     category: vault
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.vault-credential.read
@@ -478,9 +478,9 @@ eventTypes:
     audit: true
     severity: info
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^(kn-[a-z0-9-]+|module:[a-z][a-z0-9-]{1,62})$", "maxLength": 70}, "tenantModule": {"type": "string", "format": "uuid"}, "moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "purpose": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p3/05
-    examples: [examples/audit.vault-credential.read.json]
+    examples: [examples/audit.vault-credential.read.json, examples/audit.vault-credential.read.module.json]
   - eventType: config-git.push-requested
     displayName: "Save to git requested"
     description: "A user asked to save the tenant's configuration to git (kn-dev spec p3/15 C4): the push's copied connection and whether the request came by session or personal access token. The target is the push."
@@ -982,6 +982,57 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["moduleId", "version"], "properties": {"moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "maxLength": 64}}}
     since: p4/03
     examples: [examples/audit.tenant-module.disabled.json]
+  - eventType: tenant-module.degraded
+    displayName: "Module degraded"
+    description: "An install's breaker opened: its calls kept failing, so the platform stops calling it and probes its health until it recovers (kn-dev spec p4/04 C28-C31). The target is the install."
+    category: module
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.tenant-module.degraded
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["moduleId", "version", "code", "consecutiveFailures"], "properties": {"moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "maxLength": 64}, "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 100}, "consecutiveFailures": {"type": "integer", "minimum": 1}}}
+    triggerable: true
+    readPermission: VIEW_SETUP
+    inputSchema: {"type":"object","required":["actor","user","target","client","details"],"additionalProperties":false,"properties":{"actor":{"type":"object","required":["type","userId","tenantId","login"],"additionalProperties":false,"properties":{"type":{"enum":["user","platform-admin","operator","system","anonymous"],"description":"`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in."},"userId":{"type":["string","null"],"format":"uuid"},"tenantId":{"type":["string","null"],"format":"uuid","description":"Set only for a platform admin on a platform event."},"login":{"type":["string","null"],"maxLength":320,"description":"Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window."}}},"user":{"type":["string","null"],"format":"uuid","description":"The account the event is about (spec p2/11 → Terms), or null when unknown."},"target":{"type":["object","null"],"required":["type","id","name"],"additionalProperties":false,"properties":{"type":{"enum":["pat","claim-link","oauth-client","grant","route","tenant","user","credential","platform-credential","config-git-push","module-version","tenant-module"]},"id":{"type":"string","minLength":1,"maxLength":200},"name":{"type":["string","null"],"maxLength":320}}},"client":{"type":["object","null"],"required":["ip","userAgent"],"additionalProperties":false,"properties":{"ip":{"type":["string","null"],"maxLength":45,"description":"The edge's resolved client address (one value)."},"userAgent":{"type":["string","null"],"maxLength":512,"description":"At most 512 bytes, cut at a character boundary; null on a closed window event."}},"description":"Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here."},"details":{"type":"object","additionalProperties":false,"required":["moduleId","version","code","consecutiveFailures"],"properties":{"moduleId":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,62}$","maxLength":63},"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$","maxLength":64},"code":{"type":"string","pattern":"^[A-Z][A-Z0-9_]*$","maxLength":100},"consecutiveFailures":{"type":"integer","minimum":1}}}}}
+    since: p4/04
+    examples: [examples/audit.tenant-module.degraded.json]
+  - eventType: tenant-module.recovered
+    displayName: "Module recovered"
+    description: "A healthy probe closed an install's breaker: the platform calls the module again (kn-dev spec p4/04 C30, C31). The target is the install."
+    category: module
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.tenant-module.recovered
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["moduleId", "version"], "properties": {"moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "maxLength": 64}}}
+    triggerable: true
+    readPermission: VIEW_SETUP
+    inputSchema: {"type":"object","required":["actor","user","target","client","details"],"additionalProperties":false,"properties":{"actor":{"type":"object","required":["type","userId","tenantId","login"],"additionalProperties":false,"properties":{"type":{"enum":["user","platform-admin","operator","system","anonymous"],"description":"`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in."},"userId":{"type":["string","null"],"format":"uuid"},"tenantId":{"type":["string","null"],"format":"uuid","description":"Set only for a platform admin on a platform event."},"login":{"type":["string","null"],"maxLength":320,"description":"Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window."}}},"user":{"type":["string","null"],"format":"uuid","description":"The account the event is about (spec p2/11 → Terms), or null when unknown."},"target":{"type":["object","null"],"required":["type","id","name"],"additionalProperties":false,"properties":{"type":{"enum":["pat","claim-link","oauth-client","grant","route","tenant","user","credential","platform-credential","config-git-push","module-version","tenant-module"]},"id":{"type":"string","minLength":1,"maxLength":200},"name":{"type":["string","null"],"maxLength":320}}},"client":{"type":["object","null"],"required":["ip","userAgent"],"additionalProperties":false,"properties":{"ip":{"type":["string","null"],"maxLength":45,"description":"The edge's resolved client address (one value)."},"userAgent":{"type":["string","null"],"maxLength":512,"description":"At most 512 bytes, cut at a character boundary; null on a closed window event."}},"description":"Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here."},"details":{"type":"object","additionalProperties":false,"required":["moduleId","version"],"properties":{"moduleId":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,62}$","maxLength":63},"version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$","maxLength":64}}}}}
+    since: p4/04
+    examples: [examples/audit.tenant-module.recovered.json]
+  - eventType: tenant-module.settings-changed
+    displayName: "Module settings changed"
+    description: "An admin replaced an install's settings (kn-dev spec p4/04 C20): the keys whose value changed, never a value. The target is the install."
+    category: module
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.tenant-module.settings-changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["moduleId", "version", "keys"], "properties": {"moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "maxLength": 64}, "keys": {"type": "array", "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "maxLength": 100}}}}
+    since: p4/04
+    examples: [examples/audit.tenant-module.settings-changed.json]
   - eventType: tenant-module.uninstalled
     displayName: "Module uninstalled"
     description: "An admin's apply uninstalled a module: the rows it removed and kept, the principal retired (kn-dev spec p4/03 C27-C29). The target is the removed install."
