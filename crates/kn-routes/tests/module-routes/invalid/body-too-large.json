@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "plans",
+      "path": "/plans",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 4194305
+    }
+  ]
+}

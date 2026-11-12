@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "plans",
+      "path": "/plans",
+      "methods": [],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    }
+  ]
+}

@@ -8,8 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use futures::StreamExt;
 use futures::future::BoxFuture;
-use kn_egress::{Blocked, Egress, EgressError, Limits, Lookup, Policy, Request, Roots};
+use kn_egress::{
+    Blocked, Egress, EgressError, Limits, Lookup, Policy, Request, Roots, StreamLimits, Streamed, Upgrade,
+};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -37,6 +40,12 @@ enum Behaviour {
     Silent,
     /// TLS, the head of a `200`, then nothing.
     Stall,
+    /// TLS, the head of a chunked `200`, then these chunks, each after a pause of this many
+    /// milliseconds, then the end.
+    Chunks(&'static [&'static str], u64),
+    /// TLS, the request's head sent back in a `101` (as `x-request-head`, hex) with this extra
+    /// header block, then every byte echoed.
+    Echo(&'static str),
 }
 
 struct Server {
@@ -93,6 +102,38 @@ async fn server(behaviour: Behaviour) -> Server {
                         let _ = tls.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n").await;
                         let _ = tls.flush().await;
                         tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
+                    Behaviour::Chunks(chunks, pause) => {
+                        let _ = tls
+                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")
+                            .await;
+                        let _ = tls.flush().await;
+                        for chunk in chunks {
+                            tokio::time::sleep(Duration::from_millis(pause)).await;
+                            let framed = format!("{:x}\r\n{chunk}\r\n", chunk.len());
+                            if tls.write_all(framed.as_bytes()).await.is_err() || tls.flush().await.is_err() {
+                                return;
+                            }
+                        }
+                        let _ = tls.write_all(b"0\r\n\r\n").await;
+                    }
+                    Behaviour::Echo(extra) => {
+                        let hex: String = head.iter().map(|b| format!("{b:02x}")).collect();
+                        let answer = format!(
+                            "HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: websocket\r\nx-request-head: {hex}\r\n{extra}\r\n"
+                        );
+                        let _ = tls.write_all(answer.as_bytes()).await;
+                        let _ = tls.flush().await;
+                        loop {
+                            match tls.read(&mut buf).await {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => {
+                                    if tls.write_all(&buf[..n]).await.is_err() || tls.flush().await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                     }
                     Behaviour::Silent => {}
                 }
@@ -545,4 +586,392 @@ async fn ignores_proxy_environment() {
         "the child ran the case"
     );
     assert_eq!(reached.load(Ordering::SeqCst), 0, "the proxy was never contacted");
+}
+
+const STREAM: StreamLimits = StreamLimits {
+    connect: Duration::from_secs(2),
+    head: Duration::from_secs(5),
+    idle: Duration::from_secs(5),
+    total: None,
+    max_body: 64 * 1024,
+};
+
+/// Reads a streamed body to its end: the bytes passed on, and the error that ended it.
+async fn drain(mut answer: Streamed) -> (Vec<u8>, Option<EgressError>) {
+    let mut body = Vec::new();
+    while let Some(chunk) = answer.body.next().await {
+        match chunk {
+            Ok(chunk) => body.extend_from_slice(&chunk),
+            Err(error) => return (body, Some(error)),
+        }
+    }
+    (body, None)
+}
+
+/// A WebSocket handshake request, as core writes one.
+fn handshake(target: Url) -> Request {
+    use http::HeaderValue;
+    use http::header::{CONNECTION, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_PROTOCOL, SEC_WEBSOCKET_VERSION, UPGRADE};
+    Request::get(target)
+        .header(CONNECTION, HeaderValue::from_static("Upgrade"))
+        .header(UPGRADE, HeaderValue::from_static("websocket"))
+        .header(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"))
+        .header(SEC_WEBSOCKET_KEY, HeaderValue::from_static("dGhlIHNhbXBsZSBub25jZQ=="))
+        .header(SEC_WEBSOCKET_PROTOCOL, HeaderValue::from_static("chat.v1"))
+}
+
+// kn-dev spec p4/06 C14: the streamed send runs the buffered send's guard on its one connection.
+#[tokio::test]
+async fn the_guard_holds_on_a_streamed_call() {
+    // Every resolved address is checked, and an address literal too.
+    let (answers, calls) = lookup(&[&["140.82.112.6", "10.0.0.7"]]);
+    let egress = egress().with_lookup(answers);
+    let policy = Policy::new(&[443], &[] as &[&str], &["10.0.0.0/8"]).unwrap();
+    for target in ["https://api.example.test/", "https://10.1.2.3/"] {
+        let error = egress
+            .send_streaming(&policy, Request::get(url(target)), STREAM)
+            .await
+            .unwrap_err();
+        assert_eq!(error, EgressError::Blocked(Blocked::Address), "{target}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "a literal is not looked up");
+    // The URL rules: https only, no userinfo, an allowed port.
+    for (target, blocked) in [
+        ("http://api.example.test/", Blocked::Scheme),
+        ("https://user:pw@api.example.test/", Blocked::Userinfo),
+        ("https://api.example.test:8443/", Blocked::Port),
+    ] {
+        let error = egress
+            .send_streaming(&policy, Request::get(url(target)), STREAM)
+            .await
+            .unwrap_err();
+        assert_eq!(error, EgressError::Blocked(blocked), "{target}");
+    }
+
+    // One lookup; the client connects to the checked address and never looks the host up again.
+    let server = server(Behaviour::Chunks(&["data: a\n\n", "data: b\n\n"], 20)).await;
+    let (answers, calls) = lookup(&[&["127.0.0.1"], &["127.0.0.2"]]);
+    let egress = self::egress().with_lookup(answers);
+    let target = url(&format!("https://localhost:{}/", server.port));
+    let answer = egress
+        .send_streaming(&open(server.port), Request::get(target.clone()), STREAM)
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.headers["content-type"], "text/event-stream");
+    let (body, error) = drain(answer).await;
+    assert_eq!((body.as_slice(), error), (&b"data: a\n\ndata: b\n\n"[..], None));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one lookup, none by the HTTP client");
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+    let again = egress
+        .send_streaming(&open(server.port), Request::get(target), STREAM)
+        .await;
+    assert_eq!(
+        again.unwrap_err(),
+        EgressError::Unreachable,
+        "the next call uses its own lookup"
+    );
+    assert_eq!(
+        server.accepted.load(Ordering::SeqCst),
+        1,
+        "no pooled connection outlives its call"
+    );
+
+    // No redirect is followed: the 3xx is the answer.
+    let elsewhere = self::server(Behaviour::Answer(OK)).await;
+    let location: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 302 Found\r\nlocation: https://localhost:{}/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            elsewhere.port
+        )
+        .into_boxed_str(),
+    );
+    let redirecting = self::server(Behaviour::Answer(location)).await;
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let policy = Policy::new(&[redirecting.port, elsewhere.port], &[] as &[&str], &[] as &[&str]).unwrap();
+    let answer = self::egress()
+        .with_lookup(answers)
+        .send_streaming(
+            &policy,
+            Request::get(url(&format!("https://localhost:{}/", redirecting.port))),
+            STREAM,
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 302);
+    assert_eq!(elsewhere.accepted.load(Ordering::SeqCst), 0);
+
+    // TLS is verified: without the test CA the handshake fails.
+    let server = self::server(Behaviour::Answer(OK)).await;
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let error = Egress::new(&Roots::webpki())
+        .unwrap()
+        .with_lookup(answers)
+        .send_streaming(
+            &open(server.port),
+            Request::get(url(&format!("https://localhost:{}/", server.port))),
+            STREAM,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, EgressError::Tls);
+}
+
+// kn-dev spec p4/06 C14, C19: the upgrade runs the same guard, pins the same address, and hands
+// the 101's headers and the connection to the caller unchecked.
+#[tokio::test]
+async fn the_guard_holds_on_an_upgraded_call() {
+    let (answers, calls) = lookup(&[&["140.82.112.6", "10.0.0.7"]]);
+    let egress = egress().with_lookup(answers);
+    let policy = Policy::new(&[443], &[] as &[&str], &["10.0.0.0/8"]).unwrap();
+    for (target, blocked) in [
+        ("https://api.example.test/live", Blocked::Address),
+        ("https://10.1.2.3/live", Blocked::Address),
+        ("http://api.example.test/live", Blocked::Scheme),
+        ("wss://api.example.test/live", Blocked::Scheme),
+        ("https://user:pw@api.example.test/live", Blocked::Userinfo),
+        ("https://api.example.test:8443/live", Blocked::Port),
+    ] {
+        let error = egress
+            .upgrade(&policy, handshake(url(target)), STREAM)
+            .await
+            .unwrap_err();
+        assert_eq!(error, EgressError::Blocked(blocked), "{target}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let server = server(Behaviour::Echo(
+        "sec-websocket-protocol: other.v9\r\nsec-websocket-extensions: x\r\n",
+    ))
+    .await;
+    let (answers, calls) = lookup(&[&["127.0.0.1"], &["127.0.0.2"]]);
+    let egress = self::egress().with_lookup(answers);
+    let target = url(&format!("https://localhost:{}/routes/live?x=1", server.port));
+    let Upgrade::Switched(mut upgraded) = egress
+        .upgrade(&open(server.port), handshake(target.clone()), STREAM)
+        .await
+        .unwrap()
+    else {
+        panic!("a 101 is a switched connection");
+    };
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one lookup, none by the HTTP client");
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+    // The raw 101 headers reach the caller, whatever they say: the caller checks them.
+    assert_eq!(upgraded.headers["sec-websocket-protocol"], "other.v9");
+    assert_eq!(upgraded.headers["sec-websocket-extensions"], "x");
+    assert!(!upgraded.headers.contains_key("sec-websocket-accept"));
+    // The handshake went out as HTTP/1.1 with the caller's headers and nothing ambient.
+    let hex = upgraded.headers["x-request-head"].to_str().unwrap();
+    let head: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+    assert!(head.starts_with("get /routes/live?x=1 http/1.1\r\n"), "{head}");
+    for line in [
+        "connection: upgrade\r\n",
+        "upgrade: websocket\r\n",
+        "sec-websocket-version: 13\r\n",
+        "sec-websocket-key: dghlihnhbxbszsbub25jzq==\r\n",
+        "sec-websocket-protocol: chat.v1\r\n",
+    ] {
+        assert!(head.contains(line), "{line:?} in {head}");
+    }
+    for ambient in [
+        "cookie:",
+        "authorization:",
+        "user-agent:",
+        "referer:",
+        "sec-websocket-extensions:",
+    ] {
+        assert!(!head.contains(ambient), "{ambient} in {head}");
+    }
+    // The connection's bytes pass both ways.
+    upgraded.io.write_all(b"ping").await.unwrap();
+    upgraded.io.flush().await.unwrap();
+    let mut echoed = [0u8; 4];
+    upgraded.io.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"ping");
+    drop(upgraded);
+
+    // The next call looks up again, and the lookup now answers an address nothing listens on.
+    let again = egress.upgrade(&open(server.port), handshake(target), STREAM).await;
+    assert_eq!(again.unwrap_err(), EgressError::Unreachable);
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+
+    // Any other status is an ordinary answer, and a redirect is not followed.
+    let elsewhere = self::server(Behaviour::Echo("")).await;
+    let location: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 302 Found\r\nlocation: https://localhost:{}/\r\ncontent-length: 2\r\nconnection: close\r\n\r\nno",
+            elsewhere.port
+        )
+        .into_boxed_str(),
+    );
+    let redirecting = self::server(Behaviour::Answer(location)).await;
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let policy = Policy::new(&[redirecting.port, elsewhere.port], &[] as &[&str], &[] as &[&str]).unwrap();
+    let Upgrade::Answered(answer) = self::egress()
+        .with_lookup(answers)
+        .upgrade(
+            &policy,
+            handshake(url(&format!("https://localhost:{}/", redirecting.port))),
+            STREAM,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a 302 is an answer");
+    };
+    assert_eq!(answer.status, 302);
+    assert_eq!(drain(answer).await, (b"no".to_vec(), None));
+    assert_eq!(elsewhere.accepted.load(Ordering::SeqCst), 0);
+
+    // A destination that never answers the handshake is a timeout at the head's deadline.
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let quick = StreamLimits {
+        head: Duration::from_millis(300),
+        ..STREAM
+    };
+    let server = self::server(Behaviour::Silent).await;
+    let started = Instant::now();
+    let error = self::egress()
+        .with_lookup(answers)
+        .upgrade(
+            &open(server.port),
+            handshake(url(&format!("https://localhost:{}/", server.port))),
+            quick,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, EgressError::Timeout);
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+// kn-dev spec p4/06 C14: the head's deadline, the idle timeout between chunks, the whole-call
+// deadline and the byte cap, counted while streaming.
+#[tokio::test]
+async fn a_streamed_call_counts_its_cap_and_idle_timeout() {
+    let get = |port: u16| Request::get(url(&format!("https://localhost:{port}/")));
+    let egress = || {
+        let (answers, _) = lookup(&[&["127.0.0.1"]]);
+        self::egress().with_lookup(answers)
+    };
+
+    // The cap is counted while streaming: bytes up to it pass, the chunk past it does not.
+    let big = server(Behaviour::Big(256 * 1024)).await;
+    let answer = egress()
+        .send_streaming(&open(big.port), get(big.port), STREAM)
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200, "the head arrives before the cap is passed");
+    let (body, error) = drain(answer).await;
+    assert_eq!(error, Some(EgressError::TooLarge));
+    assert!(body.len() as u64 <= STREAM.max_body, "{} bytes passed on", body.len());
+    assert!(body.iter().all(|b| *b == b'x'));
+
+    // A body that ends exactly at the cap is whole.
+    let exact = server(Behaviour::Big(4096)).await;
+    let limits = StreamLimits {
+        max_body: 4096,
+        ..STREAM
+    };
+    let answer = egress()
+        .send_streaming(&open(exact.port), get(exact.port), limits)
+        .await
+        .unwrap();
+    let (body, error) = drain(answer).await;
+    assert_eq!((body.len(), error), (4096, None));
+
+    // A declared length over the cap is refused before anything is passed on.
+    let declared = server(Behaviour::Answer("HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\n\r\n")).await;
+    let error = egress()
+        .send_streaming(&open(declared.port), get(declared.port), STREAM)
+        .await
+        .unwrap_err();
+    assert_eq!(error, EgressError::TooLarge);
+
+    // The idle timeout runs between chunks: chunks that keep coming outlive it many times over.
+    let steady = server(Behaviour::Chunks(&["a", "b", "c", "d", "e", "f"], 100)).await;
+    let limits = StreamLimits {
+        idle: Duration::from_millis(400),
+        ..STREAM
+    };
+    let answer = egress()
+        .send_streaming(&open(steady.port), get(steady.port), limits)
+        .await
+        .unwrap();
+    assert_eq!(drain(answer).await, (b"abcdef".to_vec(), None));
+
+    // A stream that stops sending ends at the idle timeout, with what arrived before it.
+    let stalled = server(Behaviour::Chunks(&["first", "late"], 700)).await;
+    let limits = StreamLimits {
+        idle: Duration::from_millis(1000),
+        ..STREAM
+    };
+    let mut answer = egress()
+        .send_streaming(&open(stalled.port), get(stalled.port), limits)
+        .await
+        .unwrap();
+    assert_eq!(answer.body.next().await.unwrap().unwrap().as_ref(), b"first");
+    drop(answer);
+    let limits = StreamLimits {
+        idle: Duration::from_millis(200),
+        ..STREAM
+    };
+    let answer = egress()
+        .send_streaming(&open(stalled.port), get(stalled.port), limits)
+        .await
+        .unwrap();
+    let started = Instant::now();
+    let (body, error) = drain(answer).await;
+    assert_eq!((body.as_slice(), error), (&b""[..], Some(EgressError::Timeout)));
+    assert!(
+        started.elapsed() < Duration::from_millis(650),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // The whole-call deadline ends a body whose chunks never pause for the idle timeout.
+    let slow = server(Behaviour::Chunks(&["a", "b", "c", "d", "e", "f", "g", "h"], 150)).await;
+    let limits = StreamLimits {
+        idle: Duration::from_secs(5),
+        total: Some(Duration::from_millis(500)),
+        ..STREAM
+    };
+    let started = Instant::now();
+    let answer = egress()
+        .send_streaming(&open(slow.port), get(slow.port), limits)
+        .await
+        .unwrap();
+    let (body, error) = drain(answer).await;
+    assert_eq!(error, Some(EgressError::Timeout));
+    assert!(body.len() < 8 && started.elapsed() < Duration::from_millis(1100));
+
+    // The head has its own deadline: a server that accepts and never answers.
+    let silent = server(Behaviour::Silent).await;
+    let limits = StreamLimits {
+        head: Duration::from_millis(300),
+        ..STREAM
+    };
+    let started = Instant::now();
+    let error = egress()
+        .send_streaming(&open(silent.port), get(silent.port), limits)
+        .await
+        .unwrap_err();
+    assert_eq!(error, EgressError::Timeout);
+    assert!(started.elapsed() < Duration::from_secs(3));
+
+    // After its end, the body yields nothing more.
+    let stalled = server(Behaviour::Stall).await;
+    let limits = StreamLimits {
+        idle: Duration::from_millis(100),
+        ..STREAM
+    };
+    let mut answer = egress()
+        .send_streaming(&open(stalled.port), get(stalled.port), limits)
+        .await
+        .unwrap();
+    assert_eq!(answer.body.next().await, Some(Err(EgressError::Timeout)));
+    assert_eq!(answer.body.next().await, None);
 }

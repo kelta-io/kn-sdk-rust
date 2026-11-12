@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "a",
+      "path": "/a/*",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "b",
+      "path": "/*/b",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    }
+  ]
+}

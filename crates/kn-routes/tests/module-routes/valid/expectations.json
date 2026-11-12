@@ -1,0 +1,372 @@
+{
+  "billing": {
+    "moduleId": "acc-billing",
+    "derived": [
+      {
+        "id": "module.acc-billing.checkout-sessions",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/checkout-sessions",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_BILLING__CHECKOUT",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 20000
+        },
+        "maxBodyBytes": 8192,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.events",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/events",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "sse",
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.invoice-pdf",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/invoices/*/pdf",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_BILLING__VIEW",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.live",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/live",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "ws",
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.plans",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/plans",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.stripe-webhook",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/webhooks/stripe",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "public",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 524288,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "empty": {
+    "moduleId": "acc-x",
+    "derived": []
+  },
+  "root-path": {
+    "moduleId": "acc-x",
+    "derived": [
+      {
+        "id": "module.acc-x.rest",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/files/**",
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-x.root",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "more-specific-wins": {
+    "moduleId": "acc-x",
+    "derived": [
+      {
+        "id": "module.acc-x.any",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/items/*",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-x.one",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/items/new",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-x.tree",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/items/**",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "same-path-other-methods": {
+    "moduleId": "acc-x",
+    "derived": [
+      {
+        "id": "module.acc-x.read",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/things",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-x.write",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/things",
+        "methods": [
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_X__WRITE",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "longest-id-and-key": {
+    "moduleId": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "derived": [
+      {
+        "id": "module.abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.keeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "owner": "module:abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/plans",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "sse-post": {
+    "moduleId": "acc-x",
+    "derived": [
+      {
+        "id": "module.acc-x.ask",
+        "owner": "module:acc-x",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-x/ask",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "sse",
+        "timeouts": {
+          "readMs": 125000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 4194304,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "ask",
+      "path": "/ask",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "sse",
+      "timeoutMs": 120000,
+      "maxBodyBytes": 4194304
+    }
+  ]
+}

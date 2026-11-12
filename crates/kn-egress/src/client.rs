@@ -1,17 +1,21 @@
 //! The guarded client: one lookup, checked addresses only, no proxy, no redirect, verified TLS,
-//! enforced timeouts and a response cap.
+//! enforced timeouts and a response cap. Three sends share the guard: a buffered one, a streamed
+//! one and an HTTP/1.1 upgrade (kn-dev spec p4/06 C14).
 
 use std::error::Error as _;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use futures::StreamExt;
 use futures::future::BoxFuture;
+use futures::{Stream, StreamExt};
 use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use http::{HeaderMap, Method, StatusCode};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::{Host, Url};
 
 use crate::Roots;
@@ -193,7 +197,95 @@ impl Egress {
     }
 
     async fn send_checked(&self, policy: &Policy, request: Request, limits: Limits) -> Result<Response, EgressError> {
-        let target = policy.target(&request.url).map_err(EgressError::Blocked)?;
+        let client = self
+            .client(policy, &request.url, limits.connect, Some(limits.total), false)
+            .await?;
+        let answer = outbound(&client, request).send().await.map_err(classify)?;
+        if answer.content_length().is_some_and(|n| n > limits.max_body as u64) {
+            return Err(EgressError::TooLarge);
+        }
+        let status = answer.status();
+        let headers = answer.headers().clone();
+        let mut body = BytesMut::new();
+        let mut stream = answer.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(classify)?;
+            if body.len() + chunk.len() > limits.max_body {
+                return Err(EgressError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Response {
+            status,
+            headers,
+            body: body.freeze(),
+        })
+    }
+
+    /// Sends `request` if `policy` allows its destination and answers as soon as the response
+    /// head is read, within [`StreamLimits::head`]. The body is not buffered: [`Streamed::body`]
+    /// yields it chunk by chunk under the idle timeout, the whole-call deadline and the byte cap.
+    /// The guard is [`Egress::send`]'s: one lookup, the checked addresses only, no proxy, no
+    /// redirect, no pooled connection. A `Content-Length` over the cap is
+    /// [`EgressError::TooLarge`] before any byte is passed on.
+    pub async fn send_streaming(
+        &self,
+        policy: &Policy,
+        request: Request,
+        limits: StreamLimits,
+    ) -> Result<Streamed, EgressError> {
+        let started = tokio::time::Instant::now();
+        let answer = tokio::time::timeout(limits.head_deadline(), async {
+            let client = self.client(policy, &request.url, limits.connect, None, false).await?;
+            outbound(&client, request).send().await.map_err(classify)
+        })
+        .await
+        .map_err(|_| EgressError::Timeout)??;
+        streamed(answer, limits, started)
+    }
+
+    /// Sends an HTTP/1.1 upgrade request (a WebSocket handshake) under the same guard and
+    /// address pinning as [`Egress::send`], within [`StreamLimits::head`]. The caller writes the
+    /// handshake's headers (`Connection`, `Upgrade`, `Sec-WebSocket-*`) and checks the answer's:
+    /// a `101` gives its raw response headers and the connection's bytes
+    /// ([`Upgrade::Switched`]), and nothing here reads `Sec-WebSocket-Accept`, a subprotocol or
+    /// an extension. Any other status is an ordinary answer ([`Upgrade::Answered`]), streamed
+    /// under `limits`. The URL keeps the `https` scheme: `wss` is refused like any other.
+    pub async fn upgrade(
+        &self,
+        policy: &Policy,
+        request: Request,
+        limits: StreamLimits,
+    ) -> Result<Upgrade, EgressError> {
+        let started = tokio::time::Instant::now();
+        tokio::time::timeout(limits.head_deadline(), async {
+            let client = self.client(policy, &request.url, limits.connect, None, true).await?;
+            let answer = outbound(&client, request).send().await.map_err(classify)?;
+            if answer.status() != StatusCode::SWITCHING_PROTOCOLS {
+                return streamed(answer, limits, started).map(Upgrade::Answered);
+            }
+            let headers = answer.headers().clone();
+            let io = answer.upgrade().await.map_err(|_| EgressError::Protocol)?;
+            Ok(Upgrade::Switched(Upgraded {
+                headers,
+                io: UpgradedIo(io),
+            }))
+        })
+        .await
+        .map_err(|_| EgressError::Timeout)?
+    }
+
+    /// The guard, shared by every send: the policy's verdict on the URL, one lookup, every
+    /// address checked, and a client that can connect only to the checked addresses.
+    async fn client(
+        &self,
+        policy: &Policy,
+        url: &Url,
+        connect: Duration,
+        total: Option<Duration>,
+        http1_only: bool,
+    ) -> Result<reqwest::Client, EgressError> {
+        let target = policy.target(url).map_err(EgressError::Blocked)?;
         let addresses = match &target.host {
             Host::Ipv4(ip) => vec![IpAddr::V4(*ip)],
             Host::Ipv6(ip) => vec![IpAddr::V6(*ip)],
@@ -216,41 +308,175 @@ impl Egress {
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
             .https_only(true)
-            .connect_timeout(limits.connect)
-            .timeout(limits.total)
+            .connect_timeout(connect)
             .pool_max_idle_per_host(0)
             .tls_backend_preconfigured(self.tls.clone())
             .dns_resolver(Arc::new(NoLookup));
+        if let Some(total) = total {
+            builder = builder.timeout(total);
+        }
+        if http1_only {
+            builder = builder.http1_only();
+        }
         if let Host::Domain(domain) = &target.host {
             builder = builder.resolve_to_addrs(domain, &checked);
         }
-        let client = builder.build().map_err(|_| EgressError::Request)?;
-
-        let mut outbound = client.request(request.method, request.url).headers(request.headers);
-        if let Some(body) = request.body {
-            outbound = outbound.body(body);
-        }
-        let answer = outbound.send().await.map_err(classify)?;
-        if answer.content_length().is_some_and(|n| n > limits.max_body as u64) {
-            return Err(EgressError::TooLarge);
-        }
-        let status = answer.status();
-        let headers = answer.headers().clone();
-        let mut body = BytesMut::new();
-        let mut stream = answer.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(classify)?;
-            if body.len() + chunk.len() > limits.max_body {
-                return Err(EgressError::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(Response {
-            status,
-            headers,
-            body: body.freeze(),
-        })
+        builder.build().map_err(|_| EgressError::Request)
     }
+}
+
+fn outbound(client: &reqwest::Client, request: Request) -> reqwest::RequestBuilder {
+    let mut outbound = client.request(request.method, request.url).headers(request.headers);
+    if let Some(body) = request.body {
+        outbound = outbound.body(body);
+    }
+    outbound
+}
+
+/// A streamed call's limits (rule 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamLimits {
+    /// Connecting, the TLS handshake included.
+    pub connect: Duration,
+    /// The lookup, the connection, the request and the response head (the status line and the
+    /// headers; a `101` and its upgrade for [`Egress::upgrade`]).
+    pub head: Duration,
+    /// The longest wait for the next body chunk; past it the body ends with
+    /// [`EgressError::Timeout`].
+    pub idle: Duration,
+    /// The whole call, from its start to the body's last byte; `None` for a stream that only
+    /// `idle` and its reader bound. Past it the body ends with [`EgressError::Timeout`].
+    pub total: Option<Duration>,
+    /// The most body bytes passed on, counted while streaming; a chunk that would pass it is
+    /// dropped and the body ends with [`EgressError::TooLarge`].
+    pub max_body: u64,
+}
+
+impl StreamLimits {
+    /// The head's deadline: `head`, or `total` when that is shorter.
+    fn head_deadline(&self) -> Duration {
+        self.total.map_or(self.head, |total| total.min(self.head))
+    }
+}
+
+/// A streamed answer, whatever its status: a `3xx` is an answer, not followed.
+#[derive(Debug)]
+pub struct Streamed {
+    /// The status.
+    pub status: StatusCode,
+    /// The headers.
+    pub headers: HeaderMap,
+    /// The body. Untrusted: it may echo the request's secret.
+    pub body: BodyStream,
+}
+
+/// A streamed answer's body: each chunk as the destination sends it, never buffered here. It ends
+/// with one `Err` when a limit of [`StreamLimits`] is passed or the connection fails; dropping it
+/// closes the connection.
+pub struct BodyStream {
+    inner: Pin<Box<dyn Stream<Item = Result<Bytes, EgressError>> + Send>>,
+}
+
+impl fmt::Debug for BodyStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BodyStream").finish_non_exhaustive()
+    }
+}
+
+impl Stream for BodyStream {
+    type Item = Result<Bytes, EgressError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.inner.as_mut().poll_next(cx)
+    }
+}
+
+/// What the destination answered an upgrade request.
+#[derive(Debug)]
+pub enum Upgrade {
+    /// `101 Switching Protocols`: the connection is the caller's.
+    Switched(Upgraded),
+    /// Any other status: an ordinary answer.
+    Answered(Streamed),
+}
+
+/// An upgraded connection.
+#[derive(Debug)]
+pub struct Upgraded {
+    /// The `101` response's headers, as received: the caller checks them.
+    pub headers: HeaderMap,
+    /// The connection's bytes after the response head, both ways.
+    pub io: UpgradedIo,
+}
+
+/// The bytes of an upgraded connection: the pinned, TLS-verified connection the handshake used.
+pub struct UpgradedIo(reqwest::Upgraded);
+
+impl fmt::Debug for UpgradedIo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UpgradedIo").finish_non_exhaustive()
+    }
+}
+
+impl AsyncRead for UpgradedIo {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for UpgradedIo {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+/// The head of `answer` and its body under `limits`, for a call that began at `started`.
+fn streamed(
+    answer: reqwest::Response,
+    limits: StreamLimits,
+    started: tokio::time::Instant,
+) -> Result<Streamed, EgressError> {
+    if answer.content_length().is_some_and(|n| n > limits.max_body) {
+        return Err(EgressError::TooLarge);
+    }
+    let status = answer.status();
+    let headers = answer.headers().clone();
+    let deadline = limits.total.map(|total| started + total);
+    let chunks = answer.bytes_stream();
+    // State: the chunks, the bytes passed on, and whether the body has ended.
+    let inner = futures::stream::unfold(
+        (Box::pin(chunks), 0u64, false),
+        move |(mut chunks, sent, ended)| async move {
+            if ended {
+                return None;
+            }
+            let idle = tokio::time::Instant::now() + limits.idle;
+            let wait = deadline.map_or(idle, |deadline| deadline.min(idle));
+            let item = match tokio::time::timeout_at(wait, chunks.next()).await {
+                Err(_) => Err(EgressError::Timeout),
+                Ok(None) => return None,
+                Ok(Some(Err(error))) => Err(classify(error)),
+                Ok(Some(Ok(chunk))) => match sent.checked_add(chunk.len() as u64) {
+                    Some(total) if total <= limits.max_body => return Some((Ok(chunk), (chunks, total, false))),
+                    _ => Err(EgressError::TooLarge),
+                },
+            };
+            Some((item, (chunks, sent, true)))
+        },
+    );
+    Ok(Streamed {
+        status,
+        headers,
+        body: BodyStream { inner: Box::pin(inner) },
+    })
 }
 
 /// The client's resolver for every name but the checked one: no second lookup, ever.

@@ -1,0 +1,134 @@
+{
+  "missing-format-version": {
+    "constraint": "required",
+    "pointer": ""
+  },
+  "format-version-2": {
+    "constraint": "enum",
+    "pointer": "/formatVersion"
+  },
+  "unknown-member": {
+    "constraint": "additionalProperties",
+    "pointer": "/routes/0/cors"
+  },
+  "unknown-top-member": {
+    "constraint": "additionalProperties",
+    "pointer": "/owner"
+  },
+  "too-many-routes": {
+    "constraint": "maxItems",
+    "pointer": "/routes"
+  },
+  "bad-key": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/key"
+  },
+  "key-too-long": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/key"
+  },
+  "path-without-slash": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/path"
+  },
+  "path-rest-in-the-middle": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/path"
+  },
+  "path-with-query": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/path"
+  },
+  "path-too-long": {
+    "constraint": "maxLength",
+    "pointer": "/routes/0/path"
+  },
+  "path-dot-segment": {
+    "constraint": "path",
+    "pointer": "/routes/0/path"
+  },
+  "methods-missing": {
+    "constraint": "required",
+    "pointer": "/routes/0"
+  },
+  "methods-empty": {
+    "constraint": "minItems",
+    "pointer": "/routes/0/methods"
+  },
+  "methods-options": {
+    "constraint": "enum",
+    "pointer": "/routes/0/methods/0"
+  },
+  "methods-duplicate": {
+    "constraint": "uniqueItems",
+    "pointer": "/routes/0/methods"
+  },
+  "auth-missing": {
+    "constraint": "required",
+    "pointer": "/routes/0"
+  },
+  "auth-optional": {
+    "constraint": "enum",
+    "pointer": "/routes/0/auth"
+  },
+  "required-without-permission": {
+    "constraint": "required",
+    "pointer": "/routes/0"
+  },
+  "public-with-permission": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/permission"
+  },
+  "bad-permission": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/permission"
+  },
+  "public-sse": {
+    "constraint": "enum",
+    "pointer": "/routes/0/kind"
+  },
+  "public-ws": {
+    "constraint": "enum",
+    "pointer": "/routes/0/kind"
+  },
+  "ws-post": {
+    "constraint": "enum",
+    "pointer": "/routes/0/methods"
+  },
+  "sse-head": {
+    "constraint": "enum",
+    "pointer": "/routes/0/methods/1"
+  },
+  "bad-kind": {
+    "constraint": "enum",
+    "pointer": "/routes/0/kind"
+  },
+  "timeout-zero": {
+    "constraint": "minValue",
+    "pointer": "/routes/0/timeoutMs"
+  },
+  "timeout-too-long": {
+    "constraint": "maxValue",
+    "pointer": "/routes/0/timeoutMs"
+  },
+  "body-zero": {
+    "constraint": "minValue",
+    "pointer": "/routes/0/maxBodyBytes"
+  },
+  "body-too-large": {
+    "constraint": "maxValue",
+    "pointer": "/routes/0/maxBodyBytes"
+  },
+  "duplicate-key": {
+    "constraint": "unique",
+    "pointer": "/routes/1/key"
+  },
+  "ambiguous-same-path": {
+    "constraint": "ambiguous",
+    "pointer": "/routes/1"
+  },
+  "ambiguous-wildcards": {
+    "constraint": "ambiguous",
+    "pointer": "/routes/1"
+  }
+}

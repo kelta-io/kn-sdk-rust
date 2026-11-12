@@ -35,6 +35,30 @@ pub struct Caller {
     pub source: Option<String>,
 }
 
+/// The route a route call serves (kn-dev spec p4/06 C14): on a call whose path is
+/// `{base path}/routes` or below it, and only there ([`is_route_path`], M14).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteClaim {
+    /// The matched entry's `key` in the version's `module-routes.json`.
+    pub key: String,
+    /// The public URL the caller used: `{platform.public-base-url}` and the request target.
+    pub url: String,
+    /// The client address the edge resolved: on a `public` route only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+}
+
+/// The path below the base URL of every route call: `/routes`, then the request's rest.
+pub const ROUTES_PATH: &str = "/routes";
+
+/// M14's path rule: `path` (below the base URL, without a query) is `/routes` or below it. The
+/// prefix ends at a segment boundary: `/routesx` is not a route path.
+pub fn is_route_path(path: &str) -> bool {
+    path.strip_prefix(ROUTES_PATH)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// The claims of one call (C8), members in the contract's order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +99,9 @@ pub struct CallClaims {
     /// The user whose action caused the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<Caller>,
+    /// The route, exactly on a route call (M14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteClaim>,
 }
 
 /// One call's request, as the platform sends it.
@@ -111,6 +138,9 @@ pub struct CallSubject<'a> {
     pub tenant_slug: &'a str,
     /// The causing user.
     pub caller: Option<Caller>,
+    /// The route of a route call: `Some` exactly when the call's path is a route path
+    /// ([`is_route_path`]); a module refuses any other combination (M14).
+    pub route: Option<RouteClaim>,
 }
 
 impl CallClaims {
@@ -139,7 +169,16 @@ impl CallClaims {
             exp: iat + lifetime_seconds,
             jti,
             caller: subject.caller,
+            route: subject.route,
         }
+    }
+
+    /// M14, as a module checks it: the `route` claim is present exactly when the call's path is
+    /// a route path. Core checks this before it signs, so no call it sends is refused for it.
+    pub fn route_matches_path(&self) -> bool {
+        let below = self.htu.strip_prefix(self.aud.as_str()).unwrap_or(&self.htu);
+        let path = below.split('?').next().unwrap_or(below);
+        is_route_path(path) == self.route.is_some()
     }
 
     /// The compact JWS of these claims, signed by `key` with [`CALL_TYP`].
@@ -236,6 +275,7 @@ mod tests {
             tenant_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
             tenant_slug: "acme",
             caller: None,
+            route: None,
         };
         let get = OutgoingCall {
             method: "GET",
@@ -252,7 +292,8 @@ mod tests {
         assert_eq!(claims.body_sha256, sha256_b64url(b""));
         assert_eq!(claims.exp, 130);
         let json = serde_json::to_value(&claims).unwrap();
-        for absent in ["hct", "idk", "ath", "caller"] {
+        assert!(claims.route_matches_path());
+        for absent in ["hct", "idk", "ath", "caller", "route"] {
             assert!(json.get(absent).is_none(), "{absent}");
         }
         let post = OutgoingCall {
@@ -276,5 +317,77 @@ mod tests {
             serde_json::from_value::<CallClaims>(Value::Object(decoded.claims)).unwrap(),
             claims
         );
+    }
+
+    #[test]
+    fn a_route_call_carries_the_route_claim() {
+        // kn-dev spec p4/06 C14, Annex A: a public route's call.
+        let route = RouteClaim {
+            key: "stripe-webhook".to_owned(),
+            url: "https://platform.example.com/acme/modules/acc-billing/webhooks/stripe?x=1".to_owned(),
+            client: Some("203.0.113.7".to_owned()),
+        };
+        let subject = |route: Option<RouteClaim>| CallSubject {
+            issuer: "https://platform.example.com/api/modules",
+            install_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+            tenant_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+            tenant_slug: "acme",
+            caller: None,
+            route,
+        };
+        let call = OutgoingCall {
+            method: "POST",
+            base_url: "https://modules.example.com/example/api",
+            path: "/routes/webhooks/stripe",
+            query: Some("x=1"),
+            body: &[0xff, 0xfe, 0x00],
+            content_type: Some("application/octet-stream"),
+            idempotency_key: None,
+            access_token: Some("a.b.c"),
+        };
+        let claims = CallClaims::bind(subject(Some(route.clone())), &call, 100, 30, "j".to_owned());
+        assert_eq!(
+            claims.htu,
+            "https://modules.example.com/example/api/routes/webhooks/stripe?x=1"
+        );
+        assert_eq!(claims.body_sha256, sha256_b64url([0xff, 0xfe, 0x00]));
+        assert!(claims.route_matches_path());
+        let json = serde_json::to_value(&claims).unwrap();
+        assert_eq!(
+            json["route"],
+            serde_json::json!({
+                "key": "stripe-webhook",
+                "url": "https://platform.example.com/acme/modules/acc-billing/webhooks/stripe?x=1",
+                "client": "203.0.113.7"
+            })
+        );
+        assert!(json.get("caller").is_none());
+        // A required route's claim has no client.
+        let required = RouteClaim {
+            client: None,
+            ..route.clone()
+        };
+        assert!(serde_json::to_value(&required).unwrap().get("client").is_none());
+        // M14 both ways: a route path without the claim, and the claim on another path.
+        assert!(!CallClaims::bind(subject(None), &call, 100, 30, "j".to_owned()).route_matches_path());
+        let lifecycle = OutgoingCall {
+            path: "/lifecycle",
+            query: None,
+            ..call
+        };
+        assert!(!CallClaims::bind(subject(Some(route)), &lifecycle, 100, 30, "j".to_owned()).route_matches_path());
+        for (path, is_route) in [
+            ("/routes", true),
+            ("/routes/", true),
+            ("/routes/plans", true),
+            ("/routesx", false),
+            ("/routesx/plans", false),
+            ("/lifecycle", false),
+            ("/x/routes", false),
+            ("", false),
+            ("/Routes", false),
+        ] {
+            assert_eq!(is_route_path(path), is_route, "{path:?}");
+        }
     }
 }
