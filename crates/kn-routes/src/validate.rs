@@ -35,6 +35,12 @@ const RESERVED_AFTER_SLUG: [&str; 2] = ["internal", "actuator"];
 /// The one package whose routes may admit a guest, so a module cannot open itself (spec p2/25).
 const GUEST_OWNER: &str = "core";
 
+/// The one package whose routes may sit on the isolated host (kn-dev spec p4/14 C3).
+const ISOLATED_UI_OWNER: &str = "core";
+
+/// The response-header profile of every `isolated-ui` route (kn-dev spec p4/14 C6).
+const ISOLATED_UI_PROFILE: &str = "isolated-ui";
+
 fn is_id(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=128).contains(&b.len())
@@ -73,7 +79,8 @@ const MAX_BODY_BYTES: u64 = 1_073_741_824;
 /// Checks a whole table (spec p1/10 → Validation): the schema's rules, unique ids, no two
 /// routes a request could match with equal specificity, nothing exposed after a slug under
 /// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), the `guest` rules
-/// (spec p2/25), the `module-routes` handler's rules (kn-dev spec p4/06 C9), and the `/api/`
+/// (spec p2/25), the `module-routes` handler's rules (kn-dev spec p4/06 C9), the `isolated-ui`
+/// base's rules (kn-dev spec p4/14 C3), and the `/api/`
 /// prefixes of other services. Every problem is reported.
 pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused> {
     let mut problems = Vec::new();
@@ -154,6 +161,47 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
             }
             if route.cors != Cors::Edge {
                 one(route, "a ws route needs cors edge".into());
+            }
+        }
+        if route.base == Base::IsolatedUi {
+            // kn-dev spec p4/14 C3: the isolated host serves a tenant module's UI files from
+            // core, readable by anyone, with no credential and the sandbox profile.
+            if route.owner != ISOLATED_UI_OWNER {
+                one(
+                    route,
+                    format!("only {ISOLATED_UI_OWNER} routes can use the isolated-ui base"),
+                );
+            }
+            if !route.tenant {
+                one(route, "an isolated-ui route needs a tenant".into());
+            }
+            if !route
+                .methods
+                .as_deref()
+                .is_some_and(|m| m.iter().all(|m| matches!(m, Method::Get | Method::Head)))
+            {
+                one(route, "an isolated-ui route's methods must be GET and HEAD only".into());
+            }
+            if route.target != Target::Service(Service::Core) {
+                one(route, "an isolated-ui route must target kn-core".into());
+            }
+            if route.auth != Auth::Public {
+                one(route, "an isolated-ui route needs auth public".into());
+            }
+            if route.forward_credentials {
+                one(route, "an isolated-ui route forwards no credentials".into());
+            }
+            if route.cors != Cors::Upstream {
+                one(route, "an isolated-ui route needs cors upstream".into());
+            }
+            if route.kind != Kind::Http {
+                one(route, "an isolated-ui route's kind must be http".into());
+            }
+            if route.response_headers != ISOLATED_UI_PROFILE {
+                one(
+                    route,
+                    format!("an isolated-ui route's responseHeaders must be {ISOLATED_UI_PROFILE}"),
+                );
             }
         }
         if route.target == Target::Handler(Handler::ModuleRoutes) {
