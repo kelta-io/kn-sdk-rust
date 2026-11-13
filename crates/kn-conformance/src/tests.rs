@@ -130,11 +130,9 @@ async fn stub_passes_every_check() {
         let skipped = CALLS.contains(&check.id.as_str())
             || matches!(
                 check.id.as_str(),
-                "version.ui"
-                    | "version.wasm-components"
-                    | "version.module-routes"
-                    | "version.settings"
-                    | "version.tool-rows"
+                // `version.wasm-components` runs: the wasm-only version carries spec p4/11's
+                // stub component and bundle.
+                "version.ui" | "version.module-routes" | "version.settings" | "version.tool-rows"
             );
         let want = if skipped { Outcome::Skipped } else { Outcome::Passed };
         assert_eq!(check.outcome, want, "{}: {}\n{out}", check.id, check.detail);
