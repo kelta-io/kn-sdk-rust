@@ -199,6 +199,14 @@ pub enum Base {
     Root,
     /// The issuer base of spec p1/09a (`KELTA_AUTH_ISSUER_URI`).
     Issuer,
+    /// The isolated host's root (kn-dev spec p4/14 C3): the host of the platform setting
+    /// `edge.isolated-ui.origin`, where a tenant module's UI files are served on an origin of
+    /// their own. A route of this base matches only there, and no route of another base matches
+    /// there. [`validate()`] holds it to one shape: a `core` route, `tenant: true`, methods `GET`
+    /// and `HEAD` only, target `kn-core`, auth `public`, no `forwardCredentials`, cors
+    /// `upstream`, kind `http`, profile `isolated-ui`. A module route is never on this base.
+    #[serde(rename = "isolated-ui")]
+    IsolatedUi,
 }
 
 /// The methods a route may list.
@@ -422,7 +430,7 @@ mod tests {
         RestrictedExpression,
     };
 
-    use crate::policies;
+    use crate::{ApiPrefixes, Base, Route, policies, top_level_segments, validate};
 
     /// kn-protocol `packages/system-modules/kn-edge/route-policies.cedar`, the platform set.
     const PLATFORM_POLICIES: &str = include_str!("../tests/route-policies.cedar");
@@ -484,6 +492,132 @@ mod tests {
         )
         .expect("a request with the amr context validates against the schema");
         Authorizer::new().is_authorized(&request, &set, &entities).decision()
+    }
+
+    /// kn-dev spec p4/14 C3: core's `core.ui.isolated` row, as its package declares it.
+    fn isolated(extra: serde_json::Value) -> Route {
+        let mut value = serde_json::json!({
+            "id": "core.ui.isolated", "owner": "core", "base": "isolated-ui", "tenant": true,
+            "path": "/module-ui/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "public", "cors": "upstream", "responseHeaders": "isolated-ui",
+            "forwardCredentials": false
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            value[k] = v.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn isolated_reasons(extra: serde_json::Value) -> Vec<String> {
+        validate(&[isolated(extra)], &ApiPrefixes::default())
+            .expect_err("should be refused")
+            .0
+            .into_iter()
+            .map(|p| p.reason)
+            .collect()
+    }
+
+    #[test]
+    fn isolated_ui_base_validates() {
+        let route = isolated(serde_json::json!({}));
+        assert_eq!(route.base, Base::IsolatedUi);
+        assert_eq!(serde_json::to_value(route.base).unwrap(), "isolated-ui");
+        validate(std::slice::from_ref(&route), &ApiPrefixes::default()).unwrap();
+        // GET alone is GET and HEAD only too.
+        validate(
+            &[isolated(serde_json::json!({"methods": ["GET"]}))],
+            &ApiPrefixes::default(),
+        )
+        .unwrap();
+
+        // Another base's catch-all (the shell's pages) and an isolated route never conflict:
+        // they match on different hosts.
+        let shell_pages: Route = serde_json::from_value(serde_json::json!({
+            "id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
+            "responseHeaders": "shell"
+        }))
+        .unwrap();
+        validate(&[route.clone(), shell_pages], &ApiPrefixes::default()).unwrap();
+        // The isolated base adds no top-level segment: only tenantless root routes do.
+        assert!(top_level_segments(&[route], None).is_empty());
+
+        let cases: [(serde_json::Value, &str); 16] = [
+            (
+                serde_json::json!({"owner": "kn-shell"}),
+                "only core routes can use the isolated-ui base",
+            ),
+            (
+                serde_json::json!({"owner": "module:acc-a"}),
+                "only core routes can use the isolated-ui base",
+            ),
+            (
+                serde_json::json!({"tenant": false, "path": "/module-ui/**"}),
+                "an isolated-ui route needs a tenant",
+            ),
+            (
+                serde_json::json!({"methods": null}),
+                "an isolated-ui route's methods must be GET and HEAD only",
+            ),
+            (
+                serde_json::json!({"methods": ["GET", "POST"]}),
+                "an isolated-ui route's methods must be GET and HEAD only",
+            ),
+            (
+                serde_json::json!({"methods": ["OPTIONS"]}),
+                "an isolated-ui route's methods must be GET and HEAD only",
+            ),
+            (
+                serde_json::json!({"target": {"service": "kn-shell"}}),
+                "an isolated-ui route must target kn-core",
+            ),
+            (
+                serde_json::json!({"target": {"handler": "not-found"}}),
+                "an isolated-ui route must target kn-core",
+            ),
+            (
+                serde_json::json!({"auth": "optional"}),
+                "an isolated-ui route needs auth public",
+            ),
+            (
+                serde_json::json!({"auth": "required"}),
+                "an isolated-ui route needs auth public",
+            ),
+            (
+                serde_json::json!({"forwardCredentials": true}),
+                "an isolated-ui route forwards no credentials",
+            ),
+            (
+                serde_json::json!({"cors": "edge"}),
+                "an isolated-ui route needs cors upstream",
+            ),
+            (
+                serde_json::json!({"kind": "sse"}),
+                "an isolated-ui route's kind must be http",
+            ),
+            (
+                serde_json::json!({"kind": "ws", "methods": ["GET"]}),
+                "an isolated-ui route's kind must be http",
+            ),
+            (
+                serde_json::json!({"responseHeaders": "api"}),
+                "an isolated-ui route's responseHeaders must be isolated-ui",
+            ),
+            (
+                serde_json::json!({"responseHeaders": "module"}),
+                "an isolated-ui route's responseHeaders must be isolated-ui",
+            ),
+        ];
+        for (extra, reason) in cases {
+            let reasons = isolated_reasons(extra.clone());
+            assert!(reasons.iter().any(|r| r == reason), "{extra}: {reasons:?}");
+        }
+        // Guest auth is not public either, and the guest rules still apply.
+        let reasons = isolated_reasons(serde_json::json!({"auth": "guest"}));
+        assert!(
+            reasons.iter().any(|r| r == "an isolated-ui route needs auth public"),
+            "{reasons:?}"
+        );
     }
 
     #[test]

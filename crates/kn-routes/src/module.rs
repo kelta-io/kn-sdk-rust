@@ -1435,7 +1435,7 @@ mod tests {
         // Every other field `compile` fixes is checked too: nothing the edge serves as a
         // module's route can be more than a module may declare.
         type Change = fn(&mut Route);
-        let tamper: [(&str, Change); 12] = [
+        let tamper: [(&str, Change); 13] = [
             ("the owner is not module:acc-a", |r| r.owner = "module:acc-b".into()),
             ("the owner is not module:acc-a", |r| r.owner = "core".into()),
             ("the id is not module.acc-a.<key>", |r| r.id = "core.api".into()),
@@ -1444,6 +1444,10 @@ mod tests {
             }),
             ("a module route is a tenant route on the root base", |r| {
                 r.base = Base::Issuer
+            }),
+            // kn-dev spec p4/14 C3: a module route is never on the isolated host.
+            ("a module route is a tenant route on the root base", |r| {
+                r.base = Base::IsolatedUi
             }),
             ("a module route targets kn-core", |r| {
                 r.target = Target::Service(Service::Identity);
