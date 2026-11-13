@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-task.v1.schema.json",
+  "title": "Module task v1 (the module-tasks resource)",
+  "description": "One async action call waiting for its outcome (kn-dev spec p4/04 C10–C15a): a row of the system collection `module-tasks` (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`filter[tenantModule]`, `filter[status]`, newest first). The install's own service principal reads its task with `GET /api/module-tasks/{id}` and completes it with `PATCH /api/module-tasks/{id}` (`openapi/core/module-tasks.yaml`); the task's id and the principal's token identify the caller, and there is no task token.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "module-tasks"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributes"
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "tenantModule",
+        "run",
+        "step"
+      ],
+      "properties": {
+        "tenantModule": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "tenant-modules"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "run": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "flow-runs"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "step": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "flow-run-steps"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "status": {
+      "enum": [
+        "PENDING",
+        "SUCCEEDED",
+        "FAILED",
+        "EXPIRED",
+        "CANCELLED"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$"
+        },
+        "cause": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "action",
+        "status",
+        "output",
+        "error",
+        "expiresAt",
+        "lastHeartbeatAt",
+        "createdAt",
+        "completedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "../module/manifest.v2.schema.json#/$defs/key"
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "SUCCEEDED",
+            "FAILED",
+            "EXPIRED",
+            "CANCELLED"
+          ],
+          "description": "`PENDING` until the module completes it (`SUCCEEDED`, `FAILED`), its deadline passes (`EXPIRED`), or the call settles without a `202`, the run is cancelled or times out, or the install is disabled or uninstalled (`CANCELLED`)."
+        },
+        "output": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "A `SUCCEEDED` task's output."
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$"
+                },
+                "cause": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A `FAILED` task's error."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastHeartbeatAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "The newest heartbeat. Nothing times out on it."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "`PATCH /api/module-tasks/{id}` (C12): `{status: \"SUCCEEDED\", output}` or `{status: \"FAILED\", error}`. Any other attribute or status is `400` at its pointer.",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "module-tasks"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "output"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "const": "SUCCEEDED"
+                    },
+                    "output": {
+                      "type": "object"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "const": "FAILED"
+                    },
+                    "error": {
+                      "$ref": "#/$defs/error"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "module-tasks",
+            "id": "0193f5a2-9d00-7000-8000-000000000001",
+            "attributes": {
+              "status": "SUCCEEDED",
+              "output": {
+                "rows": 42
+              }
+            }
+          }
+        },
+        {
+          "data": {
+            "type": "module-tasks",
+            "id": "0193f5a2-9d00-7000-8000-000000000001",
+            "attributes": {
+              "status": "FAILED",
+              "error": {
+                "name": "Orders.NotFound",
+                "cause": "No order A-17"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "module-tasks",
+      "id": "0193f5a2-9d00-7000-8000-000000000001",
+      "attributes": {
+        "action": "sync-order",
+        "status": "SUCCEEDED",
+        "output": {
+          "rows": 42
+        },
+        "error": null,
+        "expiresAt": "2026-11-12T18:00:00Z",
+        "lastHeartbeatAt": "2026-11-12T17:10:00Z",
+        "createdAt": "2026-11-12T17:00:00Z",
+        "completedAt": "2026-11-12T17:12:00Z"
+      },
+      "relationships": {
+        "tenantModule": {
+          "data": {
+            "type": "tenant-modules",
+            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+          }
+        },
+        "run": {
+          "data": {
+            "type": "flow-runs",
+            "id": "0193f5a2-7000-7000-8000-000000000001"
+          }
+        },
+        "step": {
+          "data": {
+            "type": "flow-run-steps",
+            "id": "0193f5a2-7000-7000-8000-000000000002"
+          }
+        }
+      }
+    }
+  ]
+}

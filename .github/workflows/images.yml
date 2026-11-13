@@ -1,0 +1,39 @@
+name: Images
+
+# The module SDK's two images (kn-dev spec p4/10 C2): the conformance kit
+# ghcr.io/kelta-io/kn-conformance and the stub module ghcr.io/kelta-io/kn-module-stub, each pushed
+# as :<version> and :<commit> on a v* tag. A tag of a commit already on main skips the Rust job
+# (CI ran it on the main push), so a tag run only builds and pushes. Each Dockerfile builds from
+# the workspace root (image-context ../..).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      working-directory: crates/kn-conformance
+      image: true
+      image-name: kn-conformance
+      image-context: ../..
+    secrets: inherit
+
+  stub:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      working-directory: crates/kn-module-stub
+      image: true
+      image-name: kn-module-stub
+      image-context: ../..
+    secrets: inherit

@@ -1,0 +1,26 @@
+{
+  "minimal": {
+    "source": "fetched"
+  },
+  "with-ui": {
+    "source": "fetched"
+  },
+  "wasm-hook": {
+    "source": "fetched"
+  },
+  "platform-http": {
+    "source": "registered"
+  },
+  "with-permissions": {
+    "source": "fetched"
+  },
+  "wasm-hook-and-validator": {
+    "source": "fetched"
+  },
+  "ports": {
+    "source": "fetched"
+  },
+  "native-job": {
+    "source": "seed"
+  }
+}

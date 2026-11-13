@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-health-check.v1.schema.json",
+  "title": "Tenant module health check v1 (POST /api/tenant-module-health-checks)",
+  "description": "A health check on demand (kn-dev spec p4/04 C32; `openapi/core/module-tasks.yaml`): one probe of `GET {baseUrl}/health` now, whatever the breaker's state. Its outcome counts as any probe's. Needs `VIEW_SETUP`; a personal access token may. The answer is `201`, no `Location`, with a fresh id that is not stored.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "tenant-module-health-checks"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "healthy",
+        "status",
+        "code",
+        "durationMs",
+        "health"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "healthy": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 100,
+          "maximum": 599,
+          "description": "The HTTP status the module answered, or null when it answered none."
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "The failure's code, or null when healthy: `TIMEOUT`, `UNREACHABLE`, `TLS_FAILED`, `UNEXPECTED_ANSWER` or `DESTINATION_BLOCKED` (the call never got an answer), `MODULE_SIGNING_UNAVAILABLE`, `MODULE_STATUS` (a status other than `200`) or `MODULE_ANSWER_INVALID` (a `200` whose body is not `{\"status\": \"ok\"}`)."
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "health": {
+          "$ref": "tenant-module.v1.schema.json#/$defs/health",
+          "description": "The install's `health` after the check."
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "tenantModule"
+      ],
+      "properties": {
+        "tenantModule": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "tenant-modules"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tenant-module-health-checks"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "tenantModule"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "tenantModule": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "tenant-modules"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "tenant-module-health-checks",
+            "relationships": {
+              "tenantModule": {
+                "data": {
+                  "type": "tenant-modules",
+                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "tenant-module-health-checks",
+      "id": "0193f5a3-0000-7000-8000-000000000003",
+      "attributes": {
+        "healthy": false,
+        "status": 503,
+        "code": "MODULE_STATUS",
+        "durationMs": 41,
+        "health": {
+          "state": "degraded",
+          "consecutiveFailures": 5,
+          "lastFailure": {
+            "code": "MODULE_STATUS",
+            "at": "2026-11-12T17:00:00Z"
+          },
+          "since": "2026-11-12T17:00:00Z",
+          "retryAt": "2026-11-12T17:00:30Z"
+        }
+      },
+      "relationships": {
+        "tenantModule": {
+          "data": {
+            "type": "tenant-modules",
+            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+          }
+        }
+      }
+    }
+  ]
+}

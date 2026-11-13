@@ -1,0 +1,95 @@
+{
+  "protocolVersion": 2,
+  "id": "conformance-stub",
+  "version": "1.0.0",
+  "name": "Conformance stub",
+  "description": "kn-sdk-rust's conformance stub (kn-dev spec p4/10 C33): one of every capability, each recording what it was called with in conformance_stub_calls.",
+  "tier": "tenant",
+  "actions": [
+    {
+      "key": "echo"
+    },
+    {
+      "key": "fail"
+    },
+    {
+      "key": "slow",
+      "async": {
+        "maxDurationSeconds": 300
+      }
+    },
+    {
+      "key": "publish"
+    },
+    {
+      "key": "notify"
+    }
+  ],
+  "jobs": [
+    {
+      "key": "tick"
+    }
+  ],
+  "subscriptions": [
+    {
+      "key": "records",
+      "eventTypes": [
+        "record.created",
+        "record.updated",
+        "record.deleted"
+      ],
+      "collections": [
+        "conformance_stub_items"
+      ]
+    },
+    {
+      "key": "pings",
+      "eventTypes": [
+        "conformance-stub.pinged"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "port": "conformance-stub.echo",
+      "version": 1,
+      "description": "Answers its input.",
+      "operations": [
+        {
+          "op": "echo"
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "port": "kn-notify.send",
+      "version": 1,
+      "optional": true
+    }
+  ],
+  "credentials": [
+    {
+      "key": "hook-secret",
+      "type": "conformance-stub-hmac"
+    }
+  ],
+  "permissions": {
+    "system": [],
+    "objects": [
+      {
+        "collection": "conformance_stub_calls",
+        "actions": [
+          "read",
+          "create"
+        ]
+      },
+      {
+        "collection": "conformance_stub_items",
+        "actions": [
+          "read"
+        ]
+      }
+    ]
+  }
+}

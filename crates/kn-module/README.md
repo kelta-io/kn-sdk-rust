@@ -1,0 +1,161 @@
+# kn-module
+
+The Rust SDK for a Kelta Next module service (kn-dev spec `specs/p4/10-module-sdk.md`). A module
+is an HTTP service the platform calls: lifecycle notices, actions, jobs, event deliveries, port
+operations, routes and health. kn-module verifies every call (protocol v2, kn-dev spec p4/02
+M1–M14) before a handler runs, decodes the body into your types, gives the handler a client of the
+platform's API bound to the call, and answers in the protocol's shapes. You write the handlers and
+the version files; the SDK does the rest.
+
+Depend on it by git tag, as every `kn-*` repo does:
+
+```toml
+kn-module = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.35.0" }
+```
+
+The stub module `crates/kn-module-stub` uses every capability once: read it as the worked example.
+
+## A module in one file
+
+```rust
+use kn_module::{Call, Module, ModuleConfig, VersionFiles};
+use kn_module::actions::ActionError;
+use kn_module::installs::FileInstallStore;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+struct EchoIn { word: String }
+
+#[derive(Serialize)]
+struct EchoOut { echo: String }
+
+async fn echo(call: Call<EchoIn>) -> Result<EchoOut, ActionError> {
+    Ok(EchoOut { echo: call.body().word.clone() })
+}
+
+#[tokio::main]
+async fn main() -> std::process::ExitCode {
+    let config = match ModuleConfig::from_env() {
+        Ok(config) => config,
+        Err(error) => { eprintln!("{error}"); return std::process::ExitCode::from(78) }
+    };
+    let version = VersionFiles::from_dir("version").expect("version files");
+    let module = Module::builder(config, version)
+        .install_store(FileInstallStore::new("/var/lib/my-module").expect("store"))
+        .action("echo", echo)
+        .build()
+        .expect("handlers match the manifest");
+    module.serve(async { let _ = tokio::signal::ctrl_c().await; }).await.expect("serve");
+    std::process::ExitCode::SUCCESS
+}
+```
+
+`build()` fails, listing every problem, when the handlers and the version disagree (C5): a declared
+action, job, subscription, port operation or route with no handler, a handler nothing declares, a
+sync handler for an `async` action, a route handler of another kind. You find out at your first
+run, not at an install's plan.
+
+## The version files (C6, C7)
+
+A version's sources are a directory:
+
+- `kn-module.src.json`: the manifest (`manifest.v2`) without digests;
+- `package/**`: the metadata package (tool rows, job types, collections, `module-routes.json`,
+  `module-settings.json`, …);
+- `ui/**`: the UI bundle, optional (`.js` and `.json` only, spec p4/08 C4);
+- `wasm/**`: wasm components and JavaScript bundles named by `wasmComponents[].path`, optional
+  (spec p4/11).
+
+The packer (`kn_module::pack::pack`, also the binary `kn-module-pack <src> <out>`) builds the
+package document `kn-package.json` (RFC 8785 canonical, byte for byte what kn-protocol's builder
+makes), fills `package.sha256`, `ui.manifest.sha256` and each `wasmComponents[].sha256`, and
+refuses what the platform would refuse: the manifest schema and its cross-references, the reserved
+ids, `module-routes.json` (`kn_routes::module::check`), `module-settings.json`, the UI file types
+and digests. `check_manifest(manifest, Source::Fetched)` gives the answer a tenant admin's fetch
+would.
+
+A service packs at startup with its own base URL, so the manifest it serves names the base it
+verifies against. It serves the version files unauthenticated: `/.well-known/kn-module.json`,
+the package document, `/ui/**` and `/wasm/**`, with fixed types and `Cache-Control: no-cache`.
+Nothing else is unauthenticated.
+
+## Configuration (C4)
+
+`ModuleConfig::from_env()` reads these, once, in `main()`. An unknown `KN_MODULE_*` name or a bad
+value is refused, naming the variable and never its value; exit `78`.
+
+| Variable | Meaning |
+|---|---|
+| `KN_MODULE_ISSUER` | The platform's module-call issuer, `https://…/api/modules` (`http` only for a local kit). Required |
+| `KN_MODULE_BASE_URL` | The module's base URL, the calls' audience (`https`). Required for an `http` module |
+| `KN_MODULE_NATIVE_ID` | A native module's id instead: audience `kn-native://<id>`, no token (spec p4/07 C15) |
+| `KN_MODULE_JWKS_URL`, `KN_MODULE_JWKS_TOKEN_FILE` | Another route to the issuer's JWKS (`iss` is still checked); a native module's internal JWKS and its token |
+| `KN_MODULE_API_BASE` | The platform's API base, when it differs from the issuer's origin |
+| `KN_MODULE_LISTEN`, `KN_MODULE_PROBE_LISTEN` | The call listener and the probe listener (`/livez`, `/readyz`) |
+| `KN_MODULE_SKEW_SECONDS` | Clock skew allowed on `iat`/`exp` |
+| `KN_MODULE_MAX_CALL_BYTES`, `_NOTICE_BYTES`, `_DELIVERY_BYTES`, `_PORT_BYTES` | Body caps per kind (C20); a larger body is `413` before verification |
+| `KN_MODULE_MAX_REPLAY_ENTRIES` | The replay guard's bound; full is `503`, never a silent eviction (C10) |
+| `KN_MODULE_ANSWER_TTL_SECONDS`, `KN_MODULE_ANSWER_CACHE_BYTES` | The idempotent answer cache (C23) |
+| `KN_MODULE_API_TIMEOUT_MS` | The platform client's timeout |
+| `KN_MODULE_SSE_KEEPALIVE_MS` | An `sse` route's keep-alive comment interval |
+
+## What the SDK checks on every call (C9, C10)
+
+1. Version files are answered unsigned (`GET`/`HEAD`).
+2. A path the protocol does not define is `404`; a body over its kind's cap `413`.
+3. The call is verified by kn-jose's `CallVerifier`: signature (ES256 from the issuer's JWKS),
+   `typ`, `iss`, `aud` (your base URL), `iat`/`exp` with skew and a short lifetime, method, URL with
+   query, body and content-type hashes, `Idempotency-Key`, `Kn-Access-Token` (`ath`), a replayed
+   `jti`, the `route` claim (M14). A refusal is `401` with a generic body; the reason is logged at
+   `debug` only. An unknown `kid` refetches the JWKS at most once per 10 s; a fetch failure with no
+   matching key is `503` with `Retry-After: 1`, so the platform retries.
+4. The install must be one the module was told about (M13): your `InstallStore` keeps the installs
+   the lifecycle notices introduced; after `uninstalled` a call is `401`.
+5. A repeated `Idempotency-Key` gets the first answer again, without running the handler (C23).
+6. Your handler runs; its answer is mapped to the protocol and capped.
+7. One access log line: method, path, status, duration. Never the query, a header or a body.
+
+Identity comes from the signed claims only (R3): `call.tenant_id()`, `call.install_id()`,
+`call.caller()`. A route's forwarded headers are `RouteHeaders`, untrusted, and no API reads
+identity from them.
+
+## Handlers
+
+Each takes a `Call<B>` (claims, `settings()` / `settings_as::<S>()` from the call's resolved
+settings, `deadline()`, `run_id()`) and returns a `Result`:
+
+- **Lifecycle** `on_lifecycle`: `installed`, `upgraded`, `enabled`, `disabled`, `uninstalled`.
+  Repeats and stale `sequence`s are absorbed by the store before your handler sees them.
+- **Actions** `action::<P, O>(key, f)`: `Ok(O)` is `{"output": O}`;
+  `Err(ActionError::business(name, cause))` is `{"error": {name, cause}}` (a reserved prefix
+  `States.`, `Flow.`, `Port.`, `Module.` is the author's bug, `500`); `Unavailable` is `503`.
+- **Long-running actions** `async_action`: answer `AsyncAnswer::accept(|task: TaskHandle| async { … })`
+  for `202`; the SDK heartbeats for a fresh token and completes or fails the task when your future
+  ends. Or answer at once like a sync action.
+- **Jobs** `job::<P, O>(key, f)`: `{"output"}`, `422` with an error `code`, or `503`.
+- **Events** `subscription(key, f)` with a `Delivery` (one event or a record change).
+- **Ports** `port_op::<I, O>(port, op, f)` for a port the module `provides`.
+- **Routes** `route(key, f)` (`RouteAnswer`), `sse(key, f)` (a stream of `SseEvent`; an early
+  `Err(Box<RouteAnswer>)` answers as a plain route), `ws(key, protocols, f)` (the SDK does the
+  handshake). A `public` route's body arrives byte for byte as the client sent it.
+- **Health** `health(f)`: default `200 {"status": "ok"}`.
+
+## Calling the platform (C24)
+
+`call.platform()` is a `PlatformClient` bound to the call's tenant and token: `list`, `get`,
+`create`, `update`, `delete` records (JSON:API), `read_credential` / `read_credential_as`,
+`publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
+token is valid for this call only and is never stored or logged. `None` when the call carries no
+token (health, `ws`, `disabled`, `uninstalled`, a native module's call).
+
+## Testing your module
+
+Feature `testing` gives `kn_module::testing::TestPlatform`: a JWKS and a recording platform API on
+`127.0.0.1`, which signs calls exactly as core does (`SignedCall`, with `Fault`s to break one
+property) and records what the module sent. It is the code the conformance kit uses.
+
+## Conformance (C26–C32)
+
+Run `kn-conformance` (crate `crates/kn-conformance`, image `ghcr.io/kelta-io/kn-conformance`)
+against your built module, or call kn-dev's reusable workflow `module-conformance.yml` from your
+CI. Every check is listed in that crate's README.

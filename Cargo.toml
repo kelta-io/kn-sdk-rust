@@ -8,7 +8,7 @@ members = ["crates/*", "crates/kn-extension/stub", "crates/kn-extension/stub-net
 exclude = ["crates/kn-js-engine"]
 
 [workspace.package]
-version = "0.34.0"
+version = "0.35.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -36,6 +36,8 @@ kn-extension = { path = "crates/kn-extension" }
 kn-jose = { path = "crates/kn-jose" }
 kn-jobs = { path = "crates/kn-jobs" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
+kn-module = { path = "crates/kn-module" }
+kn-module-stub = { path = "crates/kn-module-stub" }
 kn-nats = { path = "crates/kn-nats" }
 kn-outbox = { path = "crates/kn-outbox" }
 kn-rate = { path = "crates/kn-rate" }
@@ -44,6 +46,12 @@ kn-routes = { path = "crates/kn-routes" }
 kn-settings = { path = "crates/kn-settings" }
 kn-telemetry = { path = "crates/kn-telemetry" }
 kn-template = { path = "crates/kn-template" }
+
+# Module manifests and package files checked against kn-protocol's schemas at pack time
+# (kn-module, spec p4/10 C6). No remote or file `$ref` resolution.
+jsonschema = { version = "=0.60.2", default-features = false }
+# ECMA-262 patterns of the generated protocol types (kn-module, spec p4/10 C3).
+regress = "0.12"
 
 # JetStream, KV and the client; NATS server >= 2.11 (ROADMAP → Library picks, spike h).
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
@@ -97,8 +105,21 @@ wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macr
 # The settings client of core's internal endpoint (kn-settings); tests elsewhere.
 reqwest = { version = "0.13", default-features = false }
 
+# The conformance kit's CLI (kn-conformance, spec p4/10 C27, C28).
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+# The conformance kit's `version.wasm-components` (spec p4/10 C30): kn-core's component check
+# (crates/core-wasm/src/check.rs) on the same two crates, held to kn-protocol's wit/vectors/.
+wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"] }
+wit-parser = { version = "0.261.0", default-features = false, features = ["std", "decoding"] }
+
 # Tests only.
 insta = "1.49"
+# The generator of kn-module's protocol types (spec p4/10 C3): pinned, so the freshness test is stable.
+prettyplease = "=0.3.0"
+quote = "1"
+schemars08 = { package = "schemars", version = "0.8.22" }
+syn3 = { package = "syn", version = "3", features = ["full", "visit", "visit-mut"] }
+typify = "=0.8.0"
 trybuild = "1.0"
 
 # A wasm guest built from this workspace (the conformance stubs; CLAUDE.md → Guest crates):

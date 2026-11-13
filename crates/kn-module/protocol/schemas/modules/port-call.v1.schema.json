@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/port-call.v1.schema.json",
+  "title": "Port call v1 (POST {base}/ports/{port}/{op})",
+  "description": "The body core sends a port's provider for one call of one operation (kn-dev spec p4/07 C7, C11, C12, Annex B; `module/openapi.yaml`): `POST {base}/ports/{port}/{op}`, where `{base}` is the provider install's `baseUrl` (an `http` provider) or the native address (a `native` one, signed for `kn-native://<id>`), with `Content-Type: application/json`, `traceparent`, `Idempotency-Key: <callId>` and the module-call assertion; an `http` provider also gets `Kn-Access-Token`, the provider install's own principal token, never the caller's. The assertion's `caller` claim names who asked: `{sub: <the requirer's principal>, user_type: SERVICE, source: port}` for an install, `{sub: <the system module's id>, user_type: SYSTEM, source: port}` for a system module. The tenant is the assertion's `tenant_id`, never repeated here. Core checks the envelope, the size (`modules.ports.max-payload-bytes`) and the deadline, never `input` or `output` against a schema: the port's contract is between its provider and its requirers (D3; distribution ports in `schemas/ports/`). `input`, `output` and `error.cause` are sensitive: core and the provider never log them (C6). A provider treats a repeated `Idempotency-Key` as the same call. `$defs/answer` is the `200` answer. `x-kn-call-id-namespace` is the UUIDv5 namespace of a `callId` made from an `idempotencyKey` (C11): the name is the tenant id, the caller (`tenant-module:<install id>` or `module:<system module id>`), `port`, `op` and the key, each followed by `\\n`; `schemas/modules/port-call-vectors.json` carries vectors. A module ignores members it does not know.",
+  "x-kn-call-id-namespace": "5fe5ef97-380a-4c88-8200-b3f11752057a",
+  "type": "object",
+  "required": ["callId", "port", "version", "op", "input", "caller", "timeoutMs"],
+  "additionalProperties": false,
+  "properties": {
+    "callId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The call's id; also the `Idempotency-Key`. A UUIDv5 in `x-kn-call-id-namespace` when the caller gave an `idempotencyKey` (the same call reaches the provider with the same key, and two callers' equal keys never meet), else a new UUIDv7."
+    },
+    "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port", "description": "The port; also the path's `{port}`." },
+    "version": { "type": "integer", "minimum": 1, "description": "The version the caller requires. The provider's version is this or later, and serves every version up to its own." },
+    "op": { "$ref": "../module/manifest.v2.schema.json#/$defs/portOp", "description": "The operation; also the path's `{op}`." },
+    "input": { "type": "object", "description": "The caller's input, as it sent it. Sensitive." },
+    "caller": {
+      "type": "object",
+      "required": ["module", "tier", "tenantModule"],
+      "additionalProperties": false,
+      "description": "Who asked core for the call (C7), from core's own records: the signed principal of an install, or the signed system call of a system module (C9).",
+      "properties": {
+        "module": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId", "description": "The calling module's id." },
+        "tier": { "enum": ["system", "platform", "tenant"], "description": "The calling module's tier. kn-notify treats every caller that is not `system` as a module (C22)." },
+        "tenantModule": { "type": ["string", "null"], "format": "uuid", "description": "The calling install's id; `null` for a system module." }
+      }
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30000,
+      "description": "The call's deadline: the least of the operation's `timeoutMs` and the caller's. Core stops waiting at it (`504 PORT_TIMEOUT` to the caller)."
+    }
+  },
+  "$defs": {
+    "errorName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[A-Z][A-Za-z0-9]*(\\.[A-Z][A-Za-z0-9]*)+$",
+      "not": { "pattern": "^(States|Flow|Port|Module)\\." },
+      "description": "A dotted name the provider's contract lists (`Notify.UnknownTemplate`). `States.`, `Flow.`, `Port.` and `Module.` are the platform's and never a provider's."
+    },
+    "error": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/errorName" },
+        "cause": { "type": "string", "maxLength": 1000, "description": "What went wrong, for the caller. Sensitive: never logged." }
+      },
+      "description": "A business error of the provider: a result its caller handles, not a transport failure (C12)."
+    },
+    "answer": {
+      "description": "The `200` answer (C12): exactly `{\"output\": <object>}` or `{\"error\": {name, cause?}}`, at most `modules.ports.max-payload-bytes`. Any other status, a body of neither shape or over the cap is `502 PORT_ANSWER_INVALID` to the caller; the provider's `502`, `503`, `504` and a transport failure are `503 PORT_PROVIDER_UNAVAILABLE` (`unreachable`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["output"],
+          "additionalProperties": false,
+          "properties": { "output": { "type": "object" } }
+        },
+        {
+          "type": "object",
+          "required": ["error"],
+          "additionalProperties": false,
+          "properties": { "error": { "$ref": "#/$defs/error" } }
+        }
+      ],
+      "examples": [{ "output": { "customerId": "C-9" } }, { "error": { "name": "Crm.NotFound" } }, { "error": { "name": "Notify.LimitExceeded", "cause": "1180" } }]
+    }
+  },
+  "examples": [
+    {
+      "callId": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+      "port": "acc-crm.lookup",
+      "version": 1,
+      "op": "find",
+      "input": { "email": "ada@example.com" },
+      "caller": { "module": "acc-shop", "tier": "tenant", "tenantModule": "0193f5a2-7000-7000-8000-000000000a01" },
+      "timeoutMs": 10000
+    },
+    {
+      "callId": "b959cf58-6165-523a-b347-44eef6e8390a",
+      "port": "kn-notify.send",
+      "version": 1,
+      "op": "send",
+      "input": { "to": "ada@example.com", "templateKey": "user.invite", "locale": "en", "variables": { "firstName": "Ada" }, "record": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" } },
+      "caller": { "module": "kn-identity", "tier": "system", "tenantModule": null },
+      "timeoutMs": 5000
+    }
+  ]
+}

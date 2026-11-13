@@ -1,0 +1,10 @@
+{
+  "collection": "collections",
+  "records": [
+    {
+      "name": "conformance_stub_wasm_items",
+      "displayName": "Conformance stub wasm items",
+      "description": "The collection the wasm-only stub's hooks and validators run on (spec p4/11 → The conformance stub)."
+    }
+  ]
+}

@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-report.v1.schema.json",
+  "title": "Module conformance report v1",
+  "description": "What `kn-conformance run` (kn-sdk-rust, kn-dev spec p4/10 C27, C31) writes with `--report`: one entry per check, each `passed`, `failed`, `skipped` (the version does not need it) or `error` (the kit could not run it). `detail` is the kit's own text: it never holds a request or answer body, a header value, a token, a key or a fixture secret, so the report is safe to keep as evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kit",
+    "module",
+    "startedAt",
+    "checks",
+    "passed"
+  ],
+  "properties": {
+    "kit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "protocol"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+          "description": "The kit's version (kn-sdk-rust's workspace version)."
+        },
+        "protocol": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The kn-protocol ref the kit's contracts were vendored from."
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "manifestSha256",
+        "native"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "manifestSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 (hex) of the manifest bytes the kit read."
+        },
+        "native": {
+          "type": "boolean",
+          "description": "`true` when the kit signed for `kn-native://<id>` (`--native`)."
+        }
+      }
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    },
+    "passed": {
+      "type": "boolean",
+      "description": "`true` when no selected check is `failed` or `error`."
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "outcome",
+        "detail",
+        "calls"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z]+(\\.[a-z0-9]+(-[a-z0-9]+)*)+$",
+          "maxLength": 100,
+          "description": "The check's id (kn-dev spec p4/10 C30), as `--only` and `--skip` take it."
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed",
+            "skipped",
+            "error"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "calls": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/call"
+          }
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "path",
+        "status",
+        "ms"
+      ],
+      "properties": {
+        "method": {
+          "type": "string",
+          "pattern": "^[A-Z]+$",
+          "maxLength": 16
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "The path below the module's base, without the query."
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 599,
+          "description": "The answer's status; `0` when none came (a timeout or a refused connection)."
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "kit": {
+        "version": "0.33.0",
+        "protocol": "kn-protocol@0123456789abcdef0123456789abcdef01234567"
+      },
+      "module": {
+        "id": "conformance-stub",
+        "version": "1.0.0",
+        "manifestSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "native": false
+      },
+      "startedAt": "2026-11-13T10:00:00Z",
+      "checks": [
+        {
+          "id": "version.manifest-schema",
+          "outcome": "passed",
+          "detail": "",
+          "calls": []
+        },
+        {
+          "id": "auth.tampered-body",
+          "outcome": "passed",
+          "detail": "401 on every kind",
+          "calls": [
+            {
+              "method": "POST",
+              "path": "/actions/echo",
+              "status": 401,
+              "ms": 3
+            }
+          ]
+        },
+        {
+          "id": "version.ui",
+          "outcome": "skipped",
+          "detail": "the version has no UI",
+          "calls": []
+        }
+      ],
+      "passed": true
+    }
+  ]
+}

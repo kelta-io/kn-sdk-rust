@@ -1,0 +1,781 @@
+{
+  "description": "Kn-dev spec p4/03 C13: module plan digests. A plan's digest is the lower-case hex SHA-256 of the ASCII bytes of `domain` (it ends in NUL) followed by the RFC 8785 canonical compact JSON of `input` (`tenant-module-plan.v1.schema.json#/$defs/digestInput`): nothing frames the two. `items` fix a step's `itemHash` (the SHA-256 of the canonical compact desired item form, no domain; empty for a `delete` or an `orphan`); `grants` fix an install's `grantsDigest` (the SHA-256 of the canonical compact `grants` attribute of `tenant-module.v1`, no domain). The caller-bound blocker `CONSENT_EXCEEDS_CALLER`, the warnings and record counts are never in an input. `differ` lists pairs of plan names whose digests must differ. `scripts/module-plan-vectors.test.mjs` recomputes every value; kn-core's `core_modules::plan::tests::digest_vectors` reads this file.",
+  "domain": "kn-module-plan\u0000v1\u0000",
+  "items": [
+    {
+      "name": "a collection",
+      "item": {
+        "name": "invoices",
+        "displayName": "Invoices",
+        "description": null
+      },
+      "itemHash": "f17b8dab9e31d5e144c964a4bc213945c766506f1c5f1061d576dec004e7ab75"
+    },
+    {
+      "name": "a field",
+      "item": {
+        "collection": "invoices",
+        "name": "title",
+        "type": "STRING",
+        "required": false
+      },
+      "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+    },
+    {
+      "name": "a permission",
+      "item": {
+        "name": "ACC_EXAMPLE__SYNC",
+        "displayName": "Sync invoices",
+        "category": "Example",
+        "sortOrder": 10,
+        "setupGrade": false,
+        "platformOnly": false,
+        "dataActions": [],
+        "serviceGrantable": true
+      },
+      "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+    },
+    {
+      "name": "the collection at 1.1.0",
+      "item": {
+        "name": "invoices",
+        "displayName": "Invoices and credit notes",
+        "description": null
+      },
+      "itemHash": "99385190aa01ec4d11f36fc95619fff25acb59f79e9594cd9c119bba1900656b"
+    }
+  ],
+  "grants": [
+    {
+      "name": "the install of 1.0.0",
+      "grants": {
+        "system": [
+          "ACC_EXAMPLE__SYNC",
+          "API_ACCESS"
+        ],
+        "objects": [
+          {
+            "collection": "invoices",
+            "actions": [
+              "read",
+              "create"
+            ]
+          }
+        ],
+        "fields": []
+      },
+      "digest": "4e39e09e0f75a7003be1f104e59f0f0bdd4456fe690010685a6d4ad3468b4ded"
+    },
+    {
+      "name": "none",
+      "grants": {
+        "system": [],
+        "objects": [],
+        "fields": []
+      },
+      "digest": "c2b328668ce4117b806bbd25bbb2d2a8270e3c327cf7cf42ec73e5eaf6a06863"
+    }
+  ],
+  "plans": [
+    {
+      "name": "install",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "install",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a1",
+          "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "install": null,
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": []
+        },
+        "steps": [
+          {
+            "action": "create",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "create",
+            "itemHash": "f17b8dab9e31d5e144c964a4bc213945c766506f1c5f1061d576dec004e7ab75"
+          },
+          {
+            "action": "create",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "create",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "create",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "create",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": []
+      },
+      "digest": "ebd4b0bca10277584480a8750127d9f01434c7d3b212cb6fe1035a6d4b4b8c57"
+    },
+    {
+      "name": "install, the collection adopted",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "install",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a1",
+          "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "install": null,
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": []
+        },
+        "steps": [
+          {
+            "action": "adopt",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "adopt",
+            "itemHash": "f17b8dab9e31d5e144c964a4bc213945c766506f1c5f1061d576dec004e7ab75"
+          },
+          {
+            "action": "create",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "create",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "create",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "create",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": []
+      },
+      "digest": "9d6b8f535d12114bc43a9004921777b9ce84b5f355d9ffc454a2eeddc1c9efca"
+    },
+    {
+      "name": "install, another tenant",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000002",
+        "operation": "install",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a1",
+          "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "install": null,
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": []
+        },
+        "steps": [
+          {
+            "action": "create",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "create",
+            "itemHash": "f17b8dab9e31d5e144c964a4bc213945c766506f1c5f1061d576dec004e7ab75"
+          },
+          {
+            "action": "create",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "create",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "create",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "create",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": []
+      },
+      "digest": "c1258dc76cc2de02bbc79ee09f604f102b8704943644808b00a4b99d5400e4ee"
+    },
+    {
+      "name": "install, blocked",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "install",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a1",
+          "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "install": null,
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              },
+              {
+                "name": "ACC_EXAMPLE__MISSING",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": []
+        },
+        "steps": [
+          {
+            "action": "create",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "create",
+            "itemHash": "f17b8dab9e31d5e144c964a4bc213945c766506f1c5f1061d576dec004e7ab75"
+          },
+          {
+            "action": "create",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "create",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "create",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "create",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": [
+          {
+            "code": "PERMISSION_UNKNOWN",
+            "detail": "No permission named ACC_EXAMPLE__MISSING",
+            "pointer": "/permissions/system/1"
+          }
+        ]
+      },
+      "digest": "b3769bc32a01f98b4f414da6dcad2ef9d97efc4cbe2fec541ca0fd429fb9bea3"
+    },
+    {
+      "name": "upgrade",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "upgrade",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a2",
+          "manifestSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "packageSha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "install": {
+          "id": "018f0000-0000-7000-8000-0000000000b1",
+          "version": "1.0.0",
+          "enabled": true,
+          "grantsDigest": "4e39e09e0f75a7003be1f104e59f0f0bdd4456fe690010685a6d4ad3468b4ded"
+        },
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create",
+                  "edit"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": [
+            {
+              "kind": "object",
+              "pointer": "/permissions/objects/0/actions",
+              "before": [
+                "read",
+                "create"
+              ],
+              "after": [
+                "read",
+                "create",
+                "edit"
+              ]
+            }
+          ]
+        },
+        "steps": [
+          {
+            "action": "update",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "update",
+            "itemHash": "99385190aa01ec4d11f36fc95619fff25acb59f79e9594cd9c119bba1900656b"
+          },
+          {
+            "action": "keep-modified",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "keep-modified",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "keep",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "keep",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": []
+      },
+      "digest": "55e8487347df9d0c957181a6f0310208a9137f89b8006e4b7c4641b5220acaf2"
+    },
+    {
+      "name": "upgrade of a disabled install",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "upgrade",
+        "version": {
+          "id": "018f0000-0000-7000-8000-0000000000a2",
+          "manifestSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "packageSha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "install": {
+          "id": "018f0000-0000-7000-8000-0000000000b1",
+          "version": "1.0.0",
+          "enabled": false,
+          "grantsDigest": "4e39e09e0f75a7003be1f104e59f0f0bdd4456fe690010685a6d4ad3468b4ded"
+        },
+        "removeData": false,
+        "consent": {
+          "grants": {
+            "system": [
+              {
+                "name": "API_ACCESS",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": false
+              },
+              {
+                "name": "ACC_EXAMPLE__SYNC",
+                "setupGrade": false,
+                "dataWide": false,
+                "own": true
+              }
+            ],
+            "objects": [
+              {
+                "collection": "invoices",
+                "actions": [
+                  "read",
+                  "create",
+                  "edit"
+                ],
+                "own": true
+              }
+            ],
+            "fields": []
+          },
+          "capabilities": [],
+          "egress": [
+            "modules.example.com:443",
+            "api.example.com:443"
+          ],
+          "credentials": [
+            {
+              "key": "relay",
+              "type": "smtp-login",
+              "present": false
+            }
+          ],
+          "requires": [],
+          "ui": null,
+          "widened": [
+            {
+              "kind": "object",
+              "pointer": "/permissions/objects/0/actions",
+              "before": [
+                "read",
+                "create"
+              ],
+              "after": [
+                "read",
+                "create",
+                "edit"
+              ]
+            }
+          ]
+        },
+        "steps": [
+          {
+            "action": "update",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "update",
+            "itemHash": "99385190aa01ec4d11f36fc95619fff25acb59f79e9594cd9c119bba1900656b"
+          },
+          {
+            "action": "keep-modified",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "keep-modified",
+            "itemHash": "f736a4df88fe581aa471af31898f811508a6edb37c50a5e01c91e23eef3183d8"
+          },
+          {
+            "action": "keep",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "keep",
+            "itemHash": "ea2474dfc38e79cd0415a5d244137b54d06cd600924b0c483fb4fe2ebc35e95c"
+          }
+        ],
+        "access": [],
+        "destructive": [],
+        "blockers": []
+      },
+      "digest": "3dbaaa4bc00f702c08431961fa129770a390a23ad3a17bc382d6421ade4dc40e"
+    },
+    {
+      "name": "uninstall",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "uninstall",
+        "version": null,
+        "install": {
+          "id": "018f0000-0000-7000-8000-0000000000b1",
+          "version": "1.0.0",
+          "enabled": true,
+          "grantsDigest": "4e39e09e0f75a7003be1f104e59f0f0bdd4456fe690010685a6d4ad3468b4ded"
+        },
+        "removeData": false,
+        "consent": null,
+        "steps": [
+          {
+            "action": "delete",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "delete",
+            "itemHash": ""
+          },
+          {
+            "action": "orphan",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "orphan",
+            "itemHash": ""
+          },
+          {
+            "action": "orphan",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "orphan",
+            "itemHash": ""
+          }
+        ],
+        "access": [
+          {
+            "change": "removed",
+            "type": "profile-system-permissions",
+            "key": "Standard User:ACC_EXAMPLE__SYNC"
+          }
+        ],
+        "destructive": [
+          {
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC"
+          }
+        ],
+        "blockers": []
+      },
+      "digest": "8c5d1cdaa190e8f4050e2ad1fe3a89274fc47a611a99f173baec2237ba8415eb"
+    },
+    {
+      "name": "uninstall with removeData",
+      "input": {
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "operation": "uninstall",
+        "version": null,
+        "install": {
+          "id": "018f0000-0000-7000-8000-0000000000b1",
+          "version": "1.0.0",
+          "enabled": true,
+          "grantsDigest": "4e39e09e0f75a7003be1f104e59f0f0bdd4456fe690010685a6d4ad3468b4ded"
+        },
+        "removeData": true,
+        "consent": null,
+        "steps": [
+          {
+            "action": "delete",
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC",
+            "decision": "delete",
+            "itemHash": ""
+          },
+          {
+            "action": "delete",
+            "type": "fields",
+            "key": "invoices.title",
+            "decision": "delete",
+            "itemHash": ""
+          },
+          {
+            "action": "delete",
+            "type": "collections",
+            "key": "invoices",
+            "decision": "delete",
+            "itemHash": ""
+          }
+        ],
+        "access": [
+          {
+            "change": "removed",
+            "type": "profile-system-permissions",
+            "key": "Standard User:ACC_EXAMPLE__SYNC"
+          }
+        ],
+        "destructive": [
+          {
+            "type": "permissions",
+            "key": "ACC_EXAMPLE__SYNC"
+          },
+          {
+            "type": "fields",
+            "key": "invoices.title"
+          },
+          {
+            "type": "collections",
+            "key": "invoices"
+          }
+        ],
+        "blockers": []
+      },
+      "digest": "653ff121caa8031bed6356b5c0555869e74cdda8fa7720b49e53840683e679cc"
+    }
+  ],
+  "differ": [
+    [
+      "install",
+      "install, the collection adopted"
+    ],
+    [
+      "install",
+      "install, another tenant"
+    ],
+    [
+      "install",
+      "install, blocked"
+    ],
+    [
+      "upgrade",
+      "upgrade of a disabled install"
+    ],
+    [
+      "uninstall",
+      "uninstall with removeData"
+    ]
+  ]
+}

@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "title": "Module conformance fixtures v1 (kn-conformance.json)",
+  "description": "The inputs `kn-conformance run --fixtures` sends (kn-dev spec p4/10 C29). It lives in the module's repository, never in its package. A capability with no entry is called with `{}` and passes with any valid answer shape. Every key names a capability of the version under test; the kit refuses a fixture for a key the manifest does not declare.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "settings": {
+      "type": "object",
+      "description": "The resolved `settings` sent on every call (spec p4/04 C21). Default `{}`."
+    },
+    "tenant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "slug"
+      ],
+      "description": "The tenant the kit's calls name. Default: a fresh id and the slug `conformance`. A native module's tenant check (spec p4/07 C18) must pass for it.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$"
+        }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "type": "object"
+          },
+          "expect": {
+            "enum": [
+              "output",
+              "error"
+            ],
+            "description": "Which answer the fixture leads to; absent: either."
+          }
+        }
+      }
+    },
+    "jobs": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "subscriptions": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "event-delivery.v1.schema.json#/properties/event",
+            "description": "The delivered event: a record event or a catalog event, as `event-delivery.v1` carries it."
+          }
+        }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "maxProperties": 100,
+      "description": "Per provided port, per operation.",
+      "propertyNames": {
+        "maxLength": 100
+      },
+      "additionalProperties": {
+        "type": "object",
+        "maxProperties": 100,
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "input": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "routes": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "type": "string",
+                "pattern": "^[A-Z]+$",
+                "maxLength": 16
+              },
+              "rest": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "The raw path below the route's path; default empty."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 4096,
+                "description": "The raw query, without `?`."
+              },
+              "headers": {
+                "type": "object",
+                "maxProperties": 50,
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              },
+              "body": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "text"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "base64"
+                    ],
+                    "properties": {
+                      "base64": {
+                        "type": "string",
+                        "contentEncoding": "base64"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "sign": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "header",
+              "scheme",
+              "secret",
+              "payload"
+            ],
+            "description": "How the kit signs a `public` route's fixture request, as the webhook provider would (kn-dev spec p4/10 C29): `header` gets `sha256=<signature>` for `payload` `body`, or `t=<unix seconds>,sha256=<signature>` for `timestamp.body` (the HMAC of `<t>.<body>`).",
+            "properties": {
+              "header": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]+$",
+                "maxLength": 100
+              },
+              "scheme": {
+                "enum": [
+                  "hmac-sha256-hex",
+                  "hmac-sha256-base64"
+                ]
+              },
+              "secret": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "A test secret; the module reads the same value through a credential the recording API serves (`credentials`)."
+              },
+              "payload": {
+                "enum": [
+                  "body",
+                  "timestamp.body"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "credentials": {
+      "type": "object",
+      "maxProperties": 50,
+      "description": "The credentials the recording API answers `POST /api/module-credential-reads` with, by the manifest's credential key: the secret object (shaped by the type's `secretSchema`).",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "version": 1,
+      "settings": {
+        "greeting": "hello"
+      },
+      "actions": {
+        "echo": {
+          "parameters": {
+            "word": "hi"
+          },
+          "expect": "output"
+        },
+        "fail": {
+          "expect": "error"
+        }
+      },
+      "jobs": {
+        "tick": {
+          "parameters": {
+            "n": 1
+          }
+        }
+      },
+      "ports": {
+        "conformance-stub.echo": {
+          "echo": {
+            "input": {
+              "word": "hi"
+            }
+          }
+        }
+      },
+      "routes": {
+        "hook": {
+          "request": {
+            "method": "POST",
+            "body": {
+              "base64": "AAECAwQF"
+            }
+          },
+          "sign": {
+            "header": "Stub-Signature",
+            "scheme": "hmac-sha256-hex",
+            "secret": "conformance-test-secret",
+            "payload": "body"
+          }
+        }
+      },
+      "credentials": {
+        "hook-secret": {
+          "secret": {
+            "key": "conformance-test-secret"
+          }
+        }
+      }
+    }
+  ]
+}

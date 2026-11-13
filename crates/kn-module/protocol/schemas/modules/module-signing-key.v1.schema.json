@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-signing-key.v1.schema.json",
+  "title": "Module signing key v1 (the module-signing-keys resource)",
+  "description": "One key of core's two signing rings as `GET /api/admin/module-signing-keys` answers it (kn-dev spec p4/02 C1, C5): the platform admin's read of platform table `module_signing_key`. Core generates each P-256 key, seals its private half with the vault's platform envelope and never answers, logs or exports it: no member below holds it. Read only; rotation is `module-signing-key-rotations`.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "module-signing-keys" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string" } }
+    }
+  },
+  "$defs": {
+    "purpose": {
+      "enum": ["module-call", "principal-grant"],
+      "description": "`module-call`: core's assertion on each call to a module, published in the module JWKS. `principal-grant`: core's grant request to kn-identity, never published to modules."
+    },
+    "state": {
+      "enum": ["next", "current", "previous"],
+      "description": "`current` signs; `next` is published one rotation period before it signs; `previous` stays published one period after."
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["purpose", "kid", "state", "publicJwk", "createdAt", "activatedAt", "retiredAt"],
+      "additionalProperties": false,
+      "properties": {
+        "purpose": { "$ref": "#/$defs/purpose" },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The RFC 7638 thumbprint, derived from the private key at every open." },
+        "state": { "$ref": "#/$defs/state" },
+        "publicJwk": { "$ref": "module-jwks.v1.schema.json#/$defs/publicJwk" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "activatedAt": { "type": ["string", "null"], "format": "date-time", "description": "When it became `current`; null while `next`." },
+        "retiredAt": { "type": ["string", "null"], "format": "date-time", "description": "When it became `previous`; null otherwise." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "module-signing-keys",
+      "id": "019a7a10-0000-7000-8000-000000000001",
+      "attributes": {
+        "purpose": "module-call",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "state": "current",
+        "publicJwk": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+          "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+          "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+          "use": "sig",
+          "alg": "ES256"
+        },
+        "createdAt": "2026-11-11T09:00:00Z",
+        "activatedAt": "2026-11-11T09:00:00Z",
+        "retiredAt": null
+      },
+      "links": { "self": "/acme/api/admin/module-signing-keys/019a7a10-0000-7000-8000-000000000001" }
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-task-heartbeat.v1.schema.json",
+  "title": "Module task heartbeat v1 (POST /api/module-task-heartbeats)",
+  "description": "A waiting module's request for a fresh principal token (kn-dev spec p4/04 C14; `openapi/core/module-tasks.yaml`), as the install's service principal. It sets the task's `lastHeartbeatAt` and never extends its deadline; a final or expired task is `409 MODULE_TASK_FINAL` and hands out no token. The answer is `201`, `Cache-Control: no-store`, no `Location`, with a fresh id that is not stored, and its body is kept out of every log.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "module-task-heartbeats"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "accessToken",
+        "accessTokenExpiresAt",
+        "taskExpiresAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "accessToken": {
+          "type": "string",
+          "description": "The install's current principal token (spec p4/02 C22). A secret: used only as `Authorization: Bearer` toward the platform's API."
+        },
+        "accessTokenExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "taskExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "module-tasks"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "module-task-heartbeats"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "task"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "task": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "module-tasks"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "module-task-heartbeats",
+            "relationships": {
+              "task": {
+                "data": {
+                  "type": "module-tasks",
+                  "id": "0193f5a2-9d00-7000-8000-000000000001"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "module-task-heartbeats",
+      "id": "0193f5a3-0000-7000-8000-000000000001",
+      "attributes": {
+        "accessToken": "eyJhbGciOiJSUzI1NiJ9.e30.c2ln",
+        "accessTokenExpiresAt": "2026-11-12T17:25:00Z",
+        "taskExpiresAt": "2026-11-12T18:00:00Z"
+      },
+      "relationships": {
+        "task": {
+          "data": {
+            "type": "module-tasks",
+            "id": "0193f5a2-9d00-7000-8000-000000000001"
+          }
+        }
+      }
+    }
+  ]
+}

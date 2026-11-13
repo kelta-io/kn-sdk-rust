@@ -1,0 +1,441 @@
+{
+  "description": "System-call verification vectors (kn-dev spec p4/07 C9; openapi/internal/modules.yaml → POST /internal/port-calls; schemas/modules/system-call.v1.schema.json). `key` is a fixed TEST-ONLY RSA key: it signs nothing outside this file. Each vector is a `POST /internal/port-calls` request as core receives it after `KN_INTERNAL_TOKEN` opened the route (`headers`, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s) and the expected result: `ok` with the caller (`sub`) and tenant, or the first check that fails. S1: `Kn-System-Call` is a compact JWS of at most 8 KiB. S2: `typ` `kn-system-call+jwt` (case-insensitive), `alg` RS256 (any other fails before a key is looked up), no `crit`, a `kid`. S3: the key is in the identity JWKS. S4: the signature. S5: `iss`. S6: `aud` is core's `/internal/port-calls`. S7: `iat`, `exp` with 30 s skew, `exp - iat` at most 60. S8: `body_sha256` over the exact body bytes, before parsing. S9: `sub` a module id, `tenant_id` a UUID, `jti` a UUID not seen (kept until `exp` plus skew). Every failure is `401` with no body. scripts/system-call-vectors.test.mjs checks every entry; `node scripts/system-call.mjs --write` regenerates the file.",
+  "key": {
+    "kty": "RSA",
+    "n": "q7ubk_ZFIcNtT82k7W15XQXL1W3ZLyA5h390xUVK3HBa2IkXkseMZ8SmpKRyz2k8DEpDhoMIMMU3-78ixIAHgdyhvVpXye53fZ53D_FMab-vHqx4DdAig90jKjioMfz7stpFX3oIfjVXpFjAQIwLljUn72HY16j36WXceoQlejhFYSUQY2u34OamiQvT_of45ZcigWNEX8iMOkzGwXZX0b5Fbt0Q2DQ6Z6zP2fGioKn6XIl3pnsL9Wcug4JCTG0BZKGYCEpgpSVTtihlCOxtSV9VeP2eAN_3o-8NHTXNwMTO3HQg80c-qr5Vd_tHDmogddoRFCXRUKqNfHnLbD0mNw",
+    "e": "AQAB",
+    "d": "A2qjlpF_NZlAOvwMjHFcSUFSGVMVT46KESE0LwUzuef9qVzXhw2I7xA7_9Q1DohO8AWoNexfGi1KRwFkooPTjRNZH73E4lkSr9aaaCBKVLjstc-uQcQYHlx6FHR1GtgoH8T06AiIU7khnxI-8j8hrzbWg7jZdLeWsGIyPTkUz8t3aWbXSz79pt3_5uQd84LiTNV7xc26EU8xd9wCZW59hbmz5tohDJ1x0Bp2dv2tYrOnseQu8Lau-36mn3QsBuL_e88uBL9x0ziiJQhSa4iPj9z5YsJ69736bpxAnF_zWPPyDPN0F2TyL2Di7ywBjbchlCm7DcGCPSSeZGGKaZsz7Q",
+    "p": "6HLoWuIcRF31u3MO4O8Z_x4aJxGAxw8THiPSqua9ngdBRCXosIf5Rbj2jcRn9iaXCJIZCHWhDMrG-yjjjoaqlgp0bCKhnaGp2Ez9l95iMY6RbcfuK0CEnAOCv6r7M8ptre0kCZb7vTCrECRO3XxfJrKibJiYuy2QYmPSABU48sM",
+    "q": "vSHkN7Jn6oYeSVHejA13PavpYDxxUomyCaW_RRkmCHMrTQfDJVy7aWZOFY5LU3Vi8TmxKawqAE9AIeyb_Ww4vfxKuOtLhEglP3XnRLPi7e1KVpzlWm0u2g4LhuJ10isZcXTLF69XVhYnoRLTgYvjIB9wNmbTFY0OzmOjrctDH30",
+    "dp": "EAgczmfZ2z0_vXXqCMl02YuR8i_a2d_IScPeu7q-SS_m6HRU4BgAsTZYit6I7QksUYMCBvtV6DP0FU50o1fWXBLMhMi-rMiBllF5DAhibViP3ypy2rjQbJIxala4jJHhjqVUXvTy19GLesmGRvBU_65CVYsQvZge5SpNSYQtMVE",
+    "dq": "ZqXrR_NTBO0PqPl_EIIKcnVIL0v-sS48a5ICkk0I4FMpcCBDYJbIvHai8H4PEdfHAGcwaQ6gqRRaGU9ihhNjZHF2WJCTptLFLIEgKKB9DGbaDtIOhJp3cC9pQCbOjWeI4pPh2hP3Eajqjzg5hLjYZ0nIzC3YaHzrSUa4wg1se70",
+    "qi": "W_Rb7WjA_tlWoD5D01uet0CkBC3bIWW8LU21ilbdyxpJfF751JkL8c51JvBIjWSXhddu1nwHMpP9QRScTNdzlYTpL2xXFQNYr4tz-vTAEjiqJZU0c7rhrSNMWjo2pT_X2ghl-m49lSA5VNfAOAcuIE_jWnHzc_9ex-pZhgExMsQ"
+  },
+  "issuer": "https://auth.app.example.com",
+  "audience": "kn-internal://kn-core/internal/port-calls",
+  "skew": 30,
+  "jwks": {
+    "keys": [
+      {
+        "kty": "RSA",
+        "n": "q7ubk_ZFIcNtT82k7W15XQXL1W3ZLyA5h390xUVK3HBa2IkXkseMZ8SmpKRyz2k8DEpDhoMIMMU3-78ixIAHgdyhvVpXye53fZ53D_FMab-vHqx4DdAig90jKjioMfz7stpFX3oIfjVXpFjAQIwLljUn72HY16j36WXceoQlejhFYSUQY2u34OamiQvT_of45ZcigWNEX8iMOkzGwXZX0b5Fbt0Q2DQ6Z6zP2fGioKn6XIl3pnsL9Wcug4JCTG0BZKGYCEpgpSVTtihlCOxtSV9VeP2eAN_3o-8NHTXNwMTO3HQg80c-qr5Vd_tHDmogddoRFCXRUKqNfHnLbD0mNw",
+        "e": "AQAB",
+        "kid": "Dg5TMKp_PAsf4fN83m18rz0W1R_ajvw9J8XmsSexsUw",
+        "use": "sig",
+        "alg": "RS256"
+      }
+    ]
+  },
+  "vectors": [
+    {
+      "name": "valid",
+      "description": "kn-identity sends one mail in a tenant: the caller and the tenant are the signed `sub` and `tenant_id`.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.mckJbpDHBNlHbIdZJ4Eu8Y0ImXBcxHvObxyHZwnnmznseQU3xVswjOV7KELQzoFuaSJ0KPYoBymORAxr8dwykYQAAxnJHYOhbG418VmS6AEeX_bY-gohH0RredKE0yR2pTBrup3Pq12p_TP25ujPRF04TM404bAWgFpBjwJ-JjXDuHvaDsKFPOvIQM0mpORZ65syI7w81CZO249XSn7EwoH21bxyoNWDJ9by6KAWhBGQqT2EOSfjuVAmG3IwnZoXSFdF4ezoSoBrTd8XBFhb0JRYDMtghB3ni4BcVbJKAB2XnDtkOckmqXvPARe4H8w5_ULtfEV-R_rdwpS6qZxw1g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true,
+        "sub": "kn-identity",
+        "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701"
+      }
+    },
+    {
+      "name": "typ-case-insensitive",
+      "description": "`typ` is compared case-insensitively.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJLTi1TeXN0ZW0tQ2FsbCtKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGMwMSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.bw7YD31zfxKChc2ajNnzHBJOuX9hHK1qJMPKrMf7c0XDc1HPHP9R6Ci0G47mysEbdHZJ1mJYS7Q5XidnnqxVdRFYmQ8HB7xujBDPva2IzhEJ_1OD0oqsJ4jpSulHOv5QMho-z6KQDaidxfDinaOUw73b5kDa-y0SylhetzmK0MWJ4wUM-i3i5dO6M2wv1qSrKsJdqFDqXl-9VWMg44a-Z1EyaYuZ2GAhZVo1WLmUMONrYMzla_3JIrEuziS4fBxfMXIWSX3ss6ypa0ztNLY-tMaHp21KOPcF-5_LmHeMEe6oGCke3Puno-5jnA2l7P6orgie-al7Tl_2tN5wDiF-Lg"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true,
+        "sub": "kn-identity",
+        "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701"
+      }
+    },
+    {
+      "name": "no-system-call",
+      "description": "The internal token alone names no caller.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S1"
+      }
+    },
+    {
+      "name": "not-a-compact-jws",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S1"
+      }
+    },
+    {
+      "name": "typ-access-token",
+      "description": "An access token of the same ring is not a system call: `typ` keeps the two apart.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.fL8ZXyPLNmqSw_FWDHmIyrt39Ls39iXRzoNdPzXSUlrV5Klkns3SLZ9nPRt_lTYgq-b5AkDRBngXHx6vDFj7zGwfqUIYdJXViN5yZfajwfDJNfoQ2RNeVT1JWeg1lnNtf03W5o_l73u7wCToZPZjuaQ0eWRegUduwedb6fJrO022i8VqSdsG67D32ElZUJLPidM5yWOaCv32Ibql8LodzS4blU3aO3U3mITeLuAKdBi_js0YyNLI1-YDgaoy4YbJxy6qjY2jLqwXkmXPcVlUfnaL-xopaJWNchUd8wXlxTQ1z_y2bUoCcHt-2e_KmOMojJAuFwkSnNteV79xIQ7Mag"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S2"
+      }
+    },
+    {
+      "name": "typ-missing",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXcifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.oxaDpjhNG5A6Kbj5PJCiqpgmMU4-vaITyDvQgGeYcgQ-7jNs0ikOa5cFmn-a4B_yEi62nGOcwrpKRs4LNQT-Xvpd0s8qwxgRr8ke7-9kaB5ehCNtagtVWFIetC_bK3tI8-8P4AsVL9qMeNUzbu-ra7y87b9O0RZuGGRyWW1PM3A90hn3SsrdY88b2g2Dx67f4TvwotMZW36pTotyb0Du5cGuiEqN5lgYbZlJ_xWAAqBBjnD58PONC3014h--zLzK45xcFR2HlMGzKfQ86QcEQyJMUc_ftujFZJJfiBL3v2Yv4G9bkehUBAYg_JsQh-Ej8bCjHhwtmrCWZ10PeJXk0g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S2"
+      }
+    },
+    {
+      "name": "typ-module-call",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.CBFnVv_dMm-kvID5_GR-cz1_6WnAsxqjBp2raG3rksgfoT3fNxgDXdG_BgXt3STjvaYdNEpvWZhkjt_7zocPhFo1xJqaXBMPW4yAtxDcMU2DYzj4-jC-ukq22WjsbWddz8fD2FCU7e77zhQC4nmTXP6djY4S-0NpEH50zKlRUdq4RHeVZLey6z_iYtxYSs5_gwoq9i3a_546LEraxc1NsTPujTbO3w1G2QPigI2yVjuzyxO9Q-azbdUzIf5R_IJqJU7uFVlR0j_TO0Rthk7_sPJLrheEWO2zTvXZqne_MS7BBafj7AW6yzJjHqwMi9Q1EqM8f8lI2QXMYZWnSwiMbg"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S2"
+      }
+    },
+    {
+      "name": "alg-none",
+      "description": "`alg` other than the ring's fails before a key is looked up.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJub25lIiwia2lkIjoidW5rbm93bi1raWQtbmV2ZXItbG9va2VkLXVwIiwidHlwIjoia24tc3lzdGVtLWNhbGwrand0In0.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.iFTgCJIgavXArYEI2AwA8qXMiR2eAmb8Dv34dkFf3uN4uQZxDe3rR-nFXJhVpPzzlNVf5HdNt6Ustwp1PKvB1F-zqzEMRuQrQxLpP25scO-312C859WqwOCI0pDU9XYUaWxsO0caYZ9OYOkZwfUBwer_uRn4HlAVPrvV1JpZA6a3eOfWb8BeyCXHAmm6YM_KWuxUqCnxTBIVTtFOa0loFjSdQ7nDed-ecfRJijRCtJTgQZNvGCvbUoj982JqPRpd1xry-Qy5sqSlEOlXkz9jUs_RkNZLzGRDvwBcodWcD0tAhxxIFKu5PyrPxlYlGsnRxWbDf6NZaW2GOVH254sjBw"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S2"
+      }
+    },
+    {
+      "name": "alg-es256",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.dXjE6M66_e3d8bv0XB0HRjWtqAGJVbiP0fDlBUosY5qVumi42duExoqjdcszuyfamVwpjthxvAwgBjJKJY3D9349kf7JlI0T5vLefJRVERHAKKBy75UmUuPLkMHWAqUcciLlHTCnvsARXSrYj9QSAti4go_ZoV8EV3_hfEezfSvEgrcGyFtOCq-x7DW66ZH8WXxkOMYyQiYkJZKbz-K5n2UbOvK1zH8uOEGNITj0Yesjk7nLHrXnfQI5s65PEOBX583u0RR4zp1g2BSbvVRKnD5IEvhP_utXS9S_Lj14FnUGU_XzxDsF1Fo9vvEOI5zNrrvLDnX84rPhjrbD8naDCA"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S2"
+      }
+    },
+    {
+      "name": "kid-unknown",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6Im5vdC1hLWtleS1vZi10aGUtaWRlbnRpdHktcmluZyIsInR5cCI6ImtuLXN5c3RlbS1jYWxsK2p3dCJ9.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.JfimbDqYDf8iosPWUorLgbJjBmxkQHRkXlvqUDXRgq9tBnR-rDwDqpxZL_LBMK9nqpH0bPf7sp0_gWIsZ_2lScOtKTRpTDDoqpAuGUsgEfe88YApCOOJZDzRi6CjXqkUwvRy430Uc2Ylyi1KTVROtBt1qFQHXpVMT3pOgqFecbN0J1k7D6K_R0X1dr0uEpLDcxyqXRdveUNPydWcTPTEoA8zxciyk9WcbF-MEKgDz8NFlCFdC91GWTAFnjRgxLpkfa1zl-LIMFRhF1XWl7I5ujejgUI2UDq4dXLdnkrc8bsrfiNMMNmPXekMXeNT2hSbKmI-3YRQwckGql8wC8of0w"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S3"
+      }
+    },
+    {
+      "name": "signature-tampered",
+      "description": "The tenant changed after signing.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDk5OSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.mckJbpDHBNlHbIdZJ4Eu8Y0ImXBcxHvObxyHZwnnmznseQU3xVswjOV7KELQzoFuaSJ0KPYoBymORAxr8dwykYQAAxnJHYOhbG418VmS6AEeX_bY-gohH0RredKE0yR2pTBrup3Pq12p_TP25ujPRF04TM404bAWgFpBjwJ-JjXDuHvaDsKFPOvIQM0mpORZ65syI7w81CZO249XSn7EwoH21bxyoNWDJ9by6KAWhBGQqT2EOSfjuVAmG3IwnZoXSFdF4ezoSoBrTd8XBFhb0JRYDMtghB3ni4BcVbJKAB2XnDtkOckmqXvPARe4H8w5_ULtfEV-R_rdwpS6qZxw1g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S4"
+      }
+    },
+    {
+      "name": "iss-tenant-issuer",
+      "description": "`iss` is the issuer base, never a tenant issuer: the tenant is `tenant_id`.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tL2FjbWUiLCJhdWQiOiJrbi1pbnRlcm5hbDovL2tuLWNvcmUvaW50ZXJuYWwvcG9ydC1jYWxscyIsInN1YiI6ImtuLWlkZW50aXR5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwiYm9keV9zaGEyNTYiOiJhNWZtX1JhcG80eE1KMjcwNkVlVWpJT05wWEVXUUVZYzM1UXR5a0FuekdrIiwianRpIjoiNmExZDNjMmItNGU1Zi00YTdiLThjOWQtMGUxZjJhM2I0YzVkIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzB9.oiF7Mo0vvkvLrUs3nVRYLHGlqfN-PW0Bgn8XCaLREKb4Tp6xygzi53sMZpl-lKLzR5hn5FyiwrcNtHiW1oOyJF1kwcO7Xq2VrxM_HxwifEyUr8iMMdiJ_QBrt2VuKzcvWV-NlwB-uvhVbrmb9wVkYY3T-rAJ0jwOPmLZEdKtZs3j78LKxC9ak38kpv4IRwGHNKk7Cb2HiW-1_42cJvm7bT1fnQVsSS8IrGdxwdIOpdj_vm0_RUe-XT6P1_HVqZQfclH5DonutrnlqQsoFAufOLNS2Snhzo934xJErOnH2q7VuDiqcm4EzwyOJ5uVt1IPP7Xdi4Wtmh4OMpnbo-drBg"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S5"
+      }
+    },
+    {
+      "name": "aud-other",
+      "description": "A system call is signed for `/internal/port-calls` only.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3ZhdWx0L2NhcGFiaWxpdGllcy9ub3RpZnkuc210cC9yZWFkcyIsInN1YiI6ImtuLWlkZW50aXR5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwiYm9keV9zaGEyNTYiOiJhNWZtX1JhcG80eE1KMjcwNkVlVWpJT05wWEVXUUVZYzM1UXR5a0FuekdrIiwianRpIjoiNmExZDNjMmItNGU1Zi00YTdiLThjOWQtMGUxZjJhM2I0YzVkIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzB9.YDhHO4exQG1bDZBknbSEaZIrxERodQzTc2Y9ZiBiG0saFnL1PlibJAodpkPRy6fSuWmOQrcIedrU4MvYdLIQtM_IYMmPQuA36dY-Ns_I68A-jG8z8zbePYjA3W-QzCte5kEFx9jcOs8wIWkL2RBeJyrDqJNt50TizE53rRzn_TI9fLEohEeF8sUshpOyd1OvVVUCdZFtCRPdezlb_x-b09kvIXeVJkLJWUZXg5CwBYBPjYsR5t9zet4teWC987JCNLop1BNxuf0Evj3SIrJX6t525mRuMHPUdqLLdIB479MZjLhAe2qa3EJT1nGc2R4ictLeQ47iz80Q0wEUQaJ2-A"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S6"
+      }
+    },
+    {
+      "name": "aud-module-base",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24taWRlbnRpdHkiLCJ0ZW5hbnRfaWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA3MDEiLCJib2R5X3NoYTI1NiI6ImE1Zm1fUmFwbzR4TUoyNzA2RWVVaklPTnBYRVdRRVljMzVRdHlrQW56R2siLCJqdGkiOiI2YTFkM2MyYi00ZTVmLTRhN2ItOGM5ZC0wZTFmMmEzYjRjNWQiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMH0.OwbyPRWDrMWnJfDmCDPEWs0GNqdoeHADYHRDklNu-TnU4m1JuDG2wjbWzfn2V_Y4i_Kr-KmTfdu13MEDYja1KVZii7crsI01_d8A7JBkIF8Uqp6iiY9ZqiahfhFkB478cr8vAOIIuWngZ677zwgcOXi-NQANaTId1UsMUUT2pv-aIKXfS1ErHWXc-xTe5kHTlz-7vpZ5bGnTDUQr7UxaMmhdFukFvthK7Fpa5ZuwOsEZqcJq5ux3ACsG9HbQANDYCxbiBc8N5zJR17VD6KvDQzMLyt8FGfbW6pi7pxr2ybLeNFRd1Kr3wIK0-kAYw3Rj8yGQ5J2WoJRHnxUeHSo_Dw"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S6"
+      }
+    },
+    {
+      "name": "expired",
+      "description": "`exp` before now minus the 30 s skew.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTUwMCwiZXhwIjoxNzYyODUxNTY5fQ.bHwlwNdW-5S_pUDjJU-CoWQjpK29qxu7xw3FQfEuiD6BipHcEy8Ap4M--teSRtRK7ZVPjGJ1Sjpt8Qt2yiVWCOKAJ3OEguOl8Q-h1ovIG0fYz-W3gaKxWGDmVT0rHuwPsIZAabt5EAQiCM0IFs4eSkVCpBRFdxPIzQ6YhVjbPVOa2vTHf7StTYF-JADp1c7wOp8N1vt40oGmQYI9pBvPoGZGYLhRt9RerBiTld7kRvbcxPG8h-K0Gpf1Y78521dI9DvjgAMKnpCMMGHMUlurgDzT9jzZ5BaNgJRPJfUMXuoZKhcoEZqHKwuAPj8hAvNXVCsrWNG8yg2MgddkwbeHyA"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S7"
+      }
+    },
+    {
+      "name": "expired-within-skew",
+      "description": "`exp` inside the skew still verifies.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGMwMiIsImlhdCI6MTc2Mjg1MTU0MCwiZXhwIjoxNzYyODUxNTcxfQ.JLry7av_CgLSv1D9TZfYWXAJEPson8aUNenBh4c2FL9deBYrOso1T6Ub0yC9slI9dvVtqJRn9KeTeFHw43woEW7ZVkL6-XEcTUmyCONhzi4Pxsc5NGNkro593KS08oQJG_eycI_yRuyyLk-t_Vd8CsXkZmik7yxnrAXWt2MbS8c94HnUawxoo8cXxL_EAJGUdMlvey7Q8MyyAwh1Ln09MolEIT_9ZLyVfZj9b5TLvf4EoVMx11buNPDmPxDQWb0MQuX8-SkFBR7zv3l26Fg2Qygvf0WECYYUcI1KZxFJjzIybLn3E7LD0_bCo1CO2fAkue2gtE5Fd2qEBXEgcRR71A"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true,
+        "sub": "kn-identity",
+        "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701"
+      }
+    },
+    {
+      "name": "iat-in-the-future",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYzMSwiZXhwIjoxNzYyODUxNjYxfQ.Oq50OCEg9hasMhiT8tLo71ExbnreCSvmyXxph-uX30_cLHOrpekW49_D8LijReLGIqBsQR42Jw73-amjG2cqHD8TmqswnXNW_aPH3jpK9QYBS5g0spAzQgR_avz6bu804wKc0cgZusMQcXgzAcOKRL6w9QEUVjWXh3sHkKsHBxGtN8zeiw19T0l63_7_SUmwjk_edkTkHgk7MMiCClTwtLaJUti9gpEKfS0AFYHTLfG9FJ4TaZ0urJud9j4Fr2-Ab9yEe6MmfBnQVm258wyiytOX2qiR_wxnwI3xg-0VLihwNuv__WLOabIklDr7MaUUHDO0kcaiCUMWUHEEVo2fbg"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S7"
+      }
+    },
+    {
+      "name": "lifetime-over-60",
+      "description": "`exp` more than 60 s after `iat`.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjYxfQ.JH1swreXI5ZE4iJV73Y3yoA0cA82noz_tmg6xbB9PqvZ9mOH4Bu2WhmGw6og6_PayHt3l3nN_5rfETE-w3l9mxhcuKiFzFn3g_V1jmgpY1wZToSZvvojMVKn7c2G2IVYZ3sjeZ6IaUy0eGk2bsvXmA3b-sGr0_p4BlkdaU1wZ26ehwYFL1MmR5sVR5oDTP7sjY55SECkMJUy69zumQXyrfL1NN7yAvruTIs4n_4hULrNOqa16YP00kVosHDv-6KlEohN3Sscfwp_xqqOb0VSQuMN6lEcoRDFU5cHGxg783C4P4Vde_uudH5en3sSa2SSwvMsVbFRPNCrKYUIVAgY0w"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S7"
+      }
+    },
+    {
+      "name": "body-tampered",
+      "description": "The body changed after signing: the digest binds the exact bytes.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.mckJbpDHBNlHbIdZJ4Eu8Y0ImXBcxHvObxyHZwnnmznseQU3xVswjOV7KELQzoFuaSJ0KPYoBymORAxr8dwykYQAAxnJHYOhbG418VmS6AEeX_bY-gohH0RredKE0yR2pTBrup3Pq12p_TP25ujPRF04TM404bAWgFpBjwJ-JjXDuHvaDsKFPOvIQM0mpORZ65syI7w81CZO249XSn7EwoH21bxyoNWDJ9by6KAWhBGQqT2EOSfjuVAmG3IwnZoXSFdF4ezoSoBrTd8XBFhb0JRYDMtghB3ni4BcVbJKAB2XnDtkOckmqXvPARe4H8w5_ULtfEV-R_rdwpS6qZxw1g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImV2ZUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S8"
+      }
+    },
+    {
+      "name": "body-reserialized",
+      "description": "The same JSON with other whitespace is other bytes.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.mckJbpDHBNlHbIdZJ4Eu8Y0ImXBcxHvObxyHZwnnmznseQU3xVswjOV7KELQzoFuaSJ0KPYoBymORAxr8dwykYQAAxnJHYOhbG418VmS6AEeX_bY-gohH0RredKE0yR2pTBrup3Pq12p_TP25ujPRF04TM404bAWgFpBjwJ-JjXDuHvaDsKFPOvIQM0mpORZ65syI7w81CZO249XSn7EwoH21bxyoNWDJ9by6KAWhBGQqT2EOSfjuVAmG3IwnZoXSFdF4ezoSoBrTd8XBFhb0JRYDMtghB3ni4BcVbJKAB2XnDtkOckmqXvPARe4H8w5_ULtfEV-R_rdwpS6qZxw1g"
+        },
+        "body": "ewogInBvcnQiOiAia24tbm90aWZ5LnNlbmQiLAogIm9wIjogInNlbmQiLAogImlucHV0IjogewogICJ0byI6ICJhZGFAZXhhbXBsZS5jb20iLAogICJ0ZW1wbGF0ZUtleSI6ICJ1c2VyLmludml0ZSIsCiAgImxvY2FsZSI6ICJlbiIsCiAgInZhcmlhYmxlcyI6IHsKICAgImZpcnN0TmFtZSI6ICJBZGEiCiAgfSwKICAicmVjb3JkIjogewogICAidHlwZSI6ICJ1c2VycyIsCiAgICJpZCI6ICIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDEiCiAgfQogfSwKICJpZGVtcG90ZW5jeUtleSI6ICIwMTlhN2ExMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDA3YjEiLAogInRpbWVvdXRNcyI6IDUwMDAKfQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S8"
+      }
+    },
+    {
+      "name": "sub-not-a-module-id",
+      "description": "`sub` is a module id, never a user.",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYiLCJ0ZW5hbnRfaWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA3MDEiLCJib2R5X3NoYTI1NiI6ImE1Zm1fUmFwbzR4TUoyNzA2RWVVaklPTnBYRVdRRVljMzVRdHlrQW56R2siLCJqdGkiOiI2YTFkM2MyYi00ZTVmLTRhN2ItOGM5ZC0wZTFmMmEzYjRjNWQiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMH0.flpO0H2h2oeVWTp_PhyErMzrRf45UX8u2SHZq4USFwhrBq4GuQYOhRn4i00fs23AgCMglNqRw1ZH7ST4xIYxOzGAgCqWhnuXr6JxqdZJh5TTdv7XoVsrl7p6Vj7q102ecdIYS0ovyB0HWHRAaA-hKuiu83GJiqJyElvri54jDEaS87ny-koI3yswn8oGC5tBO-9Z16J-BAMGMrI6NBwyKHDON9o27crYJwADaZ5cr36YM5gj8IfWlN-gd5WOnYCeZE8wniBqf14rgRA74Wnjg_mrjR9593t1eYIee3Dmdc3TP6r1f-mrycUwC9zZ7DUmYFsmTyhb95l4S-C7aNQ59g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S9"
+      }
+    },
+    {
+      "name": "tenant-missing",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.bc1UfEhtwW5ddvB4VC5rCDgNLocVC4I_7j_H3EhxS7Icm-tkyD6e8X5jVU7lfkn7pbzfBZt6jhpGqacpnx0SpuKDXnV1lHoOFCIioFzqvFsr463cDq6NoHHOjZ4_BLOF0igh4Jj4H85_rdknR1Ul3h3LjK1Wj1ju58u3qBj0mgqc7OGnKlN78NyOB4mOOUsPCvx7gNSFq_JdtP47RhlQwHEjV_RoBKsjRglfw0crTMROlS-PgStsgFmBkKhsc9Hv70gbzC72IMqkLiXv-EeKNNdfJSYif5hghRCx3xMGMAguC-C5Odvf2Ss91t57_IKnOtOnE87lQZ4gGOsuYQGk0g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "S9"
+      }
+    },
+    {
+      "name": "jti-replayed",
+      "description": "A `jti` core already admitted (it keeps each until `exp` plus skew).",
+      "request": {
+        "headers": {
+          "authorization": "Bearer <KN_INTERNAL_TOKEN>",
+          "content-type": "application/json",
+          "kn-system-call": "eyJhbGciOiJSUzI1NiIsImtpZCI6IkRnNVRNS3BfUEFzZjRmTjgzbTE4cnowVzFSX2Fqdnc5SjhYbXNTZXhzVXciLCJ0eXAiOiJrbi1zeXN0ZW0tY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL2F1dGguYXBwLmV4YW1wbGUuY29tIiwiYXVkIjoia24taW50ZXJuYWw6Ly9rbi1jb3JlL2ludGVybmFsL3BvcnQtY2FsbHMiLCJzdWIiOiJrbi1pZGVudGl0eSIsInRlbmFudF9pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMDcwMSIsImJvZHlfc2hhMjU2IjoiYTVmbV9SYXBvNHhNSjI3MDZFZVVqSU9OcFhFV1FFWWMzNVF0eWtBbnpHayIsImp0aSI6IjZhMWQzYzJiLTRlNWYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZCIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwfQ.mckJbpDHBNlHbIdZJ4Eu8Y0ImXBcxHvObxyHZwnnmznseQU3xVswjOV7KELQzoFuaSJ0KPYoBymORAxr8dwykYQAAxnJHYOhbG418VmS6AEeX_bY-gohH0RredKE0yR2pTBrup3Pq12p_TP25ujPRF04TM404bAWgFpBjwJ-JjXDuHvaDsKFPOvIQM0mpORZ65syI7w81CZO249XSn7EwoH21bxyoNWDJ9by6KAWhBGQqT2EOSfjuVAmG3IwnZoXSFdF4ezoSoBrTd8XBFhb0JRYDMtghB3ni4BcVbJKAB2XnDtkOckmqXvPARe4H8w5_ULtfEV-R_rdwpS6qZxw1g"
+        },
+        "body": "eyJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoidXNlci5pbnZpdGUiLCJsb2NhbGUiOiJlbiIsInZhcmlhYmxlcyI6eyJmaXJzdE5hbWUiOiJBZGEifSwicmVjb3JkIjp7InR5cGUiOiJ1c2VycyIsImlkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODAxIn19LCJpZGVtcG90ZW5jeUtleSI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDdiMSIsInRpbWVvdXRNcyI6NTAwMH0="
+      },
+      "now": 1762851600,
+      "seen": [
+        "6a1d3c2b-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
+      ],
+      "expect": {
+        "ok": false,
+        "check": "S9"
+      }
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json",
+  "title": "Module routes file v1 (module-routes.json)",
+  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion", "routes"],
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "routes": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/route" }
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "path", "methods", "auth"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "description": "Unique in the file. The derived route's id is `module.<moduleId>.<key>`, and a route call's `route.key` claim names it."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(/|(/([A-Za-z0-9._~!$&'()+,=:@-]+|\\*))*(/\\*\\*)?)$",
+          "description": "A kn-routes pattern relative to the module prefix: literal segments, `*` (one segment) and a final `**` (any rest, none included). `/` is the prefix itself. No `.` or `..` segment."
+        },
+        "methods": {
+          "type": "array",
+          "items": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "No `OPTIONS`: the edge answers CORS preflights under the module prefix (C9). A method the route does not list is `404`."
+        },
+        "auth": {
+          "enum": ["required", "public"],
+          "description": "`required`: a signed-in caller who holds `API_ACCESS` and `permission`. `public`: no credential is read; the module gets the raw body and the caller's headers and verifies its provider's signature."
+        },
+        "permission": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "Required exactly when `auth` is `required`: a permission of the tenant's catalog or of the package's own rows (else the plan's blocker `PERMISSION_UNKNOWN`). `API_ACCESS` admits every API user, and the consent says so."
+        },
+        "kind": {
+          "enum": ["http", "sse", "ws"],
+          "default": "http",
+          "description": "`sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20)."
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000,
+          "default": 30000,
+          "description": "The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream."
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4194304,
+          "default": 262144,
+          "description": "The request body cap; core also applies `modules.routes.max-body-bytes`."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["auth"], "properties": { "auth": { "const": "required" } } },
+          "then": { "required": ["permission"] }
+        },
+        {
+          "if": { "required": ["auth"], "properties": { "auth": { "const": "public" } } },
+          "then": { "properties": { "permission": false, "kind": { "const": "http" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "ws" } } },
+          "then": { "properties": { "methods": { "const": ["GET"] } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "sse" } } },
+          "then": { "properties": { "methods": { "items": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] } } } }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "formatVersion": 1,
+      "routes": [
+        { "key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS" },
+        { "key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required", "permission": "ACC_BILLING__CHECKOUT", "timeoutMs": 15000, "maxBodyBytes": 8192 },
+        { "key": "invoice-pdf", "path": "/invoices/*/pdf", "methods": ["GET"], "auth": "required", "permission": "ACC_BILLING__VIEW" },
+        { "key": "events", "path": "/events", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "sse" },
+        { "key": "live", "path": "/live", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "ws" },
+        { "key": "stripe-webhook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public", "maxBodyBytes": 524288 }
+      ]
+    }
+  ]
+}

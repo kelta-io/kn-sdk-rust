@@ -1,0 +1,189 @@
+{
+  "missing-id": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "required",
+    "pointer": ""
+  },
+  "bad-id": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/id"
+  },
+  "unknown-field": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "additionalProperties",
+    "pointer": "/metadata"
+  },
+  "bad-version": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/version"
+  },
+  "bad-digest": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/package/sha256"
+  },
+  "escaping-path": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/package/path"
+  },
+  "http-without-base-url": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "baseUrlRequired",
+    "pointer": "/actions/0/runtime"
+  },
+  "wasm-without-entry": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "required",
+    "pointer": "/hooks/0"
+  },
+  "wasm-unknown-component": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "wasmComponentUnknown",
+    "pointer": "/hooks/0/wasm/component"
+  },
+  "http-hook": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "enum",
+    "pointer": "/hooks/0/runtime"
+  },
+  "duplicate-action-key": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/actions/1/key"
+  },
+  "action-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/actions/0/timeoutMs"
+  },
+  "protocol-v1": {
+    "source": "fetched",
+    "code": "UNSUPPORTED_PROTOCOL_VERSION",
+    "pointer": "/protocolVersion"
+  },
+  "platform-tier": {
+    "source": "fetched",
+    "code": "TIER_NOT_ALLOWED",
+    "pointer": "/tier"
+  },
+  "native-action": {
+    "source": "fetched",
+    "code": "RUNTIME_NOT_ALLOWED",
+    "pointer": "/actions/0/runtime"
+  },
+  "catalog-owner-id": {
+    "source": "seed",
+    "code": "MODULE_ID_RESERVED",
+    "pointer": "/id"
+  },
+  "kn-prefix": {
+    "source": "fetched",
+    "code": "MODULE_ID_RESERVED",
+    "pointer": "/id"
+  },
+  "permissions-api-access": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "apiAccessImplied",
+    "pointer": "/permissions/system/1"
+  },
+  "permissions-duplicate-collection": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/permissions/objects/1/collection"
+  },
+  "permissions-duplicate-field": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/permissions/fields/1/field"
+  },
+  "wasm-writes-on-star": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "writesOnStar",
+    "pointer": "/hooks/0/writes"
+  },
+  "port-outside-namespace": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portNamespace",
+    "pointer": "/provides/0/port"
+  },
+  "port-kn-notify-by-tenant": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portNamespace",
+    "pointer": "/provides/0/port"
+  },
+  "port-self-required": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portSelf",
+    "pointer": "/requires/0/port"
+  },
+  "port-one-segment": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/requires/0/port"
+  },
+  "port-duplicate-op": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/provides/0/operations/1/op"
+  },
+  "port-bad-op": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/provides/0/operations/0/op"
+  },
+  "port-description-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxLength",
+    "pointer": "/provides/0/description"
+  },
+  "port-version-zero": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "minValue",
+    "pointer": "/requires/0/version"
+  },
+  "port-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/provides/0/operations/0/timeoutMs"
+  },
+  "port-http-without-base-url": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "baseUrlRequired",
+    "pointer": "/provides/0/operations/0"
+  },
+  "job-http-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/jobs/0/timeoutMs"
+  }
+}

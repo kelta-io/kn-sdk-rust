@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "hook",
+      "path": "/hook",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public",
+      "kind": "sse"
+    }
+  ]
+}

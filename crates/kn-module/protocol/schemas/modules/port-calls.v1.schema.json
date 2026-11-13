@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/port-calls.v1.schema.json",
+  "title": "Port calls v1 (POST /api/port-calls, POST /internal/port-calls)",
+  "description": "One port call through core's broker (kn-dev spec p4/07 C6–C12; `openapi/core/port-calls.yaml`, `openapi/internal/modules.yaml`). An install's principal asks with `POST /{slug}/api/port-calls` (JSON:API, `$defs/create`); a system module asks with `POST /internal/port-calls` (plain JSON, `$defs/systemRequest`, signed by `Kn-System-Call`, `schemas/modules/system-call.v1.schema.json`). Core checks the caller's consent to the port, finds the tenant's one provider per call (nothing cached), signs the call (`schemas/modules/port-call.v1.schema.json`) and answers with the outcome: `201` of type `port-calls` on the public route (no `Location`, not stored, `Cache-Control: no-store`), `200` with `$defs/result` on the internal one. The `id` is the call's `callId`. `input`, `output` and `error.cause` are sensitive: core never logs them, puts them in a span or a metric, or echoes them in an error (C6). Core never repeats a port call by itself: the caller retries, with the same `idempotencyKey`.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "port-calls" },
+    "id": { "type": "string", "format": "uuid", "description": "The call's `callId` (C11): a UUIDv5 with an `idempotencyKey`, else a UUIDv7." },
+    "attributes": { "$ref": "#/$defs/result" }
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,200}$",
+      "description": "The caller's key for one effect (C11). With it the `callId` is the UUIDv5 of the tenant, the caller, the port, the op and the key, so a repeated call reaches the provider with the same `Idempotency-Key`; without it each call is new."
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 30000,
+      "description": "The caller's deadline. The call's is the least of this and the operation's `timeoutMs` (C12)."
+    },
+    "requestAttributes": {
+      "type": "object",
+      "required": ["port", "op", "input"],
+      "additionalProperties": false,
+      "properties": {
+        "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port", "description": "A port in the `requires` of the install's last apply (the consent), else `403 PORT_NOT_DECLARED`." },
+        "op": { "$ref": "../module/manifest.v2.schema.json#/$defs/portOp", "description": "One of the provider's operations for the port, else `422 PORT_OPERATION_UNKNOWN`." },
+        "input": { "type": "object", "description": "The operation's input, at most `modules.ports.max-payload-bytes` (`400 maxBytes`). Sensitive." },
+        "idempotencyKey": { "$ref": "#/$defs/idempotencyKey" },
+        "timeoutMs": { "$ref": "#/$defs/timeoutMs" }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "description": "The `POST /api/port-calls` document (C8).",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "port-calls" },
+            "attributes": { "$ref": "#/$defs/requestAttributes" }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "port-calls",
+            "attributes": { "port": "acc-crm.lookup", "op": "find", "input": { "email": "ada@example.com" }, "idempotencyKey": "order-17" }
+          }
+        }
+      ]
+    },
+    "systemRequest": {
+      "type": "object",
+      "required": ["port", "op", "input"],
+      "additionalProperties": false,
+      "description": "The `POST /internal/port-calls` body (C9): C8's attributes as a plain object. The caller and the tenant come from the `Kn-System-Call` assertion, never from the body: `module` and `tenantId` are refused members (`400`), as is any other. The assertion's `body_sha256` is over these exact bytes.",
+      "properties": {
+        "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port" },
+        "op": { "$ref": "../module/manifest.v2.schema.json#/$defs/portOp" },
+        "input": { "type": "object" },
+        "idempotencyKey": { "$ref": "#/$defs/idempotencyKey" },
+        "timeoutMs": { "$ref": "#/$defs/timeoutMs" }
+      },
+      "examples": [
+        {
+          "port": "kn-notify.send",
+          "op": "send",
+          "input": { "to": "ada@example.com", "templateKey": "user.invite", "locale": "en", "variables": { "firstName": "Ada" }, "record": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" } },
+          "idempotencyKey": "019a7a10-0000-7000-8000-0000000007b1",
+          "timeoutMs": 5000
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "required": ["port", "op", "version", "provider", "outcome", "output", "error", "durationMs"],
+      "additionalProperties": false,
+      "description": "The call's outcome (C8, C12): the provider's `200` answer. A transport failure, a timeout or a malformed answer is an error document instead (`PORT_PROVIDER_UNAVAILABLE`, `PORT_TIMEOUT`, `PORT_ANSWER_INVALID`).",
+      "properties": {
+        "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port" },
+        "op": { "$ref": "../module/manifest.v2.schema.json#/$defs/portOp" },
+        "version": { "type": "integer", "minimum": 1, "description": "The version the caller requires, sent to the provider." },
+        "provider": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId", "description": "The providing module's id: the port's first segment." },
+        "outcome": { "enum": ["output", "error"] },
+        "output": { "type": ["object", "null"], "description": "The provider's `output` when `outcome` is `output`, else `null`. Sensitive." },
+        "error": {
+          "oneOf": [{ "$ref": "port-call.v1.schema.json#/$defs/error" }, { "type": "null" }],
+          "description": "The provider's named error when `outcome` is `error`, else `null`."
+        },
+        "durationMs": { "type": "integer", "minimum": 0, "description": "How long the provider took, as core measured it." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "output" } } },
+          "then": { "properties": { "output": { "type": "object" }, "error": { "type": "null" } } },
+          "else": { "properties": { "output": { "type": "null" }, "error": { "type": "object" } } }
+        }
+      ],
+      "examples": [
+        { "port": "kn-notify.send", "op": "send", "version": 1, "provider": "kn-notify", "outcome": "output", "output": { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "QUEUED", "locale": "en", "replayed": false }, "error": null, "durationMs": 41 }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "port-calls",
+      "id": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+      "attributes": { "port": "acc-crm.lookup", "op": "find", "version": 1, "provider": "acc-crm", "outcome": "output", "output": { "customerId": "C-9" }, "error": null, "durationMs": 87 }
+    },
+    {
+      "type": "port-calls",
+      "id": "019a7a10-0000-7000-8000-0000000007c1",
+      "attributes": { "port": "acc-crm.lookup", "op": "find", "version": 1, "provider": "acc-crm", "outcome": "error", "output": null, "error": { "name": "Crm.NotFound" }, "durationMs": 12 }
+    }
+  ]
+}

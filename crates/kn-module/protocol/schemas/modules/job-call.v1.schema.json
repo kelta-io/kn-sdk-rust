@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/job-call.v1.schema.json",
+  "title": "Job call v1 (POST {baseUrl}/jobs/{key})",
+  "description": "The body of a job call the platform sends to a module (kn-dev spec p4/04 C17, Annex B; `module/openapi.yaml`): `POST {baseUrl}/jobs/{key}`, `Idempotency-Key: <runId>` (the same for every attempt of a run), signed with the module-call assertion and carrying `Kn-Access-Token`, with no `caller`. A job has no async form: `202` fails the run. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
+  "type": "object",
+  "required": [
+    "runId",
+    "job",
+    "dueAt",
+    "attempt",
+    "parameters",
+    "settings",
+    "timeoutMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "runId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The job run (`job-runs` id); also the `Idempotency-Key`."
+    },
+    "job": {
+      "$ref": "../module/manifest.v2.schema.json#/$defs/key",
+      "description": "The manifest's `jobs[].key`; also the path's `{key}`."
+    },
+    "dueAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The slot the run is for; a run now's request time."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "parameters": {
+      "type": "object",
+      "description": "The schedule's (or the run request's) parameters, valid against the job type's `parametersSchema`."
+    },
+    "settings": {
+      "type": "object",
+      "description": "The install's resolved settings (C21)."
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "description": "The least of the job's `timeoutMs` and the run's remaining timeout: at most 120000 for an `http` job, 3600000 for a `native` one (kn-dev spec p4/07 C19)."
+    }
+  },
+  "$defs": {
+    "answer": {
+      "type": "object",
+      "required": [
+        "output"
+      ],
+      "additionalProperties": false,
+      "description": "The `200` answer: `output` is stored on the run, capped by `jobs.run.max-output-bytes`.",
+      "properties": {
+        "output": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "runId": "0193f5a2-7000-7000-8000-0000000000aa",
+      "job": "nightly-sync",
+      "dueAt": "2026-11-12T03:00:00Z",
+      "attempt": 1,
+      "parameters": {},
+      "settings": {
+        "region": "eu"
+      },
+      "timeoutMs": 30000
+    }
+  ]
+}

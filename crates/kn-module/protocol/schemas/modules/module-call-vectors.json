@@ -1,0 +1,1234 @@
+{
+  "description": "Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + \"/routes\"` or below it carries a `route` claim, and no other call does. Kn-dev spec p4/07 C15 adds native calls: a vector with its own `audience` is verified with it (a native module's is its native base `kn-native://<id>`, `native.base`), its `request.url` is the native base followed by the path below the native address and the query (what `htu` binds), and `receivedUrl` is the URL at the native address (`native.address`) the listener saw. A native call carries no `Kn-Access-Token` and no `ath` (M10). After M14 the vectors check the part of M13 a library can: on a native base `sub` is the module id; a call carries `tenant_id` and `tenant_slug`, except the platform-scope credential test (`scope: \"platform\"`, neither tenant claim), accepted only as a native module's `POST {base}/credential-tests/{type}`. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module's own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.",
+  "key": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "xJGlFhjZOaaAg21H7FlL003hbMehVnjWd1fSbtfMHko",
+    "y": "xQDIMl7xcRmiIjUr4IL9898xjVt9-fYozsVDek_a-As",
+    "d": "rM-1nMnJrhmcBw3KJ1UOLqB4Zoq7E2o4TLjGnArJjiQ"
+  },
+  "issuer": "https://platform.example.com/api/modules",
+  "audience": "https://modules.example.com/example/api",
+  "native": {
+    "base": "kn-native://kn-notify",
+    "address": "http://127.0.0.1:41873/modules/kn-notify"
+  },
+  "skew": 30,
+  "jwks": {
+    "keys": [
+      {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "xJGlFhjZOaaAg21H7FlL003hbMehVnjWd1fSbtfMHko",
+        "y": "xQDIMl7xcRmiIjUr4IL9898xjVt9-fYozsVDek_a-As",
+        "kid": "hIzU1g2VbNjwTnw6mqpYy2YWmOmXNfhyxCA0UQN2THo",
+        "use": "sig",
+        "alg": "ES256"
+      }
+    ]
+  },
+  "vectors": [
+    {
+      "name": "post-with-body-and-bound-headers",
+      "description": "A notice with a body, Content-Type, Idempotency-Key and Kn-Access-Token: every bound header present.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.YeCQ6wiTv_bh4bj6dAS85H-sWO4Q1aWpooB5joZiVt-rtnZkrNUDnmYMrK_Y650SMEQT1hxkdPrVXr4ZsIfgtw"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "get-without-body-with-query",
+      "description": "No body (the hash of the empty string), no bound header, and a query kept in its order and encoding.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/health?b=2&a=1&c=%2Fx",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvaGVhbHRoP2I9MiZhPTEmYz0lMkZ4IiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6IjViMGMxZThhLTNkMmYtNGE2Yi05YzdlLTFmMmEzYjRjNWQ2ZSJ9._uBoDOXxCj9C4kMs3zFVrZBSccKCVX4hu522cl1EW6mescdLFcMSvBOdnK3RVTz5BXEkdjnEhI1TcE6QGH3zQg"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "typ-case-insensitive",
+      "description": "`typ` is compared case-insensitively (M2).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJLTi1Nb2R1bGUtQ2FsbCtKV1QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.Pm9-2ucCtP8RG09j3za0VhD0MzcLLrN6Zbx7M1uTp-PTc6nhvzXNl0WS3aJK_nZ8C6omU30t8I3Q8rffsFJTMA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "jku-and-x5u-ignored",
+      "description": "`jku`, `jwk`, `x5u` and `x5c` are ignored: the key comes only from the configured issuer (M2, M3).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QiLCJqa3UiOiJodHRwczovL2F0dGFja2VyLmV4YW1wbGUvandrcy5qc29uIiwieDV1IjoiaHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL2NlcnQucGVtIn0.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.Kvuq3yaKzgEciPRLjXKjTB5EC8rl7KlEWV9qUOM3RMt8znFpP72_VjTr3mpZ1gfpcry1JOm7Ub4V4UD5Lj0mtA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "no-authorization",
+      "description": "No credential.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M1"
+      }
+    },
+    {
+      "name": "not-bearer",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Basic eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.Su8efxpSZeOpbNKXqG-qHaz3XhEvfB9Mj1A7s7qnnn9r8DXOM2bUBTtGaAvYywcL96Mms-2FTHQZdMIhS7fvrQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M1"
+      }
+    },
+    {
+      "name": "not-a-compact-jws",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M1"
+      }
+    },
+    {
+      "name": "over-8-kib",
+      "description": "An assertion over 8 KiB fails before it is parsed.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJwYWQiOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0.GzRDNZu6BbNABDQHTzokaL_34kZedEdu2GCaiGKBaMheSJppcWJQRs0_nJNJdLB62dOVCIT3Seu5KS7LioZwvQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M1"
+      }
+    },
+    {
+      "name": "typ-jwt",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.Gws-_2L2b-quBT4YiwgbzTEXJk9-DIjK3OeqMhi6LxPLC3xlcIn3ePNo_b5kZaK2m5XgZt5QVgClsy1TEpKHOQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "typ-missing",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8ifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.yulXP1ZElTWunDFGTC1UZJk2S5mCuMAadjSgNmO3eNTBTSkd8ysRgOLTdF44uEj8eAjVFvH4mtsLTYpqbju8rQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "alg-none",
+      "description": "`alg` other than ES256 fails before a key is looked up: the unknown `kid` is never reached.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJub25lIiwia2lkIjoidW5rbm93bi1raWQtbmV2ZXItbG9va2VkLXVwIiwidHlwIjoia24tbW9kdWxlLWNhbGwrand0In0.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.9tYd4y9sgDr6XMyZVOXZuef3mZLkZB9UHPmNRxYLBKQ8sne3fdZ_N7W5_auNuhotIMy2GO4MdGsiZNUFTSdb4g"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "alg-hs256",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJIUzI1NiIsImtpZCI6InVua25vd24ta2lkLW5ldmVyLWxvb2tlZC11cCIsInR5cCI6ImtuLW1vZHVsZS1jYWxsK2p3dCJ9.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.dptSrHM5IPYpvu0URnFcHoDoBmvhCM-3_Ms_LmnLVlN9NmwKpuHL0PpfAYSD0kOvZ-Wqr9VDTBc6W3N3TGGqBA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "crit",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QiLCJjcml0IjpbImV4cCJdfQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.SqIMRYjIBdCV3oawLb38DXRlRoi0KuolEcxbAjto3TWhws6KhtOWGtL9MPY1A72TXt0UzWAERA8iDtDIuCmqKQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "kid-missing",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsInR5cCI6ImtuLW1vZHVsZS1jYWxsK2p3dCJ9.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.rnxbMj1QJqF1WePX3_e7fdMvycSqMJou8lYj7oG0Boh_mej5vilni7ZktZk8OxrMyACLhR_Q0QQTeyuGn3lt7A"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M2"
+      }
+    },
+    {
+      "name": "kid-unknown",
+      "description": "An unknown `kid` starts one refetch of the issuer JWKS; still unknown, the call is refused (`503` while the last fetch failed).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.WAuR07Ai-OipGPIj64n-jtNkv5X5BKtVjrLbC5BgXyLSf4fEhiYIPmlx3eQ8lq1VPE-FpMBdPAqJLBXiKTKyWA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M3"
+      }
+    },
+    {
+      "name": "signature-tampered",
+      "description": "The payload changed after signing.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwOTk5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.oiVD_mSJ63izLpSh9ne3F-5xCL2zo1oikmKUZ7p0hok8m7wrBJRIt8thcwGvsAzSkddD39Zu1aolPgoRnLQEeQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M4"
+      }
+    },
+    {
+      "name": "iss-other",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL290aGVyLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.BwRR4qHzsXRWeJ6TJufaRs0lXjkvvra7Riv1wESHd9ozArks9-kWh01Ot7v23jqiVVdGxJBjzS8SK-40BQKfzQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M5"
+      }
+    },
+    {
+      "name": "aud-other",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL290aGVyIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.uBpsTF_oQzEg7UF_C8Cua9AWvzRuTIe3WaULE2FyD5XU_rIXKA7tuhY3ozE6VNU-H0cAJkfPtwPl6drAx5HaTQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      }
+    },
+    {
+      "name": "aud-not-normalized",
+      "description": "`aud` is compared byte for byte with the normalized base URL: the platform always sends the normalized form.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9Nb2R1bGVzLkV4YW1wbGUuY29tOjQ0My9leGFtcGxlL2FwaS8iLCJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYiLCJ0ZW5hbnRfaWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA3MDEiLCJ0ZW5hbnRfc2x1ZyI6ImFjbWUiLCJrcHYiOjIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvbGlmZWN5Y2xlL2luc3RhbGxlZCIsImJvZHlfc2hhMjU2IjoiWUxhOVJWOTJPRzcyQlJ5NnFzZ3ZRRktFa1lka2pVTkdCa2tienA0X1JuZyIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiI1YjBjMWU4YS0zZDJmLTRhNmItOWM3ZS0xZjJhM2I0YzVkNmUiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwiaWRrIjoiMDE5YTdhMTAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwNWExIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCJ9.jbGVy_oZIMV223Nchs6om1UZ-t1ZFtmI8R2Xm5-trKNJfM897d4D8R3PsiyF-sw4XumTKhqxX98l4rlYyCuAPQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      }
+    },
+    {
+      "name": "expired",
+      "description": "`exp` before now minus the 30 s skew.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE1MDAsImV4cCI6MTc2Mjg1MTU2OSwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.awfTMkQuqxP8ehLMn2sa0YPSTV1wERs9YwgLZ4Tj0lywhMPJj3AIWt8mMHvYwQlt_e8rCKZPbv3o4ot4_FCMwA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M7"
+      }
+    },
+    {
+      "name": "expired-within-skew",
+      "description": "`exp` inside the skew still verifies.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE1NDAsImV4cCI6MTc2Mjg1MTU3MSwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.HTfV3UOszSpgBzLUlOHeGM3veF6lxXFrXnFM-1J-p8oqJM-XLuNmKAyMFFBVLWD5iRn_CO8TkycONNu9XXm1UA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "iat-in-the-future",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MzEsImV4cCI6MTc2Mjg1MTY2MSwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.VS0ffx4Nr2QLjEgp-AmY97HaeiqNkGpt9Z7IbEuhGKuLe1KM-GZaU2ro26UQhIpRegfkKx9HPTX91Z0L3yZpVA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M7"
+      }
+    },
+    {
+      "name": "lifetime-over-60",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTY2MSwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.qTGkVs3dghjuvkA4gOVN9_YH8_6I5oHN7SgSxu1rnBmcg15HVj1h6Y00ImI7Rx1FUjMaX0CAp5rgFgx7URpRtQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M7"
+      }
+    },
+    {
+      "name": "htm-other",
+      "request": {
+        "method": "PUT",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.igw2AQfifJlwG4PGQ39NXhrEFYvKhofOhqff4YiETrykKJwKBJ6VJpM26MbEB2l0c5oP2dZCl3Ghr1sIy1IbIA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M8"
+      }
+    },
+    {
+      "name": "htu-other-path",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/enabled",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.GmkGGS5vFrvsAvTO7GlyClrXxwUea6A_in5LL2FyO6NQlIr7IrB1cbJABejWrS9T2EvLhbEoVPQM7yHZb6ktJQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M9"
+      }
+    },
+    {
+      "name": "htu-query-reordered",
+      "description": "The query is compared as written on the request line: reordering it fails.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/health?a=1&b=2&c=%2Fx",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvaGVhbHRoP2I9MiZhPTEmYz0lMkZ4IiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6IjViMGMxZThhLTNkMmYtNGE2Yi05YzdlLTFmMmEzYjRjNWQ2ZSJ9.neazS79JcStl9Ibbs_H0sUgK21eJaXn2vle1_LBDs9V78xAwl3ZdqRburJ932xR5hFQ_QJGRFVzCkP5-xbNByQ"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M9"
+      }
+    },
+    {
+      "name": "htu-query-reencoded",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/health?b=2&a=1&c=/x",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvaGVhbHRoP2I9MiZhPTEmYz0lMkZ4IiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6IjViMGMxZThhLTNkMmYtNGE2Yi05YzdlLTFmMmEzYjRjNWQ2ZSJ9.kvoR-9KhSGlxjDeBDv1bKWUeBcBwP-nqFnEp87Qd6vJNMQCDIW-X822KXnK-qZTAB84-VzUIUkSgmbnwaRfNpw"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M9"
+      }
+    },
+    {
+      "name": "body-tampered",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.ByZb7jf1oNPqECP0QYPV7MO4DcDrNuUBXvYChcelaV8Bly2KO8L2bW8u5akGnQHnA7cK54LaukKJqpbKfe8XJg"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifSA="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "content-type-changed",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "text/plain",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.-64cIeeVc529_mRGAzuTbkdoVoMd2KmT5rt5vqk1-DZ1IO9t63YSQzAVQ7W8T_HNfA1ymro07YKQbEL2zqLNcA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "idempotency-key-changed",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a2",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.aTMKrt5Nb8BJbjGKJqLfDzmVsEKnvy_r9V1Fw3NG7dmN8pmA6P8hHRRGmNj_0T7PTu7b2qzzwSSQW51RnjKdGQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "idempotency-key-added",
+      "description": "A bound header the assertion does not name.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/health?b=2&a=1&c=%2Fx",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvaGVhbHRoP2I9MiZhPTEmYz0lMkZ4IiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6IjViMGMxZThhLTNkMmYtNGE2Yi05YzdlLTFmMmEzYjRjNWQ2ZSJ9.i-Ck8k7H9IVWcetQeR-SeuBJxBemolqUtgiBwchmHi4YRn0Opaq-OvrGd3xr2ZkpG8Ff-cRb9LYDfvl2xs1y6g",
+          "idempotency-key": "k"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "idempotency-key-removed",
+      "description": "A bound claim whose header is missing.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.zunAChy4oexYFf25sMpxSAXqU1FiF6wlBItsSvkLWr2PbeI-2UJnmgJPRI5LHJtI4kXA2z1bpqT6Kt3y0PrKBg"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "token-changed",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "a.b.c",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.uWuSsU853Vvh2dYWDiJqCFvOMjIKvTGgXuIpHV9ebbnUIuj4zVHeyeOukSEMYCnTi0ZD63D3WIydIG3EdfQrGw"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "kpv-1",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoxLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.Mhy37xtiJoQPcx8YsiMetvC__IqAe8hEhju_oPGcuXVUDiRSLngXquycuPtRZD21aKgYImT47y7r3HNFVO9YSQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M11"
+      }
+    },
+    {
+      "name": "route-public-with-raw-body",
+      "description": "A `public` route call (kn-dev spec p4/06 C14): the body is the caller's bytes as received (not UTF-8 here), `route` carries the public URL and the client address, and there is no `caller`.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/webhooks/stripe?x=1",
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "stripe-signature": "t=1762851600,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy93ZWJob29rcy9zdHJpcGU_eD0xIiwiYm9keV9zaGEyNTYiOiJyTXVVV19fYzZBMm1Jc1lkbUdMem5DQkdzaDZBS21UZ0VJNWJlOEJUNGljIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImMxZDJlM2Y0LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMTQwMSIsImhjdCI6ImFwcGxpY2F0aW9uL2pzb247IGNoYXJzZXQ9dXRmLTgiLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicm91dGUiOnsia2V5Ijoic3RyaXBlLXdlYmhvb2siLCJ1cmwiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FjbWUvbW9kdWxlcy9leGFtcGxlL3dlYmhvb2tzL3N0cmlwZT94PTEiLCJjbGllbnQiOiIyMDMuMC4xMTMuNyJ9fQ.0sc4qPRtuzr26iVSIUH1U_0z_tq48IWVXzrZ1i4EJ--PrmPrRXrkDN7_GEsKdTLLEkoeWkY5EhdNlS9VHRypMQ"
+        },
+        "body": "eyJpZCI6ImV2dF8xIiwiYiI6Iv/+ACJ9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-required-with-caller",
+      "description": "A `required` route call: `caller` names the signed-in user, `route` has no `client`, and the query is the caller's, byte for byte.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/plans?page%5Bsize%5D=2",
+        "headers": {
+          "accept": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL3BsYW5zP3BhZ2UlNUJzaXplJTVEPTIiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDAyIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInJvdXRlIjp7ImtleSI6InBsYW5zIiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9wbGFucz9wYWdlJTVCc2l6ZSU1RD0yIn0sImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9fQ.2TNKRUh0YB6xLiD4yZODwIp0iCar-U6fJ0JqlhMU5KDrA9weusMKJ9VXosT6D2sx_GD_f6IbAhC33HZR3VZwCQ"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-at-the-prefix",
+      "description": "The route whose path is `/`: the call's path is `{base path}/routes` itself.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes",
+        "headers": {
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzIiwiYm9keV9zaGEyNTYiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImMxZDJlM2Y0LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMTQwMyIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJyb3V0ZSI6eyJrZXkiOiJyb290IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZSJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.inH96gJqGm0s6KxldOJx5L8cn7QMdmoBh9J5HdmaebySR_G6GB1j09nLUELcMJYdP5tlnh0V6cKlJA_jUUbSlg"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-socket-handshake-without-token",
+      "description": "A `ws` route's handshake (C19): a `GET` with the empty body's hash and no `Kn-Access-Token`, so no `ath`.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/live",
+        "headers": {
+          "sec-websocket-protocol": "chat.v1",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL2xpdmUiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA0Iiwicm91dGUiOnsia2V5IjoibGl2ZSIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvbGl2ZSJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.4adWOv3jqnzaSMMhhPue8VpFEf5dX5hkacSUyKTXadu-8-SDiwXtSKDDJyjjTdk5uiT7U4H8RAq0thDlnqJRYg"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-path-without-route-claim",
+      "description": "A call at or below `{base path}/routes` without a `route` claim (M14): every other check passes.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/plans?page%5Bsize%5D=2",
+        "headers": {
+          "accept": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL3BsYW5zP3BhZ2UlNUJzaXplJTVEPTIiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA1IiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9fQ.CPDr92O4EfyWRWNNrveCpePGtKbX3Lgfo-54Ypp7wdy6iFCJM1fEbNHJmwTaA7DDq1nagGbX-L6u01553P8mfw"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
+      }
+    },
+    {
+      "name": "route-claim-on-a-lifecycle-path",
+      "description": "A `route` claim on a call whose path is not at or below `{base path}/routes` (M14): a route call is never taken for a lifecycle notice or an action.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA2IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJyb3V0ZSI6eyJrZXkiOiJzdHJpcGUtd2ViaG9vayIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvd2ViaG9va3Mvc3RyaXBlP3g9MSJ9fQ.NibrIdLrCasf3a4LEMP2rJAc8RgXjSQdOhZijelYr52cs2dRLDpCDRRyt2kLlQfkGZrIOJGEg02nKTlTCzZhYQ"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
+      }
+    },
+    {
+      "name": "route-claim-on-a-routes-lookalike-path",
+      "description": "`/routesx` is not below `/routes`: the prefix ends at a segment boundary.",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routesx/plans",
+        "headers": {
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzeC9wbGFucyIsImJvZHlfc2hhMjU2IjoiNDdERVFwajhIQlNhLV9USW1XLTVKQ2V1UWVSa201Tk1wSldaRzNoU3VGVSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJjMWQyZTNmNC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDE0MDciLCJyb3V0ZSI6eyJrZXkiOiJzdHJpcGUtd2ViaG9vayIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvd2ViaG9va3Mvc3RyaXBlP3g9MSJ9fQ.f3ciM0We3tPh2hb2TtJV4iqgBridlGwO3n6ckWLkQGhYOxaOv0Qruli_PqHMqBAEw7wbwxmAmAyjM65Eb4hkmQ"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M14"
+      }
+    },
+    {
+      "name": "native-port-call-from-an-install",
+      "description": "A port call to a native provider (kn-dev spec p4/07 C7, C15): `aud` the native base, `htu` the native base and the path below the native address, `sub` the module id, no `Kn-Access-Token` and so no `ath`; `caller` the requirer's principal with `source` `port`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAxIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDIiLCJ1c2VyX3R5cGUiOiJTRVJWSUNFIiwic291cmNlIjoicG9ydCJ9fQ.FTFqD1yukd44UHxArXDve8GfyIEXJTia-lM3vYnHHGHiBRnkYg8wqzeXOgYAT9FBEokiRf7LHlGzomkhYjVVuw"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-port-call-from-a-system-module",
+      "description": "A system caller's port call (C7): `caller.sub` is the system module's id and `user_type` `SYSTEM`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAyIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImNhbGxlciI6eyJzdWIiOiJrbi1pZGVudGl0eSIsInVzZXJfdHlwZSI6IlNZU1RFTSIsInNvdXJjZSI6InBvcnQifX0.gKu64rDIMI-aWvJf_-P3Cae_xkFGtVJp5pdIW-nbEdhUQ9IXBYr0vlhG3uZCp64V6UNyDdXMU7YdVEcuCotrlA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-job-with-query",
+      "description": "A native job run (C21): the query stays on `htu` as sent.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/jobs/email-log.retention?attempt=2",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/jobs/email-log.retention?attempt=2",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a4b2c-3d4e-7f50-8a61-000000000401",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2pvYnMvZW1haWwtbG9nLnJldGVudGlvbj9hdHRlbXB0PTIiLCJib2R5X3NoYTI1NiI6IlJCTnZvMVd6WjRvUlJxMFc5LWhrbnBUN1Q4SWY1MzZERU1CZzloeXFfNG8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAzIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE0YjJjLTNkNGUtN2Y1MC04YTYxLTAwMDAwMDAwMDQwMSJ9.MlxblLCTxtqlKfAQoBpI0BCSscEqz3LGtVmoGvDdLRwaifXE7ZrhbQPd51UhtvmDFpuHYXM6-CI_o8EwcHms-Q"
+        },
+        "body": "e30="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-platform-credential-test",
+      "description": "The one platform-scope call (C15, C23): a `platform` credential type's test has no tenant, so no `tenant_id` or `tenant_slug`, and `scope: \"platform\"`, accepted only on `POST {base}/credential-tests/{type}`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/credential-tests/smtp-login",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiZ2o4Q2g4OG5HUDlEeTJIVUlqWEY0NEZ1cnJhVWtsZldtT1A4NkpzYjVxTSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwic2NvcGUiOiJwbGF0Zm9ybSJ9.Y9PuoDtEiFgarMpEmI_pL75fqcFkHypsAbL0Q7tuV_FIW3o4xISIxr1cRfA1_8341o-OwFaweR3_Iw_fP5PZsQ"
+        },
+        "body": "eyJjcmVkZW50aWFsVHlwZSI6InNtdHAtbG9naW4iLCJwcm9wZXJ0aWVzIjp7Imhvc3QiOiJzbXRwLmV4YW1wbGUuY29tIiwidXNlcm5hbWUiOiJrZWx0YSJ9LCJzZWNyZXQiOnsicGFzc3dvcmQiOiJub3QtYS1yZWFsLXBhc3N3b3JkIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-platform-scope-on-a-port",
+      "description": "`scope` on any path but a credential test is refused: a platform-scope call reaches no tenant data.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA1IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsInNjb3BlIjoicGxhdGZvcm0ifQ.lIMPizg99EugPRMgnW_XghKe-ZHliu-1T0XrkCs3-dHS0qNAwqDtyozaUa2khKTSXIzeRlwiihpND8kXnoo3Ig"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-platform-scope-with-a-tenant",
+      "description": "A platform-scope call names no tenant.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/credential-tests/smtp-login",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiZ2o4Q2g4OG5HUDlEeTJIVUlqWEY0NEZ1cnJhVWtsZldtT1A4NkpzYjVxTSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDYiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwic2NvcGUiOiJwbGF0Zm9ybSJ9.x64De40xtol8DMy1lIID91cCND3YbB0G4guqOI4rj0vlTl7gUa6M3NP0OVnHAb2E2ZmsDkqj4xEgVBl79zuesA"
+        },
+        "body": "eyJjcmVkZW50aWFsVHlwZSI6InNtdHAtbG9naW4iLCJwcm9wZXJ0aWVzIjp7Imhvc3QiOiJzbXRwLmV4YW1wbGUuY29tIiwidXNlcm5hbWUiOiJrZWx0YSJ9LCJzZWNyZXQiOnsicGFzc3dvcmQiOiJub3QtYS1yZWFsLXBhc3N3b3JkIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-tenant-call-without-a-tenant",
+      "description": "Without `scope`, a call carries its tenant.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA3IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.nLp-3Nq5hHXqXOPtcG6kcToxuGHxB38in0mqIiYs6J5Akf35RcIx1u--frVwVQGGQzw1WLdPP4QfMiCBc5HThA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-sub-not-the-module",
+      "description": "On a native base, `sub` is the module's id (C15, C18), never an install.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA4IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.GZrogIRQjTevwUJ0Gym9zXr3tXv8xWqZQW2OKf4Tbuf4j2pLadn3W_IhakgzGS4qFkKDOFJx1MfDIbvjDN3H1g"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-with-an-access-token",
+      "description": "A native module has no install and no principal: a call that carries `Kn-Access-Token` (and its `ath`) is refused.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA5IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.5NuNDAl7H160AvkT889mpcMw--gs0GaT7L7QjQhttzwYtzUxled2wD8SJSDFyTyDgZNfrnGbsCJjEbmxGnB_SQ"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "native-htu-at-the-address",
+      "description": "`htu` is the native base and the path below the native address, never the address itself, so a call signed for one deployment is not bound to its network address.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cDovLzEyNy4wLjAuMTo0MTg3My9tb2R1bGVzL2tuLW5vdGlmeS9wb3J0cy9rbi1ub3RpZnkuc2VuZC9zZW5kIiwiYm9keV9zaGEyNTYiOiJ3Zkw0S0JzUFkzYWcwZ18yU1Z6eXNtbTVDRjNmeXdTamZaeGRZRXI0cTFvIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImQyZTNmNGE1LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDcxMCIsImhjdCI6ImFwcGxpY2F0aW9uL2pzb24iLCJpZGsiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTcifQ.GMsiiVCH8UHY4B-I8yFwhLZj565GabS3_xeJ-aC1lq3N8R8FNR-excHYVgOMJU3pTGfs0mpST-LqX60QHa0R5A"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M9"
+      }
+    },
+    {
+      "name": "native-assertion-at-an-http-module",
+      "description": "The native base is not an `https` URL: a native assertion never passes an `http` module's `aud` check.",
+      "audience": "https://modules.example.com/example/api",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzExIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.Y3NgO6ZnIlsYG4ILyC097YpsV3gfBVlOiLxuLqErihZzo0mB98MUQmsoNJU_QFe-9QcHmvI6N8QhQEeR1PwMJA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      }
+    },
+    {
+      "name": "http-assertion-at-a-native-module",
+      "description": "And no `http` module's assertion passes a native module's.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzEyIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.6uqEvI7aWyu0Hck1wxm3YN5dscUaUp5AlSMFaxiS1a_0NRokgxwetHVl79wTNCxVB019oCjbe776DTJjwPvTyw"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      },
+      "audience": "kn-native://kn-notify"
+    },
+    {
+      "name": "platform-scope-at-an-http-module",
+      "description": "Only a native module takes a platform-scope call: an `http` module refuses `scope` on every path.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiWUxhOVJWOTJPRzcyQlJ5NnFzZ3ZRRktFa1lka2pVTkdCa2tienA0X1JuZyIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MTMiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwiaWRrIjoiMDE5YTdhMTAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwNWExIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInNjb3BlIjoicGxhdGZvcm0ifQ.E6yEKv0fM9g3odGagQjBcviGfyC6Glx2tl-IozfoUs9wxZI3UwnpAe5SzCvv5SqF7f1ojhx7l_Uicm5oAmjY9g"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "jti-replayed",
+      "description": "A `jti` the module already admitted (it keeps each until `exp` plus skew).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiNWIwYzFlOGEtM2QyZi00YTZiLTljN2UtMWYyYTNiNGM1ZDZlIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.t8vkAiB8g8ZFIL0rBMaOSSVwYUs3BM3GOflAU3xf6fPCuqnhdGj5vb_-RsoPocHxQqBpEKjteJB6mlufvsH_jw"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [
+        "5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e"
+      ],
+      "expect": {
+        "ok": false,
+        "check": "M12"
+      }
+    }
+  ],
+  "normalization": [
+    {
+      "input": "https://modules.example.com/example/api",
+      "normalized": "https://modules.example.com/example/api"
+    },
+    {
+      "input": "https://Modules.Example.COM/example/api/",
+      "normalized": "https://modules.example.com/example/api"
+    },
+    {
+      "input": "HTTPS://modules.example.com:443/example/api",
+      "normalized": "https://modules.example.com/example/api"
+    },
+    {
+      "input": "https://modules.example.com:8443/example/api",
+      "normalized": "https://modules.example.com:8443/example/api"
+    },
+    {
+      "input": "https://bücher.example/api",
+      "normalized": "https://xn--bcher-kva.example/api"
+    },
+    {
+      "input": "https://modules.example.com/Example/%7Eapi",
+      "normalized": "https://modules.example.com/Example/%7Eapi"
+    },
+    {
+      "input": "https://modules.example.com/a%2fb",
+      "normalized": "https://modules.example.com/a%2fb"
+    },
+    {
+      "input": "https://modules.example.com",
+      "normalized": "https://modules.example.com"
+    },
+    {
+      "input": "https://modules.example.com/",
+      "normalized": "https://modules.example.com"
+    },
+    {
+      "input": "http://modules.example.com/api",
+      "normalized": null
+    },
+    {
+      "input": "https://user:secret@modules.example.com/api",
+      "normalized": null
+    },
+    {
+      "input": "https://modules.example.com/api?x=1",
+      "normalized": null
+    },
+    {
+      "input": "https://modules.example.com/api#frag",
+      "normalized": null
+    },
+    {
+      "input": "not a url",
+      "normalized": null
+    }
+  ],
+  "pathEscapes": [
+    {
+      "path": "/actions/send",
+      "escapes": false
+    },
+    {
+      "path": "/actions/a.b",
+      "escapes": false
+    },
+    {
+      "path": "/actions/../admin",
+      "escapes": true
+    },
+    {
+      "path": "/actions/./send",
+      "escapes": true
+    },
+    {
+      "path": "/actions/%2e%2e/admin",
+      "escapes": true
+    },
+    {
+      "path": "/actions/a%2Fb",
+      "escapes": true
+    },
+    {
+      "path": "/actions/a%5cb",
+      "escapes": true
+    }
+  ]
+}

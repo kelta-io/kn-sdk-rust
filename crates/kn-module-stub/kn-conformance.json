@@ -1,0 +1,126 @@
+{
+  "$schema": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "version": 1,
+  "settings": {
+    "greeting": "hello"
+  },
+  "actions": {
+    "echo": {
+      "parameters": {
+        "word": "hi"
+      },
+      "expect": "output"
+    },
+    "fail": {
+      "parameters": {},
+      "expect": "error"
+    },
+    "slow": {
+      "parameters": {}
+    },
+    "publish": {
+      "parameters": {},
+      "expect": "output"
+    },
+    "notify": {
+      "parameters": {
+        "to": "someone@example.com",
+        "templateKey": "conformance.test",
+        "variables": {
+          "name": "Ada"
+        }
+      }
+    }
+  },
+  "jobs": {
+    "tick": {
+      "parameters": {
+        "n": 1
+      }
+    }
+  },
+  "subscriptions": {
+    "records": {
+      "event": {
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b10",
+        "type": "record.created",
+        "occurredAt": "2026-11-13T12:00:00Z",
+        "userId": null,
+        "record": {
+          "type": "conformance_stub_items",
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b11",
+          "attributes": {
+            "label": "one"
+          },
+          "references": {}
+        },
+        "change": "created",
+        "changedFields": [],
+        "previous": null,
+        "payloadOmitted": false
+      }
+    },
+    "pings": {
+      "event": {
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b12",
+        "type": "conformance-stub.pinged",
+        "occurredAt": "2026-11-13T12:00:00Z",
+        "userId": null,
+        "payload": {
+          "runId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b13"
+        }
+      }
+    }
+  },
+  "ports": {
+    "conformance-stub.echo": {
+      "echo": {
+        "input": {
+          "word": "hi"
+        }
+      }
+    }
+  },
+  "routes": {
+    "hello": {
+      "request": {
+        "method": "GET",
+        "query": "who=ada"
+      }
+    },
+    "stream": {
+      "request": {
+        "method": "GET"
+      }
+    },
+    "socket": {
+      "request": {
+        "method": "GET"
+      }
+    },
+    "hook": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/octet-stream"
+        },
+        "body": {
+          "base64": "eyJ4Ijoiw6kA/yJ9"
+        }
+      },
+      "sign": {
+        "header": "Stub-Signature",
+        "scheme": "hmac-sha256-hex",
+        "secret": "conformance-test-secret",
+        "payload": "body"
+      }
+    }
+  },
+  "credentials": {
+    "hook-secret": {
+      "secret": {
+        "key": "conformance-test-secret"
+      }
+    }
+  }
+}

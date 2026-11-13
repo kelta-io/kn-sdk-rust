@@ -1,0 +1,32 @@
+{
+  "collection": "job-types",
+  "records": [
+    {
+      "key": "conformance-stub.tick",
+      "displayName": "Conformance stub tick",
+      "description": "Runs the conformance stub's job tick, which records its parameters.",
+      "owner": "module:conformance-stub",
+      "scopes": ["tenant"],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["n"],
+        "properties": {
+          "n": {
+            "type": "integer"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 30,
+      "retry": {
+        "maxAttempts": 1,
+        "backoffSeconds": 1
+      }
+    }
+  ]
+}

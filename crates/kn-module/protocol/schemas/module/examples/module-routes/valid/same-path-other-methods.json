@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "read",
+      "path": "/things",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "write",
+      "path": "/things",
+      "methods": [
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ],
+      "auth": "required",
+      "permission": "ACC_X__WRITE"
+    }
+  ]
+}

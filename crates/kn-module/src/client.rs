@@ -1,0 +1,1504 @@
+//! The platform client (kn-dev spec p4/10 C24): the platform's public API as the install's
+//! principal, with the call's token (or a task's, C12).
+//!
+//! A [`PlatformClient`] borrows the call it came from, so the token is never kept past the call
+//! (spec p4/02 M13). It sends the token only to `{api_base}/{tenant_slug}/api/…`, follows no
+//! redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
+//! `api_timeout` and the call's remaining time (a task's client: the task's `expiresAt`).
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use futures::future::BoxFuture;
+use http::{HeaderMap, HeaderValue, Method, StatusCode};
+use jiff::Timestamp;
+use kn_config::Secret;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use url::Url;
+use uuid::Uuid;
+
+use crate::call::CallContext;
+use crate::config::ModuleConfig;
+
+/// The most bytes of an answer the client reads (C24).
+pub const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
+
+/// The JSON:API media type, sent as `Accept` and `Content-Type`.
+pub const JSON_API: &str = "application/vnd.api+json";
+
+/// The code of a `409` on a task that is no longer `PENDING` (spec p4/04 C12, C14).
+pub const MODULE_TASK_FINAL: &str = "MODULE_TASK_FINAL";
+
+/// The namespace of a default event id (C24): the UUIDv5, in the URL namespace, of kn-protocol's
+/// `module-event.v1` schema id.
+pub const EVENT_ID_NAMESPACE: Uuid = Uuid::from_u128(0xd7ba_17b9_e0b9_56ef_97cd_45d2_f31b_724b);
+
+/// The most pages [`PlatformClient::list`] follows.
+const MAX_PAGES: usize = 10_000;
+
+/// A default event id (C24): the UUIDv5 in [`EVENT_ID_NAMESPACE`] of the call's
+/// `Idempotency-Key` and the event type, each followed by a newline, so a retried call publishes
+/// the same event id and the platform dedupes it (spec p4/05 C22).
+pub fn event_id(idempotency_key: &str, event_type: &str) -> Uuid {
+    Uuid::new_v5(
+        &EVENT_ID_NAMESPACE,
+        format!("{idempotency_key}\n{event_type}\n").as_bytes(),
+    )
+}
+
+/// One request, as the transport sends it. No `Debug`: the headers carry the token.
+pub(crate) struct Outbound {
+    pub(crate) method: Method,
+    pub(crate) url: Url,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Option<Vec<u8>>,
+    pub(crate) timeout: Duration,
+}
+
+/// One answer: the status and at most [`MAX_ANSWER_BYTES`] of body.
+pub(crate) struct Inbound {
+    pub(crate) status: StatusCode,
+    pub(crate) body: Bytes,
+}
+
+/// Sends a request within its timeout, following no redirect and capping the answer.
+pub(crate) trait Transport: Send + Sync {
+    fn send(&self, request: Outbound) -> BoxFuture<'static, Result<Inbound, ClientError>>;
+}
+
+/// The reqwest transport.
+struct Http(reqwest::Client);
+
+impl Transport for Http {
+    fn send(&self, request: Outbound) -> BoxFuture<'static, Result<Inbound, ClientError>> {
+        let client = self.0.clone();
+        Box::pin(async move {
+            let timeout = request.timeout;
+            tokio::time::timeout(timeout, exchange(client, request))
+                .await
+                .map_err(|_| ClientError::Timeout)?
+        })
+    }
+}
+
+async fn exchange(client: reqwest::Client, request: Outbound) -> Result<Inbound, ClientError> {
+    let mut builder = client.request(request.method, request.url).headers(request.headers);
+    if let Some(body) = request.body {
+        builder = builder.body(body);
+    }
+    let mut response = builder.send().await.map_err(transport_error)?;
+    let status = response.status();
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
+    {
+        return Err(ClientError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+            return Err(ClientError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Inbound {
+        status,
+        body: Bytes::from(body),
+    })
+}
+
+fn transport_error(error: reqwest::Error) -> ClientError {
+    if error.is_timeout() {
+        ClientError::Timeout
+    } else {
+        ClientError::Transport(error.without_url().to_string())
+    }
+}
+
+/// The platform's API, shared by every call (C24): `api_base`, `api_timeout` and one HTTP client
+/// that follows no redirect.
+pub struct Api {
+    base: String,
+    timeout: Duration,
+    transport: Arc<dyn Transport>,
+}
+
+impl std::fmt::Debug for Api {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Api")
+            .field("base", &self.base)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Api {
+    pub(crate) fn new(config: &ModuleConfig) -> Result<Self, ClientError> {
+        Url::parse(&config.api_base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .build()
+            .map_err(|_| ClientError::Request("the HTTP client cannot be built".into()))?;
+        Ok(Self {
+            base: config.api_base.trim_end_matches('/').to_owned(),
+            timeout: config.api_timeout,
+            transport: Arc::new(Http(client)),
+        })
+    }
+
+    /// An API over another transport (tests).
+    #[cfg(test)]
+    pub(crate) fn with_transport(base: &str, timeout: Duration, transport: Arc<dyn Transport>) -> Self {
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            timeout,
+            transport,
+        }
+    }
+
+    /// `api_base`.
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// `api_timeout`.
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+}
+
+/// The token a client sends: the call's, borrowed, or a copy of a task's current one.
+enum Token<'a> {
+    Call(&'a Secret<String>),
+    Task(Secret<String>),
+}
+
+impl Token<'_> {
+    fn expose(&self) -> &str {
+        match self {
+            Self::Call(token) => token.expose(),
+            Self::Task(token) => token.expose(),
+        }
+    }
+}
+
+/// A client of the platform's API bound to one call's token (C24).
+///
+/// It borrows the call, so it cannot outlive the handler and the token is never kept past the
+/// call (spec p4/02 M13):
+///
+/// ```
+/// # use kn_module::{Call, PlatformClient};
+/// fn client(call: &Call<()>) -> Option<PlatformClient<'_>> {
+///     call.platform()
+/// }
+/// ```
+///
+/// Keeping it past the call does not compile:
+///
+/// ```compile_fail
+/// # use kn_module::{Call, PlatformClient};
+/// fn keep(call: Call<()>) -> PlatformClient<'static> {
+///     call.platform().unwrap()
+/// }
+/// ```
+///
+/// The token is a [`Secret`]: the client has no `Debug`, and nothing it returns carries the
+/// token.
+pub struct PlatformClient<'a> {
+    api: &'a Api,
+    token: Token<'a>,
+    tenant_slug: &'a str,
+    traceparent: Option<&'a str>,
+    deadline: Option<tokio::time::Instant>,
+    idempotency_key: Option<&'a str>,
+    run_id: Option<Uuid>,
+}
+
+impl<'call> PlatformClient<'call> {
+    /// The client of a call: `None` when the call carries no token or no tenant. `deadline` is
+    /// when the platform stops waiting for the call; `run` is an action's `runId` (the default
+    /// `run` of [`PlatformClient::publish`]).
+    pub(crate) fn for_call(ctx: &'call Arc<CallContext>, deadline: Option<Instant>, run: Option<Uuid>) -> Option<Self> {
+        let token = ctx.access_token.as_ref()?;
+        let tenant_slug = ctx.tenant_slug.as_deref()?;
+        Some(Self {
+            api: &ctx.api,
+            token: Token::Call(token),
+            tenant_slug,
+            traceparent: ctx.traceparent.as_deref(),
+            deadline: deadline.map(tokio::time::Instant::from_std),
+            idempotency_key: ctx.idempotency_key.as_deref(),
+            run_id: run,
+        })
+    }
+
+    /// A task's client (C12): its current token, and the task's `expiresAt` as the deadline.
+    pub(crate) fn for_task(
+        api: &'call Api,
+        tenant_slug: &'call str,
+        token: Secret<String>,
+        deadline: tokio::time::Instant,
+        traceparent: Option<&'call str>,
+    ) -> Self {
+        Self {
+            api,
+            token: Token::Task(token),
+            tenant_slug,
+            traceparent,
+            deadline: Some(deadline),
+            idempotency_key: None,
+            run_id: None,
+        }
+    }
+}
+
+impl PlatformClient<'_> {
+    /// The deadline of the next request: the least of `api_timeout` and the time left before the
+    /// call's (or the task's) deadline.
+    pub fn timeout(&self) -> Duration {
+        match self.deadline {
+            Some(deadline) => self
+                .api
+                .timeout
+                .min(deadline.saturating_duration_since(tokio::time::Instant::now())),
+            None => self.api.timeout,
+        }
+    }
+
+    /// `{api_base}/{tenant_slug}/api/{segments…}`, each segment percent-encoded.
+    fn url(&self, segments: &[&str]) -> Result<Url, ClientError> {
+        let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
+            .pop_if_empty()
+            .push(self.tenant_slug)
+            .push("api")
+            .extend(segments);
+        Ok(url)
+    }
+
+    fn origin(&self) -> Result<url::Origin, ClientError> {
+        Url::parse(&self.api.base)
+            .map(|url| url.origin())
+            .map_err(|_| ClientError::Request("api_base is not a URL".into()))
+    }
+
+    async fn send(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Inbound, ClientError> {
+        let timeout = self.timeout();
+        if timeout.is_zero() {
+            return Err(ClientError::Timeout);
+        }
+        let mut headers = HeaderMap::new();
+        let mut authorization = HeaderValue::from_str(&format!("Bearer {}", self.token.expose()))
+            .map_err(|_| ClientError::Request("the token is not a header value".into()))?;
+        authorization.set_sensitive(true);
+        headers.insert(http::header::AUTHORIZATION, authorization);
+        headers.insert(http::header::ACCEPT, HeaderValue::from_static(JSON_API));
+        if body.is_some() {
+            headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
+        }
+        if let Some(value) = self.traceparent.and_then(|value| HeaderValue::from_str(value).ok()) {
+            headers.insert("traceparent", value);
+        }
+        let inbound = self
+            .api
+            .transport
+            .send(Outbound {
+                method,
+                url,
+                headers,
+                body,
+                timeout,
+            })
+            .await?;
+        if inbound.status.is_success() {
+            Ok(inbound)
+        } else {
+            Err(api_error(&inbound))
+        }
+    }
+
+    async fn document(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Value, ClientError> {
+        let inbound = self.send(method, url, body).await?;
+        if inbound.body.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))
+    }
+
+    /// `GET /api/{collection}/{id}`: the answer's document.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn get(&self, collection: &str, id: &str) -> Result<Value, ClientError> {
+        self.get_with(collection, id, &Query::default()).await
+    }
+
+    /// `GET /api/{collection}/{id}` with sparse fieldsets and `include` from `query`.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn get_with(&self, collection: &str, id: &str, query: &Query) -> Result<Value, ClientError> {
+        let mut url = self.url(&[collection, id])?;
+        query.apply(&mut url, false);
+        self.document(Method::GET, url, None).await
+    }
+
+    /// `GET /api/{collection}` with `query`'s filters, sort, fieldsets and page size: every
+    /// resource object of every page, following `links.next` only to the platform's origin, up
+    /// to `query`'s limit.
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::Link`] for a `next` link to another origin.
+    pub async fn list(&self, collection: &str, query: &Query) -> Result<Vec<Value>, ClientError> {
+        let origin = self.origin()?;
+        let mut url = self.url(&[collection])?;
+        query.apply(&mut url, true);
+        let mut resources = Vec::new();
+        for _ in 0..MAX_PAGES {
+            let document = self.document(Method::GET, url.clone(), None).await?;
+            match document.get("data") {
+                Some(Value::Array(data)) => resources.extend(data.iter().cloned()),
+                _ => return Err(ClientError::Answer("a page has no data array".into())),
+            }
+            if let Some(limit) = query.limit
+                && resources.len() >= limit
+            {
+                resources.truncate(limit);
+                return Ok(resources);
+            }
+            let Some(next) = document.pointer("/links/next").and_then(Value::as_str) else {
+                return Ok(resources);
+            };
+            let next = url
+                .join(next)
+                .map_err(|_| ClientError::Answer("links.next is not a URL".into()))?;
+            if next.origin() != origin {
+                return Err(ClientError::Link);
+            }
+            url = next;
+        }
+        Err(ClientError::Answer(format!("more than {MAX_PAGES} pages")))
+    }
+
+    /// `POST /api/{collection}` with a JSON:API document: the answer's document.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn create<T: Serialize + ?Sized>(&self, collection: &str, document: &T) -> Result<Value, ClientError> {
+        let url = self.url(&[collection])?;
+        self.document(Method::POST, url, Some(to_bytes(document)?)).await
+    }
+
+    /// `PATCH /api/{collection}/{id}` with a JSON:API document: the answer's document.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn update<T: Serialize + ?Sized>(
+        &self,
+        collection: &str,
+        id: &str,
+        document: &T,
+    ) -> Result<Value, ClientError> {
+        let url = self.url(&[collection, id])?;
+        self.document(Method::PATCH, url, Some(to_bytes(document)?)).await
+    }
+
+    /// `DELETE /api/{collection}/{id}`.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn delete(&self, collection: &str, id: &str) -> Result<(), ClientError> {
+        let url = self.url(&[collection, id])?;
+        self.send(Method::DELETE, url, None).await.map(drop)
+    }
+
+    /// `POST /api/module-credential-reads` (spec p4/04 C24): the credential's secret, an object
+    /// shaped by its type's `secretSchema`. `purpose` is for the audit event.
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::Answer`] when the secret is not an object (never with its
+    /// value).
+    pub async fn read_credential(
+        &self,
+        key: &str,
+        purpose: Option<&str>,
+    ) -> Result<Secret<Map<String, Value>>, ClientError> {
+        let mut attributes = Map::new();
+        attributes.insert("key".into(), Value::String(key.to_owned()));
+        if let Some(purpose) = purpose {
+            attributes.insert("purpose".into(), Value::String(purpose.to_owned()));
+        }
+        let body = json!({"data": {"type": "module-credential-reads", "attributes": attributes}});
+        let url = self.url(&["module-credential-reads"])?;
+        let inbound = self.send(Method::POST, url, Some(to_bytes(&body)?)).await?;
+        let mut document: Value = serde_json::from_slice(&inbound.body)
+            .map_err(|_| ClientError::Answer("the credential read is not JSON".into()))?;
+        match document.pointer_mut("/data/attributes/secret").map(Value::take) {
+            Some(Value::Object(secret)) => Ok(Secret::new(secret)),
+            _ => Err(ClientError::Answer("the credential's secret is not an object".into())),
+        }
+    }
+
+    /// [`PlatformClient::read_credential`], deserialized into `T`.
+    ///
+    /// # Errors
+    /// As [`PlatformClient::read_credential`]; [`ClientError::Answer`] when `T` does not describe
+    /// the secret (never with its value).
+    pub async fn read_credential_as<T: DeserializeOwned>(
+        &self,
+        key: &str,
+        purpose: Option<&str>,
+    ) -> Result<Secret<T>, ClientError> {
+        let secret = self.read_credential(key, purpose).await?;
+        serde_json::from_value(Value::Object(secret.expose().clone()))
+            .map(Secret::new)
+            .map_err(|_| ClientError::Answer("the credential's secret does not match the type".into()))
+    }
+
+    /// `POST /api/module-events` (spec p4/05 C22) with the defaults of [`Event::new`].
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn publish_event<T: Serialize + ?Sized>(
+        &self,
+        event_type: &str,
+        payload: &T,
+    ) -> Result<Uuid, ClientError> {
+        let payload =
+            serde_json::to_value(payload).map_err(|_| ClientError::Request("the payload is not JSON".into()))?;
+        self.publish(Event::new(event_type, payload)).await
+    }
+
+    /// `POST /api/module-events` (spec p4/05 C22, C23): the event's id. Without [`Event::id`],
+    /// `data.id` is [`event_id`] of the call's `Idempotency-Key` and the event type (none on a
+    /// task's client: the platform then makes one); the `run` relationship is the call's `runId`
+    /// unless the event names another or none.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn publish(&self, event: Event) -> Result<Uuid, ClientError> {
+        let id = event
+            .id
+            .or_else(|| self.idempotency_key.map(|key| event_id(key, &event.event_type)));
+        let run = match event.run {
+            RunLink::Call => self.run_id,
+            RunLink::Run(run) => Some(run),
+            RunLink::None => None,
+        };
+        let mut attributes = Map::new();
+        attributes.insert("eventType".into(), Value::String(event.event_type));
+        attributes.insert("payload".into(), event.payload);
+        if let Some(at) = event.occurred_at {
+            attributes.insert("occurredAt".into(), Value::String(at.to_string()));
+        }
+        let mut data = Map::new();
+        data.insert("type".into(), Value::String("module-events".into()));
+        if let Some(id) = id {
+            data.insert("id".into(), Value::String(id.to_string()));
+        }
+        data.insert("attributes".into(), Value::Object(attributes));
+        if let Some(run) = run {
+            data.insert(
+                "relationships".into(),
+                json!({"run": {"data": {"type": "flow-runs", "id": run.to_string()}}}),
+            );
+        }
+        let body = json!({ "data": data });
+        let url = self.url(&["module-events"])?;
+        let document = self.document(Method::POST, url, Some(to_bytes(&body)?)).await?;
+        document
+            .pointer("/data/id")
+            .and_then(Value::as_str)
+            .and_then(|text| Uuid::parse_str(text).ok())
+            .or(id)
+            .ok_or_else(|| ClientError::Answer("the event has no id".into()))
+    }
+
+    /// `POST /api/port-calls` (spec p4/07 C8) with the call's `Idempotency-Key`.
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::Request`] when `input` is not an object.
+    pub async fn port_call<T: Serialize + ?Sized>(
+        &self,
+        port: &str,
+        op: &str,
+        input: &T,
+    ) -> Result<PortResult, ClientError> {
+        self.port_call_with(PortCall::new(port, op, object(input, "the input")?))
+            .await
+    }
+
+    /// `POST /api/port-calls` (spec p4/07 C8, C11): `idempotencyKey` is the call's
+    /// `Idempotency-Key` unless `call` sets one.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn port_call_with(&self, call: PortCall) -> Result<PortResult, ClientError> {
+        let mut attributes = Map::new();
+        attributes.insert("port".into(), Value::String(call.port));
+        attributes.insert("op".into(), Value::String(call.op));
+        attributes.insert("input".into(), Value::Object(call.input));
+        if let Some(key) = call.idempotency_key.or_else(|| self.idempotency_key.map(str::to_owned)) {
+            attributes.insert("idempotencyKey".into(), Value::String(key));
+        }
+        if let Some(timeout) = call.timeout_ms {
+            attributes.insert("timeoutMs".into(), Value::from(timeout));
+        }
+        let body = json!({"data": {"type": "port-calls", "attributes": attributes}});
+        let url = self.url(&["port-calls"])?;
+        let document = self.document(Method::POST, url, Some(to_bytes(&body)?)).await?;
+        PortResult::from_document(document)
+    }
+
+    /// `PATCH /api/module-tasks/{id}` with `{status: "SUCCEEDED", output}` (spec p4/04 C12).
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::is_task_final`] when the task is no longer `PENDING`.
+    pub async fn complete_task<T: Serialize + ?Sized>(&self, task: Uuid, output: &T) -> Result<(), ClientError> {
+        let body = succeeded(task, object(output, "the output")?);
+        self.patch_task(task, &body).await
+    }
+
+    /// `PATCH /api/module-tasks/{id}` with `{status: "FAILED", error: {name, cause?}}` (spec
+    /// p4/04 C12).
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::is_task_final`] when the task is no longer `PENDING`.
+    pub async fn fail_task(&self, task: Uuid, name: &str, cause: Option<&str>) -> Result<(), ClientError> {
+        self.patch_task(task, &failed(task, name, cause)).await
+    }
+
+    /// Sends one outcome body (C12 retries it unchanged).
+    pub(crate) async fn patch_task(&self, task: Uuid, body: &Value) -> Result<(), ClientError> {
+        let url = self.url(&["module-tasks", &task.to_string()])?;
+        self.send(Method::PATCH, url, Some(to_bytes(body)?)).await.map(drop)
+    }
+
+    /// `POST /api/module-task-heartbeats` (spec p4/04 C14): a fresh token for the task.
+    ///
+    /// # Errors
+    /// [`ClientError`]; [`ClientError::is_task_final`] when the task is no longer `PENDING`.
+    pub async fn heartbeat_task(&self, task: Uuid) -> Result<Heartbeat, ClientError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Attributes {
+            access_token: String,
+            access_token_expires_at: Timestamp,
+            task_expires_at: Timestamp,
+        }
+        #[derive(serde::Deserialize)]
+        struct Data {
+            attributes: Attributes,
+        }
+        #[derive(serde::Deserialize)]
+        struct Document {
+            data: Data,
+        }
+        let body = json!({
+            "data": {
+                "type": "module-task-heartbeats",
+                "relationships": {"task": {"data": {"type": "module-tasks", "id": task.to_string()}}}
+            }
+        });
+        let url = self.url(&["module-task-heartbeats"])?;
+        let inbound = self.send(Method::POST, url, Some(to_bytes(&body)?)).await?;
+        let document: Document = serde_json::from_slice(&inbound.body)
+            .map_err(|_| ClientError::Answer("the heartbeat answer does not match module-task-heartbeat.v1".into()))?;
+        let attributes = document.data.attributes;
+        Ok(Heartbeat {
+            access_token: Secret::new(attributes.access_token),
+            access_token_expires_at: attributes.access_token_expires_at,
+            task_expires_at: attributes.task_expires_at,
+        })
+    }
+}
+
+/// The `SUCCEEDED` outcome body of `module-task.v1` `$defs/update`.
+pub(crate) fn succeeded(task: Uuid, output: Map<String, Value>) -> Value {
+    json!({"data": {"type": "module-tasks", "id": task.to_string(), "attributes": {"status": "SUCCEEDED", "output": output}}})
+}
+
+/// The `FAILED` outcome body of `module-task.v1` `$defs/update`.
+pub(crate) fn failed(task: Uuid, name: &str, cause: Option<&str>) -> Value {
+    let mut error = Map::new();
+    error.insert("name".into(), Value::String(name.to_owned()));
+    if let Some(cause) = cause {
+        error.insert("cause".into(), Value::String(cause.to_owned()));
+    }
+    json!({"data": {"type": "module-tasks", "id": task.to_string(), "attributes": {"status": "FAILED", "error": error}}})
+}
+
+/// A serializable value that must be a JSON object.
+pub(crate) fn object<T: Serialize + ?Sized>(value: &T, what: &str) -> Result<Map<String, Value>, ClientError> {
+    match serde_json::to_value(value) {
+        Ok(Value::Object(map)) => Ok(map),
+        _ => Err(ClientError::Request(format!("{what} is not a JSON object"))),
+    }
+}
+
+fn to_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, ClientError> {
+    serde_json::to_vec(value).map_err(|_| ClientError::Request("the body is not JSON".into()))
+}
+
+fn api_error(inbound: &Inbound) -> ClientError {
+    let errors = serde_json::from_slice::<Value>(&inbound.body)
+        .ok()
+        .and_then(|mut document| match document.get_mut("errors").map(Value::take) {
+            Some(Value::Array(errors)) => Some(errors),
+            _ => None,
+        })
+        .unwrap_or_default();
+    ClientError::Api {
+        status: inbound.status,
+        errors,
+    }
+}
+
+/// A list's or a read's query (C24): JSON:API filters, sort, sparse fieldsets, `include` and the
+/// page size, plus how many resources [`PlatformClient::list`] collects at most.
+#[derive(Clone, Debug, Default)]
+pub struct Query {
+    /// `filter[…]=value` pairs; the key is what goes between the outer brackets.
+    pub filters: Vec<(String, String)>,
+    /// `sort`: fields, `-` first for descending.
+    pub sort: Vec<String>,
+    /// `fields[type]=a,b`.
+    pub fields: Vec<(String, Vec<String>)>,
+    /// `include`.
+    pub include: Vec<String>,
+    /// `page[size]`.
+    pub page_size: Option<u32>,
+    /// The most resources a list collects.
+    pub limit: Option<usize>,
+}
+
+impl Query {
+    /// An empty query.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `filter[field]=value`.
+    pub fn filter(mut self, field: &str, value: &str) -> Self {
+        self.filters.push((field.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// `filter[field][op]=value` (spec p2/40's operators).
+    pub fn filter_op(mut self, field: &str, op: &str, value: &str) -> Self {
+        self.filters.push((format!("{field}][{op}"), value.to_owned()));
+        self
+    }
+
+    /// Adds a `sort` field (`-field` for descending).
+    pub fn sort(mut self, field: &str) -> Self {
+        self.sort.push(field.to_owned());
+        self
+    }
+
+    /// `fields[resource_type]=…`.
+    pub fn fields(mut self, resource_type: &str, fields: &[&str]) -> Self {
+        self.fields.push((
+            resource_type.to_owned(),
+            fields.iter().map(|field| (*field).to_owned()).collect(),
+        ));
+        self
+    }
+
+    /// Adds an `include` path.
+    pub fn include(mut self, path: &str) -> Self {
+        self.include.push(path.to_owned());
+        self
+    }
+
+    /// `page[size]`.
+    pub fn page_size(mut self, size: u32) -> Self {
+        self.page_size = Some(size);
+        self
+    }
+
+    /// The most resources a list collects.
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    fn apply(&self, url: &mut Url, list: bool) {
+        let mut pairs = url.query_pairs_mut();
+        if list {
+            for (key, value) in &self.filters {
+                pairs.append_pair(&format!("filter[{key}]"), value);
+            }
+            if !self.sort.is_empty() {
+                pairs.append_pair("sort", &self.sort.join(","));
+            }
+            if let Some(size) = self.page_size {
+                pairs.append_pair("page[size]", &size.to_string());
+            }
+        }
+        for (resource_type, fields) in &self.fields {
+            pairs.append_pair(&format!("fields[{resource_type}]"), &fields.join(","));
+        }
+        if !self.include.is_empty() {
+            pairs.append_pair("include", &self.include.join(","));
+        }
+        drop(pairs);
+        if url.query() == Some("") {
+            url.set_query(None);
+        }
+    }
+}
+
+/// Which flow run an event names (spec p4/05 C23).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RunLink {
+    /// The action call's `runId`, when it has one.
+    #[default]
+    Call,
+    /// This run.
+    Run(Uuid),
+    /// No run.
+    None,
+}
+
+/// An event to publish (spec p4/05 C22).
+#[derive(Clone, Debug)]
+pub struct Event {
+    event_type: String,
+    payload: Value,
+    id: Option<Uuid>,
+    occurred_at: Option<Timestamp>,
+    run: RunLink,
+}
+
+impl Event {
+    /// An event of `event_type` with `payload`: the default id and run (C24), `occurredAt` the
+    /// platform's now.
+    pub fn new(event_type: &str, payload: Value) -> Self {
+        Self {
+            event_type: event_type.to_owned(),
+            payload,
+            id: None,
+            occurred_at: None,
+            run: RunLink::Call,
+        }
+    }
+
+    /// The event's id, instead of the default.
+    pub fn id(mut self, id: Uuid) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// When it happened.
+    pub fn occurred_at(mut self, at: Timestamp) -> Self {
+        self.occurred_at = Some(at);
+        self
+    }
+
+    /// The run it names.
+    pub fn run(mut self, run: RunLink) -> Self {
+        self.run = run;
+        self
+    }
+}
+
+/// A port call to make (spec p4/07 C8).
+#[derive(Clone, Debug)]
+pub struct PortCall {
+    port: String,
+    op: String,
+    input: Map<String, Value>,
+    idempotency_key: Option<String>,
+    timeout_ms: Option<u32>,
+}
+
+impl PortCall {
+    /// A call of `port`'s `op` with `input`, keyed by the call's `Idempotency-Key`.
+    pub fn new(port: &str, op: &str, input: Map<String, Value>) -> Self {
+        Self {
+            port: port.to_owned(),
+            op: op.to_owned(),
+            input,
+            idempotency_key: None,
+            timeout_ms: None,
+        }
+    }
+
+    /// The `idempotencyKey`, instead of the call's.
+    pub fn idempotency_key(mut self, key: &str) -> Self {
+        self.idempotency_key = Some(key.to_owned());
+        self
+    }
+
+    /// `timeoutMs` (100–30000).
+    pub fn timeout_ms(mut self, timeout: u32) -> Self {
+        self.timeout_ms = Some(timeout);
+        self
+    }
+}
+
+/// A port call's outcome (kn-protocol `port-calls.v1` `$defs/result`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PortResult {
+    /// The call's `callId`.
+    pub call_id: Uuid,
+    /// The providing module.
+    pub provider: String,
+    /// The version the call required.
+    pub version: u32,
+    /// The provider's `output` or named error.
+    pub outcome: PortOutcome,
+    /// How long the provider took.
+    pub duration_ms: u64,
+}
+
+/// The provider's answer to a port call.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PortOutcome {
+    /// `outcome: output`.
+    Output(Map<String, Value>),
+    /// `outcome: error`: a business error the caller handles.
+    Error {
+        /// The error's name.
+        name: String,
+        /// Its cause.
+        cause: Option<String>,
+    },
+}
+
+impl PortResult {
+    fn from_document(document: Value) -> Result<Self, ClientError> {
+        #[derive(serde::Deserialize)]
+        struct PortError {
+            name: String,
+            cause: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Attributes {
+            provider: String,
+            version: u32,
+            outcome: String,
+            output: Option<Map<String, Value>>,
+            error: Option<PortError>,
+            duration_ms: u64,
+        }
+        #[derive(serde::Deserialize)]
+        struct Data {
+            id: Uuid,
+            attributes: Attributes,
+        }
+        #[derive(serde::Deserialize)]
+        struct Document {
+            data: Data,
+        }
+        let bad = || ClientError::Answer("the port call answer does not match port-calls.v1".into());
+        let document: Document = serde_json::from_value(document).map_err(|_| bad())?;
+        let attributes = document.data.attributes;
+        let outcome = match (attributes.outcome.as_str(), attributes.output, attributes.error) {
+            ("output", Some(output), _) => PortOutcome::Output(output),
+            ("error", _, Some(error)) => PortOutcome::Error {
+                name: error.name,
+                cause: error.cause,
+            },
+            _ => return Err(bad()),
+        };
+        Ok(Self {
+            call_id: document.data.id,
+            provider: attributes.provider,
+            version: attributes.version,
+            outcome,
+            duration_ms: attributes.duration_ms,
+        })
+    }
+}
+
+/// A heartbeat's answer (spec p4/04 C14).
+#[derive(Clone, Debug)]
+pub struct Heartbeat {
+    /// The install's current principal token.
+    pub access_token: Secret<String>,
+    /// When that token expires.
+    pub access_token_expires_at: Timestamp,
+    /// When the task expires (never extended).
+    pub task_expires_at: Timestamp,
+}
+
+/// A failed API call (C24). No variant carries the token or a body's secret.
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    /// The platform answered an error (a `3xx` too: no redirect is followed), with its JSON:API
+    /// error objects.
+    #[error("the platform answered {status}")]
+    Api {
+        /// The status.
+        status: StatusCode,
+        /// The answer's `errors`, empty when it had none.
+        errors: Vec<Value>,
+    },
+    /// The deadline passed.
+    #[error("the platform did not answer in time")]
+    Timeout,
+    /// The answer is over [`MAX_ANSWER_BYTES`].
+    #[error("the platform's answer is over {MAX_ANSWER_BYTES} bytes")]
+    TooLarge,
+    /// The connection failed.
+    #[error("the request failed: {0}")]
+    Transport(String),
+    /// The answer is not what the contract says.
+    #[error("the platform's answer is not what was expected: {0}")]
+    Answer(String),
+    /// A pagination link leaves the platform's origin.
+    #[error("a pagination link leaves the platform's origin")]
+    Link,
+    /// The request could not be built.
+    #[error("the request cannot be built: {0}")]
+    Request(String),
+}
+
+impl ClientError {
+    /// `true` for `408`, `425`, `429`, a `5xx`, a timeout and a failed connection: the same call
+    /// may succeed later (C24).
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Api { status, .. } => matches!(status.as_u16(), 408 | 425 | 429) || status.is_server_error(),
+            Self::Timeout | Self::Transport(_) => true,
+            Self::TooLarge | Self::Answer(_) | Self::Link | Self::Request(_) => false,
+        }
+    }
+
+    /// The first error object's `code`.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Api { errors, .. } => errors
+                .iter()
+                .find_map(|error| error.get("code").and_then(Value::as_str)),
+            _ => None,
+        }
+    }
+
+    /// `409 MODULE_TASK_FINAL`: the task is no longer `PENDING` (spec p4/04 C12, C14).
+    pub fn is_task_final(&self) -> bool {
+        matches!(self, Self::Api { status, .. } if *status == StatusCode::CONFLICT)
+            && self.code() == Some(MODULE_TASK_FINAL)
+    }
+}
+
+/// An in-process transport for tests: answers with a function of each request and records it.
+#[cfg(test)]
+pub(crate) mod fake {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// One request as the fake saw it.
+    #[derive(Clone, Debug)]
+    pub(crate) struct Seen {
+        pub(crate) method: Method,
+        pub(crate) path: String,
+        pub(crate) authorization: Option<String>,
+        pub(crate) body: Value,
+        pub(crate) timeout: Duration,
+        pub(crate) at: tokio::time::Instant,
+    }
+
+    type Answer = Box<dyn Fn(&Seen) -> Result<(u16, Value), ClientError> + Send + Sync>;
+
+    pub(crate) struct Fake {
+        answer: Answer,
+        pub(crate) seen: Mutex<Vec<Seen>>,
+    }
+
+    impl Fake {
+        pub(crate) fn new(
+            answer: impl Fn(&Seen) -> Result<(u16, Value), ClientError> + Send + Sync + 'static,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                answer: Box::new(answer),
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+
+        pub(crate) fn seen(&self) -> Vec<Seen> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl Transport for Fake {
+        fn send(&self, request: Outbound) -> BoxFuture<'static, Result<Inbound, ClientError>> {
+            let seen = Seen {
+                method: request.method,
+                path: request.url.path().to_owned(),
+                authorization: request
+                    .headers
+                    .get(http::header::AUTHORIZATION)
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                body: request
+                    .body
+                    .map_or(Value::Null, |body| serde_json::from_slice(&body).unwrap()),
+                timeout: request.timeout,
+                at: tokio::time::Instant::now(),
+            };
+            let answer = (self.answer)(&seen);
+            self.seen.lock().unwrap().push(seen);
+            Box::pin(async move {
+                let (status, body) = answer?;
+                Ok(Inbound {
+                    status: StatusCode::from_u16(status).unwrap(),
+                    body: if body.is_null() {
+                        Bytes::new()
+                    } else {
+                        Bytes::from(serde_json::to_vec(&body).unwrap())
+                    },
+                })
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Mutex;
+
+    use axum::Router;
+    use axum::body::Bytes as Body;
+    use axum::http::{HeaderMap as Headers, Uri};
+    use axum::response::IntoResponse;
+    use kn_jose::verify::VerifiedCall;
+
+    use super::fake::Fake;
+    use super::*;
+    use crate::call::{Call, CallMeta};
+    use crate::config::Audience;
+
+    /// A call context with the given token, slug and `Idempotency-Key`.
+    fn test_context(
+        api: Arc<Api>,
+        token: Option<&str>,
+        slug: Option<&str>,
+        idempotency_key: Option<&str>,
+    ) -> Arc<CallContext> {
+        Arc::new(CallContext {
+            verified: VerifiedCall {
+                kid: "kid".into(),
+                claims: Map::new(),
+            },
+            install_id: Some(Uuid::nil()),
+            tenant_id: Some(Uuid::nil()),
+            tenant_slug: slug.map(str::to_owned),
+            idempotency_key: idempotency_key.map(str::to_owned),
+            traceparent: Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".into()),
+            access_token: token.map(|token| Secret::new(token.to_owned())),
+            received: Instant::now(),
+            api,
+        })
+    }
+
+    #[derive(Clone, Debug)]
+    struct Request {
+        method: String,
+        uri: String,
+        headers: Headers,
+        body: Value,
+    }
+
+    type Requests = Arc<Mutex<Vec<Request>>>;
+    type Handler = Arc<dyn Fn(&Request) -> axum::response::Response + Send + Sync>;
+
+    /// A local platform stand-in on 127.0.0.1 that records every request.
+    async fn serve(handler: Handler) -> (String, Requests) {
+        let requests = Requests::default();
+        let app = Router::new().fallback({
+            let requests = requests.clone();
+            move |method: http::Method, uri: Uri, headers: Headers, body: Body| {
+                let requests = requests.clone();
+                let handler = handler.clone();
+                async move {
+                    let request = Request {
+                        method: method.to_string(),
+                        uri: uri.to_string(),
+                        headers,
+                        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+                    };
+                    requests.lock().unwrap().push(request.clone());
+                    handler(&request)
+                }
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{address}"), requests)
+    }
+
+    fn api(base: &str) -> Arc<Api> {
+        let mut config = ModuleConfig::new(
+            format!("{base}/api/modules"),
+            Audience::Base("https://m.example".into()),
+        );
+        config.api_timeout = Duration::from_secs(5);
+        Arc::new(Api::new(&config).unwrap())
+    }
+
+    fn jsonapi(status: u16, body: Value) -> axum::response::Response {
+        (
+            StatusCode::from_u16(status).unwrap(),
+            [(http::header::CONTENT_TYPE, JSON_API)],
+            body.to_string(),
+        )
+            .into_response()
+    }
+
+    /// C24: the client borrows the call (the `compile_fail` doc test on [`PlatformClient`] shows
+    /// it cannot be kept past it); a call without a token or a tenant has none.
+    #[test]
+    fn client_cannot_outlive_the_call() {
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(1),
+            Fake::new(|_| Ok((200, Value::Null))),
+        ));
+        let with = Call::new(
+            test_context(api.clone(), Some("t"), Some("acme"), None),
+            CallMeta::default(),
+            (),
+        );
+        assert!(with.platform().is_some());
+        let without = Call::new(
+            test_context(api.clone(), None, Some("acme"), None),
+            CallMeta::default(),
+            (),
+        );
+        assert!(without.platform().is_none());
+        let no_tenant = Call::new(test_context(api, Some("t"), None, None), CallMeta::default(), ());
+        assert!(no_tenant.platform().is_none());
+    }
+
+    /// C24: the deadline is the least of `api_timeout` and the call's remaining time.
+    #[tokio::test]
+    async fn deadline_is_the_least() {
+        let fake = Fake::new(|_| Ok((200, json!({"data": null}))));
+        let fake_api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(10),
+            fake.clone(),
+        ));
+        let ctx = test_context(fake_api, Some("t"), Some("acme"), None);
+        let none = PlatformClient::for_call(&ctx, None, None).unwrap();
+        assert_eq!(none.timeout(), Duration::from_secs(10));
+        let short = PlatformClient::for_call(&ctx, Some(Instant::now() + Duration::from_secs(2)), None).unwrap();
+        assert!(short.timeout() <= Duration::from_secs(2) && short.timeout() > Duration::from_secs(1));
+        let long = PlatformClient::for_call(&ctx, Some(Instant::now() + Duration::from_secs(60)), None).unwrap();
+        assert_eq!(long.timeout(), Duration::from_secs(10));
+        short.get("orders", "1").await.unwrap();
+        assert!(fake.seen()[0].timeout <= Duration::from_secs(2));
+        let past = PlatformClient::for_call(&ctx, Some(Instant::now()), None).unwrap();
+        assert!(matches!(past.get("orders", "1").await, Err(ClientError::Timeout)));
+        assert_eq!(fake.seen().len(), 1, "a call past its deadline sends nothing");
+
+        let app = Router::new().fallback(|| async {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            "{}"
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slow = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ctx = test_context(api(&slow), Some("t"), Some("acme"), None);
+        let client = PlatformClient::for_call(&ctx, Some(Instant::now() + Duration::from_millis(200)), None).unwrap();
+        let started = Instant::now();
+        assert!(matches!(client.get("orders", "1").await, Err(ClientError::Timeout)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// C24: the secret is a `Secret` object: never printed, never in an error.
+    #[tokio::test]
+    async fn credential_secret_is_a_secret_object() {
+        let (base, requests) = serve(Arc::new(|request| {
+            let key = request
+                .body
+                .pointer("/data/attributes/key")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let secret = match key {
+                "stripe" => json!({"apiKey": "sk-very-secret"}),
+                _ => json!("sk-flat-secret"),
+            };
+            jsonapi(
+                201,
+                json!({"data": {"type": "module-credential-reads", "id": Uuid::nil().to_string(), "attributes": {
+                    "key": key, "credentialType": "api-key", "properties": {}, "secret": secret}}}),
+            )
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let secret = client.read_credential("stripe", Some("checkout")).await.unwrap();
+        assert_eq!(secret.expose().get("apiKey"), Some(&json!("sk-very-secret")));
+        assert!(!format!("{secret:?}").contains("sk-very-secret"));
+        {
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests[0].uri, "/acme/api/module-credential-reads");
+            assert_eq!(
+                requests[0].body,
+                json!({"data": {"type": "module-credential-reads", "attributes": {"key": "stripe", "purpose": "checkout"}}})
+            );
+        }
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Stripe {
+            api_key: String,
+        }
+        let typed = client.read_credential_as::<Stripe>("stripe", None).await.unwrap();
+        assert_eq!(typed.expose().api_key, "sk-very-secret");
+        assert!(!format!("{typed:?}").contains("sk-very-secret"));
+
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Wrong {
+            token: u32,
+        }
+        let wrong = client.read_credential_as::<Wrong>("stripe", None).await.unwrap_err();
+        assert!(!format!("{wrong} {wrong:?}").contains("sk-very-secret"));
+        let flat = client.read_credential("flat", None).await.unwrap_err();
+        assert!(matches!(flat, ClientError::Answer(_)));
+        assert!(!format!("{flat} {flat:?}").contains("sk-flat-secret"));
+    }
+
+    fn ctx_client(ctx: &Arc<CallContext>) -> PlatformClient<'_> {
+        PlatformClient::for_call(ctx, None, Some(Uuid::from_u128(7))).unwrap()
+    }
+
+    /// C24: a redirect is an answer, not followed; an answer over 8 MiB is refused.
+    #[tokio::test]
+    async fn no_redirect_and_answer_cap() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("redirect") {
+                (
+                    StatusCode::FOUND,
+                    [(http::header::LOCATION, "/acme/api/orders/elsewhere")],
+                )
+                    .into_response()
+            } else if request.uri.contains("big") {
+                vec![b' '; MAX_ANSWER_BYTES + 1].into_response()
+            } else {
+                jsonapi(200, json!({"data": null}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let redirect = client.get("orders", "redirect").await.unwrap_err();
+        assert!(matches!(redirect, ClientError::Api { status, .. } if status == StatusCode::FOUND));
+        assert!(!redirect.is_transient());
+        assert!(matches!(client.get("orders", "big").await, Err(ClientError::TooLarge)));
+        let uris: Vec<String> = requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|request| request.uri.clone())
+            .collect();
+        assert_eq!(uris, ["/acme/api/orders/redirect", "/acme/api/orders/big"]);
+    }
+
+    /// C24: the token is never in a `Debug` or an error; it goes only as `Authorization`, with
+    /// the JSON:API media types and `traceparent`.
+    #[tokio::test]
+    async fn token_is_never_debug_printed() {
+        let (base, requests) = serve(Arc::new(|_| {
+            jsonapi(
+                403,
+                json!({"errors": [{"status": "403", "code": "FORBIDDEN", "title": "Forbidden"}]}),
+            )
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("principal-token-xyz"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let error = client
+            .create("orders", &json!({"data": {"type": "orders"}}))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Some("FORBIDDEN"));
+        assert!(!format!("{error} {error:?}").contains("principal-token-xyz"));
+        assert!(!format!("{:?}", ctx.api).contains("principal-token-xyz"));
+        assert!(!format!("{:?}", ctx.access_token).contains("principal-token-xyz"));
+        let requests = requests.lock().unwrap();
+        let headers = &requests[0].headers;
+        assert_eq!(headers[http::header::AUTHORIZATION], "Bearer principal-token-xyz");
+        assert_eq!(headers[http::header::ACCEPT], JSON_API);
+        assert_eq!(headers[http::header::CONTENT_TYPE], JSON_API);
+        assert_eq!(
+            headers["traceparent"],
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+        );
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(requests[0].uri, "/acme/api/orders");
+    }
+
+    /// C24: an event's id defaults to the UUIDv5 of the call's key and the type, its run to the
+    /// call's `runId`; the author overrides either.
+    #[tokio::test]
+    async fn publish_defaults_id_and_run() {
+        let fake = Fake::new(|seen| {
+            let id = seen
+                .body
+                .pointer("/data/id")
+                .cloned()
+                .unwrap_or(json!(Uuid::now_v7().to_string()));
+            Ok((
+                201,
+                json!({"data": {"type": "module-events", "id": id, "attributes": {"eventType": "acc.paid", "occurredAt": "2026-11-12T10:00:01Z"}}}),
+            ))
+        });
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(1),
+            fake.clone(),
+        ));
+        let ctx = test_context(api, Some("t"), Some("acme"), Some("call-1"));
+        let client = ctx_client(&ctx);
+        let id = client
+            .publish_event("acc.paid", &json!({"invoice": "INV-17"}))
+            .await
+            .unwrap();
+        assert_eq!(id, event_id("call-1", "acc.paid"));
+        assert_eq!(id, Uuid::new_v5(&EVENT_ID_NAMESPACE, b"call-1\nacc.paid\n"));
+        assert_eq!(
+            EVENT_ID_NAMESPACE,
+            Uuid::new_v5(
+                &Uuid::NAMESPACE_URL,
+                b"https://schemas.kelta.io/kn-protocol/schemas/modules/module-event.v1.schema.json"
+            )
+        );
+        let seen = fake.seen();
+        assert_eq!(seen[0].path, "/acme/api/module-events");
+        assert_eq!(
+            seen[0].body,
+            json!({"data": {"type": "module-events", "id": id.to_string(),
+                "attributes": {"eventType": "acc.paid", "payload": {"invoice": "INV-17"}},
+                "relationships": {"run": {"data": {"type": "flow-runs", "id": Uuid::from_u128(7).to_string()}}}}})
+        );
+        assert_ne!(event_id("call-1", "acc.other"), id);
+
+        let own = Uuid::from_u128(42);
+        let at: Timestamp = "2026-11-12T10:00:00Z".parse().unwrap();
+        client
+            .publish(
+                Event::new("acc.paid", json!({}))
+                    .id(own)
+                    .occurred_at(at)
+                    .run(RunLink::None),
+            )
+            .await
+            .unwrap();
+        let other_run = Uuid::from_u128(9);
+        client
+            .publish(Event::new("acc.paid", json!({})).run(RunLink::Run(other_run)))
+            .await
+            .unwrap();
+        let seen = fake.seen();
+        assert_eq!(seen[1].body.pointer("/data/id"), Some(&json!(own.to_string())));
+        assert_eq!(
+            seen[1].body.pointer("/data/attributes/occurredAt"),
+            Some(&json!("2026-11-12T10:00:00Z"))
+        );
+        assert_eq!(seen[1].body.pointer("/data/relationships"), None);
+        assert_eq!(
+            seen[2].body.pointer("/data/relationships/run/data/id"),
+            Some(&json!(other_run.to_string()))
+        );
+    }
+
+    /// C24: a port call's `idempotencyKey` defaults to the call's `Idempotency-Key`.
+    #[tokio::test]
+    async fn port_call_defaults_idempotency_key() {
+        let fake = Fake::new(|_| {
+            Ok((
+                201,
+                json!({"data": {"type": "port-calls", "id": Uuid::from_u128(3).to_string(), "attributes": {
+                "port": "acc-crm.lookup", "op": "find", "version": 1, "provider": "acc-crm",
+                "outcome": "output", "output": {"customerId": "C-9"}, "error": null, "durationMs": 87}}}),
+            ))
+        });
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(1),
+            fake.clone(),
+        ));
+        let ctx = test_context(api, Some("t"), Some("acme"), Some("call-1"));
+        let client = ctx_client(&ctx);
+        let result = client
+            .port_call("acc-crm.lookup", "find", &json!({"email": "ada@example.com"}))
+            .await
+            .unwrap();
+        assert_eq!(result.call_id, Uuid::from_u128(3));
+        assert_eq!(result.provider, "acc-crm");
+        assert_eq!(
+            result.outcome,
+            PortOutcome::Output(object(&json!({"customerId": "C-9"}), "x").unwrap())
+        );
+        client
+            .port_call_with(
+                PortCall::new("acc-crm.lookup", "find", Map::new())
+                    .idempotency_key("order-17")
+                    .timeout_ms(500),
+            )
+            .await
+            .unwrap();
+        let seen = fake.seen();
+        assert_eq!(seen[0].path, "/acme/api/port-calls");
+        assert_eq!(
+            seen[0].body,
+            json!({"data": {"type": "port-calls", "attributes": {
+                "port": "acc-crm.lookup", "op": "find", "input": {"email": "ada@example.com"}, "idempotencyKey": "call-1"}}})
+        );
+        assert_eq!(
+            seen[1].body.pointer("/data/attributes/idempotencyKey"),
+            Some(&json!("order-17"))
+        );
+        assert_eq!(seen[1].body.pointer("/data/attributes/timeoutMs"), Some(&json!(500)));
+        assert!(client.port_call("acc-crm.lookup", "find", &json!([1])).await.is_err());
+    }
+
+    /// C24: a list follows `links.next` on the platform's origin and refuses another origin.
+    #[tokio::test]
+    async fn next_link_only_to_the_same_origin() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("page%5Bnumber%5D=2") {
+                jsonapi(200, json!({"data": [{"type": "orders", "id": "2"}], "links": {"next": "https://evil.example/acme/api/orders?page%5Bnumber%5D=3"}}))
+            } else {
+                jsonapi(200, json!({"data": [{"type": "orders", "id": "1"}], "links": {"next": "/acme/api/orders?page%5Bnumber%5D=2"}}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let query = Query::new()
+            .filter("status", "open")
+            .filter_op("total", "gt", "10")
+            .sort("-createdAt")
+            .fields("orders", &["status", "total"])
+            .page_size(1);
+        assert!(matches!(client.list("orders", &query).await, Err(ClientError::Link)));
+        let limited = client.list("orders", &query.clone().limit(2)).await.unwrap();
+        assert_eq!(limited.len(), 2);
+        let requests = requests.lock().unwrap();
+        assert_eq!(
+            requests[0].uri,
+            "/acme/api/orders?filter%5Bstatus%5D=open&filter%5Btotal%5D%5Bgt%5D=10&sort=-createdAt&page%5Bsize%5D=1&fields%5Borders%5D=status%2Ctotal"
+        );
+        assert_eq!(requests[1].uri, "/acme/api/orders?page%5Bnumber%5D=2");
+        assert_eq!(requests.len(), 4, "the other origin was never called");
+    }
+}

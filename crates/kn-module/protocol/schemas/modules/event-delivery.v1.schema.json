@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/event-delivery.v1.schema.json",
+  "title": "Event delivery v1 (POST {baseUrl}/events/{key})",
+  "description": "The body of one event delivery the platform sends to a module (kn-dev spec p4/05 C11, C12, Annex A; `module/openapi.yaml`): `POST {baseUrl}/events/{key}`, signed with the module-call assertion, with `Kn-Access-Token` and `Idempotency-Key: <deliveryId>` (the same on every attempt and on a replay), and no `caller`. The tenant and the install are the assertion's `tenant_id` and `sub`, never repeated here. `event` is `$defs/recordEvent` for a record entry (`record.created`, `.updated`, `.deleted`) and `$defs/catalogEvent` for any other. Delivery is at least once and order is not promised: a module dedupes on `deliveryId` and orders by `event.occurredAt`. A module ignores members it does not know.",
+  "type": "object",
+  "required": ["deliveryId", "subscription", "attempt", "event", "settings", "timeoutMs"],
+  "additionalProperties": false,
+  "properties": {
+    "deliveryId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The delivery: a UUIDv5 of the event id, the install id and the subscription key. Also the `Idempotency-Key`."
+    },
+    "subscription": {
+      "$ref": "../module/manifest.v2.schema.json#/$defs/key",
+      "description": "The manifest's `subscriptions[].key`; also the path's `{key}`."
+    },
+    "attempt": { "type": "integer", "minimum": 1, "description": "This attempt's number, from 1. A replayed dead letter starts at 1 again." },
+    "event": { "oneOf": [{ "$ref": "#/$defs/recordEvent" }, { "$ref": "#/$defs/catalogEvent" }] },
+    "settings": { "type": "object", "description": "The install's resolved settings when the attempt is sent (kn-dev spec p4/04 C21)." },
+    "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000, "description": "The subscription's `timeoutMs`: the platform stops waiting then and retries." }
+  },
+  "$defs": {
+    "eventType": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+    "common": {
+      "type": "object",
+      "required": ["id", "type", "occurredAt", "userId"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid", "description": "The event's `eventId`." },
+        "type": { "$ref": "#/$defs/eventType", "description": "The event's `eventType`: an `event-types` entry." },
+        "occurredAt": { "type": "string", "format": "date-time", "description": "The event's `timestamp`." },
+        "userId": { "type": ["string", "null"], "format": "uuid", "description": "Who caused the event; null when the platform did. Never the install's own principal (C7)." }
+      }
+    },
+    "values": {
+      "type": "object",
+      "required": ["attributes", "references"],
+      "additionalProperties": false,
+      "properties": {
+        "attributes": { "type": "object", "description": "The fields the principal reads, as the API serves them to it: masked fields masked, hidden fields absent (kn-dev spec p2/24)." },
+        "references": {
+          "type": "object",
+          "description": "The to-one reference fields the principal reads, each a resource identifier `{type, id}` or null.",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "required": ["type", "id"],
+                "additionalProperties": false,
+                "properties": { "type": { "type": "string" }, "id": { "type": "string" } }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "description": "The record as the install's principal reads it at the attempt (kn-dev spec p3/07 C6's resource object). On a slim event only `type` and `id`.",
+      "properties": {
+        "type": { "type": "string", "description": "The collection name." },
+        "id": { "type": "string" },
+        "attributes": { "$ref": "#/$defs/values/properties/attributes" },
+        "references": { "$ref": "#/$defs/values/properties/references" }
+      }
+    },
+    "recordEvent": {
+      "allOf": [{ "$ref": "#/$defs/common" }],
+      "type": "object",
+      "required": ["id", "type", "occurredAt", "userId", "record", "change", "changedFields", "previous", "payloadOmitted"],
+      "additionalProperties": false,
+      "properties": {
+        "id": true,
+        "type": { "enum": ["record.created", "record.updated", "record.deleted"] },
+        "occurredAt": true,
+        "userId": true,
+        "record": { "$ref": "#/$defs/record" },
+        "change": { "enum": ["created", "updated", "deleted"] },
+        "changedFields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100 },
+          "description": "The fields the update changed that the principal reads; empty on a create and a delete."
+        },
+        "previous": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/values" }],
+          "description": "Before an update, the values the principal reads; null otherwise and on a slim event."
+        },
+        "payloadOmitted": {
+          "type": "boolean",
+          "description": "`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token."
+        }
+      }
+    },
+    "catalogEvent": {
+      "allOf": [{ "$ref": "#/$defs/common" }],
+      "type": "object",
+      "required": ["id", "type", "occurredAt", "userId", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": true,
+        "type": { "not": { "enum": ["record.created", "record.updated", "record.deleted"] } },
+        "occurredAt": true,
+        "userId": true,
+        "payload": { "description": "The event's payload, which the entry's `inputSchema` describes." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "deliveryId": "7d0e7c0a-3b1f-5c58-9a44-0c8f6c1f2b10",
+      "subscription": "orders-changed",
+      "attempt": 1,
+      "event": {
+        "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+        "type": "record.updated",
+        "occurredAt": "2026-11-12T10:00:00.123Z",
+        "userId": "0193f59f-0000-7000-8000-000000000001",
+        "record": {
+          "type": "orders",
+          "id": "0193f59f-0000-7000-8000-0000000000aa",
+          "attributes": { "status": "paid", "total": "42.00" },
+          "references": {}
+        },
+        "change": "updated",
+        "changedFields": ["status"],
+        "previous": { "attributes": { "status": "open", "total": "42.00" }, "references": {} },
+        "payloadOmitted": false
+      },
+      "settings": { "region": "eu" },
+      "timeoutMs": 10000
+    },
+    {
+      "deliveryId": "1c5b2f3e-8d1a-5b0c-9e2f-3a4b5c6d7e8f",
+      "subscription": "invoices",
+      "attempt": 2,
+      "event": {
+        "id": "0193f5a3-1111-7222-8333-444455556666",
+        "type": "acc-billing.invoice-paid",
+        "occurredAt": "2026-11-12T10:00:01Z",
+        "userId": "0193f5a0-0000-7000-8000-000000000002",
+        "payload": { "invoice": "INV-17", "amount": "42.00" }
+      },
+      "settings": {},
+      "timeoutMs": 5000
+    }
+  ]
+}

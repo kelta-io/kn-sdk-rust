@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "hello",
+      "path": "/hello",
+      "methods": ["GET"],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "stream",
+      "path": "/stream",
+      "methods": ["GET"],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "sse"
+    },
+    {
+      "key": "socket",
+      "path": "/socket",
+      "methods": ["GET"],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "ws"
+    },
+    {
+      "key": "hook",
+      "path": "/hook",
+      "methods": ["POST"],
+      "auth": "public",
+      "maxBodyBytes": 65536
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-apply.v1.schema.json",
+  "title": "Tenant module apply v1 (the tenant-module-applies resource)",
+  "description": "One committed module apply (kn-dev spec p4/03 C3, Annex A): an admin's consent to one plan digest of an `install`, `upgrade` or `uninstall`, applied in one transaction (C14). The row is the consent record: the operation, the module and both versions, the version's digests (so the record stands after the version is deleted), the plan's digest, the consented grants, egress hosts, credential reads and capabilities, the package counts, `widened`, `removeData`, `allowDestructive`, the actor and the time. A row of the system collection `tenant-module-applies` (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`), read through the generic record routes newest first, with `filter[moduleId]` and `filter[operation]`; generic writes are `403 READ_ONLY_COLLECTION`. Its one writer is `POST /api/tenant-module-applies` (`openapi/core/tenant-modules.yaml`). No route edits or deletes a row, and retention does not purge it. A refused apply leaves no row (its audit event is `tenant-module.apply-refused`). An apply of an empty plan writes nothing: `200` with `meta.outcome: \"no-changes\"` (`$defs/noChanges`).",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "tenant-module-applies" },
+    "id": { "type": "string", "format": "uuid", "description": "UUIDv7, in one id space with `config-applies`: a history row's `apply_id` resolves in one of the two (C15)." },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "relationships": { "$ref": "#/$defs/relationships" },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string" } }
+    },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "version": {
+      "oneOf": [{ "$ref": "../module/manifest.v2.schema.json#/$defs/version" }, { "type": "null" }]
+    },
+    "count": { "type": "integer", "minimum": 0 },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "operation",
+        "moduleId",
+        "fromVersion",
+        "toVersion",
+        "manifestSha256",
+        "packageSha256",
+        "planDigest",
+        "widened",
+        "removeData",
+        "allowDestructive",
+        "grants",
+        "egress",
+        "credentials",
+        "capabilities",
+        "counts",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "operation": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/operation" },
+        "moduleId": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId" },
+        "fromVersion": { "$ref": "#/$defs/version", "description": "The installed version; null for an install." },
+        "toVersion": { "$ref": "#/$defs/version", "description": "The target version; null for an uninstall." },
+        "manifestSha256": { "$ref": "#/$defs/sha256", "description": "The target version's, or on an uninstall the removed one's." },
+        "packageSha256": { "$ref": "#/$defs/sha256", "description": "The target version's, or on an uninstall the removed one's." },
+        "planDigest": { "$ref": "#/$defs/sha256", "description": "The digest the admin consented to." },
+        "widened": { "type": "array", "items": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/widening" }, "description": "The plan's `consent.widened`; `[]` when nothing widened." },
+        "removeData": { "type": "boolean", "description": "An uninstall's `removeData`; false otherwise." },
+        "allowDestructive": { "type": "boolean" },
+        "grants": { "$ref": "tenant-module.v1.schema.json#/$defs/grants", "description": "The consented grants, `API_ACCESS` included; all empty on an uninstall (the principal is retired with none)." },
+        "egress": { "type": "array", "uniqueItems": true, "items": { "type": "string", "maxLength": 260 }, "description": "The consented egress hosts (`host:port`), the base URL's host first. Slice p4/04 enforces them." },
+        "credentials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" },
+              "type": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]{0,99}$" }
+            }
+          },
+          "description": "The consented credential reads. Slice p4/04 enforces them."
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "key"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/capabilityKind" },
+              "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key", "description": "The capability's key; for a provided port (`kind: port`, kn-dev spec p4/07 C2) the port's name." }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "required": ["create", "update", "adopt", "delete", "keep", "orphan"],
+          "additionalProperties": false,
+          "description": "The package steps by decision: `keep` counts `keep`, `keep-modified` and `keep-deleted`.",
+          "properties": {
+            "create": { "$ref": "#/$defs/count" },
+            "update": { "$ref": "#/$defs/count" },
+            "adopt": { "$ref": "#/$defs/count" },
+            "delete": { "$ref": "#/$defs/count" },
+            "keep": { "$ref": "#/$defs/count" },
+            "orphan": { "$ref": "#/$defs/count" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": ["actor", "tenantModule", "moduleVersion"],
+      "description": "A relationship whose target is gone (an uninstalled install, a deleted version) keeps its `data` and may add `meta: {\"exists\": false}`, so the record keeps naming what was consented to.",
+      "properties": {
+        "actor": {
+          "allOf": [{ "$ref": "tenant-module.v1.schema.json#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "users" } } } } }],
+          "description": "The consenting admin."
+        },
+        "tenantModule": {
+          "allOf": [{ "$ref": "tenant-module.v1.schema.json#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "tenant-modules" } } } } }],
+          "description": "The install the apply created, upgraded or removed."
+        },
+        "moduleVersion": {
+          "allOf": [{ "$ref": "tenant-module.v1.schema.json#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "module-versions" } } } } }],
+          "description": "The target version, or on an uninstall the removed one; `meta.source` (`tenant` or `platform`) may say which store holds it."
+        }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "description": "The body of `POST /api/tenant-module-applies`: the plan request with type `tenant-module-applies`, plus `planDigest` (required) and `allowDestructive` (default false).",
+      "properties": {
+        "jsonapi": { "type": "object" },
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes", "relationships"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "tenant-module-applies" },
+            "attributes": {
+              "type": "object",
+              "required": ["operation", "planDigest"],
+              "additionalProperties": false,
+              "properties": {
+                "operation": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/operation" },
+                "planDigest": { "$ref": "#/$defs/sha256" },
+                "allowDestructive": { "type": "boolean", "default": false },
+                "removeData": { "type": "boolean", "default": false, "description": "Uninstall only, as in the plan request." }
+              }
+            },
+            "relationships": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/requestRelationships" }
+          },
+          "$ref": "tenant-module-plan.v1.schema.json#/$defs/operationRules"
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "tenant-module-applies",
+            "attributes": {
+              "operation": "upgrade",
+              "planDigest": "5f0c0b4f3a1d2e6c7b8a99001122334455667788990011223344556677889900",
+              "allowDestructive": false
+            },
+            "relationships": {
+              "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } },
+              "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" } }
+            }
+          }
+        }
+      ]
+    },
+    "noChanges": {
+      "type": "object",
+      "required": ["data", "meta"],
+      "additionalProperties": false,
+      "description": "An apply of an empty plan (an upgrade to the installed version): nothing written, no row (C3, spec p2/31 R38).",
+      "properties": {
+        "jsonapi": { "type": "object" },
+        "data": { "type": "null" },
+        "meta": {
+          "type": "object",
+          "required": ["outcome"],
+          "additionalProperties": false,
+          "properties": { "outcome": { "const": "no-changes" } }
+        }
+      },
+      "examples": [{ "jsonapi": { "version": "1.1" }, "data": null, "meta": { "outcome": "no-changes" } }]
+    }
+  },
+  "examples": [
+    {
+      "type": "tenant-module-applies",
+      "id": "0193f5c1-0000-7000-8000-000000000001",
+      "attributes": {
+        "operation": "upgrade",
+        "moduleId": "acc-example",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.1.0",
+        "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "planDigest": "5f0c0b4f3a1d2e6c7b8a99001122334455667788990011223344556677889900",
+        "widened": [{ "kind": "object", "pointer": "/permissions/objects/0/actions", "before": ["read", "create"], "after": ["read", "create", "edit"] }],
+        "removeData": false,
+        "allowDestructive": false,
+        "grants": {
+          "system": ["ACC_EXAMPLE__SYNC", "API_ACCESS"],
+          "objects": [{ "collection": "invoices", "actions": ["read", "create", "edit"] }],
+          "fields": [{ "collection": "invoices", "field": "notes", "visibility": "HIDDEN" }]
+        },
+        "egress": ["modules.example.com:443"],
+        "credentials": [{ "key": "stripe", "type": "api-key" }],
+        "capabilities": [{ "kind": "hook", "key": "stamp" }],
+        "counts": { "create": 1, "update": 2, "adopt": 0, "delete": 0, "keep": 1, "orphan": 0 },
+        "createdAt": "2026-11-12T09:30:00Z"
+      },
+      "relationships": {
+        "actor": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
+        "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } },
+        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" }, "meta": { "source": "tenant" } }
+      },
+      "links": { "self": "/tenant-a/api/tenant-module-applies/0193f5c1-0000-7000-8000-000000000001" }
+    },
+    {
+      "type": "tenant-module-applies",
+      "id": "0193f5c1-0000-7000-8000-000000000003",
+      "attributes": {
+        "operation": "uninstall",
+        "moduleId": "acc-example",
+        "fromVersion": "1.1.0",
+        "toVersion": null,
+        "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "planDigest": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+        "widened": [],
+        "removeData": true,
+        "allowDestructive": true,
+        "grants": { "system": [], "objects": [], "fields": [] },
+        "egress": [],
+        "credentials": [],
+        "capabilities": [],
+        "counts": { "create": 0, "update": 0, "adopt": 0, "delete": 3, "keep": 0, "orphan": 1 },
+        "createdAt": "2026-11-13T10:00:00Z"
+      },
+      "relationships": {
+        "actor": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
+        "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }, "meta": { "exists": false } },
+        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" }, "meta": { "source": "tenant" } }
+      },
+      "links": { "self": "/tenant-a/api/tenant-module-applies/0193f5c1-0000-7000-8000-000000000003" }
+    }
+  ]
+}

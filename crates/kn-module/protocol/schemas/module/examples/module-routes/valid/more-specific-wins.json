@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "any",
+      "path": "/items/*",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "one",
+      "path": "/items/new",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "tree",
+      "path": "/items/**",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    }
+  ]
+}

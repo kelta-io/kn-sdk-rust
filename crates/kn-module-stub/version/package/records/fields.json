@@ -1,0 +1,35 @@
+{
+  "collection": "fields",
+  "records": [
+    {
+      "collectionId": "conformance_stub_calls",
+      "name": "kind",
+      "fieldType": "STRING",
+      "displayName": "Kind"
+    },
+    {
+      "collectionId": "conformance_stub_calls",
+      "name": "key",
+      "fieldType": "STRING",
+      "displayName": "Key"
+    },
+    {
+      "collectionId": "conformance_stub_calls",
+      "name": "idempotencyKey",
+      "fieldType": "STRING",
+      "displayName": "Idempotency key"
+    },
+    {
+      "collectionId": "conformance_stub_calls",
+      "name": "detail",
+      "fieldType": "JSON",
+      "displayName": "Detail"
+    },
+    {
+      "collectionId": "conformance_stub_items",
+      "name": "label",
+      "fieldType": "STRING",
+      "displayName": "Label"
+    }
+  ]
+}
