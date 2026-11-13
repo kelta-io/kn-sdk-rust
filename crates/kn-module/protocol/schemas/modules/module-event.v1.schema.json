@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-event.v1.schema.json",
+  "title": "Module event v1 (POST /api/module-events)",
+  "description": "An event a module publishes (kn-dev spec p4/05 C22, C23, Annex B; `openapi/core/module-events.yaml`), as its install's `SERVICE` principal. `eventType` names an `event-types` entry its module's package owns (`owner: module:<moduleId>`); `payload` is valid against the entry's `inputSchema`. Core enqueues the event through its outbox for `kelta.event.<tenantId>.<eventType>` on `KELTA_EVENTS`: event flows start on a triggerable entry (kn-dev spec p3/09) and other installs' subscriptions receive it. The answer is `201`, no `Location`: nothing is stored beyond the outbox. A repeat with the same `id` publishes the same event id again, so the stream's duplicate window, the flow trigger's `(flow, triggerEvent)` rule and the deliveries' ids absorb a retry.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "module-events"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The event id: the request's `data.id`, or a new UUIDv7."
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "eventType",
+        "occurredAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The event's `timestamp`: the request's `occurredAt`, or when core accepted it."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "module-events"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A UUID the module made: the event's id. Optional; a value that is not a UUID is `400 format` at `/data/id`."
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "eventType",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "eventType": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                  "description": "An entry of the tenant's catalog owned by the install's module, else `403 EVENT_TYPE_NOT_OWNED` (an unknown name too)."
+                },
+                "payload": {
+                  "description": "Valid against the entry's `inputSchema` (`422 EVENT_PAYLOAD_INVALID`); serialized at most `modules.events.max-payload-bytes` (`400 maxBytes`)."
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it happened; at most 5 minutes ahead of the platform's clock. Default: now."
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "run": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "flow-runs"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  },
+                  "description": "The flow run that caused the event (C23): one of the tenant's runs, else `400 reference` at `/data/relationships/run`. The event's `correlationId` is that run's root run id, so the chain depth of the flows it starts counts on."
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "module-events",
+            "id": "0193f5a3-1111-7222-8333-444455556666",
+            "attributes": {
+              "eventType": "acc-billing.invoice-paid",
+              "payload": {
+                "invoice": "INV-17",
+                "amount": "42.00"
+              }
+            },
+            "relationships": {
+              "run": {
+                "data": {
+                  "type": "flow-runs",
+                  "id": "0193f5a2-0000-7000-8000-000000000010"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "module-events",
+      "id": "0193f5a3-1111-7222-8333-444455556666",
+      "attributes": {
+        "eventType": "acc-billing.invoice-paid",
+        "occurredAt": "2026-11-12T10:00:01Z"
+      }
+    }
+  ]
+}

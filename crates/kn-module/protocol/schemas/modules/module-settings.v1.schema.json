@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-settings.v1.schema.json",
+  "title": "Module settings v1 (a package's module-settings.json)",
+  "description": "The setting definitions a module's package ships (kn-dev spec p4/04 C19): the file `module-settings.json` beside the package's records. Keys are unique in the file (`unique`) and local to the module. `schema` is the definition-schema subset of `schemas/settings/definition-schema.v1.schema.json`, and `default` is valid against it. A definition marks nothing secret: a secret is a credential. The serialized defaults are at most `modules.settings.max-bytes`. Values are per install (`tenant-modules` attribute `settings`); every action, job and wasm call carries the resolved object.",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "settings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "settings": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/definition"
+      }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){0,3}$"
+    },
+    "definition": {
+      "type": "object",
+      "required": [
+        "key",
+        "displayName",
+        "schema",
+        "default"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "schema": {
+          "type": "object",
+          "description": "A JSON Schema of the settings subset (`schemas/settings/definition-schema.v1.schema.json`)."
+        },
+        "default": {
+          "description": "Valid against `schema`."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "formatVersion": 1,
+      "settings": [
+        {
+          "key": "region",
+          "displayName": "Region",
+          "schema": {
+            "enum": [
+              "eu",
+              "us"
+            ]
+          },
+          "default": "eu"
+        },
+        {
+          "key": "batch.size",
+          "displayName": "Batch size",
+          "description": "Rows per sync call.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "default": 50
+        }
+      ]
+    }
+  ]
+}

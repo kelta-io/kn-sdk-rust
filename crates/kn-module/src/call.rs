@@ -1,0 +1,244 @@
+//! What a handler is given (spec p4/10 → Handlers): the verified claims, the protocol headers the
+//! assertion binds, the call's resolved settings (C25) and its typed body.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kn_config::Secret;
+use kn_jose::call::Caller;
+use kn_jose::verify::VerifiedCall;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::client::{Api, PlatformClient};
+
+/// One verified call, before its body is parsed. Built by the pipeline from the claims only (R3):
+/// no field comes from an unsigned header but the ones M10 binds.
+pub struct CallContext {
+    /// The verified claims.
+    pub(crate) verified: VerifiedCall,
+    /// `sub` as a UUID: the install (`None` on a native module's call, whose `sub` is its id).
+    pub(crate) install_id: Option<Uuid>,
+    /// `tenant_id` (`None` only on the platform-scope credential test).
+    pub(crate) tenant_id: Option<Uuid>,
+    /// `tenant_slug`.
+    pub(crate) tenant_slug: Option<String>,
+    /// `Idempotency-Key`, bound by `idk` (M10).
+    pub(crate) idempotency_key: Option<String>,
+    /// `traceparent`, passed on to the platform's API (information only).
+    pub(crate) traceparent: Option<String>,
+    /// `Kn-Access-Token`, bound by `ath` (M10). Never logged, never kept past the call.
+    pub(crate) access_token: Option<Secret<String>>,
+    /// When the request arrived.
+    pub(crate) received: Instant,
+    /// The platform's API, shared by every call.
+    pub(crate) api: Arc<Api>,
+}
+
+impl CallContext {
+    /// The install id (`sub`), on an `http` module's call.
+    pub fn install_id(&self) -> Option<Uuid> {
+        self.install_id
+    }
+
+    /// The tenant (`tenant_id`).
+    pub fn tenant_id(&self) -> Option<Uuid> {
+        self.tenant_id
+    }
+
+    /// The tenant's slug (`tenant_slug`).
+    pub fn tenant_slug(&self) -> Option<&str> {
+        self.tenant_slug.as_deref()
+    }
+
+    /// The `caller` claim: information only, never authority (spec p4/02 C8).
+    pub fn caller(&self) -> Option<Caller> {
+        self.verified.caller()
+    }
+
+    /// The verified claims.
+    pub fn claims(&self) -> &VerifiedCall {
+        &self.verified
+    }
+
+    /// `Idempotency-Key`.
+    pub fn idempotency_key(&self) -> Option<&str> {
+        self.idempotency_key.as_deref()
+    }
+
+    /// `traceparent`.
+    pub fn traceparent(&self) -> Option<&str> {
+        self.traceparent.as_deref()
+    }
+
+    /// `true` when the call carries a principal token.
+    pub fn has_token(&self) -> bool {
+        self.access_token.is_some()
+    }
+}
+
+/// What the body of a call says besides its typed payload: the run, the settings, the deadline.
+#[derive(Clone, Debug, Default)]
+pub struct CallMeta {
+    /// The resolved settings (`settings`, spec p4/04 C21): `{}` when the body has none.
+    pub settings: Map<String, Value>,
+    /// The body's `timeoutMs`: the platform's deadline for this call.
+    pub timeout: Option<Duration>,
+    /// An action's or a job's `runId`.
+    pub run_id: Option<Uuid>,
+    /// An action's `visitId` (spec p4/07 C20).
+    pub visit_id: Option<Uuid>,
+}
+
+/// A call to a handler, with its typed body `B`.
+pub struct Call<B> {
+    ctx: Arc<CallContext>,
+    meta: CallMeta,
+    body: B,
+}
+
+/// Why typed settings could not be read (C25): the author's type disagrees with its own
+/// `module-settings.json`, so the call is answered `500`.
+#[derive(Debug, thiserror::Error)]
+#[error("the settings do not match the handler's type: {0}")]
+pub struct SettingsError(#[from] serde_json::Error);
+
+impl<B> Call<B> {
+    pub(crate) fn new(ctx: Arc<CallContext>, meta: CallMeta, body: B) -> Self {
+        Self { ctx, meta, body }
+    }
+
+    /// The context: claims and headers.
+    pub fn context(&self) -> &CallContext {
+        &self.ctx
+    }
+
+    /// The install id (`sub`).
+    pub fn install_id(&self) -> Option<Uuid> {
+        self.ctx.install_id
+    }
+
+    /// The tenant id.
+    pub fn tenant_id(&self) -> Option<Uuid> {
+        self.ctx.tenant_id
+    }
+
+    /// The tenant slug.
+    pub fn tenant_slug(&self) -> Option<&str> {
+        self.ctx.tenant_slug()
+    }
+
+    /// The `caller` claim (information only).
+    pub fn caller(&self) -> Option<Caller> {
+        self.ctx.caller()
+    }
+
+    /// `Idempotency-Key`.
+    pub fn idempotency_key(&self) -> Option<&str> {
+        self.ctx.idempotency_key()
+    }
+
+    /// `traceparent`.
+    pub fn traceparent(&self) -> Option<&str> {
+        self.ctx.traceparent()
+    }
+
+    /// The run of an action or a job (`runId`).
+    pub fn run_id(&self) -> Option<Uuid> {
+        self.meta.run_id
+    }
+
+    /// An action's `visitId`.
+    pub fn visit_id(&self) -> Option<Uuid> {
+        self.meta.visit_id
+    }
+
+    /// The resolved settings (C25): never read from anywhere else.
+    pub fn settings(&self) -> &Map<String, Value> {
+        &self.meta.settings
+    }
+
+    /// The settings as `S`.
+    ///
+    /// # Errors
+    /// A settings object `S` does not describe.
+    pub fn settings_as<S: DeserializeOwned>(&self) -> Result<S, SettingsError> {
+        Ok(serde_json::from_value(Value::Object(self.meta.settings.clone()))?)
+    }
+
+    /// The call's metadata.
+    pub fn meta(&self) -> &CallMeta {
+        &self.meta
+    }
+
+    /// The typed body.
+    pub fn body(&self) -> &B {
+        &self.body
+    }
+
+    /// The typed body, taken.
+    pub fn into_body(self) -> B {
+        self.body
+    }
+
+    /// When the platform stops waiting for this call: `received + timeoutMs`, if the body has one.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.meta.timeout.map(|timeout| self.ctx.received + timeout)
+    }
+
+    /// A client of the platform's API as the install's principal, with this call's token (C24):
+    /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native call).
+    pub fn platform(&self) -> Option<PlatformClient<'_>> {
+        PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.run_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde::Deserialize;
+    use serde_json::json;
+
+    use super::*;
+
+    /// C25: the settings deserialize into the author's type; a mismatch is an error.
+    #[test]
+    fn settings_as_typed() {
+        #[derive(Deserialize, PartialEq, Debug)]
+        struct Settings {
+            greeting: String,
+        }
+        let ctx = crate::testing::context_for_tests();
+        let Value::Object(settings) = json!({"greeting": "hello"}) else {
+            unreachable!()
+        };
+        let call = Call::new(
+            ctx.clone(),
+            CallMeta {
+                settings,
+                ..CallMeta::default()
+            },
+            (),
+        );
+        assert_eq!(
+            call.settings_as::<Settings>().unwrap(),
+            Settings {
+                greeting: "hello".into()
+            }
+        );
+        let Value::Object(other) = json!({"greeting": 1}) else {
+            unreachable!()
+        };
+        let call = Call::new(
+            ctx,
+            CallMeta {
+                settings: other,
+                ..CallMeta::default()
+            },
+            (),
+        );
+        assert!(call.settings_as::<Settings>().is_err());
+    }
+}

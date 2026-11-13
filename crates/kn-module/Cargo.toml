@@ -1,0 +1,51 @@
+[package]
+name = "kn-module"
+description = "The module SDK (kn-dev spec p4/10): a module service on module protocol v2 that verifies every platform call, serves typed handlers and calls the platform's API with the call's token."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The in-process platform stand-in for a module's own tests (C26). Dev-dependencies only.
+testing = []
+
+[dependencies]
+axum = { workspace = true, features = ["ws"] }
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+http.workspace = true
+http-body.workspace = true
+jiff.workspace = true
+jsonschema.workspace = true
+kn-config.workspace = true
+kn-jose.workspace = true
+kn-routes.workspace = true
+percent-encoding.workspace = true
+regress.workspace = true
+reqwest = { workspace = true, features = ["json", "rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tower.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["serde", "v5"] }
+
+[dev-dependencies]
+prettyplease.workspace = true
+quote.workspace = true
+schemars08.workspace = true
+syn3.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true
+typify.workspace = true

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/health.v1.schema.json",
+  "title": "Module health v1 (GET {baseUrl}/health)",
+  "description": "A module's health answer (kn-dev spec p4/04 C30; `module/openapi.yaml`). Healthy is HTTP `200` with `status` exactly `ok`. Any other status, body or `status` value is a failed check: `degraded` is not healthy. Other members are allowed and decide nothing.",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "`ok` when the module can serve calls."
+    }
+  },
+  "examples": [
+    {
+      "status": "ok"
+    }
+  ]
+}

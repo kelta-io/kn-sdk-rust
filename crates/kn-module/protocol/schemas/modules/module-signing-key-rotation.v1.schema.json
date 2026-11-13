@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-signing-key-rotation.v1.schema.json",
+  "title": "Module signing key rotation v1 (the module-signing-key-rotations resource)",
+  "description": "One rotation of a signing ring (kn-dev spec p4/02 C3, C5). A normal rotation deletes `previous`, makes `current` `previous`, makes `next` `current` and generates a fresh `next`; an emergency deletes all three keys and generates a fresh `current` and `next`. Rotations by the schedule, the admin route and `kn modules keys rotate` are all recorded. A row is kept and never edited or deleted. `$defs/create` is the `POST` document's resource.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "module-signing-key-rotations" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string" } }
+    }
+  },
+  "$defs": {
+    "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+    "attributes": {
+      "type": "object",
+      "required": ["purpose", "emergency", "reason", "trigger", "activatedKid", "retiredKid", "discardedKids", "nextKid", "rotatedAt", "rotatedBy"],
+      "additionalProperties": false,
+      "properties": {
+        "purpose": { "$ref": "module-signing-key.v1.schema.json#/$defs/purpose" },
+        "emergency": { "type": "boolean" },
+        "reason": { "type": ["string", "null"], "maxLength": 500 },
+        "trigger": { "enum": ["schedule", "admin", "command"] },
+        "activatedKid": { "$ref": "#/$defs/kid", "description": "The key that now signs: the old `next`, or on an emergency the fresh `current`." },
+        "retiredKid": { "oneOf": [{ "$ref": "#/$defs/kid" }, { "type": "null" }], "description": "The old `current`, now `previous`; null on an emergency." },
+        "discardedKids": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "$ref": "#/$defs/kid" }, "description": "The keys deleted: the old `previous`, or on an emergency all three old keys." },
+        "nextKid": { "$ref": "#/$defs/kid", "description": "The fresh `next`." },
+        "rotatedAt": { "type": "string", "format": "date-time" },
+        "rotatedBy": { "type": ["string", "null"], "format": "uuid", "description": "The platform admin; null for the schedule and the command." }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "module-signing-key-rotations" },
+            "attributes": {
+              "type": "object",
+              "required": ["purpose"],
+              "additionalProperties": false,
+              "properties": {
+                "purpose": { "$ref": "module-signing-key.v1.schema.json#/$defs/purpose" },
+                "emergency": { "type": "boolean", "default": false },
+                "reason": { "type": ["string", "null"], "maxLength": 500 }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "module-signing-key-rotations",
+      "id": "019a7a10-0000-7000-8000-000000000101",
+      "attributes": {
+        "purpose": "module-call",
+        "emergency": false,
+        "reason": "quarterly",
+        "trigger": "admin",
+        "activatedKid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "retiredKid": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+        "discardedKids": [],
+        "nextKid": "zxCnP0bWJ4Wq8qFmJzS7aA3m0eYJ3aO0yQ2c9vW1kXo",
+        "rotatedAt": "2026-11-11T10:00:00Z",
+        "rotatedBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801"
+      },
+      "links": { "self": "/acme/api/admin/module-signing-key-rotations/019a7a10-0000-7000-8000-000000000101" }
+    }
+  ]
+}

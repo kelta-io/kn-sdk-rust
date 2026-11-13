@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/action-call.v1.schema.json",
+  "title": "Action call v1 (POST {baseUrl}/actions/{key})",
+  "description": "The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
+  "type": "object",
+  "required": [
+    "callId",
+    "visitId",
+    "action",
+    "runId",
+    "flowId",
+    "step",
+    "attempt",
+    "record",
+    "parameters",
+    "settings",
+    "timeoutMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "callId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The tool call's id; also the `Idempotency-Key`."
+    },
+    "visitId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt."
+    },
+    "action": {
+      "$ref": "../module/manifest.v2.schema.json#/$defs/key",
+      "description": "The manifest's `actions[].key`; also the path's `{key}`."
+    },
+    "runId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The flow run (`flow-runs` id)."
+    },
+    "flowId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The run's flow."
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The task state's name."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1 for the first attempt of the step, one more per retry."
+    },
+    "record": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The record the run is about (a record-triggered run), else null."
+    },
+    "parameters": {
+      "type": "object",
+      "description": "The task's resolved parameters."
+    },
+    "settings": {
+      "type": "object",
+      "description": "The install's resolved settings (C21): each definition's default, overlaid by the install's value."
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120000,
+      "description": "The call's deadline: the least of the action's `timeoutMs` and the task's remaining timeout. The platform stops waiting at it."
+    },
+    "task": {
+      "type": "object",
+      "required": [
+        "id",
+        "expiresAt"
+      ],
+      "additionalProperties": false,
+      "description": "Present exactly when the action declares `async` (C10). The module may answer `202` and complete the task later with `PATCH /api/module-tasks/{id}` as its principal.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The task's deadline. A heartbeat never extends it."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "error": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$"
+        },
+        "cause": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "description": "A business failure the flow may catch: `name` is one of the row's `errors`. A name the row does not list fails the task with `States.TaskFailed`."
+    },
+    "answer": {
+      "description": "The `200` answer (C5): exactly one of `output` or `error`. Any other shape fails the task with `States.TaskFailed`.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "output"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "output": {
+              "type": "object",
+              "description": "Checked against the row's `outputSchema`."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/error"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "callId": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+      "visitId": "0193f5a2-7c1d-7000-8000-000000000001",
+      "action": "sync-order",
+      "runId": "0193f5a2-7000-7000-8000-000000000001",
+      "flowId": "0193f5a1-7000-7000-8000-000000000001",
+      "step": "Sync",
+      "attempt": 1,
+      "record": {
+        "type": "orders",
+        "id": "0193f59f-7000-7000-8000-000000000001"
+      },
+      "parameters": {
+        "orderId": "A-17"
+      },
+      "settings": {
+        "region": "eu",
+        "batch.size": 50
+      },
+      "timeoutMs": 30000,
+      "task": {
+        "id": "0193f5a2-9d00-7000-8000-000000000001",
+        "expiresAt": "2026-11-12T18:00:00Z"
+      }
+    }
+  ]
+}

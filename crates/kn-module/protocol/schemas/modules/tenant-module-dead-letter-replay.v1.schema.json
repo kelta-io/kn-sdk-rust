@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-dead-letter-replay.v1.schema.json",
+  "title": "Tenant module dead letter replay v1 (POST /api/tenant-module-dead-letter-replays)",
+  "description": "A replay of one dead letter (kn-dev spec p4/05 C18, Annex C; `openapi/core/module-events.yaml`). Core publishes the stored delivery again to its subject on `KN_MODULE_DELIVERIES`, so only that install's consumer gets it, with the same `deliveryId` (the module's `Idempotency-Key`) and a new message id, starting at attempt 1 and projected under the grants of now; then it deletes the row. Needs `MANAGE_MODULES`; a personal access token may. The answer is `201`, no `Location`: nothing is stored. An unknown row, another tenant's or one whose consumer is not an install is `404 NOT_FOUND`; an install that is not `active` is `409 MODULE_NOT_ACTIVE`, and the row stays. Audited `tenant-module.dead-letter-replayed`.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "tenant-module-dead-letter-replays"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A fresh id, not stored."
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "deliveryId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The replayed delivery's id, the `Idempotency-Key` the module sees."
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "deadLetter"
+      ],
+      "properties": {
+        "deadLetter": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "tenant-module-dead-letters"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tenant-module-dead-letter-replays"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "deadLetter"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "deadLetter": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "tenant-module-dead-letters"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "tenant-module-dead-letter-replays",
+            "relationships": {
+              "deadLetter": {
+                "data": {
+                  "type": "tenant-module-dead-letters",
+                  "id": "0193f5c0-0000-7000-8000-000000000020"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "tenant-module-dead-letter-replays",
+      "id": "0193f5c1-0000-7000-8000-000000000021",
+      "attributes": {
+        "deliveryId": "7d0e7c0a-3b1f-5c58-9a44-0c8f6c1f2b10"
+      },
+      "relationships": {
+        "deadLetter": {
+          "data": {
+            "type": "tenant-module-dead-letters",
+            "id": "0193f5c0-0000-7000-8000-000000000020"
+          }
+        }
+      }
+    }
+  ]
+}

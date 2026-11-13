@@ -1,0 +1,11 @@
+{
+  "collection": "fields",
+  "records": [
+    {
+      "collectionId": "conformance_stub_wasm_items",
+      "name": "label",
+      "fieldType": "STRING",
+      "displayName": "Label"
+    }
+  ]
+}

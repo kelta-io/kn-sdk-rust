@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-call-assertion.v1.schema.json",
+  "title": "Module call assertion v1 (header and claims)",
+  "description": "The JWT core signs for one module call and sends as `Authorization: Bearer` (kn-dev spec p4/02 C7, C8): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `module-call` ring's `current` key and verifiable against `{iss}/.well-known/jwks.json` (a native module reads the same keys from core's `GET /internal/modules/module-call-jwks`, kn-dev spec p4/07 C18). A new assertion is signed for each call (a retry is a new call). A module verifies it with the checks M1–M14 of `module/openapi.yaml` → Authenticating the platform, in order (M14, kn-dev spec p4/06 C15: the `route` claim is present exactly on a call at or below `{base path}/routes`); `schemas/modules/module-call-vectors.json` carries a fixed key, requests, assertions and the expected result of each check. Not the edge's internal `Kn-Assertion`.",
+  "type": "object",
+  "required": ["header", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "header": { "$ref": "#/$defs/header" },
+    "claims": { "$ref": "#/$defs/claims" }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "description": "C7. No `jku`, `jwk`, `x5u`, `x5c` or `crit`: a module ignores the first four and refuses `crit` (M2).",
+      "required": ["alg", "kid", "typ"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The signing key's RFC 7638 thumbprint." },
+        "typ": { "const": "kn-module-call+jwt", "description": "RFC 8725 §3.11 explicit typing; a module compares it case-insensitively." }
+      }
+    },
+    "caller": {
+      "type": "object",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
+      "required": ["sub", "user_type"],
+      "additionalProperties": false,
+      "properties": {
+        "sub": { "type": "string", "maxLength": 63, "description": "A user id (a UUID) for `INTERNAL`, `PORTAL` and `SERVICE`; the system module's id for `SYSTEM` (kn-dev spec p4/07 C7)." },
+        "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE", "SYSTEM"], "description": "`SYSTEM` (kn-dev spec p4/07 C7): a system module's port call, whose `sub` is the module's id." },
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." }
+      },
+      "if": { "required": ["user_type"], "properties": { "user_type": { "const": "SYSTEM" } } },
+      "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" } } },
+      "else": { "properties": { "sub": { "format": "uuid" } } }
+    },
+    "route": {
+      "type": "object",
+      "description": "On a route call and only there (kn-dev spec p4/06 C14, C15): the call core makes for one request to a module route, whose path is `{base path}/routes` or below it. A module checks that binding as M14: a call on such a path without `route`, or a call with `route` on any other path, is `401`. On a route call the body, query and headers are the caller's input: on a `public` route, anyone's.",
+      "required": ["key", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$", "description": "The matched entry's `key` in the version's `module-routes.json`." },
+        "url": { "type": "string", "format": "uri", "maxLength": 16384, "description": "The public URL the caller used: `{platform.public-base-url}` followed by the request target (`/{slug}/modules/{moduleId}{rest}` and `?` and the raw query when there is one). For signature schemes that sign the URL." },
+        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["iss", "aud", "sub", "kpv", "htm", "htu", "body_sha256", "iat", "exp", "jti"],
+      "additionalProperties": false,
+      "description": "`tenant_id` and `tenant_slug` are on every call but one: a native module's platform-scope credential test (kn-dev spec p4/07 C15, C23), which has `scope: \"platform\"` and neither. On a native base (`aud` `kn-native://<id>`) `sub` is the module's id, not an install.",
+      "allOf": [
+        {
+          "if": { "required": ["scope"] },
+          "then": { "not": { "anyOf": [{ "required": ["tenant_id"] }, { "required": ["tenant_slug"] }] }, "properties": { "aud": { "pattern": "^kn-native://" }, "htu": { "pattern": "^kn-native://[a-z][a-z0-9-]{1,62}/credential-tests/[a-z][a-z0-9-]{0,99}$" }, "htm": { "const": "POST" } } },
+          "else": { "required": ["tenant_id", "tenant_slug"] }
+        },
+        {
+          "if": { "required": ["aud"], "properties": { "aud": { "pattern": "^kn-native://" } } },
+          "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" }, "htu": { "pattern": "^kn-native://" } }, "not": { "required": ["ath"] } },
+          "else": { "properties": { "sub": { "format": "uuid" } } }
+        }
+      ],
+      "properties": {
+        "iss": { "type": "string", "format": "uri", "description": "`{platform.public-base-url}/api/modules`." },
+        "aud": { "type": "string", "format": "uri", "description": "The install's base URL, normalized by C9 (slice p4/01 stores it so): scheme and host lower case, IDNA A-labels, no userinfo, query or fragment, no default port, no trailing slash, the path's percent-encoding as given. For a native module (kn-dev spec p4/07 C15) its native base `kn-native://<module id>`, which is never an `https` URL, so a native assertion never passes an `http` module's check, nor the reverse." },
+        "sub": { "type": "string", "maxLength": 63, "description": "The install id; on a native base, the module's id (kn-dev spec p4/07 C15)." },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "tenant_slug": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "kpv": { "const": 2, "description": "The module protocol version." },
+        "htm": { "type": "string", "pattern": "^[A-Z]+$", "description": "The request method." },
+        "htu": { "type": "string", "format": "uri", "description": "The base URL, then the request path below it, then `?` and the query when there is one, exactly as on the request line (C9). For a native call (kn-dev spec p4/07 C15) the native base, then the path below the native address and the query, exactly as sent." },
+        "scope": { "const": "platform", "description": "Only on a native module's platform-scope credential test, `POST {base}/credential-tests/{type}` of a `platform`-scope credential type (kn-dev spec p4/07 C15, C23), which then carries no `tenant_id` or `tenant_slug`. A module refuses `scope` on every other path." },
+        "body_sha256": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the body bytes as sent; of the empty string when there is no body (C10)." },
+        "hct": { "type": "string", "maxLength": 256, "description": "The `Content-Type` value; present exactly when the call has a body." },
+        "idk": { "type": "string", "maxLength": 256, "description": "The `Idempotency-Key` value; present exactly when the call carries one." },
+        "ath": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the `Kn-Access-Token` value (RFC 9449 §4.2's `ath`); present exactly when the call carries one. A native call never does (kn-dev spec p4/07 C15)." },
+        "iat": { "type": "integer", "minimum": 0 },
+        "exp": { "type": "integer", "minimum": 0, "description": "`iat + modules.assertion.lifetime-seconds` (10–60, default 30)." },
+        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, new for each call." },
+        "caller": { "$ref": "#/$defs/caller" },
+        "route": { "$ref": "#/$defs/route" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-module-call+jwt" },
+      "claims": {
+        "iss": "https://app.example.com/api/modules",
+        "aud": "https://modules.example.com/example/api",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "tenant_slug": "acme",
+        "kpv": 2,
+        "htm": "POST",
+        "htu": "https://modules.example.com/example/api/lifecycle/installed",
+        "body_sha256": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+        "hct": "application/json",
+        "ath": "fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e"
+      }
+    },
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-module-call+jwt" },
+      "claims": {
+        "iss": "https://app.example.com/api/modules",
+        "aud": "https://modules.example.com/example/api",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "tenant_slug": "acme",
+        "kpv": 2,
+        "htm": "POST",
+        "htu": "https://modules.example.com/example/api/routes/webhooks/stripe?x=1",
+        "body_sha256": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+        "hct": "application/json",
+        "ath": "fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "7d1e2f3a-4b5c-4d6e-8f70-112233445566",
+        "route": { "key": "stripe-webhook", "url": "https://app.example.com/acme/modules/example/webhooks/stripe?x=1", "client": "203.0.113.7" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "protocolVersion": 2,
+  "id": "acme-example",
+  "version": "1.0.0",
+  "name": "Example",
+  "description": "A tenant module.",
+  "tier": "tenant",
+  "package": {
+    "path": "../kn-package.json",
+    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070"
+  }
+}

@@ -1,0 +1,198 @@
+{
+  "collection": "flow-tools",
+  "records": [
+    {
+      "key": "conformance-stub.echo",
+      "displayName": "Stub echo",
+      "description": "Answers its parameters and the install's settings.",
+      "category": "conformance-stub",
+      "kind": "module",
+      "owner": "module:conformance-stub",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "word"
+        ],
+        "properties": {
+          "word": {
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "echo",
+          "settings"
+        ],
+        "properties": {
+          "echo": {
+            "type": "object"
+          },
+          "settings": {
+            "type": "object"
+          }
+        }
+      },
+      "errors": []
+    },
+    {
+      "key": "conformance-stub.fail",
+      "displayName": "Stub fail",
+      "description": "Raises the business error Stub.Failed.",
+      "category": "conformance-stub",
+      "kind": "module",
+      "owner": "module:conformance-stub",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object"
+      },
+      "errors": [
+        "Stub.Failed"
+      ]
+    },
+    {
+      "key": "conformance-stub.slow",
+      "displayName": "Stub slow",
+      "description": "An async action: heartbeats its task once, then completes it with {done: true}.",
+      "category": "conformance-stub",
+      "kind": "module",
+      "owner": "module:conformance-stub",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "errors": []
+    },
+    {
+      "key": "conformance-stub.publish",
+      "displayName": "Stub publish",
+      "description": "Publishes conformance-stub.pinged, linked to the run.",
+      "category": "conformance-stub",
+      "kind": "module",
+      "owner": "module:conformance-stub",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": []
+    },
+    {
+      "key": "conformance-stub.notify",
+      "displayName": "Stub notify",
+      "description": "Calls the port kn-notify.send with its parameters and answers the port's output.",
+      "category": "conformance-stub",
+      "kind": "module",
+      "owner": "module:conformance-stub",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "to",
+          "templateKey"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "templateKey": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 35
+          },
+          "variables": {
+            "type": "object"
+          },
+          "record": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,99}$"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "locale",
+          "replayed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "SENDING",
+              "SENT",
+              "FAILED"
+            ]
+          },
+          "locale": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "errors": [
+        "Notify.UnknownTemplate",
+        "Notify.Invalid",
+        "Notify.LimitExceeded"
+      ]
+    }
+  ]
+}

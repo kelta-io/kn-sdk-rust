@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v1.schema.json",
+  "title": "Port kn-notify.send v1",
+  "description": "kn-notify's port `kn-notify.send`, version 1 (kn-dev spec p4/07 C22; it replaces spec p2/07's internal `notify.send`): one templated mail in a tenant. Its one operation is `send`: core calls `POST {native address}/ports/kn-notify.send/send` (`schemas/modules/port-call.v1.schema.json`) with this schema's `input` as the call's `input`, and kn-notify answers `{\"output\": <$defs/output>}` or `{\"error\": {name, cause?}}` with a name of `$defs/errorName`. The tenant is the assertion's `tenant_id`, the source is the caller's and the idempotency key is the call's `Idempotency-Key` (the `callId`, kn-dev spec p4/07 C11): `tenantId`, `source` and `idempotencyKey` are not input members. kn-notify records the message with `source` the caller's module id when its tier is `system` (`kn-identity`), else `module` with the attribute `module` the calling module's id; `sentBy` the assertion's `caller.sub` or `null`; and dedupes on (tenant, `Idempotency-Key`): a repeat answers the first message with `replayed: true` and sends nothing. The checks are spec p2/07's send checks without the permission: no `SEND_EMAIL` is checked, since the admin's consent to the module's `requires` is the grant. Two more for a caller that is not `system`: a template with a secret variable (`x-kn-secret`) in any variant it reads is refused (`Notify.Invalid`, `cause` `secretVariable at /templateKey`), and the tenant's module mail created in the last hour, from every non-`system` caller together, counts toward `notify.modules.max-sends-per-hour`, past which the call answers `Notify.LimitExceeded` with `cause` the seconds until the oldest counted send leaves the hour; a replay is not counted. Core does not check this schema: it is the contract between kn-notify and its requirers (kn-dev spec p4/07 D3). The root is the `send` input.",
+  "$ref": "#/$defs/input",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["to", "templateKey"],
+      "additionalProperties": false,
+      "description": "The `send` operation's input, closed. A member outside its check is `Notify.Invalid`.",
+      "properties": {
+        "to": { "type": "string", "minLength": 3, "maxLength": 254, "description": "One addr-spec, without a display name." },
+        "templateKey": { "$ref": "../notify/message-template.v1.schema.json#/$defs/key", "description": "A `message-templates` key of the tenant; none is `Notify.UnknownTemplate`." },
+        "locale": { "type": "string", "maxLength": 35, "description": "A BCP 47 tag; `_` is read as `-` (`en_US`). Absent: the tenant's `users.locale.default`, then spec p2/07's fallbacks." },
+        "variables": { "type": "object", "description": "The template's variables, checked against the chosen variant's `variables` schema. Absent: `{}`. May carry secrets (a claim or reset link a system caller minted): never logged." },
+        "record": { "$ref": "../notify/email-message.v1.schema.json#/$defs/recordIdentifier", "description": "The record the mail is about, stored as given and not read." }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["id", "status", "locale", "replayed"],
+      "additionalProperties": false,
+      "description": "The queued message (or, on a replay, the first one).",
+      "properties": {
+        "id": { "type": "string", "format": "uuid", "description": "The `email-messages` resource's id." },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"], "description": "The message's status when the call answered." },
+        "locale": { "type": "string", "description": "The locale of the variant that was sent." },
+        "replayed": { "type": "boolean", "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued." }
+      },
+      "examples": [{ "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "QUEUED", "locale": "en", "replayed": false }]
+    },
+    "errorName": {
+      "enum": ["Notify.UnknownTemplate", "Notify.Invalid", "Notify.LimitExceeded"],
+      "description": "`Notify.UnknownTemplate`: no variant of `templateKey`. `Notify.Invalid`: a variable, recipient, reserved-name or secret-variable refusal, or a render failure; `cause` the constraint codes at their pointers, never a value. `Notify.LimitExceeded`: past `notify.modules.max-sends-per-hour` (a caller that is not `system`); `cause` the seconds until the oldest counted send leaves the hour."
+    }
+  },
+  "examples": [
+    {
+      "to": "ada@example.com",
+      "templateKey": "user.invite",
+      "locale": "en_US",
+      "variables": { "firstName": "Ada", "actionUrl": "https://app.example.com/claim#token", "expiresAt": "2026-11-04T09:00:00Z" },
+      "record": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" }
+    },
+    { "to": "ada@example.com", "templateKey": "acc_shop.welcome" }
+  ]
+}

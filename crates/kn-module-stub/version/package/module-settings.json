@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "settings": [
+    {
+      "key": "greeting",
+      "displayName": "Greeting",
+      "description": "Any text: the echo action answers it among its settings.",
+      "schema": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "default": "hello"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "collection": "event-types",
+  "records": [
+    {
+      "name": "conformance-stub.pinged",
+      "displayName": "Conformance stub pinged",
+      "description": "Published by the conformance stub's publish action, linked to the action's run.",
+      "category": "conformance-stub",
+      "owner": "module:conformance-stub",
+      "producers": ["module:conformance-stub"],
+      "scope": "tenant",
+      "stream": "KELTA_EVENTS",
+      "subject": "kelta.event.<tenantId>.conformance-stub.pinged",
+      "audit": false,
+      "triggerable": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

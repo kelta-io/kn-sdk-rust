@@ -1,0 +1,370 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module.v1.schema.json",
+  "title": "Tenant module v1 (the tenant-modules resource)",
+  "description": "One tenant's install of one module, at one version (kn-dev spec p4/03 C1, Annex A): a row of the system collection `tenant-modules` (`readOnly`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, `filter[moduleId]`, `filter[status]` and `filter[enabled]` with spec p2/40's operators, paging, sparse fieldsets). A tenant has at most one install per module id. Generic writes are `403 READ_ONLY_COLLECTION`: an install, an upgrade and an uninstall go through a plan and an apply (`tenant-module-plan.v1`, `tenant-module-apply.v1`). The one write route is `PATCH /api/tenant-modules/{id}` (`openapi/core/tenant-modules.yaml`), which takes `enabled` and `settings` (kn-dev spec p4/04 C20). The name, tier, source, origin, URL and base URL are the installed version's; `grants` is the principal's current grants, `API_ACCESS` included. Every attribute but `enabled` and `settings` is read-only.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "tenant-modules" },
+    "id": { "type": "string", "format": "uuid", "description": "UUIDv7, assigned before the principal is created (C14), so the principal's profile is `module-<id>` (spec p4/02 C15)." },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "relationships": { "$ref": "#/$defs/relationships" },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string" } }
+    },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "status": {
+      "enum": ["active", "pending", "failed", "disabled"],
+      "description": "C21, one stored generated expression: `disabled` when `enabled` is false; otherwise `failed` when `lastError` is set; otherwise `active` when the version has no `baseUrl` or `acknowledgedVersion` is set; otherwise `pending`. `active` runs everything. `pending` runs the wasm bindings and keeps the principal active, but no module call is made yet. `failed` and `disabled` run nothing: no bindings, no calls, the principal suspended."
+    },
+    "lastError": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["code", "detail", "at"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "enum": ["MODULE_NOTICE_REFUSED", "MODULE_NOTICE_UNDELIVERED"], "description": "`errors.yaml`: the module answered a status that refuses the `installed` or `upgraded` notice, or the last attempt failed (C22)." },
+            "detail": { "type": "string", "maxLength": 1000, "description": "The platform's own text: the status, or the last attempt's reason. Never the module's response body." },
+            "at": { "type": "string", "format": "date-time" },
+            "meta": {
+              "type": "object",
+              "required": ["status"],
+              "additionalProperties": false,
+              "properties": { "status": { "type": "integer", "minimum": 100, "maximum": 599, "description": "The status the module answered." } },
+              "description": "Set on `MODULE_NOTICE_REFUSED` only (Annex D)."
+            }
+          }
+        },
+        { "type": "null" }
+      ],
+      "description": "Set by a failing settle of the `installed` or `upgraded` notice (C22); cleared by an enable (C23)."
+    },
+    "grants": {
+      "type": "object",
+      "required": ["system", "objects", "fields"],
+      "additionalProperties": false,
+      "description": "A service principal's grants (spec p4/02 C15a), `API_ACCESS` included. Lists are in a fixed order, so `grantsDigest` (`tenant-module-plan.v1`) is reproducible: `system` by name, `objects` by `collection`, each `actions` list in the order read, create, edit, delete, and `fields` by `collection`, then `field` (code point order).",
+      "properties": {
+        "system": {
+          "type": "array",
+          "maxItems": 51,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" }
+        },
+        "objects": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": ["collection", "actions"],
+            "additionalProperties": false,
+            "properties": {
+              "collection": { "$ref": "../module/manifest.v2.schema.json#/$defs/collectionName" },
+              "actions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "uniqueItems": true,
+                "items": { "enum": ["read", "create", "edit", "delete"] }
+              }
+            }
+          }
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "required": ["collection", "field", "visibility"],
+            "additionalProperties": false,
+            "properties": {
+              "collection": { "$ref": "../module/manifest.v2.schema.json#/$defs/collectionName" },
+              "field": { "$ref": "../module/manifest.v2.schema.json#/$defs/fieldName" },
+              "visibility": { "enum": ["READ_ONLY", "HIDDEN"] }
+            }
+          }
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "required": [
+        "state",
+        "consecutiveFailures",
+        "lastFailure",
+        "since",
+        "retryAt"
+      ],
+      "additionalProperties": false,
+      "description": "The install's breaker (kn-dev spec p4/04 C28–C31): `degraded` is an open breaker, during which admission refuses every call and a probe job checks `GET {baseUrl}/health` at `retryAt`. Degraded is not a `status`.",
+      "properties": {
+        "state": {
+          "enum": [
+            "ok",
+            "degraded"
+          ]
+        },
+        "consecutiveFailures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastFailure": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "code",
+                "at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the breaker opened; null while `ok`."
+        },
+        "retryAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "The next probe; null while `ok`."
+        }
+      }
+    },
+    "toOne": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "id"],
+              "additionalProperties": false,
+              "properties": { "type": { "type": "string" }, "id": { "type": "string", "format": "uuid" } }
+            },
+            { "type": "null" }
+          ]
+        },
+        "links": { "type": "object" },
+        "meta": {
+          "type": "object",
+          "properties": {
+            "exists": { "type": "boolean", "description": "Optional: `false` when the target is gone (an uninstalled install, a deleted version); the linkage keeps naming it." },
+            "source": { "enum": ["tenant", "platform"], "description": "On a `module-versions` linkage: which store holds the version (spec p4/01)." }
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": ["moduleVersion", "principal", "installedBy", "lastApply"],
+      "properties": {
+        "moduleVersion": {
+          "allOf": [{ "$ref": "#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "module-versions" } } } } }],
+          "description": "The installed version, in either store (one type, `module-versions`, as spec p4/01)."
+        },
+        "principal": {
+          "allOf": [{ "$ref": "#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "users" } } } } }],
+          "description": "The install's service principal, a `SERVICE` user (spec p4/02 C14)."
+        },
+        "installedBy": {
+          "allOf": [{ "$ref": "#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "users" } } } } }],
+          "description": "The admin whose apply installed it."
+        },
+        "lastApply": {
+          "allOf": [{ "$ref": "#/$defs/toOne" }, { "properties": { "data": { "properties": { "type": { "const": "tenant-module-applies" } } } } }],
+          "description": "The newest apply of this install: its consent record."
+        }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "moduleId",
+        "name",
+        "version",
+        "tier",
+        "source",
+        "origin",
+        "url",
+        "baseUrl",
+        "enabled",
+        "status",
+        "lastError",
+        "acknowledgedVersion",
+        "noticeSequence",
+        "deliveredSequence",
+        "grants",
+        "settings",
+        "resolvedSettings",
+        "health",
+        "deadLetters",
+        "installedAt",
+        "upgradedAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "moduleId": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The manifest's `name`; also the principal's display name (C17)." },
+        "version": { "$ref": "../module/manifest.v2.schema.json#/$defs/version" },
+        "tier": { "const": "tenant", "description": "A `system` or `platform` tier version is platform-scoped, never a tenant install (C2: `422 TIER_NOT_ALLOWED`)." },
+        "source": { "enum": ["platform", "tenant"], "description": "The version's store (spec p4/01): `platform` (the registry) or `tenant` (the tenant's own)." },
+        "origin": { "enum": ["distribution", "registered", "fetched"], "description": "The version's origin (spec p4/01). A `distribution` version is installed by a tenant only when it is `tenant` tier." },
+        "url": { "type": ["string", "null"], "maxLength": 2048 },
+        "baseUrl": { "type": ["string", "null"], "maxLength": 2048, "description": "Null for a wasm-only or package-only module: it is `active` at once and gets no notice (C21, C22)." },
+        "enabled": { "type": "boolean", "description": "The one writable attribute (`PATCH`, C23)." },
+        "status": { "$ref": "#/$defs/status" },
+        "lastError": { "$ref": "#/$defs/lastError" },
+        "acknowledgedVersion": {
+          "oneOf": [{ "$ref": "../module/manifest.v2.schema.json#/$defs/version" }, { "type": "null" }],
+          "description": "The version whose `installed` or `upgraded` notice the module acknowledged with `2xx` (a compare-and-set on the notice's version, C22). An upgrade stays `active` while its `upgraded` notice is in flight; this shows which version the module took."
+        },
+        "noticeSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice enqueued (C22); 0 for an install with no `baseUrl`." },
+        "deliveredSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled." },
+        "grants": { "$ref": "#/$defs/grants" },
+        "settings": { "type": "object", "description": "The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object." },
+        "resolvedSettings": { "type": "object", "description": "Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only." },
+        "health": { "$ref": "#/$defs/health" },
+        "deadLetters": { "type": "integer", "minimum": 0, "description": "How many of the install's event deliveries are dead letters (kn-dev spec p4/05 C17): `tenant-module-dead-letters` rows with `filter[tenantModule]` of this install. Read-only." },
+        "installedAt": { "type": "string", "format": "date-time" },
+        "upgradedAt": { "type": ["string", "null"], "format": "date-time", "description": "The newest upgrade's commit; null before one." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "description": "`PATCH /api/tenant-modules/{id}`: `enabled`, `settings` (kn-dev spec p4/04 C20), or both. Any other attribute is `400 immutable` with `source.pointer` at it (`/data/attributes/version`).",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "tenant-modules" },
+            "id": { "type": "string", "format": "uuid" },
+            "attributes": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "settings": { "type": "object", "description": "Replaces the install's whole `settings` object. An unknown key is `400 unknownKey` at `/data/attributes/settings/<key>`; a value outside its definition's schema is `400` with the constraint's code at that pointer." }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b", "attributes": { "enabled": false } } },
+        { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b", "attributes": { "settings": { "region": "us" } } } }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "tenant-modules",
+      "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+      "attributes": {
+        "moduleId": "acc-example",
+        "name": "Example",
+        "version": "1.1.0",
+        "tier": "tenant",
+        "source": "tenant",
+        "origin": "fetched",
+        "url": "https://modules.example.com/example/1.1.0/kn-module.json",
+        "baseUrl": "https://modules.example.com/example/api",
+        "enabled": true,
+        "status": "active",
+        "lastError": null,
+        "acknowledgedVersion": "1.1.0",
+        "noticeSequence": 3,
+        "deliveredSequence": 3,
+        "grants": {
+          "system": ["ACC_EXAMPLE__SYNC", "API_ACCESS"],
+          "objects": [{ "collection": "invoices", "actions": ["read", "create", "edit"] }],
+          "fields": [{ "collection": "invoices", "field": "notes", "visibility": "HIDDEN" }]
+        },
+        "settings": { "region": "us" },
+        "resolvedSettings": { "region": "us", "batch.size": 50 },
+        "health": { "state": "ok", "consecutiveFailures": 0, "lastFailure": null, "since": null, "retryAt": null },
+        "deadLetters": 0,
+        "installedAt": "2026-11-11T12:00:00Z",
+        "upgradedAt": "2026-11-12T09:30:00Z",
+        "updatedAt": "2026-11-12T09:30:02Z"
+      },
+      "relationships": {
+        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b" }, "meta": { "source": "tenant" } },
+        "principal": { "data": { "type": "users", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c" } },
+        "installedBy": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
+        "lastApply": { "data": { "type": "tenant-module-applies", "id": "0193f5c1-0000-7000-8000-000000000001" } }
+      },
+      "links": { "self": "/tenant-a/api/tenant-modules/0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }
+    },
+    {
+      "type": "tenant-modules",
+      "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1b",
+      "attributes": {
+        "moduleId": "acc-relay",
+        "name": "Relay",
+        "version": "1.0.0",
+        "tier": "tenant",
+        "source": "platform",
+        "origin": "registered",
+        "url": "https://modules.example.com/relay/1.0.0/kn-module.json",
+        "baseUrl": "https://modules.example.com/relay/api",
+        "enabled": true,
+        "status": "failed",
+        "lastError": { "code": "MODULE_NOTICE_REFUSED", "detail": "The module answered 400 to the installed notice", "at": "2026-11-11T12:00:03Z", "meta": { "status": 400 } },
+        "acknowledgedVersion": null,
+        "noticeSequence": 1,
+        "deliveredSequence": 1,
+        "grants": { "system": ["API_ACCESS"], "objects": [], "fields": [] },
+        "settings": {},
+        "resolvedSettings": {},
+        "health": { "state": "ok", "consecutiveFailures": 0, "lastFailure": null, "since": null, "retryAt": null },
+        "deadLetters": 0,
+        "installedAt": "2026-11-11T12:00:00Z",
+        "upgradedAt": null,
+        "updatedAt": "2026-11-11T12:00:03Z"
+      },
+      "relationships": {
+        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a9b" }, "meta": { "source": "platform" } },
+        "principal": { "data": { "type": "users", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1c" } },
+        "installedBy": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
+        "lastApply": { "data": { "type": "tenant-module-applies", "id": "0193f5c1-0000-7000-8000-000000000002" } }
+      },
+      "links": { "self": "/tenant-a/api/tenant-modules/0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1b" }
+    }
+  ]
+}

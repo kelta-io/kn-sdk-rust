@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/lifecycle-notice.v1.schema.json",
+  "title": "Lifecycle notice v1 (POST {baseUrl}/lifecycle)",
+  "description": "The body of a lifecycle notice the platform sends to a module (kn-dev spec p4/03 C22, Annex C; `module/openapi.yaml`): `POST {baseUrl}/lifecycle`, `Content-Type: application/json`, `Idempotency-Key: <noticeId>`, signed with the module-call assertion (spec p4/02). Notices of one install are sent after the commit of the change they describe, one at a time, in `sequence` order, and retried with the same `Idempotency-Key`. A module applies a notice whose `sequence` is higher than the last it applied for the install, and answers `2xx` to one it already applied. The principal token (`Kn-Access-Token`) rides only on `installed`, `upgraded` and `enabled`. A module ignores members it does not know.",
+  "type": "object",
+  "required": ["event", "noticeId", "sequence", "installId", "tenantId", "moduleId", "version", "fromVersion", "enabled", "removeData"],
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "enum": ["installed", "upgraded", "enabled", "disabled", "uninstalled"],
+      "description": "`installed` and `upgraded` are acknowledged by a `2xx`, which sets the install's `acknowledgedVersion`; a refusal leaves the install `failed`. `enabled` and `disabled` go only to a module that acknowledged a version, `uninstalled` only to one that did."
+    },
+    "noticeId": { "type": "string", "format": "uuid", "description": "Also the `Idempotency-Key`." },
+    "sequence": { "type": "integer", "minimum": 1, "description": "The install's notice sequence: 1 for the first, then one more per notice." },
+    "installId": { "type": "string", "format": "uuid", "description": "The install (`tenant-modules` id); the assertion's `sub`." },
+    "tenantId": { "type": "string", "format": "uuid" },
+    "moduleId": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId" },
+    "version": { "$ref": "../module/manifest.v2.schema.json#/$defs/version", "description": "The install's version the notice is about (for `uninstalled`: the removed one)." },
+    "fromVersion": {
+      "oneOf": [{ "$ref": "../module/manifest.v2.schema.json#/$defs/version" }, { "type": "null" }],
+      "description": "The version upgraded from; set on `upgraded` only."
+    },
+    "enabled": { "type": "boolean", "description": "Whether the install is enabled as of the change." },
+    "removeData": {
+      "type": ["boolean", "null"],
+      "description": "Set on `uninstalled` only. Informational: the principal is retired and the notice has no token, so the module can act only on its own copies outside the platform; the uninstall plan removes its data inside the tenant."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "event": { "const": "upgraded" } } },
+      "then": { "properties": { "fromVersion": { "type": "string" } } },
+      "else": { "properties": { "fromVersion": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "event": { "const": "uninstalled" } } },
+      "then": { "properties": { "removeData": { "type": "boolean" } } },
+      "else": { "properties": { "removeData": { "type": "null" } } }
+    }
+  ],
+  "examples": [
+    {
+      "event": "installed",
+      "noticeId": "0193f5d0-0000-7000-8000-000000000001",
+      "sequence": 1,
+      "installId": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+      "tenantId": "0193e000-0000-7000-8000-0000000000a1",
+      "moduleId": "acc-example",
+      "version": "1.0.0",
+      "fromVersion": null,
+      "enabled": true,
+      "removeData": null
+    },
+    {
+      "event": "upgraded",
+      "noticeId": "0193f5d0-0000-7000-8000-000000000003",
+      "sequence": 3,
+      "installId": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+      "tenantId": "0193e000-0000-7000-8000-0000000000a1",
+      "moduleId": "acc-example",
+      "version": "1.1.0",
+      "fromVersion": "1.0.0",
+      "enabled": true,
+      "removeData": null
+    },
+    {
+      "event": "uninstalled",
+      "noticeId": "0193f5d0-0000-7000-8000-000000000004",
+      "sequence": 4,
+      "installId": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+      "tenantId": "0193e000-0000-7000-8000-0000000000a1",
+      "moduleId": "acc-example",
+      "version": "1.1.0",
+      "fromVersion": null,
+      "enabled": true,
+      "removeData": false
+    }
+  ]
+}

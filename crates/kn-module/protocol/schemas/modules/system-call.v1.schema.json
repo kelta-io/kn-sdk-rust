@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/system-call.v1.schema.json",
+  "title": "System call v1 (Kn-System-Call: header and claims)",
+  "description": "The JWT a system module signs for one `POST /internal/port-calls` and sends as `Kn-System-Call` (kn-dev spec p4/07 C9, C25, Annex C; `openapi/internal/modules.yaml`). `KN_INTERNAL_TOKEN` only opens core's internal listener: the caller and the tenant come from this assertion, never from the body, so the token's other holders (the edge, kn-notify) cannot send as a system module. A compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed with a key of kn-identity's access-token ring, which core already trusts (`GET /internal/jwks`): only kn-identity holds that ring, and its holder could already mint any access token, so the call adds no trust. A new assertion is signed for each request, a retry included. Core checks it before it parses the body, with the checks S1–S9 of `schemas/modules/system-call-vectors.json` in order; every failure is `401` with no body. Then `sub` must be a `system`-tier distribution module whose seeded manifest `requires` the port (`403 PORT_NOT_DECLARED`) and `tenant_id` an `ACTIVE` tenant (`404 TENANT_NOT_FOUND`). kn-sdk-rust's `kn-jose` `system_call` builds and checks it with these vectors.",
+  "type": "object",
+  "required": ["header", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "header": { "$ref": "#/$defs/header" },
+    "claims": { "$ref": "#/$defs/claims" }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "description": "No `jku`, `jwk`, `x5u`, `x5c` or `crit`: core ignores the first four and refuses `crit`.",
+      "required": ["alg", "kid", "typ"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "RS256", "description": "The identity ring's algorithm. Any other, `none` included, fails before a key is looked up." },
+        "kid": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A key of the identity JWKS." },
+        "typ": { "const": "kn-system-call+jwt", "description": "RFC 8725 §3.11 explicit typing, compared case-insensitively. It keeps a system call apart from an access token (`at+jwt`) of the same ring." }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["iss", "aud", "sub", "tenant_id", "body_sha256", "jti", "iat", "exp"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": { "type": "string", "format": "uri", "description": "kn-identity's issuer base (`KELTA_AUTH_ISSUER_URI`), never a tenant issuer: the tenant is `tenant_id`." },
+        "aud": { "const": "kn-internal://kn-core/internal/port-calls", "description": "Exactly `kn-internal://kn-core/internal/port-calls`: a fixed name, not an address (core knows no address of its own in either topology), for the one route a system call is for." },
+        "sub": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The calling system module's id (`kn-identity`)." },
+        "tenant_id": { "type": "string", "format": "uuid", "description": "The tenant the call is for." },
+        "body_sha256": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the exact body bytes, checked before the body is parsed." },
+        "jti": { "type": "string", "format": "uuid", "description": "Single use: core keeps each in a TTL map until `exp` plus skew and refuses a repeat." },
+        "iat": { "type": "integer", "minimum": 0 },
+        "exp": { "type": "integer", "minimum": 0, "description": "At most 60 s after `iat`; checked with 30 s of skew." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "header": { "alg": "RS256", "kid": "Dg5TMKp_PAsf4fN83m18rz0W1R_ajvw9J8XmsSexsUw", "typ": "kn-system-call+jwt" },
+      "claims": {
+        "iss": "https://auth.app.example.com",
+        "aud": "kn-internal://kn-core/internal/port-calls",
+        "sub": "kn-identity",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "body_sha256": "a5fm_Rapo4xMJ2706EeUjIONpXEWQEYc35QtykAnzGk",
+        "jti": "6a1d3c2b-4e5f-4a7b-8c9d-0e1f2a3b4c5d",
+        "iat": 1762851600,
+        "exp": 1762851630
+      }
+    }
+  ]
+}

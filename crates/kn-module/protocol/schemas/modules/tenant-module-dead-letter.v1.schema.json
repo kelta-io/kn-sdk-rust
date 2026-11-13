@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-dead-letter.v1.schema.json",
+  "title": "Tenant module dead letter v1",
+  "description": "One event delivery to an install that was refused or ran out of attempts (kn-dev spec p4/05 C16, C17): a row of the platform's one dead-letter table, `event_dead_letter`, whose consumer is the install's `kn-module-<installId>`. A system collection of core's package (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`) on the generic record routes (`filter[tenantModule]`, `filter[subscription]`, oldest first). The stored delivery's body and headers are never an attribute. Replay is `POST /api/tenant-module-dead-letter-replays`; discard is `DELETE /api/tenant-module-dead-letters/{id}`; both need `MANAGE_MODULES`. `kn events dead list|replay|discard` covers the same rows. An uninstall deletes the install's rows.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "tenant-module-dead-letters"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "subscription",
+        "eventType",
+        "eventId",
+        "deliveries",
+        "lastError",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subscription": {
+          "$ref": "../module/manifest.v2.schema.json#/$defs/key"
+        },
+        "eventType": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+        },
+        "eventId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The source event's id."
+        },
+        "deliveries": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many attempts were made."
+        },
+        "lastError": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "A code, never the module's answer: `MODULE_STATUS_<status>` (a refusal, or a retried status on the last attempt), `MODULE_TIMEOUT`, `MODULE_UNREACHABLE`, `MODULE_DEGRADED`, `MODULE_TOKEN_UNAVAILABLE` or `DESTINATION_BLOCKED`."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "tenantModule"
+      ],
+      "properties": {
+        "tenantModule": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "tenant-modules"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "examples": [
+    {
+      "type": "tenant-module-dead-letters",
+      "id": "0193f5c0-0000-7000-8000-000000000020",
+      "attributes": {
+        "subscription": "orders-changed",
+        "eventType": "record.updated",
+        "eventId": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+        "deliveries": 1,
+        "lastError": "MODULE_STATUS_400",
+        "createdAt": "2026-11-12T10:00:02Z"
+      },
+      "relationships": {
+        "tenantModule": {
+          "data": {
+            "type": "tenant-modules",
+            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+          }
+        }
+      }
+    }
+  ]
+}

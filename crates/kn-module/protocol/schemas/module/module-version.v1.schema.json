@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/module-version.v1.schema.json",
+  "title": "Module version v1 (the module-versions resource)",
+  "description": "One stored module version as `/api/module-versions` (what a tenant may install: its own versions and the platform registry's) and `/api/admin/module-versions` (the platform registry) answer it (kn-dev spec p4/01 C9, C16, Annex C). A version is a manifest plus the files it pins, fetched once by its manifest's URL through `kn-egress`, every file checked against its digest, and never fetched again. Versions are immutable: every attribute is read-only except `withdrawn` on `/api/admin/module-versions/{id}` (`400 immutable` at any other attribute's pointer). `source` says where it lives: `platform` (the registry) or `tenant` (the tenant's own store, seen only by that tenant). `origin` says how it got there: `distribution` (seeded by `kn migrate`; `url` and `baseUrl` null; `PATCH` and `DELETE` are `409 MODULE_VERSION_READ_ONLY`), `registered` (the platform operator, by URL) or `fetched` (a tenant admin, by URL). A list leaves `manifest` out unless `fields[module-versions]` names it.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "module-versions" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "relationships": { "type": "object" },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string" } }
+    },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "file": {
+      "type": "object",
+      "required": ["kind", "path", "sha256", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["manifest", "package", "ui-manifest", "ui-asset", "wasm"] },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Relative to the manifest's directory; the manifest's own entry is its file name (a seeded version's is `kn-module.json`). A UI asset's path is its `ui-manifest.json`'s directory plus the asset's path there."
+        },
+        "sha256": { "$ref": "#/$defs/sha256", "description": "Over the bytes as fetched and stored." },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "moduleId",
+        "version",
+        "name",
+        "description",
+        "author",
+        "tier",
+        "source",
+        "origin",
+        "url",
+        "baseUrl",
+        "manifestSha256",
+        "packageSha256",
+        "uiSha256",
+        "bytes",
+        "files",
+        "withdrawn",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "moduleId": { "$ref": "manifest.v2.schema.json#/$defs/moduleId" },
+        "version": { "$ref": "manifest.v2.schema.json#/$defs/version" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": ["string", "null"], "maxLength": 1000 },
+        "author": { "type": ["string", "null"], "maxLength": 200 },
+        "tier": { "enum": ["system", "platform", "tenant"], "description": "The manifest's `tier` (default `tenant`)." },
+        "source": { "enum": ["platform", "tenant"] },
+        "origin": { "enum": ["distribution", "registered", "fetched"] },
+        "url": { "type": ["string", "null"], "maxLength": 2048, "description": "The manifest's URL as the caller gave it; null for a seeded version." },
+        "baseUrl": { "type": ["string", "null"], "maxLength": 2048, "description": "The manifest's `baseUrl`, normalized (WHATWG serialization, no trailing `/`); null when it has none." },
+        "manifestSha256": { "$ref": "#/$defs/sha256" },
+        "packageSha256": { "$ref": "#/$defs/sha256" },
+        "uiSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The UI manifest's digest; null without a UI bundle." },
+        "bytes": { "type": "integer", "minimum": 0, "description": "The sum of `files[].bytes`." },
+        "files": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/file" }, "description": "Every file the version pins, the manifest first. Two fetches are the same version exactly when every digest is equal." },
+        "withdrawn": { "type": "boolean", "description": "Only ever `true` for a platform version. A withdrawn version leaves `/api/module-versions`' list and stays readable by id." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "manifest": { "$ref": "manifest.v2.schema.json", "description": "The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read." }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "module-versions" },
+            "attributes": {
+              "type": "object",
+              "required": ["url"],
+              "additionalProperties": false,
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "The manifest's own URL: absolute `https`, no userinfo, no query, no fragment, at most 2048 characters (else `400 format` at `/data/attributes/url`). Any path: a module service may serve `/.well-known/kn-module.json`, a static host works too."
+                },
+                "sha256": {
+                  "type": "string",
+                  "description": "Optional: the digest of the manifest the caller reviewed (`^[0-9a-f]{64}$`, else `400 format` at `/data/attributes/sha256`). A different manifest is `422 MODULE_DIGEST_MISMATCH` at `/data/attributes/sha256`, and nothing is stored."
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [{ "data": { "type": "module-versions", "attributes": { "url": "https://modules.example.com/example/1.0.0/kn-module.json" } } }]
+    },
+    "update": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "module-versions" },
+            "id": { "type": "string", "format": "uuid" },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "withdrawn": { "type": "boolean" } },
+              "description": "Only `withdrawn`; any other attribute is `400 immutable` at its pointer."
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "module-versions",
+      "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+      "attributes": {
+        "moduleId": "acme-example",
+        "version": "1.0.0",
+        "name": "Example",
+        "description": "A module the cases make.",
+        "author": null,
+        "tier": "tenant",
+        "source": "tenant",
+        "origin": "fetched",
+        "url": "https://modules.example.com/example/1.0.0/kn-module.json",
+        "baseUrl": "https://modules.example.com/example/api",
+        "manifestSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "packageSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "uiSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "bytes": 18234,
+        "files": [
+          { "kind": "manifest", "path": "kn-module.json", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "bytes": 612 },
+          { "kind": "package", "path": "kn-package.json", "sha256": "2222222222222222222222222222222222222222222222222222222222222222", "bytes": 1840 },
+          { "kind": "ui-manifest", "path": "ui/ui-manifest.json", "sha256": "3333333333333333333333333333333333333333333333333333333333333333", "bytes": 402 },
+          { "kind": "ui-asset", "path": "ui/assets/widget-3f9a1c2e.js", "sha256": "4444444444444444444444444444444444444444444444444444444444444444", "bytes": 15380 }
+        ],
+        "withdrawn": false,
+        "createdAt": "2026-11-11T12:00:00Z"
+      },
+      "links": { "self": "/tenant-a/api/module-versions/0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b" }
+    }
+  ]
+}

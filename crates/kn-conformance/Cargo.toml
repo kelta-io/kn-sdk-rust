@@ -1,0 +1,45 @@
+[package]
+name = "kn-conformance"
+description = "The module conformance kit (kn-dev spec p4/10 C27-C31): plays the platform against a module under test, in any language, and writes a JSON report."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "kn-conformance"
+path = "src/main.rs"
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+bytes.workspace = true
+clap.workspace = true
+http.workspace = true
+jiff.workspace = true
+jsonschema.workspace = true
+kn-config.workspace = true
+kn-jose.workspace = true
+# The platform stand-in is kn-module's `testing` (C26: "the same code the kit uses").
+kn-module = { workspace = true, features = ["testing"] }
+kn-routes.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+url.workspace = true
+uuid.workspace = true
+wasmparser.workspace = true
+wit-parser.workspace = true
+
+[dev-dependencies]
+axum = { workspace = true, features = ["ws"] }
+futures.workspace = true
+kn-module-stub.workspace = true

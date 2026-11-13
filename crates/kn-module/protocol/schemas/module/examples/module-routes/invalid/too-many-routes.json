@@ -1,0 +1,590 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "r0",
+      "path": "/r0",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r1",
+      "path": "/r1",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r2",
+      "path": "/r2",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r3",
+      "path": "/r3",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r4",
+      "path": "/r4",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r5",
+      "path": "/r5",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r6",
+      "path": "/r6",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r7",
+      "path": "/r7",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r8",
+      "path": "/r8",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r9",
+      "path": "/r9",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r10",
+      "path": "/r10",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r11",
+      "path": "/r11",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r12",
+      "path": "/r12",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r13",
+      "path": "/r13",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r14",
+      "path": "/r14",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r15",
+      "path": "/r15",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r16",
+      "path": "/r16",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r17",
+      "path": "/r17",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r18",
+      "path": "/r18",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r19",
+      "path": "/r19",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r20",
+      "path": "/r20",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r21",
+      "path": "/r21",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r22",
+      "path": "/r22",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r23",
+      "path": "/r23",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r24",
+      "path": "/r24",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r25",
+      "path": "/r25",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r26",
+      "path": "/r26",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r27",
+      "path": "/r27",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r28",
+      "path": "/r28",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r29",
+      "path": "/r29",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r30",
+      "path": "/r30",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r31",
+      "path": "/r31",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r32",
+      "path": "/r32",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r33",
+      "path": "/r33",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r34",
+      "path": "/r34",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r35",
+      "path": "/r35",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r36",
+      "path": "/r36",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r37",
+      "path": "/r37",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r38",
+      "path": "/r38",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r39",
+      "path": "/r39",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r40",
+      "path": "/r40",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r41",
+      "path": "/r41",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r42",
+      "path": "/r42",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r43",
+      "path": "/r43",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r44",
+      "path": "/r44",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r45",
+      "path": "/r45",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r46",
+      "path": "/r46",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r47",
+      "path": "/r47",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r48",
+      "path": "/r48",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r49",
+      "path": "/r49",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r50",
+      "path": "/r50",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r51",
+      "path": "/r51",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r52",
+      "path": "/r52",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r53",
+      "path": "/r53",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r54",
+      "path": "/r54",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r55",
+      "path": "/r55",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r56",
+      "path": "/r56",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r57",
+      "path": "/r57",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r58",
+      "path": "/r58",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r59",
+      "path": "/r59",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r60",
+      "path": "/r60",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r61",
+      "path": "/r61",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r62",
+      "path": "/r62",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r63",
+      "path": "/r63",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "key": "r64",
+      "path": "/r64",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS"
+    }
+  ]
+}

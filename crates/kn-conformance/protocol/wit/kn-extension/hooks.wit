@@ -1,0 +1,9 @@
+package kn:extension@1.0.0;
+
+/// Before-save and before-delete hooks.
+interface hooks {
+    use types.{write, save-verdict, delete-verdict};
+
+    before-save: func(write: write) -> save-verdict;
+    before-delete: func(write: write) -> delete-verdict;
+}

@@ -1,0 +1,73 @@
+package kn:extension@1.0.0;
+
+/// Types of the write path (kn-dev spec p4/11).
+interface types {
+    /// A JSON text (RFC 8259, I-JSON). A record is its JSON:API `attributes` object, in the
+    /// wire form the API answers, plus `id` (`../README.md` → JSON forms).
+    type json = string;
+
+    enum operation { create, update, delete }
+
+    /// An approval's outcome carries the acting user (`user` or `platform-admin`).
+    enum caller-kind { user, service, platform-admin, guest }
+
+    record caller {
+        kind: caller-kind,
+        /// The user id (a UUID); none for `guest`.
+        user-id: option<string>,
+    }
+
+    /// One record write, as one capability sees it.
+    record write {
+        /// The capability's `key` in the manifest: one component may serve several.
+        capability: string,
+        tenant-id: string,
+        collection: string,
+        operation: operation,
+        /// None on create.
+        record-id: option<string>,
+        /// The stored record (update, delete). None on create.
+        before: option<json>,
+        /// The record as it will be stored (create, update). None on delete.
+        after: option<json>,
+        /// The fields this write sets or changes, sorted. Empty on delete.
+        changed: list<string>,
+        caller: caller,
+        /// `API`, `WORKFLOW` or `APPROVAL`: the values of kn-core's `ChangeSource` whose
+        /// writes run bindings.
+        change-source: string,
+        /// The caller's locale (BCP 47), for messages.
+        locale: string,
+        /// The write's instant, RFC 3339 UTC with microseconds: what the clocks read, and
+        /// what the platform stamps as `updatedAt`.
+        now: string,
+        /// The install's resolved module settings, a JSON object.
+        settings: json,
+    }
+
+    /// One reason a capability refuses a write.
+    record problem {
+        /// A field of the collection; none for the record as a whole.
+        field: option<string>,
+        /// The module's own code, `^[A-Z][A-Z0-9_]{0,62}$`.
+        code: option<string>,
+        /// Shown to the user: 1 to 1000 characters.
+        message: string,
+    }
+
+    variant save-verdict {
+        allow,
+        /// Allow, and set these fields: a JSON object of field name to value.
+        change(json),
+        /// At most 100 problems.
+        reject(list<problem>),
+        conflict(problem),
+    }
+
+    variant delete-verdict {
+        allow,
+        /// At most 100 problems.
+        reject(list<problem>),
+        conflict(problem),
+    }
+}

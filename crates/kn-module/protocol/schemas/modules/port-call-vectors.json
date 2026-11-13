@@ -1,0 +1,76 @@
+{
+  "description": "Port call ids (kn-dev spec p4/07 C11): `callId` = UUIDv5 (RFC 9562, SHA-1) in `namespace` of `name`, which is the tenant id, the caller (`tenant-module:<install id>` or `module:<system module id>`), the port, the op and the idempotency key, each followed by `\\n` (UTF-8). Every vector's `callId` differs from every other's. scripts/port-call-vectors.test.mjs checks the file; `node scripts/port-call.mjs --write` regenerates it.",
+  "namespace": "5fe5ef97-380a-4c88-8200-b3f11752057a",
+  "vectors": [
+    {
+      "description": "an install",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a01",
+      "port": "acc-crm.lookup",
+      "op": "find",
+      "key": "order-17",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\ntenant-module:0193f5a2-7000-7000-8000-000000000a01\nacc-crm.lookup\nfind\norder-17\n",
+      "callId": "82f73fe9-d545-5073-bf96-544fe4748ae7"
+    },
+    {
+      "description": "another install, the same key",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a02",
+      "port": "acc-crm.lookup",
+      "op": "find",
+      "key": "order-17",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\ntenant-module:0193f5a2-7000-7000-8000-000000000a02\nacc-crm.lookup\nfind\norder-17\n",
+      "callId": "f35b76f2-4d1b-58c1-ad7a-8c83f3177ff2"
+    },
+    {
+      "description": "another tenant, the same caller id and key",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0702",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a01",
+      "port": "acc-crm.lookup",
+      "op": "find",
+      "key": "order-17",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0702\ntenant-module:0193f5a2-7000-7000-8000-000000000a01\nacc-crm.lookup\nfind\norder-17\n",
+      "callId": "01c51dd3-fde6-569b-b6d4-4ddf84831bc4"
+    },
+    {
+      "description": "another op",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a01",
+      "port": "acc-crm.lookup",
+      "op": "find-many",
+      "key": "order-17",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\ntenant-module:0193f5a2-7000-7000-8000-000000000a01\nacc-crm.lookup\nfind-many\norder-17\n",
+      "callId": "5038d6cc-363f-5c79-b719-22848850e611"
+    },
+    {
+      "description": "another port",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a01",
+      "port": "acc-crm.contacts",
+      "op": "find",
+      "key": "order-17",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\ntenant-module:0193f5a2-7000-7000-8000-000000000a01\nacc-crm.contacts\nfind\norder-17\n",
+      "callId": "1433b9d5-72a2-5a4b-b1a1-806351d329f8"
+    },
+    {
+      "description": "a system module",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "module:kn-identity",
+      "port": "kn-notify.send",
+      "op": "send",
+      "key": "019a7a10-0000-7000-8000-0000000007b1",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\nmodule:kn-identity\nkn-notify.send\nsend\n019a7a10-0000-7000-8000-0000000007b1\n",
+      "callId": "b959cf58-6165-523a-b347-44eef6e8390a"
+    },
+    {
+      "description": "a key with every allowed character",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "caller": "tenant-module:0193f5a2-7000-7000-8000-000000000a01",
+      "port": "acc-crm.lookup",
+      "op": "find",
+      "key": "A-z_0.9:x",
+      "name": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\ntenant-module:0193f5a2-7000-7000-8000-000000000a01\nacc-crm.lookup\nfind\nA-z_0.9:x\n",
+      "callId": "fb8d896f-80bb-5210-afa5-35c3b71106e1"
+    }
+  ]
+}

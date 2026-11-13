@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/manifest.v2.schema.json",
+  "title": "Module manifest v2 (2.0.0-draft)",
+  "description": "A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.",
+  "type": "object",
+  "required": ["protocolVersion", "id", "version", "name", "package"],
+  "additionalProperties": false,
+  "properties": {
+    "protocolVersion": { "const": 2, "description": "The module protocol's major version. The manifest format is part of the protocol, so there is no separate manifest version (C1)." },
+    "id": { "$ref": "#/$defs/moduleId" },
+    "version": { "$ref": "#/$defs/version" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The display name." },
+    "description": { "type": "string", "maxLength": 1000 },
+    "author": { "type": "string", "maxLength": 200, "description": "Display only." },
+    "tier": {
+      "enum": ["system", "platform", "tenant"],
+      "default": "tenant",
+      "description": "Decides the module's scope (C4): `system` and `platform` are platform-scoped, `tenant` tenant-scoped. Where a version lives (the platform registry or a tenant's own store) is the version's `source`, not a manifest field."
+    },
+    "baseUrl": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^\\s?#@/]+(?:/[^\\s?#]*)?$",
+      "description": "The module service's `https` base, without userinfo, query or fragment. Required when any capability's runtime is `http` (`baseUrlRequired`). Stored as its WHATWG URL serialization without a trailing `/`: the audience spec p4/02 signs calls for. A wasm-only module has none."
+    },
+    "package": { "$ref": "#/$defs/pinnedFile", "description": "The package document (`package-document.v1`), relative to the manifest." },
+    "ui": {
+      "type": "object",
+      "required": ["manifest"],
+      "additionalProperties": false,
+      "properties": {
+        "manifest": { "$ref": "#/$defs/pinnedFile", "description": "The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`." }
+      }
+    },
+    "wasmComponents": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/wasmComponent" },
+      "description": "The wasm code the version pins (spec p4/11). Keys are unique (`unique`)."
+    },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "jobs": { "type": "array", "items": { "$ref": "#/$defs/job" } },
+    "subscriptions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/subscription" }, "description": "The events the module is told about (kn-dev spec p4/05 C1). Keys are unique (`unique`). Each event an `http` subscription takes is one call `POST {baseUrl}/events/{key}` (`module/openapi.yaml`); a `native` one is stored, and its module consumes its streams itself (C5)." },
+    "hooks": { "type": "array", "items": { "$ref": "#/$defs/hook" } },
+    "validators": { "type": "array", "items": { "$ref": "#/$defs/validator" } },
+    "provides": { "type": "array", "items": { "$ref": "#/$defs/provided" }, "description": "The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`)." },
+    "requires": { "type": "array", "items": { "$ref": "#/$defs/required" }, "description": "The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`)." },
+    "credentials": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/credential" },
+      "description": "The named credentials the module reads (slice p4/04). Keys are unique (`unique`)."
+    },
+    "egress": {
+      "type": "object",
+      "required": ["hosts"],
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 260, "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*:[0-9]{1,5}$" },
+          "description": "Exact `host:port` names the module's HTTP code calls (slice p4/04). A wasm capability gets no network from it."
+        }
+      }
+    },
+    "permissions": { "$ref": "#/$defs/permissions" }
+  },
+  "$defs": {
+    "moduleId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,62}$",
+      "description": "Stable forever: the provenance key `module:<id>`. A `kn-` id is the platform's (C7)."
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+      "description": "A semantic version without build metadata, which has no order (`ui-bundle-manifest.v1`'s)."
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lower-case hex SHA-256 of the bytes as fetched." },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\\.\\.[A-Za-z0-9._-]+)(?:/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\\.\\.[A-Za-z0-9._-]+))*$",
+      "description": "Relative to the manifest's URL: segments of `[A-Za-z0-9._-]`, none `.` or `..`, no `?` or `#`, so the file is on the manifest's origin and below its directory (C6)."
+    },
+    "pinnedFile": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "key": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$",
+      "description": "A capability, component or credential key; unique within its list."
+    },
+    "collectionName": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9_]*$" },
+    "hookCollection": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^(?:\\*|[a-z][a-z0-9_]*)$",
+      "description": "A user collection name, or `*` alone: every user collection, later ones included (spec p4/11)."
+    },
+    "fieldName": { "type": "string", "maxLength": 63, "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$" },
+    "wasm": {
+      "type": "object",
+      "required": ["component"],
+      "additionalProperties": false,
+      "properties": { "component": { "$ref": "#/$defs/key", "description": "A `wasmComponents[].key` (`wasmComponentUnknown`)." } }
+    },
+    "remoteRuntime": {
+      "enum": ["http", "native"],
+      "default": "http",
+      "description": "`http`: the host calls `baseUrl` (`baseUrlRequired`). `native`: code linked into the platform binary, from the distribution's seed only (`RUNTIME_NOT_ALLOWED`). A wasm action, job or subscription waits for a world that defines one."
+    },
+    "wasmComponent": {
+      "type": "object",
+      "required": ["key", "path", "sha256", "world"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "path": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "world": { "enum": ["kn:extension/write@1.0.0"], "description": "The WIT world the component implements (spec p4/11); its minor versions join the enum." },
+        "type": { "enum": ["component", "javascript"], "default": "component", "description": "A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes." },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fuel": { "type": "integer", "minimum": 1 },
+            "memoryMiB": { "type": "integer", "minimum": 1, "maximum": 512 }
+          },
+          "description": "What the module asks for; the lowest of these, the platform's settings and its hard caps applies (spec p4/11)."
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key", "description": "Its palette entry and schemas are the package's `flow-tools` row of kind `module` whose key is `<id>.<key>` (kn-dev spec p4/04 C1): a tool key has no colon, and a module id has no dot, so the first segment is the module's namespace." },
+        "runtime": { "$ref": "#/$defs/remoteRuntime" },
+        "permission": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$", "description": "A system permission the run's identity must hold to call the action (kn-dev spec p4/04 C7): a name of the tenant's catalog or of the module's own package (`PERMISSION_UNKNOWN` at plan otherwise). Checked by the platform before the call; a run without it raises `Module.Forbidden` and the module is not called. Absent: every run may call the action." },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "default": 30000 },
+        "async": {
+          "type": "object",
+          "required": ["maxDurationSeconds"],
+          "additionalProperties": false,
+          "properties": { "maxDurationSeconds": { "type": "integer", "minimum": 1, "maximum": 604800 } },
+          "description": "A long-running action (slice p4/04)."
+        }
+      }
+    },
+    "job": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key", "description": "`<id>.<key>` is a package `job-types` key (kn-dev spec p4/04 C15)." },
+        "runtime": { "$ref": "#/$defs/remoteRuntime" },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 3600000, "default": 30000, "description": "One run attempt's deadline. At most 120000 for an `http` job and 3600000 for a `native` one (kn-dev spec p4/07 C19): a native job runs in the platform's own process." }
+      },
+      "if": { "not": { "required": ["runtime"], "properties": { "runtime": { "const": "native" } } } },
+      "then": { "properties": { "timeoutMs": { "maximum": 120000 } } }
+    },
+    "subscription": {
+      "type": "object",
+      "description": "One subscription (kn-dev spec p4/05 C1–C3). `eventTypes` names entries of the tenant's `event-types` catalog or of the package: a record entry (`record.created`, `record.updated`, `record.deleted`), or a tenant-scope entry that reaches `KELTA_EVENTS` (a `triggerable` entry, or a module's own entry whether or not it is triggerable); any other name blocks the plan (`EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE`). `collections` is required when `eventTypes` holds a record entry and applies to the record entries only; without a record entry it must be absent (`MODULE_SUBSCRIPTION_INVALID`). The consent bounds it: the principal's object grants hold `read` on each collection (`SUBSCRIPTION_NOT_READABLE`), and its system grants hold an entry's `readPermission` (`SUBSCRIPTION_NOT_PERMITTED`).",
+      "required": ["key", "eventTypes"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "runtime": { "$ref": "#/$defs/remoteRuntime" },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000, "default": 10000, "description": "One delivery attempt's deadline: sent as the body's `timeoutMs` and enforced by the platform." },
+        "eventTypes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+          "description": "`event-types` names."
+        },
+        "collections": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" }, "description": "The collections whose record events the subscription takes." }
+      }
+    },
+    "hook": {
+      "type": "object",
+      "required": ["key", "runtime", "wasm", "collections", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "runtime": { "enum": ["wasm"], "description": "A sync hook never runs over HTTP (spec p4/11, design call 6)." },
+        "wasm": { "$ref": "#/$defs/wasm" },
+        "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 5000, "default": 2000 },
+        "collections": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/hookCollection" } },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "enum": ["beforeCreate", "beforeUpdate", "beforeDelete"] }
+        },
+        "order": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 1000 },
+        "failurePolicy": { "enum": ["fail", "ignore"], "default": "fail" },
+        "reads": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" }, "default": [] },
+        "writes": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" }, "default": [] }
+      }
+    },
+    "validator": {
+      "type": "object",
+      "required": ["key", "runtime", "wasm", "collections"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "runtime": { "enum": ["wasm"], "description": "A validator never runs over HTTP (spec p4/11, design call 6). It always fails closed." },
+        "wasm": { "$ref": "#/$defs/wasm" },
+        "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 5000, "default": 2000 },
+        "collections": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/hookCollection" } },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["create", "update"] },
+          "default": ["create", "update"]
+        },
+        "fields": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" } },
+        "reads": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" }, "default": [] }
+      }
+    },
+    "port": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "description": "A port name, `<namespace>.<name>`, at least two segments (kn-dev spec p4/07 C1). A provided port's first segment is the providing module's `id` (`portNamespace`), so a port has one provider by construction: `kn-notify.send` is kn-notify's. A version is additive: a provider of version `M` serves calls of every version up to `M`, and a contract that drops an operation is a new port name."
+    },
+    "portOp": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "One operation of a port: the path's `{op}` in `POST {base}/ports/{port}/{op}` (`module/openapi.yaml`)."
+    },
+    "provided": {
+      "type": "object",
+      "required": ["port", "version", "operations"],
+      "additionalProperties": false,
+      "properties": {
+        "port": { "$ref": "#/$defs/port" },
+        "version": { "type": "integer", "minimum": 1 },
+        "description": { "type": "string", "maxLength": 500, "description": "What the port does, shown in a requirer's consent (kn-dev spec p4/07 C3, C22)." },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["op"],
+            "additionalProperties": false,
+            "properties": {
+              "op": { "$ref": "#/$defs/portOp" },
+              "runtime": { "$ref": "#/$defs/remoteRuntime" },
+              "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000, "default": 10000, "description": "The operation's deadline; a call's is the least of this and the caller's `timeoutMs` (kn-dev spec p4/07 C12)." }
+            }
+          },
+          "description": "Ops are unique within a port (`unique`). An `http` operation needs `baseUrl` (`baseUrlRequired`)."
+        }
+      },
+      "description": "A port the module serves (kn-dev spec p4/07 C1, C2). Its `port`'s first segment is the module's `id` (`portNamespace`), and a port appears once in `provides` (`unique`). Core calls each operation as `POST {base}/ports/{port}/{op}`, brokering a requirer's call (C6–C12)."
+    },
+    "required": {
+      "type": "object",
+      "required": ["port", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "port": { "$ref": "#/$defs/port" },
+        "version": { "type": "integer", "minimum": 1, "description": "Met by a provider of the port at this version or later (kn-dev spec p4/07 C3)." },
+        "optional": { "type": "boolean", "default": false, "description": "An unmet optional port warns (`PORT_UNAVAILABLE`) instead of blocking the plan, and does not keep its provider from being uninstalled (`MODULE_PORT_IN_USE`)." }
+      },
+      "description": "A port the module calls through core (`POST /{slug}/api/port-calls`; kn-dev spec p4/03 C12, p4/07 C3, C8). A port appears once in `requires` (`unique`), and a module does not require a port it provides (`portSelf`)."
+    },
+    "credential": {
+      "type": "object",
+      "required": ["key", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "type": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]{0,99}$", "description": "A `credential-types` key." }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.",
+      "properties": {
+        "system": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "description": "System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`)."
+        },
+        "objects": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": ["collection", "actions"],
+            "additionalProperties": false,
+            "properties": {
+              "collection": { "$ref": "#/$defs/collectionName" },
+              "actions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "uniqueItems": true,
+                "items": { "enum": ["read", "create", "edit", "delete"] }
+              }
+            }
+          }
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "required": ["collection", "field", "visibility"],
+            "additionalProperties": false,
+            "properties": {
+              "collection": { "$ref": "#/$defs/collectionName" },
+              "field": { "$ref": "#/$defs/fieldName" },
+              "visibility": { "enum": ["READ_ONLY", "HIDDEN"] }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "protocolVersion": 2,
+      "id": "acme-example",
+      "version": "1.0.0",
+      "name": "Example",
+      "package": { "path": "kn-package.json", "sha256": "4f1d2c3b4a5968778695a4b3c2d1e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091" }
+    }
+  ]
+}

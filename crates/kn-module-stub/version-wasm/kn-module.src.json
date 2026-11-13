@@ -1,0 +1,8 @@
+{
+  "protocolVersion": 2,
+  "id": "conformance-stub-wasm",
+  "version": "1.0.0",
+  "name": "Conformance stub (wasm)",
+  "description": "kn-sdk-rust's wasm-only conformance stub (kn-dev spec p4/10 C34): no baseUrl, so it is active at once. Its hooks and validators on conformance_stub_wasm_items come with spec p4/11's stub component and bundle.",
+  "tier": "tenant"
+}

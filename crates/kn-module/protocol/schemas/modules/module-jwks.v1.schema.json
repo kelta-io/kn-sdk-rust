@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-jwks.v1.schema.json",
+  "title": "Module JWKS v1 (a ring's public keys)",
+  "description": "An RFC 7517 JWK Set of one signing ring's public keys (kn-dev spec p4/02 C1, C6): the `module-call` ring at `GET /api/modules/.well-known/jwks.json`, or the `principal-grant` ring at core's `GET /internal/modules/principal-grant-jwks`. The keys are the ring's `next`, `current` and `previous` when present, in that order. Each key is a P-256 public key with exactly the members below; `kid` is the RFC 7638 thumbprint of `{crv, kty, x, y}`. A private member (`d`) is never present.",
+  "type": "object",
+  "required": ["keys"],
+  "additionalProperties": false,
+  "properties": {
+    "keys": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/publicJwk" }
+    }
+  },
+  "$defs": {
+    "publicJwk": {
+      "type": "object",
+      "required": ["kty", "crv", "x", "y", "kid", "use", "alg"],
+      "additionalProperties": false,
+      "properties": {
+        "kty": { "const": "EC" },
+        "crv": { "const": "P-256" },
+        "x": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url, unpadded: 32 bytes." },
+        "y": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url, unpadded: 32 bytes." },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The RFC 7638 thumbprint (SHA-256, base64url unpadded) of `{\"crv\",\"kty\",\"x\",\"y\"}`." },
+        "use": { "const": "sig" },
+        "alg": { "const": "ES256" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "keys": [
+        {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+          "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+          "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+          "use": "sig",
+          "alg": "ES256"
+        }
+      ]
+    }
+  ]
+}

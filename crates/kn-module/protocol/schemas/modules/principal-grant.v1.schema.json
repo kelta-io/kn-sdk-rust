@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/principal-grant.v1.schema.json",
+  "title": "Principal grant request v1 (header and claims)",
+  "description": "Core's RFC 7523 grant request for a service principal's access token (kn-dev spec p4/02 C20): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `principal-grant` ring's `current` key and sent as `assertion` to kn-identity's `POST /internal/oauth2/token`. kn-identity verifies it against core's `GET /internal/modules/principal-grant-jwks`. A `module-call` key or `typ` never verifies here, and a grant request is never a module call.",
+  "type": "object",
+  "required": ["header", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "header": { "$ref": "#/$defs/header" },
+    "claims": { "$ref": "#/$defs/claims" }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "required": ["alg", "kid", "typ"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "typ": { "const": "kn-principal-grant+jwt" }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["iss", "sub", "aud", "tenant_id", "iat", "exp", "jti"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": { "const": "kn-core" },
+        "sub": { "type": "string", "format": "uuid", "description": "The service principal's user id." },
+        "aud": { "type": "string", "format": "uri", "description": "`{issuer base}/{slug}` of the principal's tenant: the issuer of the token it asks for." },
+        "tenant_id": { "type": "string", "format": "uuid", "description": "Must name the tenant of `aud`." },
+        "iat": { "type": "integer", "minimum": 0 },
+        "exp": { "type": "integer", "minimum": 0, "description": "`iat + 30`; kn-identity refuses `exp − iat` above 60." },
+        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4; kn-identity stores it as the minted token's `assertion_jti` (unique), so a replay is refused." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-principal-grant+jwt" },
+      "claims": {
+        "iss": "kn-core",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+        "aud": "https://auth.example.com/acme",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e6"
+      }
+    }
+  ]
+}

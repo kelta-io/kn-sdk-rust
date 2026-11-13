@@ -1,0 +1,1026 @@
+//! Routes (`{method} /routes{rest}`, kn-dev spec p4/10 C17–C19; spec p4/06 C14–C16, C18, C19).
+//!
+//! The route is the one the signed `route.key` claim names, never one matched from the path
+//! again. A route call's body, query and headers are its caller's input: on a `public` route,
+//! anyone's (R3).
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::FromRequestParts;
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
+use axum::response::Response;
+use bytes::Bytes;
+use futures::{Stream, StreamExt};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use kn_jose::call::{Caller, ROUTES_PATH, RouteClaim};
+use kn_routes::module::{Access, ModuleRoutesFile};
+
+use crate::answer;
+use crate::call::{Call, CallContext, CallMeta};
+use crate::client::PlatformClient;
+use crate::endpoint::{Endpoint, Incoming};
+
+/// A route's kind (`module-routes.json` `kind`, kn-dev spec p4/10 C5, C17).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteKind {
+    /// A request and its answer.
+    Http,
+    /// Server-sent events (C18).
+    Sse,
+    /// A WebSocket (C19).
+    Ws,
+}
+
+impl RouteKind {
+    pub(crate) fn of(route: &kn_routes::module::ModuleRoute) -> Self {
+        match route.kind {
+            kn_routes::Kind::Sse => Self::Sse,
+            kn_routes::Kind::Ws => Self::Ws,
+            _ => Self::Http,
+        }
+    }
+}
+
+impl fmt::Display for RouteKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Http => "http",
+            Self::Sse => "sse",
+            Self::Ws => "ws",
+        })
+    }
+}
+
+/// The headers of a route call (kn-dev spec p4/10 C17).
+#[derive(Clone, Debug)]
+pub enum RouteHeaders {
+    /// A `required` route: only the headers spec p4/06 C14 forwards, typed.
+    Allowed(AllowedHeaders),
+    /// A `public` route: every header the caller sent that core forwards, untrusted (R3).
+    Untrusted(UntrustedHeaders),
+}
+
+/// The headers core forwards on a `required` route (spec p4/06 C14, kn-dev spec p4/10 C17).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AllowedHeaders {
+    /// `Content-Type`.
+    pub content_type: Option<String>,
+    /// `Accept`.
+    pub accept: Option<String>,
+    /// `Accept-Language`.
+    pub accept_language: Option<String>,
+    /// `If-Match`.
+    pub if_match: Option<String>,
+    /// `Idempotency-Key` (the caller's; C23 does not apply to routes).
+    pub idempotency_key: Option<String>,
+    /// `Last-Event-ID`.
+    pub last_event_id: Option<String>,
+}
+
+/// A `public` route's headers: anyone's input (kn-dev spec p4/10 C17, R3). Its `Debug` prints the
+/// names only, so a provider's signature never reaches a log line by a `{:?}`.
+#[derive(Clone, Default)]
+pub struct UntrustedHeaders(HeaderMap);
+
+impl UntrustedHeaders {
+    /// The first value of `name`.
+    pub fn get(&self, name: impl http::header::AsHeaderName) -> Option<&HeaderValue> {
+        self.0.get(name)
+    }
+
+    /// Every value of `name`.
+    pub fn get_all(&self, name: impl http::header::AsHeaderName) -> impl Iterator<Item = &HeaderValue> {
+        self.0.get_all(name).into_iter()
+    }
+
+    /// The header names.
+    pub fn names(&self) -> impl Iterator<Item = &HeaderName> {
+        self.0.keys()
+    }
+
+    /// The headers.
+    pub fn as_map(&self) -> &HeaderMap {
+        &self.0
+    }
+}
+
+impl fmt::Debug for UntrustedHeaders {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("UntrustedHeaders")
+            .field(&self.0.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// The headers a module never shows a public route's handler: the platform call's own (its
+/// assertion, token and trace) and hop-by-hop framing.
+fn platform_or_hop_header(name: &HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "authorization"
+            | "host"
+            | "content-length"
+            | "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "upgrade"
+            | "te"
+            | "trailer"
+            | "traceparent"
+            | "tracestate"
+            | "accept-encoding"
+    ) || name.as_str().starts_with("kn-")
+}
+
+/// One route call (kn-dev spec p4/10 C17).
+pub struct RouteCall {
+    call: Call<()>,
+    kind: RouteKind,
+    public: bool,
+    method: Method,
+    rest: String,
+    query: Option<String>,
+    body: Bytes,
+    route: RouteClaim,
+    headers: RouteHeaders,
+}
+
+impl RouteCall {
+    fn new(input: &RouteInput, kind: RouteKind) -> Self {
+        let parts = &input.parts;
+        let path = parts.uri.path();
+        let rest = path.strip_prefix(ROUTES_PATH).unwrap_or(path).to_owned();
+        let headers = if input.public {
+            let mut map = HeaderMap::new();
+            for (name, value) in &parts.headers {
+                if !platform_or_hop_header(name) {
+                    map.append(name.clone(), value.clone());
+                }
+            }
+            RouteHeaders::Untrusted(UntrustedHeaders(map))
+        } else {
+            let text = |name: &str| {
+                parts
+                    .headers
+                    .get(name)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned)
+            };
+            RouteHeaders::Allowed(AllowedHeaders {
+                content_type: text("content-type"),
+                accept: text("accept"),
+                accept_language: text("accept-language"),
+                if_match: text("if-match"),
+                idempotency_key: text("idempotency-key"),
+                last_event_id: text("last-event-id"),
+            })
+        };
+        let meta = CallMeta {
+            timeout: input.timeout,
+            ..CallMeta::default()
+        };
+        Self {
+            call: Call::new(input.ctx.clone(), meta, ()),
+            kind,
+            public: input.public,
+            method: parts.method.clone(),
+            rest,
+            query: parts.uri.query().map(str::to_owned),
+            body: input.body.clone(),
+            route: input.route.clone(),
+            headers,
+        }
+    }
+
+    /// The request's method.
+    pub fn method(&self) -> &Method {
+        &self.method
+    }
+
+    /// The path below `/routes`, raw (not percent-decoded): `""` for the route prefix itself.
+    pub fn rest(&self) -> &str {
+        &self.rest
+    }
+
+    /// The raw query, without its `?`.
+    pub fn query(&self) -> Option<&str> {
+        self.query.as_deref()
+    }
+
+    /// The query, decoded as `application/x-www-form-urlencoded` pairs.
+    pub fn query_pairs(&self) -> Vec<(String, String)> {
+        self.query
+            .as_deref()
+            .map(|query| url::form_urlencoded::parse(query.as_bytes()).into_owned().collect())
+            .unwrap_or_default()
+    }
+
+    /// The body's bytes as the caller sent them, never decoded.
+    pub fn body(&self) -> &Bytes {
+        &self.body
+    }
+
+    /// The signed `route` claim: `{key, url, client}`.
+    pub fn route(&self) -> &RouteClaim {
+        &self.route
+    }
+
+    /// The signed-in caller on a `required` route; `None` on a `public` one.
+    pub fn caller(&self) -> Option<Caller> {
+        if self.public { None } else { self.call.caller() }
+    }
+
+    /// `true` on a `public` route.
+    pub fn is_public(&self) -> bool {
+        self.public
+    }
+
+    /// The headers: typed on a `required` route, [`UntrustedHeaders`] on a `public` one.
+    pub fn headers(&self) -> &RouteHeaders {
+        &self.headers
+    }
+
+    /// `Last-Event-ID`, for an `sse` route's reconnect (C18).
+    pub fn last_event_id(&self) -> Option<&str> {
+        match &self.headers {
+            RouteHeaders::Allowed(allowed) => allowed.last_event_id.as_deref(),
+            RouteHeaders::Untrusted(untrusted) => untrusted.get("last-event-id").and_then(|v| v.to_str().ok()),
+        }
+    }
+
+    /// The claims and protocol headers.
+    pub fn context(&self) -> &CallContext {
+        self.call.context()
+    }
+
+    /// The tenant's slug.
+    pub fn tenant_slug(&self) -> Option<&str> {
+        self.call.tenant_slug()
+    }
+
+    /// A client of the platform's API with this call's token (C24): `Some` on `http` and `sse`
+    /// calls, `None` on `ws` (a socket carries no token, spec p4/06 C19).
+    pub fn platform(&self) -> Option<PlatformClient<'_>> {
+        if self.kind == RouteKind::Ws {
+            None
+        } else {
+            self.call.platform()
+        }
+    }
+}
+
+/// An `http` route's answer (kn-dev spec p4/10 C17). The SDK refuses, as the author's bug
+/// (`500`), a `1xx` or `3xx`, a media type spec p4/06 C16 never passes (HTML, XML, SVG,
+/// JavaScript, CSS, and `text/event-stream` off an `sse` route), and any `Content-Encoding`.
+#[derive(Clone, Debug)]
+pub struct RouteAnswer {
+    /// The status.
+    pub status: StatusCode,
+    /// `Content-Type`: required with a non-empty body.
+    pub content_type: Option<String>,
+    /// The body.
+    pub body: Bytes,
+    /// `Content-Disposition` (core forces `attachment` on most types, keeping `filename`).
+    pub content_disposition: Option<String>,
+    /// Other headers: core passes on only `Content-Language` and `Retry-After`.
+    pub headers: HeaderMap,
+}
+
+impl RouteAnswer {
+    /// `status` with `body` as `content_type`.
+    pub fn new(status: StatusCode, content_type: impl Into<String>, body: impl Into<Bytes>) -> Self {
+        Self {
+            status,
+            content_type: Some(content_type.into()),
+            body: body.into(),
+            content_disposition: None,
+            headers: HeaderMap::new(),
+        }
+    }
+
+    /// `status` with no body.
+    pub fn empty(status: StatusCode) -> Self {
+        Self {
+            status,
+            content_type: None,
+            body: Bytes::new(),
+            content_disposition: None,
+            headers: HeaderMap::new(),
+        }
+    }
+
+    /// `status` with `value` as `application/json`; a value that does not serialize is `500`.
+    pub fn json(status: StatusCode, value: &impl serde::Serialize) -> Self {
+        match serde_json::to_vec(value) {
+            Ok(bytes) => Self::new(status, "application/json", bytes),
+            Err(error) => {
+                tracing::error!(%error, "route answer does not serialize");
+                Self::empty(StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        }
+    }
+
+    /// This answer as a response, or why the protocol refuses it.
+    fn into_response(self, sse: bool) -> Result<Response, &'static str> {
+        if self.status.is_informational() || self.status.is_redirection() {
+            return Err("a 1xx or 3xx status");
+        }
+        if self.headers.contains_key(header::CONTENT_ENCODING) {
+            return Err("a Content-Encoding");
+        }
+        for name in [
+            header::CONTENT_TYPE,
+            header::CONTENT_DISPOSITION,
+            header::CONTENT_LENGTH,
+            header::TRANSFER_ENCODING,
+        ] {
+            if self.headers.contains_key(&name) {
+                return Err("a framing or content header among the other headers");
+            }
+        }
+        if !self.body.is_empty() && self.content_type.is_none() {
+            return Err("a body without a Content-Type");
+        }
+        let mut response = Response::new(Body::from(self.body));
+        *response.status_mut() = self.status;
+        if let Some(content_type) = self.content_type {
+            let essence = essence(&content_type);
+            if refused_media_type(&essence) || (essence == EVENT_STREAM && !sse) {
+                return Err("a media type spec p4/06 C16 refuses");
+            }
+            let value =
+                HeaderValue::from_str(&content_type).map_err(|_| "a Content-Type that is not a header value")?;
+            response.headers_mut().insert(header::CONTENT_TYPE, value);
+        }
+        if let Some(disposition) = self.content_disposition {
+            let value =
+                HeaderValue::from_str(&disposition).map_err(|_| "a Content-Disposition that is not a header value")?;
+            response.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+        }
+        for (name, value) in self.headers {
+            if let Some(name) = name {
+                response.headers_mut().append(name, value);
+            }
+        }
+        Ok(response)
+    }
+}
+
+const EVENT_STREAM: &str = "text/event-stream";
+
+/// A media type's essence: type and subtype, lower case, parameters dropped.
+fn essence(content_type: &str) -> String {
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// Spec p4/06 C16: HTML, XHTML, SVG, every `xml` type, every `javascript` type and CSS.
+fn refused_media_type(essence: &str) -> bool {
+    let subtype = essence.split_once('/').map_or(essence, |(_, subtype)| subtype);
+    essence == "text/html"
+        || essence == "text/css"
+        || subtype == "xml"
+        || subtype.ends_with("+xml")
+        || subtype.contains("javascript")
+        || subtype.contains("ecmascript")
+}
+
+/// One server-sent event (kn-dev spec p4/10 C18).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SseEvent {
+    /// `id`: the client's `Last-Event-ID` on a reconnect.
+    pub id: Option<String>,
+    /// `event`: the event's name.
+    pub event: Option<String>,
+    /// `data`: each line its own `data:` line.
+    pub data: String,
+    /// `retry`: the client's reconnect delay.
+    pub retry: Option<Duration>,
+}
+
+impl SseEvent {
+    /// An event with `data` only.
+    pub fn data(data: impl Into<String>) -> Self {
+        Self {
+            data: data.into(),
+            ..Self::default()
+        }
+    }
+
+    /// The event on the wire. A line break in `id` or `event` is dropped, so no field can start
+    /// another.
+    fn encode(&self) -> Bytes {
+        let one_line = |value: &str| {
+            value
+                .chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+                .collect::<String>()
+        };
+        let mut out = String::new();
+        if let Some(id) = &self.id {
+            out.push_str("id: ");
+            out.push_str(&one_line(id));
+            out.push('\n');
+        }
+        if let Some(event) = &self.event {
+            out.push_str("event: ");
+            out.push_str(&one_line(event));
+            out.push('\n');
+        }
+        if let Some(retry) = self.retry {
+            out.push_str(&format!("retry: {}\n", retry.as_millis()));
+        }
+        let data = self.data.replace("\r\n", "\n").replace('\r', "\n");
+        for line in data.split('\n') {
+            out.push_str("data: ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push('\n');
+        Bytes::from(out)
+    }
+}
+
+/// The comment line written after `sse_keepalive` without an event (C18).
+const KEEP_ALIVE: &[u8] = b": keep-alive\n\n";
+
+/// `events` on the wire, with a keep-alive comment after each `keepalive` without one (C18).
+fn with_keepalive<S>(events: S, keepalive: Duration) -> impl Stream<Item = Result<Bytes, Infallible>> + Send
+where
+    S: Stream<Item = SseEvent> + Send + 'static,
+{
+    futures::stream::unfold(Box::pin(events), move |mut events| async move {
+        match tokio::time::timeout(keepalive, events.next()).await {
+            Ok(Some(event)) => Some((Ok(event.encode()), events)),
+            Ok(None) => None,
+            Err(_) => Some((Ok(Bytes::from_static(KEEP_ALIVE)), events)),
+        }
+    })
+}
+
+impl crate::module::Builder {
+    /// Registers the handler of the `http` route `key` (kn-dev spec p4/10 C17).
+    #[must_use]
+    pub fn route<F, Fut>(self, key: impl Into<String>, handler: F) -> Self
+    where
+        F: Fn(RouteCall) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = RouteAnswer> + Send + 'static,
+    {
+        let handler = Arc::new(handler);
+        let endpoint: Endpoint = Arc::new(move |incoming: Incoming| {
+            let handler = handler.clone();
+            Box::pin(async move {
+                match RouteInput::of(incoming) {
+                    Some(input) => http_call(input, &*handler).await,
+                    None => answer::empty(StatusCode::NOT_FOUND),
+                }
+            })
+        });
+        self.register_route(key.into(), RouteKind::Http, endpoint)
+    }
+
+    /// Registers the handler of the `sse` route `key` (kn-dev spec p4/10 C18). The handler's
+    /// stream is the response; an `Err` answer (boxed: a stream is the common case) is sent as an
+    /// `http` route's.
+    #[must_use]
+    pub fn sse<F, Fut, S>(self, key: impl Into<String>, handler: F) -> Self
+    where
+        F: Fn(RouteCall) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<S, Box<RouteAnswer>>> + Send + 'static,
+        S: Stream<Item = SseEvent> + Send + 'static,
+    {
+        let handler = Arc::new(handler);
+        let endpoint: Endpoint = Arc::new(move |incoming: Incoming| {
+            let handler = handler.clone();
+            Box::pin(async move {
+                match RouteInput::of(incoming) {
+                    Some(input) => sse_call(input, &*handler).await,
+                    None => answer::empty(StatusCode::NOT_FOUND),
+                }
+            })
+        });
+        self.register_route(key.into(), RouteKind::Sse, endpoint)
+    }
+
+    /// Registers the handler of the `ws` route `key` (kn-dev spec p4/10 C19): the SDK completes
+    /// the handshake, selecting the first of `protocols` the caller offered, with no extension.
+    #[must_use]
+    pub fn ws<F, Fut, P>(self, key: impl Into<String>, protocols: P, handler: F) -> Self
+    where
+        P: IntoIterator,
+        P::Item: Into<String>,
+        F: Fn(RouteCall, WebSocket) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let protocols: Arc<[String]> = protocols.into_iter().map(Into::into).collect();
+        let handler = Arc::new(handler);
+        let endpoint: Endpoint = Arc::new(move |incoming: Incoming| {
+            let handler = handler.clone();
+            let protocols = protocols.clone();
+            Box::pin(async move {
+                match RouteInput::of(incoming) {
+                    Some(input) => ws_call(input, &protocols, handler).await,
+                    None => answer::empty(StatusCode::NOT_FOUND),
+                }
+            })
+        });
+        self.register_route(key.into(), RouteKind::Ws, endpoint)
+    }
+
+    fn register_route(mut self, key: String, kind: RouteKind, endpoint: Endpoint) -> Self {
+        match self.registry.routes.entry(key) {
+            std::collections::btree_map::Entry::Occupied(entry) => {
+                let key = entry.key();
+                self.problems.push(format!("route `{key}` is registered twice"));
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert((kind, endpoint));
+            }
+        }
+        self
+    }
+}
+
+/// What a route endpoint reads of a verified request.
+struct RouteInput {
+    ctx: Arc<CallContext>,
+    parts: http::request::Parts,
+    body: Bytes,
+    route: RouteClaim,
+    public: bool,
+    timeout: Option<Duration>,
+    keepalive: Duration,
+}
+
+impl RouteInput {
+    /// The input of `incoming`, with its route's declaration; `None` when the claim names no
+    /// declared route.
+    fn of(incoming: Incoming) -> Option<Self> {
+        let route = incoming.ctx.verified.route()?;
+        let declared = incoming
+            .state
+            .route_caps
+            .as_ref()?
+            .routes
+            .iter()
+            .find(|declared| declared.key == route.key)?;
+        let public = declared.access == Access::Public;
+        let timeout = Some(Duration::from_millis(declared.timeout_ms));
+        Some(Self {
+            keepalive: incoming.state.config.sse_keepalive,
+            ctx: incoming.ctx,
+            parts: incoming.parts,
+            body: incoming.body,
+            route,
+            public,
+            timeout,
+        })
+    }
+}
+
+/// C17: the route endpoint the signed `route.key` claim names, after its own `maxBodyBytes`.
+/// No claim, a key with no handler or no declaration is `404`; a larger body is `413`.
+fn pick<T: Clone>(
+    routes: &BTreeMap<String, (RouteKind, T)>,
+    caps: Option<&ModuleRoutesFile>,
+    key: Option<&str>,
+    body_len: usize,
+) -> Result<T, StatusCode> {
+    let key = key.ok_or(StatusCode::NOT_FOUND)?;
+    let (_, endpoint) = routes.get(key).ok_or(StatusCode::NOT_FOUND)?;
+    let declared = caps
+        .and_then(|file| file.routes.iter().find(|route| route.key == key))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if u64::try_from(body_len).unwrap_or(u64::MAX) > declared.max_body_bytes {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    Ok(endpoint.clone())
+}
+
+/// The one endpoint the router serves `/routes{rest}` with (C17): it dispatches by the claim.
+pub(crate) fn dispatcher() -> Endpoint {
+    Arc::new(|incoming: Incoming| {
+        Box::pin(async move {
+            let key = incoming.ctx.verified.route().map(|route| route.key);
+            let picked = pick(
+                &incoming.state.registry.routes,
+                incoming.state.route_caps.as_ref(),
+                key.as_deref(),
+                incoming.body.len(),
+            );
+            match picked {
+                Ok(endpoint) => endpoint(incoming).await,
+                Err(status) => answer::empty(status),
+            }
+        })
+    })
+}
+
+async fn http_call<F, Fut>(input: RouteInput, handler: &F) -> Response
+where
+    F: Fn(RouteCall) -> Fut,
+    Fut: Future<Output = RouteAnswer>,
+{
+    let call = RouteCall::new(&input, RouteKind::Http);
+    match handler(call).await.into_response(false) {
+        Ok(response) => response,
+        Err(reason) => answer::author_bug("route answer", &reason),
+    }
+}
+
+async fn sse_call<F, Fut, S>(input: RouteInput, handler: &F) -> Response
+where
+    F: Fn(RouteCall) -> Fut,
+    Fut: Future<Output = Result<S, Box<RouteAnswer>>>,
+    S: Stream<Item = SseEvent> + Send + 'static,
+{
+    let call = RouteCall::new(&input, RouteKind::Sse);
+    match handler(call).await {
+        Ok(events) => {
+            let mut response = Response::new(Body::from_stream(with_keepalive(events, input.keepalive)));
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static(EVENT_STREAM));
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            response
+        }
+        Err(answer) => match (*answer).into_response(false) {
+            Ok(response) => response,
+            Err(reason) => answer::author_bug("route answer", &reason),
+        },
+    }
+}
+
+async fn ws_call<F, Fut>(input: RouteInput, protocols: &[String], handler: Arc<F>) -> Response
+where
+    F: Fn(RouteCall, WebSocket) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let mut input = input;
+    if input.parts.method != Method::GET {
+        return answer::empty(StatusCode::BAD_REQUEST);
+    }
+    let Ok(upgrade) = WebSocketUpgrade::from_request_parts(&mut input.parts, &()).await else {
+        return answer::empty(StatusCode::BAD_REQUEST);
+    };
+    // axum's selection is the first of the module's protocols the caller offered; it never
+    // negotiates an extension.
+    let upgrade = upgrade.protocols(protocols.to_vec());
+    let call = RouteCall::new(&input, RouteKind::Ws);
+    upgrade.on_upgrade(move |socket| async move { handler(call, socket).await })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use tokio::time::Instant;
+
+    use kn_routes::module::ModuleRoute;
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+    use crate::actions::test_support::context;
+
+    fn declared(key: &str, kind: kn_routes::Kind, access: Access, max_body_bytes: u64) -> ModuleRoute {
+        ModuleRoute {
+            key: key.to_owned(),
+            path: "/".to_owned(),
+            methods: Vec::new(),
+            access,
+            kind,
+            timeout_ms: 10_000,
+            max_body_bytes,
+        }
+    }
+
+    fn route_claims(key: &str, public: bool) -> serde_json::Value {
+        let mut claims = json!({
+            "sub": "0193f5a2-7000-7000-8000-000000000a01",
+            "tenant_id": "0193f5a2-7000-7000-8000-000000000001",
+            "tenant_slug": "acme",
+            "route": {"key": key, "url": "https://platform.example/acme/modules/acc/x"},
+        });
+        if !public {
+            claims["caller"] = json!({"sub": "0193f5a2-7000-7000-8000-0000000000c1", "user_type": "INTERNAL"});
+        }
+        claims
+    }
+
+    fn request(method: Method, uri: &str, headers: &[(&str, &str)]) -> http::request::Parts {
+        let mut builder = http::Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        builder.body(()).unwrap().into_parts().0
+    }
+
+    fn input(parts: http::request::Parts, body: &[u8], public: bool, token: Option<&str>) -> RouteInput {
+        let claims = route_claims("hook", public);
+        let ctx = context(claims, token);
+        let route = ctx.verified.route().unwrap();
+        RouteInput {
+            ctx,
+            parts,
+            body: Bytes::copy_from_slice(body),
+            route,
+            public,
+            timeout: Some(Duration::from_secs(10)),
+            keepalive: Duration::from_secs(30),
+        }
+    }
+
+    /// C17: the claim's key picks the handler; no claim or an unknown key is `404`; the route's
+    /// own `maxBodyBytes` is `413`.
+    #[test]
+    fn dispatch_by_the_route_claim() {
+        let mut routes = BTreeMap::new();
+        routes.insert("small".to_owned(), (RouteKind::Http, "small endpoint"));
+        routes.insert("large".to_owned(), (RouteKind::Http, "large endpoint"));
+        let caps = ModuleRoutesFile {
+            routes: vec![
+                declared("small", kn_routes::Kind::Http, Access::Public, 4),
+                declared("large", kn_routes::Kind::Http, Access::Public, 1024),
+            ],
+        };
+        assert_eq!(pick(&routes, Some(&caps), Some("large"), 10), Ok("large endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some("small"), 4), Ok("small endpoint"));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some("small"), 5),
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        );
+        assert_eq!(pick(&routes, Some(&caps), Some("other"), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(pick(&routes, Some(&caps), None, 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(pick(&routes, None, Some("large"), 0), Err(StatusCode::NOT_FOUND));
+    }
+
+    /// C17, R3: a public route's headers are untrusted and their `Debug` names only; a required
+    /// route's are the allowlist, typed, with the caller.
+    #[tokio::test]
+    async fn public_headers_are_untrusted_and_debug_prints_names() {
+        let parts = request(
+            Method::POST,
+            "/routes/hook?a=1",
+            &[
+                ("stripe-signature", "t=1,v1=topsecretsignature"),
+                ("authorization", "Bearer assertion-value"),
+                ("kn-access-token", "token-value"),
+                ("content-type", "application/json"),
+            ],
+        );
+        let call = RouteCall::new(&input(parts, b"{}", true, Some("token")), RouteKind::Http);
+        assert!(call.caller().is_none());
+        let RouteHeaders::Untrusted(headers) = call.headers() else {
+            panic!("untrusted")
+        };
+        assert_eq!(headers.get("stripe-signature").unwrap(), "t=1,v1=topsecretsignature");
+        assert!(headers.get("authorization").is_none());
+        assert!(headers.get("kn-access-token").is_none());
+        let debug = format!("{headers:?}");
+        assert!(debug.contains("stripe-signature"));
+        assert!(!debug.contains("topsecretsignature"));
+
+        let parts = request(
+            Method::GET,
+            "/routes/items",
+            &[("accept", "text/csv"), ("x-other", "dropped"), ("last-event-id", "7")],
+        );
+        let call = RouteCall::new(&input(parts, b"", false, Some("token")), RouteKind::Http);
+        assert_eq!(call.caller().unwrap().user_type, "INTERNAL");
+        let RouteHeaders::Allowed(allowed) = call.headers() else {
+            panic!("allowed")
+        };
+        assert_eq!(allowed.accept.as_deref(), Some("text/csv"));
+        assert_eq!(call.last_event_id(), Some("7"));
+    }
+
+    /// C17: `1xx`, `3xx`, refused media types and any `Content-Encoding` are the author's bug.
+    #[tokio::test]
+    async fn refused_answer_types_and_encodings() {
+        let answer_status = |answer: RouteAnswer| async move {
+            let parts = request(Method::GET, "/routes/x", &[]);
+            let answer = Arc::new(std::sync::Mutex::new(Some(answer)));
+            http_call(input(parts, b"", false, Some("token")), &move |_call| {
+                let answer = answer.lock().unwrap().take().unwrap();
+                async move { answer }
+            })
+            .await
+            .status()
+        };
+        for content_type in [
+            "text/html; charset=utf-8",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "application/xml",
+            "text/xml",
+            "application/atom+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/x-javascript",
+            "TEXT/CSS",
+            "text/event-stream",
+        ] {
+            assert_eq!(
+                answer_status(RouteAnswer::new(StatusCode::OK, content_type, "x")).await,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{content_type}"
+            );
+        }
+        for status in [StatusCode::CONTINUE, StatusCode::FOUND, StatusCode::MOVED_PERMANENTLY] {
+            assert_eq!(
+                answer_status(RouteAnswer::empty(status)).await,
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
+        }
+        let mut encoded = RouteAnswer::new(StatusCode::OK, "text/plain", "x");
+        encoded
+            .headers
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert_eq!(answer_status(encoded).await, StatusCode::INTERNAL_SERVER_ERROR);
+        let untyped = RouteAnswer {
+            content_type: None,
+            ..RouteAnswer::new(StatusCode::OK, "text/plain", "body")
+        };
+        assert_eq!(answer_status(untyped).await, StatusCode::INTERNAL_SERVER_ERROR);
+
+        for ok in ["text/csv", "application/json", "application/pdf", "image/png"] {
+            assert_eq!(
+                answer_status(RouteAnswer::new(StatusCode::OK, ok, "x")).await,
+                StatusCode::OK,
+                "{ok}"
+            );
+        }
+        assert_eq!(
+            answer_status(RouteAnswer::empty(StatusCode::NOT_FOUND)).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    /// C17: the body reaches the handler byte for byte, with the raw rest and query.
+    #[tokio::test]
+    async fn raw_body_reaches_the_handler() {
+        let bytes: Vec<u8> = vec![0xff, 0x00, 0xfe, b'\r', b'\n', 0x80];
+        let parts = request(Method::POST, "/routes/a%2Fb/c?x=1%202&y=%E2%9C%93", &[]);
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let keep = seen.clone();
+        let response = http_call(input(parts, &bytes, true, Some("token")), &move |call: RouteCall| {
+            *keep.lock().unwrap() = Some((
+                call.body().clone(),
+                call.rest().to_owned(),
+                call.query().map(str::to_owned),
+                call.query_pairs(),
+                call.method().clone(),
+            ));
+            async { RouteAnswer::new(StatusCode::OK, "application/octet-stream", vec![1u8, 2, 3]) }
+        })
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let (body, rest, query, pairs, method) = seen.lock().unwrap().take().unwrap();
+        assert_eq!(&body[..], &bytes[..]);
+        assert_eq!(rest, "/a%2Fb/c");
+        assert_eq!(query.as_deref(), Some("x=1%202&y=%E2%9C%93"));
+        assert_eq!(
+            pairs,
+            vec![
+                ("x".to_owned(), "1 2".to_owned()),
+                ("y".to_owned(), "\u{2713}".to_owned())
+            ]
+        );
+        assert_eq!(method, Method::POST);
+        let answered = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&answered[..], &[1, 2, 3]);
+    }
+
+    /// C17, C19: a `ws` call has no platform client even with a token; `http` and `sse` do.
+    #[test]
+    fn ws_calls_have_no_platform_client() {
+        let parts = || request(Method::GET, "/routes/socket", &[]);
+        let ws = RouteCall::new(&input(parts(), b"", false, Some("token")), RouteKind::Ws);
+        assert!(ws.platform().is_none());
+        let http = RouteCall::new(&input(parts(), b"", false, Some("token")), RouteKind::Http);
+        assert!(http.platform().is_some());
+        let sse = RouteCall::new(&input(parts(), b"", false, Some("token")), RouteKind::Sse);
+        assert!(sse.platform().is_some());
+    }
+
+    /// C18: events as they arrive, then `: keep-alive` after `sse_keepalive` without one, well
+    /// inside the platform's stream idle window (spec p4/06 C18).
+    #[tokio::test(start_paused = true)]
+    async fn sse_keepalive_inside_the_idle_window() {
+        let keepalive = Duration::from_secs(30);
+        let (sender, receiver) = futures::channel::mpsc::unbounded::<SseEvent>();
+        let parts = request(Method::GET, "/routes/feed", &[("last-event-id", "41")]);
+        let mut route_input = input(parts, b"", false, Some("token"));
+        route_input.keepalive = keepalive;
+        let last = Arc::new(std::sync::Mutex::new(None));
+        let keep = last.clone();
+        let receiver = std::sync::Mutex::new(Some(receiver));
+        let response = sse_call(route_input, &move |call: RouteCall| {
+            *keep.lock().unwrap() = call.last_event_id().map(str::to_owned);
+            let receiver = receiver.lock().unwrap().take().unwrap();
+            async move { Ok::<_, Box<RouteAnswer>>(receiver) }
+        })
+        .await;
+        assert_eq!(last.lock().unwrap().as_deref(), Some("41"));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get(header::CONTENT_TYPE).unwrap(), EVENT_STREAM);
+        let mut frames = response.into_body().into_data_stream();
+
+        sender
+            .unbounded_send(SseEvent {
+                id: Some("42\nevent: forged".into()),
+                event: Some("tick".into()),
+                data: "one\ntwo".into(),
+                retry: Some(Duration::from_millis(1500)),
+            })
+            .unwrap();
+        let first = frames.next().await.unwrap().unwrap();
+        assert_eq!(
+            &first[..],
+            b"id: 42event: forged\nevent: tick\nretry: 1500\ndata: one\ndata: two\n\n"
+        );
+
+        let started = Instant::now();
+        let comment = frames.next().await.unwrap().unwrap();
+        let waited = started.elapsed();
+        assert_eq!(&comment[..], KEEP_ALIVE);
+        assert!(
+            waited >= keepalive && waited < keepalive + Duration::from_secs(1),
+            "{waited:?}"
+        );
+        // Spec p4/06 C18's stream idle timeout (default 300 s) is far above the keep-alive.
+        assert!(keepalive < Duration::from_millis(300_000));
+
+        sender.unbounded_send(SseEvent::data("three")).unwrap();
+        assert_eq!(&frames.next().await.unwrap().unwrap()[..], b"data: three\n\n");
+        drop(sender);
+        assert!(frames.next().await.is_none());
+    }
+
+    async fn handshake(method: &str, extra: &str, protocols: &'static [&'static str]) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().fallback(move |request: axum::extract::Request| async move {
+            let (parts, _body) = request.into_parts();
+            let protocols: Vec<String> = protocols.iter().map(|p| (*p).to_owned()).collect();
+            let handler = Arc::new(|_call: RouteCall, socket: WebSocket| async move { drop(socket) });
+            ws_call(input(parts, b"", false, None), &protocols, handler).await
+        });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let request = format!(
+            "{method} /routes/socket HTTP/1.1\r\nHost: module.example\r\n{extra}Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            if stream.read(&mut byte).await.unwrap() == 0 {
+                break;
+            }
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap().to_ascii_lowercase()
+    }
+
+    /// C19: the first of the module's protocols the caller offered, never an unoffered one, and
+    /// no extension; a non-`GET` or a request without the upgrade headers is `400`.
+    #[tokio::test]
+    async fn ws_picks_only_an_offered_subprotocol_and_no_extension() {
+        let upgrade = "Connection: Upgrade\r\nUpgrade: websocket\r\n";
+        let offered = format!(
+            "{upgrade}Sec-WebSocket-Protocol: other, chat.v1, chat.v2\r\nSec-WebSocket-Extensions: permessage-deflate\r\n"
+        );
+        let head = handshake("GET", &offered, &["chat.v2", "chat.v1"]).await;
+        assert!(head.starts_with("http/1.1 101"), "{head}");
+        assert!(
+            head.contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="),
+            "{head}"
+        );
+        assert!(head.contains("sec-websocket-protocol: chat.v2\r\n"), "{head}");
+        assert!(!head.contains("sec-websocket-extensions"), "{head}");
+
+        let unoffered = format!("{upgrade}Sec-WebSocket-Protocol: graphql-ws\r\n");
+        let head = handshake("GET", &unoffered, &["chat.v2"]).await;
+        assert!(head.starts_with("http/1.1 101"), "{head}");
+        assert!(!head.contains("sec-websocket-protocol"), "{head}");
+
+        let head = handshake("POST", upgrade, &["chat.v2"]).await;
+        assert!(head.starts_with("http/1.1 400"), "{head}");
+        let head = handshake("GET", "", &["chat.v2"]).await;
+        assert!(head.starts_with("http/1.1 400"), "{head}");
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "protocolVersion": 2,
+  "id": "kn-example",
+  "version": "1.0.0",
+  "name": "Native example",
+  "tier": "platform",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070"
+  },
+  "jobs": [
+    {
+      "key": "long",
+      "runtime": "native",
+      "timeoutMs": 3600000
+    }
+  ],
+  "provides": [
+    {
+      "port": "kn-example.echo",
+      "version": 1,
+      "operations": [
+        {
+          "op": "echo",
+          "runtime": "native"
+        }
+      ]
+    }
+  ]
+}
