@@ -1,0 +1,24 @@
+# The stub the platform must refuse (kn-dev spec p4/11 → The conformance stub): a component that
+# implements the world `kn:extension/write` and also opens a TCP socket, so it imports
+# `wasi:sockets`. That import is its only fault: the check answers `WASM_IMPORT_NOT_ALLOWED`. A
+# member of the root workspace, like ../stub. `scripts/build-wasm-guests.sh` builds it as
+# `kn-extension-net.wasm`.
+[package]
+name = "kn-extension-net"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+kn-extension.workspace = true

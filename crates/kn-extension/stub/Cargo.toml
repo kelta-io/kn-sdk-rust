@@ -1,0 +1,25 @@
+# The conformance stub (kn-dev spec p4/11 → The conformance stub): a component of the world
+# `kn:extension/write` whose hook and validator act on the written record's `name`. A member of
+# the root workspace with a fixed version, so its digest depends on no checkout path and no
+# release number. `scripts/build-wasm-guests.sh` builds it for `wasm32-wasip2` with the profile
+# `wasm-guest`, as `kn-extension-stub.wasm`. Its lints are a guest's (../../../CLAUDE.md → Guest
+# crates).
+[package]
+name = "kn-extension-stub"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+kn-extension.workspace = true

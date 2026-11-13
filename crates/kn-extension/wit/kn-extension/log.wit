@@ -1,0 +1,9 @@
+package kn:extension@1.0.0;
+
+/// Log lines for the platform operator.
+interface log {
+    enum level { debug, info, warn, error }
+
+    /// One line. The platform caps lines and bytes per call and drops the rest.
+    write: func(level: level, message: string);
+}

@@ -1,0 +1,8 @@
+package kn:extension@1.0.0;
+
+/// The world of kn's JavaScript engine: it runs a module's bundle. Not for modules.
+world js-engine {
+    import log;
+    import records;
+    export javascript;
+}

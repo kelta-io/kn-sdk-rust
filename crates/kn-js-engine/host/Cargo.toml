@@ -1,0 +1,27 @@
+# The engine's build tool and its tests: it pre-initializes the engine's core module (wizer) and
+# makes it a component with the WASI preview1 reactor adapter; its tests run the built guests in
+# wasmtime, configured like kn-core's sandbox. It runs on the build machine, never in a guest.
+[package]
+name = "kn-js-engine-host"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["rt"] }
+wasmparser = "0.261"
+wasi-preview1-component-adapter-provider = "=50.0.1"
+wasmtime = { version = "=50.0.1", default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = { version = "=50.0.1", default-features = false, features = ["p1", "p2"] }
+wasmtime-wizer = { version = "=50.0.1", default-features = false, features = ["wasmtime"] }
+wit-component = "0.261"
+wit-parser = "0.261"
+
+[dev-dependencies]
+serde_json = "1"

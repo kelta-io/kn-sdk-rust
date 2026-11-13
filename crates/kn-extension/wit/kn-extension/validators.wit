@@ -1,0 +1,8 @@
+package kn:extension@1.0.0;
+
+/// Validators: problems with the record to be stored.
+interface validators {
+    use types.{write, problem};
+
+    validate: func(write: write) -> list<problem>;
+}
