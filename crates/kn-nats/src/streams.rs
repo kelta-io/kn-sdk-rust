@@ -104,6 +104,19 @@ pub const KN_AUDIT: StreamDecl = StreamDecl {
     duplicate_window: MIN_DUPLICATE_WINDOW,
 };
 
+/// Module event deliveries (kn-dev spec p4/05 C9): one message per event and subscribed install
+/// on `kn.module.delivery.<tenantId>.<installId>.<key>`. A WorkQueue stream: an acknowledged
+/// delivery is removed. Not in [`CORE_STREAMS`]: [`deliveries::provision`] owns its shape. Its max
+/// age (7 days) and duplicate window (2 minutes) are the settings
+/// `events.stream.kn-module-deliveries.*`. Only kn-core publishes to it.
+pub const KN_MODULE_DELIVERIES: StreamDecl = StreamDecl {
+    name: "KN_MODULE_DELIVERIES",
+    subjects: &["kn.module.delivery.>"],
+    tenancy: &[("kn.module.delivery.>", Tenancy::Tenant)],
+    max_age: Duration::from_secs(7 * 24 * 3600),
+    duplicate_window: MIN_DUPLICATE_WINDOW,
+};
+
 /// The two values of a stream that are settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamValues {
@@ -456,6 +469,113 @@ pub mod audit {
     }
 }
 
+/// Removes every message of `stream` on `subject` (a filter subject, wildcards allowed) and
+/// answers how many went. A missing stream purges nothing.
+pub async fn purge_subject(nats: &Nats, stream: &str, subject: &str) -> Result<u64> {
+    let found = match nats.jetstream().get_stream(stream).await {
+        Ok(found) => found,
+        Err(e) if is_not_found(&e) => return Ok(0),
+        Err(e) => return Err(NatsError::Stream(format!("stream {stream}: {e}"))),
+    };
+    let purged = found
+        .purge()
+        .filter(subject)
+        .await
+        .map_err(|e| NatsError::Stream(format!("purge {stream} {subject}: {e}")))?;
+    Ok(purged.purged)
+}
+
+/// `KN_MODULE_DELIVERIES`' own declaration (kn-dev spec p4/05 C9): WorkQueue retention, file
+/// storage, the declaration's subjects, and a max age and duplicate window from its settings.
+pub mod deliveries {
+    use async_nats::jetstream::stream::{self, RetentionPolicy};
+
+    use super::{KN_MODULE_DELIVERIES, Provisioned, StreamValues, is_not_found};
+    use crate::connection::Nats;
+    use crate::error::{NatsError, Result};
+
+    /// The stream's configuration for `values`: [`super::StreamDecl::config`]'s checks, with
+    /// WorkQueue retention.
+    pub fn config(values: StreamValues) -> Result<stream::Config> {
+        Ok(stream::Config {
+            retention: RetentionPolicy::WorkQueue,
+            ..KN_MODULE_DELIVERIES.config(values)?
+        })
+    }
+
+    /// Creates the stream, or updates its subjects, max age and duplicate window. Run only by
+    /// `migrate`. An existing stream of another retention or storage is refused, never recreated.
+    pub async fn provision(nats: &Nats, values: StreamValues) -> Result<Provisioned> {
+        let wanted = config(values)?;
+        let js = nats.jetstream();
+        let name = KN_MODULE_DELIVERIES.name;
+        let found = match js.get_stream(name).await {
+            Ok(mut found) => Some(
+                found
+                    .info()
+                    .await
+                    .map_err(|e| NatsError::Stream(format!("stream {name}: {e}")))?
+                    .config
+                    .clone(),
+            ),
+            Err(e) if is_not_found(&e) => None,
+            Err(e) => return Err(NatsError::Stream(format!("stream {name}: {e}"))),
+        };
+        let Some(found) = found else {
+            js.create_stream(wanted)
+                .await
+                .map_err(|e| NatsError::Stream(format!("create stream {name}: {e}")))?;
+            return Ok(Provisioned::Created(name.to_owned()));
+        };
+        if found.retention != wanted.retention || found.storage != wanted.storage {
+            return Err(NatsError::Stream(format!(
+                "stream {name}: retention is {:?} and storage {:?}, declared {:?} and {:?}; it is not \
+                 changed, since its messages must not disappear",
+                found.retention, found.storage, wanted.retention, wanted.storage
+            )));
+        }
+        if found.subjects == wanted.subjects
+            && found.max_age == wanted.max_age
+            && found.duplicate_window == wanted.duplicate_window
+        {
+            return Ok(Provisioned::Unchanged(name.to_owned()));
+        }
+        let updated = stream::Config {
+            subjects: wanted.subjects,
+            max_age: wanted.max_age,
+            duplicate_window: wanted.duplicate_window,
+            ..found
+        };
+        js.update_stream(updated)
+            .await
+            .map_err(|e| NatsError::Stream(format!("update stream {name}: {e}")))?;
+        Ok(Provisioned::Updated(name.to_owned()))
+    }
+
+    /// `serve`'s startup check: the stream exists as a WorkQueue with its subjects. It changes
+    /// nothing.
+    pub async fn check(nats: &Nats, migrate_command: &str) -> Result<()> {
+        let name = KN_MODULE_DELIVERIES.name;
+        let mut found = nats
+            .jetstream()
+            .get_stream(name)
+            .await
+            .map_err(|e| NatsError::Stream(format!("stream {name}: {e}; run `{migrate_command}`")))?;
+        let info = found
+            .info()
+            .await
+            .map_err(|e| NatsError::Stream(format!("stream {name}: {e}")))?;
+        let subjects: Vec<&str> = info.config.subjects.iter().map(String::as_str).collect();
+        if info.config.retention != RetentionPolicy::WorkQueue || subjects != KN_MODULE_DELIVERIES.subjects {
+            return Err(NatsError::Stream(format!(
+                "stream {name}: retention {:?}, subjects {subjects:?}; run `{migrate_command}`",
+                info.config.retention
+            )));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -481,6 +601,25 @@ mod tests {
             KN_AUDIT.tenancy_of("kn.audit.019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00.sign-in.failed"),
             Some(Tenancy::Tenant)
         );
+    }
+
+    #[test]
+    fn kn_module_deliveries_is_a_work_queue_with_setting_values() {
+        let config = deliveries::config(KN_MODULE_DELIVERIES.defaults()).unwrap();
+        assert_eq!(config.retention, RetentionPolicy::WorkQueue);
+        assert_eq!(config.storage, StorageType::File);
+        assert_eq!(config.max_age, Duration::from_secs(7 * 24 * 3600));
+        assert_eq!(config.duplicate_window, Duration::from_secs(120));
+        assert_eq!(config.subjects, ["kn.module.delivery.>"]);
+        assert_eq!(
+            KN_MODULE_DELIVERIES.setting_keys().0,
+            "events.stream.kn-module-deliveries.max-age-ms"
+        );
+        let short = StreamValues {
+            max_age: DAY,
+            duplicate_window: Duration::from_secs(1),
+        };
+        assert!(deliveries::config(short).is_err());
     }
 
     #[test]

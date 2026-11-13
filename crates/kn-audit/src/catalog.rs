@@ -574,6 +574,22 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-core"],
     },
     CatalogEntry {
+        name: "tenant-module.dead-letter-replayed",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "tenant-module.dead-letter-discarded",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
         name: "tenant-module.uninstalled",
         category: "module",
         severity: Severity::Info,
@@ -668,7 +684,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 64);
+        assert_eq!(file.len(), 66);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -735,5 +751,18 @@ mod tests {
                 "tenant-module.failed"
             ]
         );
+    }
+
+    #[test]
+    fn module_dead_letter_entries() {
+        for name in [
+            "tenant-module.dead-letter-replayed",
+            "tenant-module.dead-letter-discarded",
+        ] {
+            let found = entry(name).unwrap();
+            assert_eq!(found.category, "module");
+            assert_eq!(found.scope, Scope::Tenant);
+            assert_eq!(found.lane, Some(Lane::Ordinary));
+        }
     }
 }

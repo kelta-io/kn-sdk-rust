@@ -296,6 +296,23 @@ details! {
         version: String,
         keys: Vec<String>,
     }
+    /// `tenant-module.dead-letter-replayed` (kn-dev spec p4/05 C18): a dead letter of the install's
+    /// event deliveries sent to it again.
+    "tenant-module.dead-letter-replayed" => TenantModuleDeadLetterReplayed {
+        module_id: String,
+        version: String,
+        subscription: String,
+        event_type: String,
+        event_id: Option<Uuid>,
+    }
+    /// `tenant-module.dead-letter-discarded` (kn-dev spec p4/05 C18): a dead letter deleted unsent.
+    "tenant-module.dead-letter-discarded" => TenantModuleDeadLetterDiscarded {
+        module_id: String,
+        version: String,
+        subscription: String,
+        event_type: String,
+        event_id: Option<Uuid>,
+    }
     /// `tenant-module.uninstalled` (kn-dev spec p4/03 C27–C29): the package rows removed and kept.
     "tenant-module.uninstalled" => TenantModuleUninstalled {
         module_id: String,
