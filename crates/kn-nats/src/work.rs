@@ -8,6 +8,12 @@
 //! delivery that fails, or any [`WorkFailure::Permanent`] failure, goes to
 //! [`WorkHandler::dead_letter`] and then acks. A dead letter that cannot be written naks: nothing
 //! is acked without its durable evidence. Handlers must be idempotent by `eventId`.
+//!
+//! A consumer group is either a `'static` [`WorkSubscription`] (core's own groups) or an
+//! [`OwnedSubscription`] whose names are made at run time: one durable per module install (kn-dev
+//! spec p4/05 C10), with its own filter, an in-flight cap ([`WorkSettings::max_ack_pending`]) and a
+//! handler-chosen redelivery delay ([`WorkFailure::Retry`], [`Backoff`]). [`delete`] removes a
+//! durable and [`durables`] lists a stream's durables by prefix.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,6 +52,9 @@ pub struct WorkSettings {
     pub nak_delay: Duration,
     /// Messages one process handles at once.
     pub concurrency: usize,
+    /// The broker's cap on unacknowledged deliveries of the durable, shared by every process of
+    /// the group; `None` keeps the server's default.
+    pub max_ack_pending: Option<i64>,
 }
 
 impl Default for WorkSettings {
@@ -56,7 +65,31 @@ impl Default for WorkSettings {
             max_deliver: 5,
             nak_delay: Duration::from_secs(2),
             concurrency: 8,
+            max_ack_pending: None,
         }
+    }
+}
+
+/// A redelivery backoff list (kn-dev spec p4/05 C13): attempt `n` that fails is retried after the
+/// list's `n`-th delay; the attempt after the last delay is the last one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Backoff(Vec<Duration>);
+
+impl Backoff {
+    /// The list; an empty one allows one attempt.
+    pub fn new(delays: Vec<Duration>) -> Self {
+        Self(delays)
+    }
+
+    /// The delay after failed attempt `deliveries` (from 1); `None` when it was the last.
+    pub fn delay(&self, deliveries: u32) -> Option<Duration> {
+        let index = usize::try_from(deliveries.checked_sub(1)?).ok()?;
+        self.0.get(index).copied()
+    }
+
+    /// The attempts it allows: the list's length plus one, as [`WorkSettings::max_deliver`].
+    pub fn max_deliver(&self) -> u32 {
+        u32::try_from(self.0.len()).unwrap_or(u32::MAX - 1).saturating_add(1)
     }
 }
 
@@ -80,6 +113,30 @@ pub struct WorkSubscription {
     pub filter_subjects: &'static [&'static str],
     /// Where a new durable starts.
     pub start: Start,
+}
+
+/// A consumer group whose names are made at run time (kn-dev spec p4/05 C10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnedSubscription {
+    /// The stream.
+    pub stream: &'static StreamDecl,
+    /// The durable name: the consumer group.
+    pub consumer: String,
+    /// The subjects it takes; empty for the whole stream.
+    pub filter_subjects: Vec<String>,
+    /// Where a new durable starts.
+    pub start: Start,
+}
+
+impl From<WorkSubscription> for OwnedSubscription {
+    fn from(subscription: WorkSubscription) -> Self {
+        Self {
+            stream: subscription.stream,
+            consumer: subscription.consumer.to_owned(),
+            filter_subjects: subscription.filter_subjects.iter().map(|s| (*s).to_owned()).collect(),
+            start: subscription.start,
+        }
+    }
 }
 
 /// One delivery, headers included, before any tenant check: the handler decides what a bad
@@ -117,13 +174,20 @@ pub enum WorkFailure {
     Transient(String),
     /// The message can never succeed: dead-letter it now.
     Permanent(String),
+    /// Retry after `after` instead of the group's nak delay, up to the last delivery.
+    Retry {
+        /// Why it failed.
+        error: String,
+        /// The redelivery delay.
+        after: Duration,
+    },
 }
 
 /// A message that will not be retried: what the consumer's durable dead letter records.
 #[derive(Clone, Debug)]
 pub struct DeadLetter {
     /// The durable name.
-    pub consumer: &'static str,
+    pub consumer: String,
     /// The stream.
     pub stream: &'static str,
     /// The message.
@@ -145,29 +209,30 @@ pub trait WorkHandler: Send + Sync + 'static {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Settle {
     Ack,
-    Nak,
+    Nak(Option<Duration>),
     DeadLetter(String),
 }
 
 /// The decision for a delivery that ended with `outcome` (`None`: the handler timed out).
 fn settle(outcome: Option<std::result::Result<(), WorkFailure>>, deliveries: u32, max_deliver: u32) -> Settle {
-    let error = match outcome {
+    let (error, after) = match outcome {
         Some(Ok(())) => return Settle::Ack,
         Some(Err(WorkFailure::Permanent(error))) => return Settle::DeadLetter(error),
-        Some(Err(WorkFailure::Transient(error))) => error,
-        None => "handler timed out".to_owned(),
+        Some(Err(WorkFailure::Transient(error))) => (error, None),
+        Some(Err(WorkFailure::Retry { error, after })) => (error, Some(after)),
+        None => ("handler timed out".to_owned(), None),
     };
     if deliveries >= max_deliver.max(1) {
         Settle::DeadLetter(error)
     } else {
-        Settle::Nak
+        Settle::Nak(after)
     }
 }
 
 /// The running side of one [`WorkSubscription`]. Run [`Work::run`] as a critical background task.
 pub struct Work {
     nats: Nats,
-    subscription: WorkSubscription,
+    subscription: OwnedSubscription,
     handler: Arc<dyn WorkHandler>,
     settings: Live<WorkSettings>,
     metrics: ConsumerMetrics,
@@ -178,6 +243,16 @@ impl Work {
     pub fn new(
         nats: &Nats,
         subscription: WorkSubscription,
+        handler: Arc<dyn WorkHandler>,
+        settings: impl Into<Live<WorkSettings>>,
+    ) -> Self {
+        Self::owned(nats, subscription.into(), handler, settings)
+    }
+
+    /// A consumer of a group whose names were made at run time.
+    pub fn owned(
+        nats: &Nats,
+        subscription: OwnedSubscription,
         handler: Arc<dyn WorkHandler>,
         settings: impl Into<Live<WorkSettings>>,
     ) -> Self {
@@ -193,12 +268,12 @@ impl Work {
     /// Creates the durable, or updates it in place, keeping its position. The stream must exist:
     /// `migrate` provisions it.
     pub async fn durable(&self) -> Result<PullConsumer> {
-        let WorkSubscription {
+        let OwnedSubscription {
             stream,
             consumer,
             filter_subjects,
             start,
-        } = self.subscription;
+        } = &self.subscription;
         let settings = self.settings.get();
         if settings.handler_timeout >= settings.ack_wait {
             return Err(NatsError::Stream(format!(
@@ -214,14 +289,15 @@ impl Work {
             .map_err(|e| NatsError::Stream(format!("stream {}: {e}", stream.name)))?;
         found
             .create_consumer(pull::Config {
-                durable_name: Some(consumer.to_owned()),
+                durable_name: Some(consumer.clone()),
                 ack_policy: AckPolicy::Explicit,
                 ack_wait: settings.ack_wait,
                 deliver_policy: match start {
                     Start::New => DeliverPolicy::New,
                     Start::First => DeliverPolicy::All,
                 },
-                filter_subjects: filter_subjects.iter().map(|s| (*s).to_owned()).collect(),
+                filter_subjects: filter_subjects.clone(),
+                max_ack_pending: settings.max_ack_pending.unwrap_or_default(),
                 // The runtime counts deliveries itself: a broker limit would drop the last one
                 // before its dead letter was written.
                 max_deliver: -1,
@@ -240,7 +316,7 @@ impl Work {
                 match self.durable().await {
                     Ok(found) => consumer = Some(found),
                     Err(error) => {
-                        tracing::warn!(consumer = self.subscription.consumer, %error, "work consumer unavailable");
+                        tracing::warn!(consumer = %self.subscription.consumer, %error, "work consumer unavailable");
                         backoff = self.wait(&cancel, backoff).await;
                         continue;
                     }
@@ -250,7 +326,7 @@ impl Work {
             match self.pull_once(pull, &cancel).await {
                 Ok(()) => backoff = Duration::from_millis(100),
                 Err(error) => {
-                    tracing::warn!(consumer = self.subscription.consumer, %error, "work fetch failed");
+                    tracing::warn!(consumer = %self.subscription.consumer, %error, "work fetch failed");
                     consumer = None;
                     backoff = self.wait(&cancel, backoff).await;
                 }
@@ -314,7 +390,7 @@ impl Work {
             ..work
         };
         let settings = self.settings.get();
-        let consumer = self.subscription.consumer;
+        let consumer = self.subscription.consumer.as_str();
         let started = Instant::now();
         let outcome = tokio::time::timeout(settings.handler_timeout, self.handler.handle(&work))
             .await
@@ -323,10 +399,14 @@ impl Work {
         self.metrics.handled(consumer, ok, started.elapsed().as_secs_f64());
         let acked = match settle(outcome, work.deliveries, settings.max_deliver) {
             Settle::Ack => message.double_ack().await,
-            Settle::Nak => message.ack_with(AckKind::Nak(Some(settings.nak_delay))).await,
+            Settle::Nak(after) => {
+                message
+                    .ack_with(AckKind::Nak(Some(after.unwrap_or(settings.nak_delay))))
+                    .await
+            }
             Settle::DeadLetter(last_error) => {
                 let letter = DeadLetter {
-                    consumer,
+                    consumer: consumer.to_owned(),
                     stream: self.subscription.stream.name,
                     message: work,
                     last_error,
@@ -350,6 +430,55 @@ impl Work {
     }
 }
 
+/// Deletes the durable `consumer` of `stream`; `false` when there was none (or no stream).
+pub async fn delete(nats: &Nats, stream: &str, consumer: &str) -> Result<bool> {
+    let found = match nats.jetstream().get_stream(stream).await {
+        Ok(found) => found,
+        Err(e) if is_stream_missing(&e) => return Ok(false),
+        Err(e) => return Err(NatsError::Stream(format!("stream {stream}: {e}"))),
+    };
+    match found.delete_consumer(consumer).await {
+        Ok(_) => Ok(true),
+        Err(e)
+            if matches!(
+                e.kind(),
+                async_nats::jetstream::stream::ConsumerErrorKind::JetStream(ref j)
+                    if j.error_code() == async_nats::jetstream::ErrorCode::CONSUMER_NOT_FOUND
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(NatsError::Stream(format!("delete consumer {consumer}: {e}"))),
+    }
+}
+
+/// The names of `stream`'s durables that start with `prefix`, sorted.
+pub async fn durables(nats: &Nats, stream: &str, prefix: &str) -> Result<Vec<String>> {
+    let found = match nats.jetstream().get_stream(stream).await {
+        Ok(found) => found,
+        Err(e) if is_stream_missing(&e) => return Ok(Vec::new()),
+        Err(e) => return Err(NatsError::Stream(format!("stream {stream}: {e}"))),
+    };
+    let mut names = found.consumer_names();
+    let mut out = Vec::new();
+    while let Some(name) = names.next().await {
+        let name = name.map_err(|e| NatsError::Stream(format!("consumers of {stream}: {e}")))?;
+        if name.starts_with(prefix) {
+            out.push(name);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn is_stream_missing(error: &async_nats::jetstream::context::GetStreamError) -> bool {
+    matches!(
+        error.kind(),
+        async_nats::jetstream::context::GetStreamErrorKind::JetStream(e)
+            if e.error_code() == async_nats::jetstream::ErrorCode::STREAM_NOT_FOUND
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,21 +486,44 @@ mod tests {
     #[test]
     fn a_transient_failure_naks_until_the_last_delivery() {
         let failed = || Some(Err(WorkFailure::Transient("x".into())));
-        assert_eq!(settle(failed(), 1, 5), Settle::Nak);
-        assert_eq!(settle(failed(), 4, 5), Settle::Nak);
+        assert_eq!(settle(failed(), 1, 5), Settle::Nak(None));
+        assert_eq!(settle(failed(), 4, 5), Settle::Nak(None));
         assert_eq!(settle(failed(), 5, 5), Settle::DeadLetter("x".into()));
         assert_eq!(settle(failed(), 6, 5), Settle::DeadLetter("x".into()));
     }
 
     #[test]
     fn a_timeout_counts_as_a_failure_and_a_permanent_one_goes_at_once() {
-        assert_eq!(settle(None, 1, 5), Settle::Nak);
+        assert_eq!(settle(None, 1, 5), Settle::Nak(None));
         assert_eq!(settle(None, 5, 5), Settle::DeadLetter("handler timed out".into()));
         assert_eq!(
             settle(Some(Err(WorkFailure::Permanent("poison".into()))), 1, 5),
             Settle::DeadLetter("poison".into())
         );
         assert_eq!(settle(Some(Ok(())), 5, 5), Settle::Ack);
+    }
+
+    #[test]
+    fn a_retry_naks_with_its_own_delay_until_the_last_delivery() {
+        let retry = || {
+            Some(Err(WorkFailure::Retry {
+                error: "busy".into(),
+                after: Duration::from_secs(30),
+            }))
+        };
+        assert_eq!(settle(retry(), 1, 3), Settle::Nak(Some(Duration::from_secs(30))));
+        assert_eq!(settle(retry(), 3, 3), Settle::DeadLetter("busy".into()));
+    }
+
+    #[test]
+    fn a_backoff_list_gives_each_attempt_its_delay_and_one_more_attempt() {
+        let backoff = Backoff::new(vec![Duration::from_secs(5), Duration::from_secs(30)]);
+        assert_eq!(backoff.delay(1), Some(Duration::from_secs(5)));
+        assert_eq!(backoff.delay(2), Some(Duration::from_secs(30)));
+        assert_eq!(backoff.delay(3), None);
+        assert_eq!(backoff.delay(0), None);
+        assert_eq!(backoff.max_deliver(), 3);
+        assert_eq!(Backoff::new(Vec::new()).max_deliver(), 1);
     }
 }
 
@@ -453,6 +605,7 @@ mod it {
             max_deliver: 3,
             nak_delay: Duration::from_millis(50),
             concurrency: 4,
+            max_ack_pending: None,
         }
     }
 
@@ -653,5 +806,99 @@ mod it {
         };
         let work = Work::new(&nats, GROUP, Arc::new(Recorder::default()), settings);
         assert!(work.durable().await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn owned_names_and_backoff_list() {
+        let server = NatsServer::start();
+        let nats = nats(&server, stream::RetentionPolicy::WorkQueue).await;
+        for subject in ["kn.work.a.one", "kn.work.b.one"] {
+            nats.jetstream()
+                .publish(subject, "x".into())
+                .await
+                .unwrap()
+                .await
+                .unwrap();
+        }
+        let handler = Arc::new(Recorder::default());
+        *handler.fail.lock().unwrap() = Some(WorkFailure::Retry {
+            error: "later".into(),
+            after: Duration::from_millis(400),
+        });
+        *handler.fail_times.lock().unwrap() = 1;
+        let group = OwnedSubscription {
+            stream: &STREAM,
+            consumer: format!("kn-work-{}", "a"),
+            filter_subjects: vec!["kn.work.a.>".to_owned()],
+            start: Start::First,
+        };
+        let work = Work::owned(&nats, group, handler.clone(), quick());
+        let started = Instant::now();
+        let (stop, task) = run(work);
+        until(|| handler.seen.lock().unwrap().get(&1).is_some_and(|d| d.len() >= 2)).await;
+        let waited = started.elapsed();
+        stop.cancel();
+        task.await.unwrap();
+        assert!(
+            waited >= Duration::from_millis(400),
+            "the handler's delay, not the group's: {waited:?}"
+        );
+        let seen: Vec<u64> = handler.seen.lock().unwrap().keys().copied().collect();
+        assert_eq!(seen, [1], "only its own filter");
+        let names = durables(&nats, STREAM.name, "kn-work-").await.unwrap();
+        assert_eq!(names, ["kn-work-a"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn max_ack_pending_bounds_in_flight() {
+        let server = NatsServer::start();
+        let nats = nats(&server, stream::RetentionPolicy::WorkQueue).await;
+        publish(&nats, 6).await;
+        let handler = Arc::new(Recorder::default());
+        *handler.hang.lock().unwrap() = true;
+        let settings = WorkSettings {
+            handler_timeout: Duration::from_secs(2),
+            ack_wait: Duration::from_secs(10),
+            concurrency: 8,
+            max_ack_pending: Some(2),
+            ..quick()
+        };
+        let work = Work::new(&nats, GROUP, handler.clone(), settings.clone());
+        let consumer = work.durable().await.unwrap();
+        let (stop, task) = run(work);
+        let other = Arc::new(Recorder::default());
+        *other.hang.lock().unwrap() = true;
+        let (stop_b, task_b) = run(Work::new(&nats, GROUP, other.clone(), settings));
+        until(|| handler.seen.lock().unwrap().len() + other.seen.lock().unwrap().len() >= 2).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let in_flight = handler.seen.lock().unwrap().len() + other.seen.lock().unwrap().len();
+        assert_eq!(in_flight, 2, "the broker's cap holds across both processes");
+        let mut consumer = consumer;
+        assert_eq!(consumer.info().await.unwrap().config.max_ack_pending, 2);
+        stop.cancel();
+        stop_b.cancel();
+        *handler.hang.lock().unwrap() = false;
+        *other.hang.lock().unwrap() = false;
+        task.await.unwrap();
+        task_b.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn delete_removes_the_durable() {
+        let server = NatsServer::start();
+        let nats = nats(&server, stream::RetentionPolicy::WorkQueue).await;
+        let work = Work::new(&nats, GROUP, Arc::new(Recorder::default()), quick());
+        work.durable().await.unwrap();
+        assert_eq!(
+            durables(&nats, STREAM.name, "kn-work-").await.unwrap(),
+            ["kn-work-group"]
+        );
+        assert!(delete(&nats, STREAM.name, "kn-work-group").await.unwrap());
+        assert!(
+            !delete(&nats, STREAM.name, "kn-work-group").await.unwrap(),
+            "already gone"
+        );
+        assert!(durables(&nats, STREAM.name, "kn-work-").await.unwrap().is_empty());
+        assert!(!delete(&nats, "KN_NO_SUCH", "kn-work-group").await.unwrap());
     }
 }

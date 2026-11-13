@@ -388,3 +388,17 @@ target `kn-core`: core makes the signed module call through `kn-egress`, whose s
 upgrade carry SSE and WebSocket routes, and the edge never resolves or connects to a module.
 kn-service's assertion verifier is unchanged: it already accepts `cexp`/`cjti` whenever `amr` is
 `oidc`, which the edge now also signs on `sse` routes.
+
+## P4/05 module events
+
+Source version 0.31.0 (kn-dev spec p4/05 C9, C10, C13, C18): `kn_nats::work` gains
+`OwnedSubscription` and `Work::owned` (a consumer group named at run time: one durable per module
+install), `WorkSettings::max_ack_pending` (the broker's in-flight cap, shared by every process of
+the group), `WorkFailure::Retry { error, after }` (a handler-chosen redelivery delay) and
+`Backoff` (a delay list: `delay(n)` after failed attempt `n`, `max_deliver()` = length + 1), and
+the free functions `work::delete` (a durable) and `work::durables` (a stream's durables by name
+prefix). `DeadLetter::consumer` is a `String`, so a consumer binding it in SQL takes `&letter.consumer`.
+`kn_nats::streams` gains `KN_MODULE_DELIVERIES`, its WorkQueue declaration `streams::deliveries`
+(`config`, `provision`, `check`) and `purge_subject`. `kn-audit` vendors kn-protocol's catalog
+with `tenant-module.dead-letter-replayed` and `.dead-letter-discarded` (66 audit entries). New
+fields and a new enum variant change public types, so the workspace version is 0.31.0.
