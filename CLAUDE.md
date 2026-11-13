@@ -504,3 +504,35 @@ false, cors `upstream` (core sets `Access-Control-Allow-Origin` itself, spec C6)
 `check_set`/`check_document` refuse any other base, so no module route reaches the isolated host
 (`kn_routes::tests::isolated_ui_base_validates`,
 `kn_routes::module::tests::check_set_refuses_a_route_outside_its_prefix`).
+
+## P4/12 redirect answers, `route.ui`, `route.settings`, `stripe-v1`
+
+Source version 0.37.0 (kn-dev spec p4/12; kn-protocol `d859775`). Struct literals of
+`kn_routes::module::ModuleRoute`, `kn_jose::call::RouteClaim` and `kn_conformance::fixtures::Sign`
+in consumers change with the pin.
+
+- **`kn_routes::module`** (C19): a route may declare `answer: {kind: "redirect", hosts}`.
+  `ModuleRoute.answer` is `Option<Answer>` (`Answer::Redirect { hosts }`, `Answer::hosts()`).
+  `check` refuses it (`notAllowed` at `/routes/<n>/answer`) on a `public` route, on an `sse` or
+  `ws` route, and when `methods` are not exactly `[POST]`; a host is `is_answer_host`: a lower-case
+  DNS name of two or more labels, no port, wildcard or address literal, 1 to 8 of them, unique.
+  `compile` is unchanged: the derived edge route never carries `answer`, and core reads it from
+  the installed version's file (`kn_routes::module::tests::redirect_answer_rules`, the vendored
+  `answer-*` vectors in `schema_vectors`).
+- **`kn_jose::call::RouteClaim`** gains two optional members core signs on a route call: `ui`
+  (C33: the tenant's shell base, `{platform.ui-base-url, else platform.public-base-url}/{slug}`)
+  and `settings` (the install's resolved settings, when the version declares any). A route call's
+  body is its caller's, so both travel in the claim. The verifier accepts a claim with or without
+  them (vector `route-required-with-ui-base`).
+- **`kn-module`**: `RouteCall::ui()`, `RouteCall::settings()` and `settings_as::<S>()` (the claim's
+  settings, `{}` without the member; never the body's). The `testing` stand-in: a route call
+  carries `ui` (`{api base}/{slug}`; `CallOptions.route_ui`, `omit_route_ui`) and
+  `CallOptions.settings` as `route.settings`; the record API's `filter[field]` and
+  `filter[field][eq]` also match a to-one relationship's id (any other operator is
+  `400 INVALID_QUERY`), an update merges `relationships`, and `TestPlatform::set_unique(collection,
+  field)` makes a second holder `409 UNIQUE_VIOLATION`.
+- **`kn-conformance`**: the fixture scheme `stripe-v1` (C26: `t=<now>,v1=<hex HMAC-SHA256 of
+  "<t>.<body>">`, `fixtures::tests::stripe_v1_signs_as_stripe`) and the check `route.ui-claim` (a
+  module serves a route call whose claim carries `ui`; a strict claim parser answers `401` and
+  fails it). Route calls carry the fixtures' `settings` in the claim.
+

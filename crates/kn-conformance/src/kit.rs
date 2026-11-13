@@ -451,6 +451,7 @@ impl Runner {
             "port.idempotent" => self.port_idempotent().await,
             "health.ok" => self.health_ok().await,
             "route.raw-body" => self.route_raw_body().await,
+            "route.ui-claim" => self.route_ui_claim().await,
             "route.answer-media" => self.route_answer_media().await,
             "route.sse-stream" => self.route_sse().await,
             "route.ws-handshake" => self.route_ws().await,
@@ -1339,6 +1340,45 @@ impl Runner {
                     route.key,
                     said(&answer)
                 ));
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(wrong.join("; "))
+        }
+    }
+
+    /// kn-dev spec p4/12 C33: every route call's claim carries `route.ui`, the tenant's shell
+    /// base, and a module serves the call. A module whose claim parser refuses the member answers
+    /// `401` here.
+    async fn route_ui_claim(&self) -> Verdict {
+        let routes = self.routes(kn_routes::Kind::Http);
+        if routes.is_empty() {
+            return skipped("the version has no http route");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            let call = match self.route_call(&route, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let carried = self
+                .platform
+                .prepare(&call)
+                .ok()
+                .and_then(|prepared| prepared.claims.route)
+                .is_some_and(|claim| claim.ui.is_some());
+            if !carried {
+                return errored("the kit's route call carries no route.ui");
+            }
+            let (answer, _) = self.send(&call).await;
+            match &answer {
+                Ok(answer) if answer.status == StatusCode::UNAUTHORIZED => {
+                    wrong.push(format!("{} refused a route claim with ui: 401", route.key));
+                }
+                Ok(_) => {}
+                Err(_) => wrong.push(format!("{}: {}", route.key, said(&answer))),
             }
         }
         if wrong.is_empty() {

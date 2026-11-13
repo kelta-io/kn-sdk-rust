@@ -225,6 +225,7 @@
         "routeKind": { "enum": ["http", "sse", "ws"] },
         "auth": { "enum": ["required", "public"] },
         "permission": { "type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]{0,99}$", "description": "The permission a caller needs; null on a `public` route. One that resolves in neither the tenant's catalog nor the package is the blocker `PERMISSION_UNKNOWN` (`meta.file` `module-routes.json`, `pointer` `/routes/<n>/permission`)." },
+        "answer": { "type": "object", "additionalProperties": false, "required": ["kind", "hosts"], "properties": { "kind": { "const": "redirect" }, "hosts": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" } } }, "description": "(kn-dev spec p4/12 C19) Present when the route declares a redirect answer: the hosts the module may send the caller's browser to, which the admin consents to. An upgrade that adds the member or a host widens (`kind: capability`, `file` `module-routes.json`, `pointer` `/routes/<n>/answer`, `before` and `after` the `answer` members, null when absent)." },
         "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" Absent otherwise." }
       }
     },
@@ -311,12 +312,30 @@
         },
         {
           "type": "object",
-          "required": ["sha256", "runs"],
+          "required": ["sha256", "runs", "components", "disclosure"],
           "additionalProperties": false,
-          "description": "A tenant version's UI: isolated in a sandboxed frame (slice p4/14). Until then its `ui` is the blocker `MODULE_CAPABILITY_UNSUPPORTED` at `/ui`.",
+          "description": "(kn-dev spec p4/14 C17) A tenant version's UI: each placed block runs in a sandboxed frame on the isolated origin, behind the `ui-bridge.v1` message bridge, never as the person. While isolated UI is off the plan holds the blocker `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`. An upgrade to a version whose UI digest differs sets `sha256` to the new digest and lists a `ui` widening; `runs` never changes inside one upgrade.",
           "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest." },
-            "runs": { "const": "isolated" }
+            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
+            "runs": { "const": "isolated" },
+            "components": {
+              "type": "array",
+              "description": "Each `components` item of the package, in key order. An isolated version places blocks only, in views and slot assignments (I1, I2).",
+              "items": {
+                "type": "object",
+                "required": ["key", "displayName", "placements"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string", "maxLength": 200 },
+                  "displayName": { "type": "string", "maxLength": 200 },
+                  "placements": { "type": "array", "items": { "enum": ["view", "slot"] } }
+                }
+              }
+            },
+            "disclosure": {
+              "const": "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.",
+              "description": "What isolated code can reach, in words (kn-dev spec p4/14 C17, T6, T11)."
+            }
           }
         },
         { "type": "null" }

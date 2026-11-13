@@ -15,7 +15,7 @@
 //! `auth.*` list). A call goes to a [`Target`]: a [`axum::Router`] in process (no socket) or a
 //! module's URL.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -461,7 +461,8 @@ pub enum SendError {
 /// How a test call is built (C26): each kind's defaults, overridden here.
 #[derive(Clone, Debug, Default)]
 pub struct CallOptions {
-    /// The call's `settings`.
+    /// The call's `settings`: in the body of an action, a job and a delivery, and in a route
+    /// call's signed claim (`route.settings`; an empty object sends no member).
     pub settings: Map<String, Value>,
     /// `Idempotency-Key` instead of the kind's default (the call id, run id, delivery id).
     pub idempotency_key: Option<String>,
@@ -481,6 +482,11 @@ pub struct CallOptions {
     pub port_version: Option<i64>,
     /// A route call's client address: makes it a `public` route's call.
     pub route_client: Option<String>,
+    /// A route call's `route.ui` (kn-dev spec p4/12 C33) instead of the default,
+    /// `{api base}/{tenant slug}`.
+    pub route_ui: Option<String>,
+    /// `true`: a route call's claim has no `ui` (a platform older than spec p4/12).
+    pub omit_route_ui: bool,
     /// More headers, unsigned.
     pub headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -596,6 +602,7 @@ struct Store {
     issued: Vec<IssuedToken>,
     sent: Vec<SentCall>,
     collections: BTreeMap<String, Vec<Value>>,
+    unique: BTreeSet<(String, String)>,
     credentials: BTreeMap<String, Credential>,
     port_answers: BTreeMap<(String, String), PortAnswer>,
     port_calls: Vec<Value>,
@@ -941,6 +948,16 @@ impl TestPlatform {
         records.push(resource);
     }
 
+    /// Declares `field` of `collection` unique: a create or an update that would give two
+    /// records one value of it answers `409 UNIQUE_VIOLATION`, as the platform does for a unique
+    /// field (spec p2/05). `field` is an attribute or a to-one relationship (compared by its
+    /// `data.id`); a record without a value never collides.
+    pub fn set_unique(&self, collection: &str, field: &str) {
+        lock(&self.shared.store)
+            .unique
+            .insert((collection.to_owned(), field.to_owned()));
+    }
+
     /// The resource objects of `collection`, in order.
     pub fn records(&self, collection: &str) -> Vec<Value> {
         lock(&self.shared.store)
@@ -1072,6 +1089,8 @@ impl TestPlatform {
                     key: "elsewhere".to_owned(),
                     url: format!("{}/{}/modules/elsewhere", self.api_base(), self.install.tenant_slug),
                     client: None,
+                    ui: None,
+                    settings: None,
                 });
             }
             Fault::TamperMethod => {
@@ -1527,6 +1546,13 @@ impl TestPlatform {
                 self.install.tenant_slug
             ),
             client: options.route_client.clone(),
+            ui: (!options.omit_route_ui).then(|| {
+                options
+                    .route_ui
+                    .clone()
+                    .unwrap_or_else(|| format!("{}/{}", self.api_base(), self.install.tenant_slug))
+            }),
+            settings: (!options.settings.is_empty()).then(|| options.settings.clone()),
         };
         let mut call = SignedCall::new(method, format!("/routes{path}")).route(route);
         if let Some(query) = query {
@@ -1920,6 +1946,9 @@ fn create(store: &mut Store, collection: &str, input: &Value) -> Response {
     if let Some(relationships) = data.get("relationships") {
         record["relationships"] = relationships.clone();
     }
+    if violates_unique(store, collection, &record) {
+        return error(StatusCode::CONFLICT, "UNIQUE_VIOLATION");
+    }
     store
         .collections
         .entry(collection.to_owned())
@@ -1928,26 +1957,72 @@ fn create(store: &mut Store, collection: &str, input: &Value) -> Response {
     document(StatusCode::CREATED, &json!({"data": record}))
 }
 
+/// A record's value of `field`, as a filter and a unique field read it: the attribute, else a
+/// to-one relationship's `data.id` (a lookup is a relationship on a real record).
+fn field_value<'a>(record: &'a Value, field: &str) -> Option<&'a Value> {
+    record
+        .get("attributes")
+        .and_then(|attributes| attributes.get(field))
+        .or_else(|| {
+            record.pointer(&format!(
+                "/relationships/{}/data/id",
+                field.replace('~', "~0").replace('/', "~1")
+            ))
+        })
+        .filter(|value| !value.is_null())
+}
+
+/// `true` when another record of `collection` holds `record`'s value of a unique field.
+fn violates_unique(store: &Store, collection: &str, record: &Value) -> bool {
+    store
+        .unique
+        .iter()
+        .filter(|(of, _)| of == collection)
+        .any(|(_, field)| {
+            field_value(record, field).is_some_and(|value| {
+                store
+                    .collections
+                    .get(collection)
+                    .into_iter()
+                    .flatten()
+                    .any(|other| other["id"] != record["id"] && field_value(other, field) == Some(value))
+            })
+        })
+}
+
 fn update(store: &mut Store, collection: &str, id: &str, input: &Value) -> Response {
-    let changes = attributes(input);
-    let Some(record) = store
+    let Some(current) = find(store, collection, id) else {
+        return error(StatusCode::NOT_FOUND, "NOT_FOUND");
+    };
+    // Attributes and relationships merge member by member, as a JSON:API update does.
+    let mut changed = current.clone();
+    for member in ["attributes", "relationships"] {
+        let Some(changes) = input.pointer(&format!("/data/{member}")).and_then(Value::as_object) else {
+            continue;
+        };
+        if !changed[member].is_object() {
+            changed[member] = json!({});
+        }
+        if let Some(held) = changed[member].as_object_mut() {
+            held.extend(changes.clone());
+        }
+    }
+    if violates_unique(store, collection, &changed) {
+        return error(StatusCode::CONFLICT, "UNIQUE_VIOLATION");
+    }
+    if let Some(record) = store
         .collections
         .get_mut(collection)
         .and_then(|records| records.iter_mut().find(|record| record["id"].as_str() == Some(id)))
-    else {
-        return error(StatusCode::NOT_FOUND, "NOT_FOUND");
-    };
-    if !record["attributes"].is_object() {
-        record["attributes"] = json!({});
+    {
+        *record = changed.clone();
     }
-    if let Some(attributes) = record["attributes"].as_object_mut() {
-        attributes.extend(changes);
-    }
-    document(StatusCode::OK, &json!({"data": record.clone()}))
+    document(StatusCode::OK, &json!({"data": changed}))
 }
 
-/// `GET /{slug}/api/{collection}`: `filter[field]=value` on attributes, `page[size]` and
-/// `page[number]`, `links.next` absolute on the platform's origin.
+/// `GET /{slug}/api/{collection}`: `filter[field]=value` and `filter[field][eq]=value` on an
+/// attribute or a to-one relationship's id (any other operator is `400 INVALID_QUERY`),
+/// `page[size]` and `page[number]`, `links.next` absolute on the platform's origin.
 fn list(store: &Store, origin: &str, slug: &str, collection: &str, query: Option<&str>) -> Response {
     let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.unwrap_or("").as_bytes())
         .map(|(name, value)| (name.into_owned(), value.into_owned()))
@@ -1970,18 +2045,25 @@ fn list(store: &Store, origin: &str, slug: &str, collection: &str, query: Option
                 .map(|field| (field, value.as_str()))
         })
         .collect();
+    let mut equals: Vec<(&str, &str)> = Vec::with_capacity(filters.len());
+    for (key, value) in filters {
+        match key.split_once("][") {
+            None => equals.push((key, value)),
+            Some((field, "eq")) => equals.push((field, value)),
+            Some(_) => return error(StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        }
+    }
+    let filters = equals;
     let matching: Vec<&Value> = store
         .collections
         .get(collection)
         .into_iter()
         .flatten()
         .filter(|record| {
-            filters.iter().all(|(field, value)| {
-                match record.get("attributes").and_then(|attributes| attributes.get(*field)) {
-                    Some(Value::String(text)) => text == value,
-                    Some(other) => value.parse::<Value>().is_ok_and(|parsed| parsed == *other),
-                    None => false,
-                }
+            filters.iter().all(|(field, value)| match field_value(record, field) {
+                Some(Value::String(text)) => text == value,
+                Some(other) => value.parse::<Value>().is_ok_and(|parsed| parsed == *other),
+                None => false,
             })
         })
         .collect();
@@ -2187,6 +2269,47 @@ mod tests {
         assert!(prepared.claims.tenant_id.is_none());
     }
 
+    /// kn-dev spec p4/12 C33: a route call's claim names the tenant's shell base, by default
+    /// `{api base}/{slug}`; the options replace it or leave it out.
+    #[tokio::test]
+    async fn route_calls_carry_the_ui_base() {
+        let platform = TestPlatform::start("https://module.test").await;
+        let ui = |options: &CallOptions| {
+            let call = platform.route_call("checkout", Method::POST, "/checkout?x=1", None, options);
+            platform.prepare(&call).unwrap().claims.route.unwrap().ui
+        };
+        assert_eq!(
+            ui(&CallOptions::default()),
+            Some(format!("{}/{DEFAULT_TENANT_SLUG}", platform.api_base()))
+        );
+        let given = CallOptions {
+            route_ui: Some("https://app.example/acme".to_owned()),
+            ..CallOptions::default()
+        };
+        assert_eq!(ui(&given).as_deref(), Some("https://app.example/acme"));
+        let none = CallOptions {
+            omit_route_ui: true,
+            route_ui: Some("https://app.example/acme".to_owned()),
+            ..CallOptions::default()
+        };
+        assert_eq!(ui(&none), None);
+
+        // The options' settings are the claim's `route.settings`; none: no member.
+        let settings = |options: &CallOptions| {
+            let call = platform.route_call("checkout", Method::POST, "/checkout", None, options);
+            platform.prepare(&call).unwrap().claims.route.unwrap().settings
+        };
+        assert_eq!(settings(&CallOptions::default()), None);
+        let Value::Object(given) = json!({"successPath": "/m/acc/done"}) else {
+            unreachable!()
+        };
+        let with = CallOptions {
+            settings: given.clone(),
+            ..CallOptions::default()
+        };
+        assert_eq!(settings(&with), Some(given));
+    }
+
     /// The faults break exactly what they name.
     #[tokio::test]
     async fn faults_break_what_they_name() {
@@ -2332,6 +2455,90 @@ mod tests {
                 .unwrap_err()
                 .is_task_final()
         );
+
+        // A lookup is a relationship on a real record: both filter forms match its id, an update
+        // merges relationships, and any other operator is refused.
+        let (ada, bob) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+        let owned = |user: &str, code: &str| {
+            json!({"data": {"type": "subs", "attributes": {"code": code},
+                "relationships": {"user": {"data": {"type": "users", "id": user}}}}})
+        };
+        let first = client.create("subs", &owned(&ada, "one")).await.unwrap();
+        let first = first["data"]["id"].as_str().unwrap().to_owned();
+        client.create("subs", &owned(&bob, "two")).await.unwrap();
+        let query = crate::client::Query::new;
+        let by_user = client.list("subs", &query().filter("user", &ada)).await.unwrap();
+        assert_eq!(by_user.len(), 1);
+        assert_eq!(by_user[0]["id"], first.as_str());
+        assert_eq!(
+            client
+                .list("subs", &query().filter_op("user", "eq", &bob))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            client
+                .list("subs", &query().filter_op("code", "eq", "two"))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            client
+                .list("subs", &query().filter_op("code", "contains", "t"))
+                .await
+                .unwrap_err()
+                .code(),
+            Some("INVALID_QUERY")
+        );
+        let plan = Uuid::new_v4().to_string();
+        client
+            .update(
+                "subs",
+                &first,
+                &json!({"data": {"type": "subs", "id": first,
+                    "relationships": {"plan": {"data": {"type": "plans", "id": plan}}}}}),
+            )
+            .await
+            .unwrap();
+        let merged = &client.get("subs", &first).await.unwrap()["data"];
+        assert_eq!(merged["relationships"]["plan"]["data"]["id"], plan.as_str());
+        assert_eq!(merged["relationships"]["user"]["data"]["id"], ada.as_str());
+        assert_eq!(merged["attributes"]["code"], "one");
+        assert_eq!(
+            client.list("subs", &query().filter("plan", &plan)).await.unwrap().len(),
+            1
+        );
+
+        // A field declared unique: a second holder is `409 UNIQUE_VIOLATION`, on create and on
+        // update, for an attribute and for a lookup; a record's own value never collides.
+        platform.set_unique("subs", "code");
+        platform.set_unique("subs", "user");
+        for taken in [owned(&Uuid::new_v4().to_string(), "one"), owned(&ada, "three")] {
+            assert_eq!(
+                client.create("subs", &taken).await.unwrap_err().code(),
+                Some("UNIQUE_VIOLATION")
+            );
+        }
+        assert_eq!(platform.records("subs").len(), 2);
+        let rename = |code: &str| json!({"data": {"type": "subs", "id": first, "attributes": {"code": code}}});
+        assert_eq!(
+            client.update("subs", &first, &rename("two")).await.unwrap_err().code(),
+            Some("UNIQUE_VIOLATION")
+        );
+        client.update("subs", &first, &rename("one")).await.unwrap();
+        client.update("subs", &first, &rename("four")).await.unwrap();
+        client
+            .create("subs", &json!({"data": {"type": "subs", "attributes": {}}}))
+            .await
+            .unwrap();
+        client
+            .create("subs", &json!({"data": {"type": "subs", "attributes": {}}}))
+            .await
+            .unwrap();
 
         // Every request was recorded with its token, on `/{slug}/api/…`.
         let requests = platform.requests();

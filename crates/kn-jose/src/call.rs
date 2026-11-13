@@ -123,6 +123,16 @@ pub struct RouteClaim {
     /// The client address the edge resolved: on a `public` route only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
+    /// The tenant's shell base (kn-dev spec p4/12 C33): `platform.ui-base-url`, else
+    /// `platform.public-base-url`, joined with `/{slug}`. The base the caller's browser has the
+    /// shell on, so a module builds a return URL from it and never from the caller's input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<String>,
+    /// The install's resolved settings (kn-dev spec p4/12; spec p4/04 C21): on a route call of a
+    /// version that declares settings. A route call's body is the caller's bytes, so its
+    /// settings are signed here, where no caller can set them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// The path below the base URL of every route call: `/routes`, then the request's rest.
@@ -609,6 +619,8 @@ mod tests {
             key: "stripe-webhook".to_owned(),
             url: "https://platform.example.com/acme/modules/acc-billing/webhooks/stripe?x=1".to_owned(),
             client: Some("203.0.113.7".to_owned()),
+            ui: None,
+            settings: None,
         };
         let subject = |route: Option<RouteClaim>| CallSubject {
             issuer: "https://platform.example.com/api/modules",
@@ -651,6 +663,33 @@ mod tests {
             ..route.clone()
         };
         assert!(serde_json::to_value(&required).unwrap().get("client").is_none());
+        // kn-dev spec p4/12 C33: the tenant's shell base, last in the claim.
+        let with_ui = RouteClaim {
+            ui: Some("https://app.example.com/acme".to_owned()),
+            ..required.clone()
+        };
+        let json = serde_json::to_value(&with_ui).unwrap();
+        assert_eq!(json["ui"], "https://app.example.com/acme");
+        assert_eq!(serde_json::from_value::<RouteClaim>(json).unwrap(), with_ui);
+        // The resolved settings: an object, absent when the version declares none.
+        assert!(serde_json::to_value(&with_ui).unwrap().get("settings").is_none());
+        let serde_json::Value::Object(settings) = serde_json::json!({"successPath": "/m/acc/done", "tolerance": 300})
+        else {
+            unreachable!()
+        };
+        let with_settings = RouteClaim {
+            settings: Some(settings),
+            ..with_ui.clone()
+        };
+        let json = serde_json::to_value(&with_settings).unwrap();
+        assert_eq!(json["settings"]["tolerance"], 300);
+        assert_eq!(
+            serde_json::from_value::<RouteClaim>(json.clone()).unwrap(),
+            with_settings
+        );
+        let mut ill = json;
+        ill["settings"] = serde_json::json!(["a"]);
+        assert!(serde_json::from_value::<RouteClaim>(ill).is_err());
         // M14 both ways: a route path without the claim, and the claim on another path.
         assert!(!CallClaims::bind(subject(None), &call, 100, 30, "j".to_owned()).route_matches_path());
         let lifecycle = OutgoingCall {

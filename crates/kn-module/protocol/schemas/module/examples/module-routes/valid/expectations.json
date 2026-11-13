@@ -368,5 +368,54 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "redirect-answer": {
+    "moduleId": "acc-billing",
+    "derived": [
+      {
+        "id": "module.acc-billing.checkout-sessions",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/checkout-sessions",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_BILLING__MEMBER",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 4096,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-billing.portal-sessions",
+        "owner": "module:acc-billing",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-billing/portal-sessions",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_BILLING__MEMBER",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

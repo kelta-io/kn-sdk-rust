@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "checkout",
+      "path": "/checkout",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "answer": {
+        "kind": "redirect",
+        "hosts": [
+          "Checkout.example.com"
+        ]
+      }
+    }
+  ]
+}

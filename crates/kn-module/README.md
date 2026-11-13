@@ -137,7 +137,13 @@ settings, `deadline()`, `run_id()`) and returns a `Result`:
 - **Ports** `port_op::<I, O>(port, op, f)` for a port the module `provides`.
 - **Routes** `route(key, f)` (`RouteAnswer`), `sse(key, f)` (a stream of `SseEvent`; an early
   `Err(Box<RouteAnswer>)` answers as a plain route), `ws(key, protocols, f)` (the SDK does the
-  handshake). A `public` route's body arrives byte for byte as the client sent it.
+  handshake). A `public` route's body arrives byte for byte as the client sent it. A route call's
+  body is its caller's, so what the platform says travels in the signed `route` claim:
+  `call.ui()` is the tenant's shell base (build a return URL from it and a path of your own, never
+  from the caller's input), and `call.settings()` / `settings_as::<S>()` are the install's resolved
+  settings. A route that answers with a page the browser must open declares
+  `answer: {kind: "redirect", hosts: […]}` in `module-routes.json` and answers a JSON:API document
+  with `data.attributes.url` on one of those hosts; the platform checks it.
 - **Health** `health(f)`: default `200 {"status": "ok"}`.
 
 ## Calling the platform (C24)
@@ -152,7 +158,11 @@ token (health, `ws`, `disabled`, `uninstalled`, a native module's call).
 
 Feature `testing` gives `kn_module::testing::TestPlatform`: a JWKS and a recording platform API on
 `127.0.0.1`, which signs calls exactly as core does (`SignedCall`, with `Fault`s to break one
-property) and records what the module sent. It is the code the conformance kit uses.
+property) and records what the module sent. It is the code the conformance kit uses. Its record
+API filters by an attribute or a lookup's id (`filter[field]`, `filter[field][eq]`), merges an
+update's attributes and relationships, and answers `409 UNIQUE_VIOLATION` for a field a test
+declares with `set_unique(collection, field)`. A route call carries `route.ui` and
+`CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base).
 
 ## Conformance (C26–C32)
 

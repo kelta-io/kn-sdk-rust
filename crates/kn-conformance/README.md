@@ -28,6 +28,13 @@ kn-conformance version ./out
 - Fixtures (`conformance-fixtures.v1`, C29) give inputs: per action, job, subscription, port
   operation and route, plus `settings` and `credentials`. A fixture for a key the version does not
   declare is a usage error.
+- A `public` route's fixture may say how to sign its request (`sign`): `hmac-sha256-hex` or
+  `hmac-sha256-base64` over `body` or `timestamp.body`, sent as `sha256=…` or `t=…,sha256=…`; or
+  `stripe-v1`, Stripe's own webhook signature, `t=<now>,v1=<hex HMAC-SHA256 of "<t>.<body>">`
+  (payload `timestamp.body`). The module reads the same test secret through a fixture credential.
+- Every route call's signed claim carries `route.ui` (the tenant's shell base) and, when the
+  fixtures give `settings`, `route.settings`. `route.ui-claim` fails a module that refuses a route
+  claim with members it does not know.
 - One terminal line per check. Exit `0` every selected check passed, `1` one failed or erred, `2` a
   usage error. A report's `detail` never holds a body, a header value, a token, a key or a secret.
 

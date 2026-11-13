@@ -1,0 +1,37 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "checkout-sessions",
+      "path": "/checkout-sessions",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "ACC_BILLING__MEMBER",
+      "maxBodyBytes": 4096,
+      "answer": {
+        "kind": "redirect",
+        "hosts": [
+          "checkout.example.com"
+        ]
+      }
+    },
+    {
+      "key": "portal-sessions",
+      "path": "/portal-sessions",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "ACC_BILLING__MEMBER",
+      "answer": {
+        "kind": "redirect",
+        "hosts": [
+          "billing.example.com",
+          "a.b-c.example.co"
+        ]
+      }
+    }
+  ]
+}

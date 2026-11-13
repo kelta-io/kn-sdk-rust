@@ -81,6 +81,10 @@ pub struct Sign {
     pub secret: kn_config::Secret<String>,
     /// `true`: the HMAC of `<t>.<body>`, sent as `t=<t>,sha256=<signature>`.
     pub timestamp: bool,
+    /// `true`: the scheme `stripe-v1` (kn-dev spec p4/12 C26), as Stripe signs a webhook: the
+    /// lower-case hex HMAC of `<t>.<body>`, sent as `t=<t>,v1=<signature>`. `hex` and `timestamp`
+    /// are then not read.
+    pub stripe_v1: bool,
 }
 
 impl std::fmt::Debug for Sign {
@@ -89,6 +93,7 @@ impl std::fmt::Debug for Sign {
             .field("header", &self.header)
             .field("hex", &self.hex)
             .field("timestamp", &self.timestamp)
+            .field("stripe_v1", &self.stripe_v1)
             .finish_non_exhaustive()
     }
 }
@@ -99,17 +104,19 @@ impl Sign {
         use aws_lc_rs::hmac;
         let key = hmac::Key::new(hmac::HMAC_SHA256, self.secret.expose().as_bytes());
         let mut context = hmac::Context::with_key(&key);
-        if self.timestamp {
+        if self.timestamp || self.stripe_v1 {
             context.update(format!("{t}.").as_bytes());
         }
         context.update(body);
         let tag = context.sign();
-        let signature = if self.hex {
+        let signature = if self.hex || self.stripe_v1 {
             tag.as_ref().iter().map(|b| format!("{b:02x}")).collect()
         } else {
             base64::engine::general_purpose::STANDARD.encode(tag.as_ref())
         };
-        if self.timestamp {
+        if self.stripe_v1 {
+            format!("t={t},v1={signature}")
+        } else if self.timestamp {
             format!("t={t},sha256={signature}")
         } else {
             format!("sha256={signature}")
@@ -302,6 +309,7 @@ impl Fixtures {
             hex: sign.scheme == wire::ConformanceFixturesRoutesValueSignScheme::HmacSha256Hex,
             secret: kn_config::Secret::new(sign.secret.to_string()),
             timestamp: sign.payload == wire::ConformanceFixturesRoutesValueSignPayload::TimestampBody,
+            stripe_v1: sign.scheme == wire::ConformanceFixturesRoutesValueSignScheme::StripeV1,
         });
         Ok((request, sign))
     }
@@ -470,11 +478,77 @@ mod tests {
             hex,
             secret: kn_config::Secret::new("key".to_owned()),
             timestamp,
+            stripe_v1: false,
         };
         assert_eq!(
             sign(true, false).value(b"The quick brown fox jumps over the lazy dog", 0),
             "sha256=f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
         );
         assert!(sign(false, true).value(b"x", 7).starts_with("t=7,sha256="));
+    }
+
+    /// kn-dev spec p4/12 C26: `stripe-v1` is Stripe's own webhook signature, `t=<t>,v1=<hex
+    /// HMAC-SHA256 of "<t>.<body>">`, whatever the fixture's other members say.
+    #[test]
+    fn stripe_v1_signs_as_stripe() {
+        let file = json!({"version": 1, "routes": {"hook": {
+            "request": {"method": "POST", "body": {"text": "{\"id\":\"evt_1\"}"}},
+            "sign": {"header": "Stripe-Signature", "scheme": "stripe-v1",
+                "secret": "whsec_conformancetestsecret", "payload": "timestamp.body"}
+        }}});
+        let fixtures = Fixtures::parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        let (request, sign) = fixtures.route("hook").unwrap();
+        let sign = sign.unwrap();
+        assert!(sign.stripe_v1);
+        assert_eq!(sign.header, "Stripe-Signature");
+        let body = request.body.unwrap();
+        let value = sign.value(&body, 1_700_000_000);
+
+        // The header as a Stripe verifier reads it: one `t`, one `v1` of 64 lower-case hex digits.
+        let parts: Vec<(&str, &str)> = value.split(',').map(|part| part.split_once('=').unwrap()).collect();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0], ("t", "1700000000"));
+        assert_eq!(parts[1].0, "v1");
+        assert_eq!(parts[1].1.len(), 64);
+        assert!(
+            parts[1]
+                .1
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+
+        // And the signature is the HMAC-SHA256 of `<t>.<body>` with the secret, computed apart.
+        use aws_lc_rs::hmac;
+        let key = hmac::Key::new(hmac::HMAC_SHA256, b"whsec_conformancetestsecret");
+        let mut signed = b"1700000000.".to_vec();
+        signed.extend_from_slice(&body);
+        let expected: String = hmac::sign(&key, &signed)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(parts[1].1, expected);
+        // RFC 4231 test case 2's key and data, as `t.body`: a fixed vector.
+        let fixed = Sign {
+            header: "Stripe-Signature".to_owned(),
+            hex: false,
+            secret: kn_config::Secret::new("Jefe".to_owned()),
+            timestamp: false,
+            stripe_v1: true,
+        };
+        let mut data = b"7.".to_vec();
+        data.extend_from_slice(b"what do ya want for nothing?");
+        let tag: String = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, b"Jefe"), &data)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(fixed.value(b"what do ya want for nothing?", 7), format!("t=7,v1={tag}"));
+
+        // The scheme needs the `timestamp.body` payload, and the secret is never printed.
+        let mut wrong = file.clone();
+        wrong["routes"]["hook"]["sign"]["payload"] = json!("body");
+        assert!(Fixtures::parse(&serde_json::to_vec(&wrong).unwrap()).is_err());
+        assert!(!format!("{sign:?}").contains("whsec_"));
     }
 }
