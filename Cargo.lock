@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "bytes",
  "futures",
@@ -1943,7 +1943,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "kn-conformance"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "futures",
  "kn-config",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "bytes",
  "futures",
@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "futures",
  "insta",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jose"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "axum",
  "bytes",
@@ -2093,7 +2093,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2129,7 +2129,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module-stub"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2149,7 +2149,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2266,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "axum",
  "futures",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -2302,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "kn-template"
-version = "0.37.1"
+version = "0.37.2"
 dependencies = [
  "kn-config",
  "minijinja",

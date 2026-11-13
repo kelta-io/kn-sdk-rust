@@ -1631,6 +1631,44 @@ mod tests {
     }
 
     #[test]
+    fn hyphenated_collection_names_pack() {
+        // Core's own collections are named with a hyphen (kn-dev spec p4/13 C19): an object grant,
+        // a subscription's collections and a read all take one.
+        let source = minimal_source(json!({
+            "tier": "tenant",
+            "subscriptions": [{
+                "key": "on-entitlements",
+                "eventTypes": ["record.updated"],
+                "collections": ["user-entitlements", "member-quotas"],
+                "timeoutMs": 5000
+            }],
+            "permissions": {"objects": [
+                {"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]},
+                {"collection": "acme_passes", "actions": ["read"]}
+            ]}
+        }));
+        let packed = pack(&version(&source, vec![]), None);
+        assert!(
+            packed.is_ok(),
+            "{}",
+            packed.err().map(|e| e.to_string()).unwrap_or_default()
+        );
+        // A name that starts with a hyphen, or holds a space or a capital, is still refused.
+        for bad in ["-user", "user entitlements", "User-entitlements"] {
+            let mut source = source.clone();
+            source["permissions"]["objects"][0]["collection"] = json!(bad);
+            let refused = pack(&version(&source, vec![]), None).unwrap_err();
+            assert!(
+                refused
+                    .problems
+                    .iter()
+                    .any(|p| p.pointer == "/permissions/objects/0/collection"),
+                "{bad}: {refused}"
+            );
+        }
+    }
+
+    #[test]
     fn existing_out_dir_is_refused() {
         let packed = pack(&version(&minimal_source(json!({})), Vec::new()), None).unwrap();
         let base = scratch("out");

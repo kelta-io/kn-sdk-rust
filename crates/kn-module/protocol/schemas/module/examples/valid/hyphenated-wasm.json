@@ -1,0 +1,91 @@
+{
+  "protocolVersion": 2,
+  "id": "acme-example",
+  "version": "1.0.0",
+  "name": "Example",
+  "description": "A tenant module.",
+  "tier": "tenant",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070"
+  },
+  "wasmComponents": [
+    {
+      "key": "checks",
+      "path": "wasm/checks.wasm",
+      "sha256": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "world": "kn:extension/write@1.0.0",
+      "limits": {
+        "fuel": 1000000,
+        "memoryMiB": 16
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "key": "check",
+      "collections": [
+        "user-accounts"
+      ],
+      "events": [
+        "beforeCreate"
+      ],
+      "runtime": "wasm",
+      "wasm": {
+        "component": "checks"
+      },
+      "order": 500,
+      "failurePolicy": "fail",
+      "reads": [
+        "user-entitlements"
+      ],
+      "writes": [
+        "status"
+      ]
+    }
+  ],
+  "validators": [
+    {
+      "key": "validate",
+      "runtime": "wasm",
+      "wasm": {
+        "component": "checks"
+      },
+      "collections": [
+        "user-accounts"
+      ],
+      "operations": [
+        "create",
+        "update"
+      ],
+      "fields": [
+        "email"
+      ],
+      "timeoutMs": 1000
+    }
+  ],
+  "permissions": {
+    "objects": [
+      {
+        "collection": "user-accounts",
+        "actions": [
+          "read",
+          "edit"
+        ]
+      },
+      {
+        "collection": "user-entitlements",
+        "actions": [
+          "read"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "collection": "user-accounts",
+        "field": "status",
+        "visibility": "READ_ONLY"
+      }
+    ]
+  }
+}

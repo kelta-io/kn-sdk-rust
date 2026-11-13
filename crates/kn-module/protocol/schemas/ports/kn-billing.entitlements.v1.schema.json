@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-billing.entitlements.v1.schema.json",
+  "title": "Port kn-billing.entitlements v1",
+  "description": "kn-billing's port `kn-billing.entitlements`, version 1 (kn-dev spec p4/13 C18): a member's live entitlements. kn-billing declares `provides: [{port: \"kn-billing.entitlements\", version: 1, description, operations: [{op: \"resolve\", timeoutMs: 5000}]}]`, and a module that requires it (Phase 6's `kn-alerting`, for watch caps and channel gating) calls it through core's broker (`POST /api/port-calls`, `schemas/modules/port-calls.v1.schema.json`): core calls kn-billing's `POST {baseUrl}/ports/kn-billing.entitlements/resolve` (`schemas/modules/port-call.v1.schema.json`) with this schema's `input` as the call's `input`, and kn-billing answers `{\"output\": <$defs/output>}`. The answer is computed live from the records by the steps that compute a `user-entitlements` row (the base from the newest granting subscription, else the tenant's default plan; each live pass merged on top by meaning), and writes nothing, so a pass expires exactly at its `expiresAt`. A member with nothing gets the default plan's values with `source: default`, or `{}` with `source: none` when the tenant has no default plan. An id that is no member of the tenant answers the same as a member with nothing: kn-billing reads no `users` record to tell the two apart, and the answer reveals nothing a requirer could not get from any id. The operation has no error names of its own: a provider that cannot answer is the broker's `503 PORT_PROVIDER_UNAVAILABLE`, and the requirer decides what that means. Values follow `schemas/entitlements/values.v1.schema.json`: a key the plans do not give is absent, and the requirer applies the default it declares, never \"no limit\". Core does not check this schema: it is the contract between kn-billing and its requirers (kn-dev spec p4/07 D3). The root is the `resolve` input.",
+  "$ref": "#/$defs/input",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["user"],
+      "additionalProperties": false,
+      "description": "The `resolve` operation's input, closed.",
+      "properties": {
+        "user": { "type": "string", "format": "uuid", "description": "The member's user id." }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["user", "source", "planCode", "subscriptionStatus", "values", "passes", "validUntil"],
+      "additionalProperties": false,
+      "description": "The member's entitlements now.",
+      "properties": {
+        "user": { "type": "string", "format": "uuid", "description": "The input's `user`." },
+        "source": { "enum": ["subscription", "pass", "default", "none"], "description": "What the base is: the member's granting subscription's plan (`subscription`), the tenant's default plan with at least one live pass merged on it (`pass`), the default plan alone (`default`), or nothing, because the tenant has no default plan and the member no subscription or pass (`none`)." },
+        "planCode": { "type": ["string", "null"], "maxLength": 64, "description": "The base plan's code; null when `source` is `none`." },
+        "subscriptionStatus": { "type": ["string", "null"], "maxLength": 32, "description": "The granting subscription's status; null without one." },
+        "values": { "$ref": "../entitlements/values.v1.schema.json" },
+        "passes": {
+          "type": "array",
+          "maxItems": 1000,
+          "description": "The live passes, ordered by `startsAt`, then checkout session id.",
+          "items": {
+            "type": "object",
+            "required": ["plan", "expiresAt"],
+            "additionalProperties": false,
+            "properties": {
+              "plan": { "type": "string", "maxLength": 64, "description": "The pass plan's code." },
+              "expiresAt": { "type": ["string", "null"], "format": "date-time", "description": "When the pass ends; null for a pass with no end." }
+            }
+          }
+        },
+        "validUntil": { "type": ["string", "null"], "format": "date-time", "description": "The earliest `expiresAt` among the live passes; null without one." }
+      },
+      "examples": [
+        {
+          "user": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02",
+          "source": "subscription",
+          "planCode": "pro",
+          "subscriptionStatus": "active",
+          "values": { "projects": 25, "exports.pdf": true, "channels": ["email", "sms"] },
+          "passes": [{ "plan": "export-pack", "expiresAt": "2026-12-13T09:00:00Z" }],
+          "validUntil": "2026-12-13T09:00:00Z"
+        },
+        {
+          "user": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b03",
+          "source": "none",
+          "planCode": null,
+          "subscriptionStatus": null,
+          "values": {},
+          "passes": [],
+          "validUntil": null
+        }
+      ]
+    }
+  },
+  "examples": [{ "user": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02" }]
+}

@@ -22,5 +22,11 @@
   },
   "native-job": {
     "source": "seed"
+  },
+  "hyphenated-collections": {
+    "source": "fetched"
+  },
+  "hyphenated-wasm": {
+    "source": "fetched"
   }
 }
