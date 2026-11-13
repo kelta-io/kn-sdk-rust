@@ -434,7 +434,7 @@ variant change public types, so the workspace version is 0.32.0.
 
 `crates/kn-extension`, its stubs and `crates/kn-js-engine` are **guests of kn-core's wasm
 sandbox**: they compile to WebAssembly and run inside it, never in a host process. Source
-version 0.33.0 adds them; no other crate changes.
+version 0.34.0 adds them; no other crate changes.
 
 - **Layout.** `kn-extension` and its two stubs are members of the root workspace, so `/verify`
   builds, lints and tests them for the build machine. There, wit-bindgen's imports are stubs (a

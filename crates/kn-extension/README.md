@@ -15,7 +15,7 @@ protocol constants, what a guest can rely on.
 crate-type = ["cdylib"]
 
 [dependencies]
-kn-extension = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.33.0" }   # a release tag
+kn-extension = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.34.0" }   # a release tag
 serde_json = "1"
 ```
 
