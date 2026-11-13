@@ -3,6 +3,90 @@
   "id": "conformance-stub-wasm",
   "version": "1.0.0",
   "name": "Conformance stub (wasm)",
-  "description": "kn-sdk-rust's wasm-only conformance stub (kn-dev spec p4/10 C34): no baseUrl, so it is active at once. Its hooks and validators on conformance_stub_wasm_items come with spec p4/11's stub component and bundle.",
-  "tier": "tenant"
+  "description": "kn-sdk-rust's wasm-only conformance stub (kn-dev spec p4/10 C34): no baseUrl, so it is active at once. Its hooks and validators on conformance_stub_wasm_items run spec p4/11's stub component and bundle; they act on the written record's name.",
+  "tier": "tenant",
+  "permissions": {
+    "system": [],
+    "objects": [
+      {
+        "collection": "conformance_stub_wasm_items",
+        "actions": [
+          "read",
+          "create",
+          "edit",
+          "delete"
+        ]
+      }
+    ]
+  },
+  "wasmComponents": [
+    {
+      "key": "stub",
+      "path": "wasm/kn-extension-stub.wasm",
+      "world": "kn:extension/write@1.0.0"
+    },
+    {
+      "key": "bundle",
+      "path": "wasm/stub.js",
+      "world": "kn:extension/write@1.0.0",
+      "type": "javascript"
+    }
+  ],
+  "hooks": [
+    {
+      "key": "stub-hook",
+      "collections": [
+        "conformance_stub_wasm_items"
+      ],
+      "events": [
+        "beforeCreate",
+        "beforeUpdate",
+        "beforeDelete"
+      ],
+      "runtime": "wasm",
+      "wasm": {
+        "component": "stub"
+      },
+      "order": 100,
+      "reads": [
+        "conformance_stub_wasm_items"
+      ],
+      "writes": [
+        "note"
+      ]
+    },
+    {
+      "key": "bundle-hook",
+      "collections": [
+        "conformance_stub_wasm_items"
+      ],
+      "events": [
+        "beforeCreate",
+        "beforeUpdate"
+      ],
+      "runtime": "wasm",
+      "wasm": {
+        "component": "bundle"
+      },
+      "order": 200,
+      "writes": [
+        "note"
+      ]
+    }
+  ],
+  "validators": [
+    {
+      "key": "stub-validator",
+      "collections": [
+        "conformance_stub_wasm_items"
+      ],
+      "runtime": "wasm",
+      "wasm": {
+        "component": "stub"
+      },
+      "fields": [
+        "code"
+      ]
+    }
+  ]
 }

@@ -6,6 +6,24 @@
       "name": "label",
       "fieldType": "STRING",
       "displayName": "Label"
+    },
+    {
+      "collectionId": "conformance_stub_wasm_items",
+      "name": "name",
+      "fieldType": "STRING",
+      "displayName": "Name"
+    },
+    {
+      "collectionId": "conformance_stub_wasm_items",
+      "name": "note",
+      "fieldType": "STRING",
+      "displayName": "Note"
+    },
+    {
+      "collectionId": "conformance_stub_wasm_items",
+      "name": "code",
+      "fieldType": "STRING",
+      "displayName": "Code"
     }
   ]
 }

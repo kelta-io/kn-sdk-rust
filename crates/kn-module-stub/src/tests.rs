@@ -54,6 +54,18 @@ fn package_and_manifests_pack() {
 
     let wasm = pack_wasm().unwrap();
     assert_eq!(wasm.manifest()["id"], WASM_MODULE_ID);
+    // Kn-dev spec p4/11 → The conformance stub: the component and the bundle are pinned by the
+    // packer and served under `wasm/`.
+    let components = wasm.manifest()["wasmComponents"].as_array().unwrap().clone();
+    assert_eq!(components.len(), 2);
+    let served: Vec<&str> = wasm.wasm_files().map(|(path, _)| path).collect();
+    assert_eq!(served, ["wasm/kn-extension-stub.wasm", "wasm/stub.js"]);
+    for component in &components {
+        assert_eq!(component["sha256"].as_str().map(str::len), Some(64), "{component}");
+        assert!(served.contains(&component["path"].as_str().unwrap()));
+    }
+    assert_eq!(wasm.manifest()["hooks"].as_array().map(Vec::len), Some(2));
+    assert_eq!(wasm.manifest()["validators"].as_array().map(Vec::len), Some(1));
 
     let store = EphemeralInstallStore::new();
     builder(config())

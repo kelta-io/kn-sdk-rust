@@ -10,10 +10,10 @@
 //!
 //! Two versions (C34): the main one at `/.well-known/kn-module.json`, packed with the module's
 //! base URL, and the wasm-only `conformance-stub-wasm` at `/wasm/kn-module.json`, packed without
-//! one. TODO(spec p4/11 → The conformance stub): add p4/11's stub component and bundle under
-//! `version-wasm/wasm/` (kn-module's packer pins and serves `wasm/**`) and declare them as `wasmComponents`, `hooks` and `validators` on
-//! `conformance_stub_wasm_items`; until then the wasm version has no wasm capability, so
-//! `kn-conformance`'s `version.wasm-components` is skipped on it too.
+//! one. Its `wasmComponents` are spec p4/11's conformance stub
+//! (`version-wasm/wasm/`: the component `kn-extension-stub.wasm` and the bundle `stub.js`), bound
+//! as two hooks and a validator on `conformance_stub_wasm_items`; `kn-conformance`'s
+//! `version.wasm-components` checks them.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -121,6 +121,14 @@ const WASM_FILES: &[(&str, &[u8])] = &[
         "package/records/fields.json",
         include_bytes!("../version-wasm/package/records/fields.json"),
     ),
+    // Kn-dev spec p4/11 → The conformance stub: the stub component (this repo's
+    // `crates/kn-extension/stub`, as `scripts/build-wasm-guests.sh` builds it) and the stub bundle
+    // (kn-sdk-web `packages/extension/stub/stub.js`), vendored as built.
+    (
+        "wasm/kn-extension-stub.wasm",
+        include_bytes!("../version-wasm/wasm/kn-extension-stub.wasm"),
+    ),
+    ("wasm/stub.js", include_bytes!("../version-wasm/wasm/stub.js")),
 ];
 
 /// The main version's sources (C33).
