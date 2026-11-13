@@ -113,7 +113,9 @@ for a `pat` or `service` caller.
 ## Signed module calls (`kn-jose`)
 
 Contract: [`kn-dev/specs/p4/02-service-principals.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p4/02-service-principals.md)
-and kn-protocol `module/openapi.yaml` → Authenticating the platform. ES256 only, on `aws-lc-rs`:
+and kn-protocol `module/openapi.yaml` → Authenticating the platform; the native calls and the
+system call are [`kn-dev/specs/p4/07-ports-notify.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p4/07-ports-notify.md)
+(C9, C15, C18). On `aws-lc-rs`: ES256 for module calls and grants, RS256 for system calls:
 
 - `SigningKey::generate` makes a P-256 key and its PKCS#8 document as a `Secret<Vec<u8>>` to
   seal; `SigningKey::from_pkcs8` reads one back. The `kid` is the RFC 7638 thumbprint, derived
@@ -125,11 +127,23 @@ and kn-protocol `module/openapi.yaml` → Authenticating the platform. ES256 onl
   and single-flight, a failed fetch keeps the old set, and an unknown `kid` while the last fetch
   failed is `KeyLookup::Unavailable` (`503`).
 - `call::CallClaims::bind` and `sign` make a module-call assertion; `call::normalize_base_url`
-  and `call::path_escapes` are C9's rules.
-- `verify::CallVerifier` runs a module's checks M1–M12 in order (`verify` with a cache,
+  and `call::path_escapes` are C9's rules. A native module's base is `call::native_base(id)`,
+  `kn-native://<id>`: core signs for it with `aud` the native base, `htu` the native base and
+  the path below the native address (`call::native_request_url`), `sub` the module id and no
+  access token. `CallClaims::bind_platform` makes the one platform-scope call, a native
+  `POST /credential-tests/{type}` with `scope: "platform"` and no tenant claims.
+- `verify::CallVerifier` runs a module's checks M1–M14 in order (`verify` with a cache,
   `verify_with` with a fixed set) and refuses with the first failing check (`401`) or
-  `Unavailable` (`503`). The tests run kn-protocol's `module-call-vectors.json`, vendored in
-  `crates/kn-jose/tests/fixtures/`.
+  `Unavailable` (`503`). With a native base as its audience it is a native module's verifier:
+  no `Kn-Access-Token` (M10), `sub` the module id, and `scope` only on its credential tests
+  (M13's claims part, after M14). The tests run kn-protocol's `module-call-vectors.json`, vendored
+  in `crates/kn-jose/tests/fixtures/`.
+- `system_call` is the `Kn-System-Call` of core's `POST /internal/port-calls` (kn-dev spec p4/07
+  C9): kn-identity signs it with its access-token ring (`SystemCallKey::from_pkcs1_der`,
+  `system_call::sign`: a fresh UUID `jti`, 30 s), and core checks S1–S9 with
+  `SystemCallVerifier` (`admit` checks the header before any key lookup; `finish` with the
+  identity key for its `kid`, or `verify_with` an `RsaKeySet`) and gets the caller's `sub` and
+  `tenant_id`. The tests run kn-protocol's `system-call-vectors.json`.
 - `grant` is core's principal grant request: `GrantClaims::sign`, and `grant::verify` (C20's
   header, key and signature checks) for kn-identity.
 

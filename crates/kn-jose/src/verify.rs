@@ -1,7 +1,13 @@
-//! A module's checks of a platform call, M1–M12 and M14 in order (spec p4/02 → What a module must
-//! verify; kn-dev spec p4/06 C15 for M14: the `route` claim is bound to the route path;
-//! kn-protocol `module/openapi.yaml` → Authenticating the platform). M13 (the install is one the
-//! module knows) is the module's own data, so it is left to the caller.
+//! A module's checks of a platform call, M1–M12, M14 and the claims' part of M13, in order (spec
+//! p4/02 → What a module must verify; kn-dev spec p4/06 C15 for M14: the `route` claim is bound to
+//! the route path; kn-protocol `module/openapi.yaml` → Authenticating the platform).
+//!
+//! M13 is mostly the module's own data (the install is one it knows; a native module's tenant is
+//! `ACTIVE`), so that is left to the caller. What a library can check runs after M14 (kn-dev spec
+//! p4/07 C15, C18): `scope` only on a native module's `POST {base}/credential-tests/{type}`, with
+//! no tenant claims; `tenant_id` and `tenant_slug` on every other call; on a native base, `sub` is
+//! the module id. A native module ([`CallVerifier::new`] with its native base `kn-native://<id>`
+//! as the audience) also refuses any `Kn-Access-Token` or `ath` (M10).
 //!
 //! [`CallVerifier::verify`] looks the key up in a [`JwksCache`] of the configured issuer's JWKS;
 //! [`CallVerifier::verify_with`] takes a fixed [`KeySet`]. Both refuse with the first failing
@@ -15,14 +21,14 @@ use serde_json::{Map, Value};
 
 use crate::cache::{Intervals, JwksCache, KeyLookup, KeySource};
 use crate::call::{
-    CALL_TYP, Caller, MAX_ASSERTION_BYTES, MAX_LIFETIME_SECONDS, MAX_SKEW_SECONDS, PROTOCOL_VERSION, RouteClaim,
-    is_route_path, normalize_base_url,
+    CALL_TYP, Caller, MAX_ASSERTION_BYTES, MAX_LIFETIME_SECONDS, MAX_SKEW_SECONDS, PLATFORM_SCOPE, PROTOCOL_VERSION,
+    RouteClaim, is_credential_test_path, is_route_path, native_module_id, normalize_base_url,
 };
 use crate::jwk::{KeySet, PublicKey};
 use crate::jws::{Decoded, check_header, decode};
 use crate::{same_bytes, sha256_b64url};
 
-/// One of the checks M1–M12 and M14 (M13 is the module's own data).
+/// One of the checks M1–M14 (of M13, the part a library can check).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Check {
     /// `Authorization: Bearer` with a compact JWS of at most 8 KiB.
@@ -49,6 +55,9 @@ pub enum Check {
     M11,
     /// `jti`.
     M12,
+    /// The claims' part of M13 (kn-dev spec p4/07 C15): `scope` only on a native credential test,
+    /// the tenant claims everywhere else, a native call's `sub` its module id. Runs after M14.
+    M13,
     /// The `route` claim is present exactly on a call at or below `{base path}/routes` (kn-dev
     /// spec p4/06 C15).
     M14,
@@ -70,6 +79,7 @@ impl Check {
             Self::M10 => "M10",
             Self::M11 => "M11",
             Self::M12 => "M12",
+            Self::M13 => "M13",
             Self::M14 => "M14",
         }
     }
@@ -117,7 +127,8 @@ pub struct CallRequest<'a> {
     /// The request method.
     pub method: &'a str,
     /// The full request URL: the module's base URL, the raw path below it, and `?` and the raw
-    /// query when present ([`crate::call::request_url`]).
+    /// query when present ([`crate::call::request_url`]). A native module passes its native base
+    /// and what follows its native address ([`crate::call::native_request_url`]).
     pub url: &'a str,
     /// `Authorization`.
     pub authorization: Option<&'a str>,
@@ -160,8 +171,9 @@ impl ReplayGuard for MemoryReplayGuard {
     }
 }
 
-/// An admitted call's claims (M13 is the caller's: check that `tenant_id` and `sub` name an
-/// install the module knows).
+/// An admitted call's claims (the rest of M13 is the caller's: check that `tenant_id` and `sub`
+/// name an install the module knows; a native module, that `tenant_id` names an `ACTIVE` tenant
+/// unless [`VerifiedCall::is_platform_scope`]).
 #[derive(Clone, Debug)]
 pub struct VerifiedCall {
     /// The verifying key's `kid`.
@@ -175,12 +187,12 @@ impl VerifiedCall {
         self.claims.get(name).and_then(Value::as_str)
     }
 
-    /// `sub`: the install id.
+    /// `sub`: the install id; on a native base, the module id (M13 checked it).
     pub fn install_id(&self) -> Option<&str> {
         self.text("sub")
     }
 
-    /// `tenant_id`.
+    /// `tenant_id`: `None` exactly on the platform-scope credential test.
     pub fn tenant_id(&self) -> Option<&str> {
         self.text("tenant_id")
     }
@@ -193,6 +205,12 @@ impl VerifiedCall {
     /// `jti`.
     pub fn jti(&self) -> Option<&str> {
         self.text("jti")
+    }
+
+    /// `true` on a native module's platform-scope credential test (`scope: "platform"`, kn-dev
+    /// spec p4/07 C15): the call has no tenant and reaches no tenant data.
+    pub fn is_platform_scope(&self) -> bool {
+        self.text("scope") == Some(PLATFORM_SCOPE)
     }
 
     /// `caller`, when present and well formed.
@@ -215,20 +233,21 @@ impl VerifiedCall {
 /// Why a verifier cannot be configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
-    /// The audience is not a base URL in C9's normalized form.
-    #[error("the audience is not a normalized base URL")]
+    /// The audience is neither a base URL in C9's normalized form nor a native base.
+    #[error("the audience is not a normalized base URL or a native base")]
     Audience,
     /// The skew is negative or over 30 s.
     #[error("the skew is not 0 to {MAX_SKEW_SECONDS} s")]
     Skew,
 }
 
-/// A module's verifier: the one issuer it trusts and its own base URL.
+/// A module's verifier: the one issuer it trusts and its own base URL (or native base).
 #[derive(Clone, Debug)]
 pub struct CallVerifier {
     issuer: String,
     audience: String,
     skew: i64,
+    native: Option<String>,
 }
 
 struct Admitted {
@@ -247,10 +266,12 @@ const BOUND: [(&str, Bound); 3] = [
 
 impl CallVerifier {
     /// A verifier trusting `issuer` (`{platform.public-base-url}/api/modules`, exactly) for calls
-    /// to `audience` (the module's base URL, normalized), allowing `skew_seconds` (at most 30).
+    /// to `audience` (the module's base URL, normalized; a native module's native base
+    /// `kn-native://<id>`, kn-dev spec p4/07 C18), allowing `skew_seconds` (at most 30).
     pub fn new(issuer: impl Into<String>, audience: impl Into<String>, skew_seconds: i64) -> Result<Self, ConfigError> {
         let audience = audience.into();
-        if normalize_base_url(&audience).as_deref() != Some(audience.as_str()) {
+        let native = native_module_id(&audience).map(str::to_owned);
+        if native.is_none() && normalize_base_url(&audience).as_deref() != Some(audience.as_str()) {
             return Err(ConfigError::Audience);
         }
         if !(0..=MAX_SKEW_SECONDS).contains(&skew_seconds) {
@@ -260,7 +281,13 @@ impl CallVerifier {
             issuer: issuer.into(),
             audience,
             skew: skew_seconds,
+            native,
         })
+    }
+
+    /// `true` for a native module's verifier.
+    pub fn is_native(&self) -> bool {
+        self.native.is_some()
     }
 
     /// The issuer's JWKS URL: `{iss}/.well-known/jwks.json` (M3).
@@ -268,7 +295,7 @@ impl CallVerifier {
         format!("{}/.well-known/jwks.json", self.issuer)
     }
 
-    /// M1–M12 and M14, the key from `keys` (M3's cache of the issuer's JWKS), at `now` (Unix seconds).
+    /// M1–M14, the key from `keys` (M3's cache of the issuer's JWKS), at `now` (Unix seconds).
     pub async fn verify<S: KeySource>(
         &self,
         request: &CallRequest<'_>,
@@ -286,7 +313,7 @@ impl CallVerifier {
         self.finish(admitted, &key, request, now, replay)
     }
 
-    /// M1–M12 and M14 against a fixed set: an unknown `kid` is refused (M3).
+    /// M1–M14 against a fixed set: an unknown `kid` is refused (M3).
     pub fn verify_with(
         &self,
         request: &CallRequest<'_>,
@@ -329,7 +356,7 @@ impl CallVerifier {
         Ok(Admitted { decoded, kid })
     }
 
-    /// M4–M12, then M14.
+    /// M4–M12, then M14, then the claims' part of M13.
     fn finish(
         &self,
         admitted: Admitted,
@@ -374,6 +401,10 @@ impl CallVerifier {
         if text("htu") != Some(request.url) {
             return Err(refuse(Check::M9, "htu"));
         }
+        // A native module has no install and no principal (C15): no token, so no `ath`.
+        if self.native.is_some() && (request.access_token.is_some() || claims.contains_key("ath")) {
+            return Err(refuse(Check::M10, "access token on a native call"));
+        }
         let body = sha256_b64url(request.body);
         if !same_bytes(body.as_bytes(), text("body_sha256").unwrap_or("").as_bytes()) {
             return Err(refuse(Check::M10, "body_sha256"));
@@ -414,6 +445,30 @@ impl CallVerifier {
             (true, None) => return Err(refuse(Check::M14, "route path without a route claim")),
             (false, Some(_)) => return Err(refuse(Check::M14, "route claim off a route path")),
         }
+        // M13, the claims' part (kn-dev spec p4/07 C15): `scope` exactly on a native credential
+        // test, which names no tenant; every other call names its tenant.
+        let has = |name: &str| claims.contains_key(name);
+        if has("scope") {
+            let credential_test = self.native.is_some()
+                && request.method.eq_ignore_ascii_case("POST")
+                && !below.contains('?')
+                && is_credential_test_path(path);
+            if !credential_test {
+                return Err(refuse(Check::M13, "scope off a native credential test"));
+            }
+            if text("scope") != Some(PLATFORM_SCOPE) || has("tenant_id") || has("tenant_slug") {
+                return Err(refuse(Check::M13, "platform scope with a tenant"));
+            }
+        } else if !text("tenant_id").is_some_and(|t| !t.is_empty())
+            || !text("tenant_slug").is_some_and(|t| !t.is_empty())
+        {
+            return Err(refuse(Check::M13, "tenant claims missing"));
+        }
+        if let Some(module_id) = &self.native
+            && text("sub") != Some(module_id.as_str())
+        {
+            return Err(refuse(Check::M13, "sub is not the module id"));
+        }
         Ok(VerifiedCall {
             kid,
             claims: decoded.claims,
@@ -436,8 +491,8 @@ mod tests {
     use crate::call::{CallClaims, CallSubject, OutgoingCall};
     use crate::jws::SigningKey;
 
-    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (e0c7f96:
-    /// kn-dev spec p4/06 adds M14's cases).
+    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (9083502: kn-dev spec
+    /// p4/07 adds the native cases and M13's claims part; e0c7f96: kn-dev spec p4/06 adds M14's).
     fn vectors() -> Value {
         serde_json::from_str(include_str!("../tests/fixtures/module-call-vectors.json")).unwrap()
     }
@@ -489,6 +544,25 @@ mod tests {
         .unwrap()
     }
 
+    /// The verifier of one vector: its own `audience` when it has one (a native module's).
+    fn verifier_for(vectors: &Value, vector: &Value) -> CallVerifier {
+        CallVerifier::new(
+            vectors["issuer"].as_str().unwrap(),
+            vector.get("audience").unwrap_or(&vectors["audience"]).as_str().unwrap(),
+            vectors["skew"].as_i64().unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn named<'a>(vectors: &'a Value, name: &str) -> &'a Value {
+        vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == name)
+            .unwrap_or_else(|| panic!("no vector {name}"))
+    }
+
     fn guard(vector: &Value) -> MemoryReplayGuard {
         let guard = MemoryReplayGuard::default();
         for jti in vector["seen"].as_array().unwrap() {
@@ -507,12 +581,21 @@ mod tests {
             let name = vector["name"].as_str().unwrap();
             let owned = Owned::of(vector);
             let now = vector["now"].as_i64().unwrap();
+            let verifier = verifier_for(&vectors, vector);
             let verdict = verifier.verify_with(&owned.request(), &keys, now, &guard(vector));
             if vector["expect"]["ok"].as_bool().unwrap() {
                 assert!(verdict.is_ok(), "{name}: {verdict:?}");
                 let call = verdict.unwrap();
-                assert_eq!(call.install_id(), Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806"));
-                assert_eq!(call.tenant_slug(), Some("acme"));
+                if verifier.is_native() {
+                    assert_eq!(call.install_id(), Some("kn-notify"), "{name}");
+                } else {
+                    assert_eq!(call.install_id(), Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806"));
+                }
+                if call.is_platform_scope() {
+                    assert_eq!((call.tenant_id(), call.tenant_slug()), (None, None), "{name}");
+                } else {
+                    assert_eq!(call.tenant_slug(), Some("acme"), "{name}");
+                }
             } else {
                 let check = vector["expect"]["check"].as_str().unwrap();
                 match verdict {
@@ -524,17 +607,12 @@ mod tests {
                 failing.insert(check.to_owned());
             }
         }
-        for n in (1..=12).chain([14]) {
+        for n in 1..=14 {
             assert!(failing.contains(&format!("M{n}")), "no failing vector for M{n}");
         }
         // kn-dev spec p4/06 C14: the admitted route calls carry what the contract says.
         let admitted = |name: &str| {
-            let vector = vectors["vectors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|v| v["name"] == name)
-                .unwrap_or_else(|| panic!("no vector {name}"));
+            let vector = named(&vectors, name);
             let owned = Owned::of(vector);
             verifier
                 .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
@@ -560,6 +638,62 @@ mod tests {
             admitted(vectors["vectors"][0]["name"].as_str().unwrap())
                 .route()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn native_and_http_audiences_never_cross() {
+        // kn-dev spec p4/07 C15: the native base is not an `https` URL, so neither assertion
+        // passes the other's `aud` check (M6).
+        let vectors = vectors();
+        let keys = KeySet::from_value(&vectors["jwks"]).unwrap();
+        let http = verifier(&vectors);
+        let native_base = vectors["native"]["base"].as_str().unwrap();
+        let native = CallVerifier::new(vectors["issuer"].as_str().unwrap(), native_base, 30).unwrap();
+        assert!(native.is_native() && !http.is_native());
+        let verdict = |verifier: &CallVerifier, name: &str| {
+            let vector = named(&vectors, name);
+            let owned = Owned::of(vector);
+            verifier.verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+        };
+        // Each admitted call passes its own verifier only.
+        let native_call = "native-port-call-from-an-install";
+        let http_call = vectors["vectors"][0]["name"].as_str().unwrap();
+        assert!(verdict(&native, native_call).is_ok());
+        assert!(verdict(&http, http_call).is_ok());
+        assert_eq!(verdict(&http, native_call).unwrap_err(), refuse(Check::M6, "aud"));
+        assert_eq!(verdict(&native, http_call).unwrap_err(), refuse(Check::M6, "aud"));
+        for name in [
+            "native-assertion-at-an-http-module",
+            "http-assertion-at-a-native-module",
+        ] {
+            let vector = named(&vectors, name);
+            let owned = Owned::of(vector);
+            let refused = verifier_for(&vectors, vector)
+                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+                .unwrap_err();
+            assert_eq!(refused, refuse(Check::M6, "aud"), "{name}");
+        }
+        // The system caller is read as signed (C7).
+        let system = verdict(&native, "native-port-call-from-a-system-module").unwrap();
+        let caller = system.caller().unwrap();
+        assert_eq!(
+            (caller.sub.as_str(), caller.user_type.as_str(), caller.source.as_deref()),
+            (
+                "kn-identity",
+                crate::call::USER_TYPE_SYSTEM,
+                Some(crate::call::SOURCE_PORT)
+            )
+        );
+        // The platform-scope credential test has no tenant.
+        let platform = verdict(&native, "native-platform-credential-test").unwrap();
+        assert!(platform.is_platform_scope());
+        assert_eq!(platform.tenant_id(), None);
+        assert!(!verdict(&native, native_call).unwrap().is_platform_scope());
+        // An http module refuses `scope` on every path.
+        assert_eq!(
+            verdict(&http, "platform-scope-at-an-http-module").unwrap_err(),
+            refuse(Check::M13, "scope off a native credential test")
         );
     }
 
@@ -668,12 +802,7 @@ mod tests {
         let verifier = verifier(&vectors);
         let cache = JwksCache::new(NoLookup);
         for name in ["alg-none", "alg-hs256"] {
-            let vector = vectors["vectors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|v| v["name"] == name)
-                .unwrap();
+            let vector = named(&vectors, name);
             let owned = Owned::of(vector);
             let verdict = verifier
                 .verify(
@@ -823,6 +952,24 @@ mod tests {
             ConfigError::Audience
         );
         assert_eq!(CallVerifier::new(ISSUER, BASE, 31).unwrap_err(), ConfigError::Skew);
+        assert!(
+            CallVerifier::new(ISSUER, "kn-native://kn-notify", 30)
+                .unwrap()
+                .is_native()
+        );
+        for bad in [
+            "kn-native://",
+            "kn-native://KN",
+            "kn-native://kn-notify/",
+            "kn-native://a",
+            "http://kn-notify",
+        ] {
+            assert_eq!(
+                CallVerifier::new(ISSUER, bad, 30).unwrap_err(),
+                ConfigError::Audience,
+                "{bad}"
+            );
+        }
         assert_eq!(
             CallVerifier::new(ISSUER, BASE, 0).unwrap().jwks_url(),
             "https://platform.example.com/api/modules/.well-known/jwks.json"

@@ -1,6 +1,6 @@
 [package]
 name = "kn-jose"
-description = "ES256 JWS on aws-lc-rs, RFC 7638 thumbprints, JWK sets and their cache, and the module-call assertion (kn-dev spec p4/02)."
+description = "ES256 and RS256 JWS on aws-lc-rs, RFC 7638 thumbprints, JWK sets and their cache, the module-call assertion (kn-dev spec p4/02) and the system call (kn-dev spec p4/07)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
