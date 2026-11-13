@@ -15,6 +15,8 @@
 //! fetch failed, [`CallError::Unavailable`] (`503`).
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 
 use serde_json::{Map, Value};
@@ -102,8 +104,9 @@ pub enum CallError {
     /// `401`.
     #[error(transparent)]
     Refused(Refusal),
-    /// `503`: the `kid` is unknown and the last JWKS fetch failed (M3), so the platform retries.
-    #[error("the platform's keys are unavailable")]
+    /// `503`: the `kid` is unknown and the last JWKS fetch failed (M3), or the replay guard is
+    /// full (M12, kn-dev spec p4/10 C10), so the platform retries.
+    #[error("the call cannot be checked now")]
     Unavailable,
 }
 
@@ -142,32 +145,91 @@ pub struct CallRequest<'a> {
     pub body: &'a [u8],
 }
 
-/// Remembers admitted `jti`s until `exp` plus skew (M12). Each replica keeps its own; a module
-/// makes each operation idempotent on `Idempotency-Key`.
-pub trait ReplayGuard: Send + Sync {
-    /// Records `jti` until `until` (Unix seconds) and answers `true`, or `false` when it was
-    /// already recorded and has not expired at `now`.
-    fn admit(&self, jti: &str, until: i64, now: i64) -> bool;
+/// Why a [`ReplayGuard`] did not admit a `jti` (M12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    /// The `jti` was admitted before and has not expired: `401`.
+    #[error("jti replayed")]
+    Seen,
+    /// The guard is at its bound and holds no expired entry to evict: `503` with `Retry-After`, so
+    /// the platform retries rather than the guard forgetting an unexpired `jti`.
+    #[error("replay guard full")]
+    Full,
 }
 
-/// An in-memory [`ReplayGuard`] that forgets expired entries as it admits new ones.
-#[derive(Debug, Default)]
+/// A `jti` a [`ReplayGuard`] admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Admitted;
+
+/// What [`ReplayGuard::admit`] returns: boxed, so a guard is usable as `dyn ReplayGuard`.
+pub type AdmitFuture<'a> = Pin<Box<dyn Future<Output = Result<Admitted, Refused>> + Send + 'a>>;
+
+/// Remembers admitted `jti`s until `exp` plus skew (M12). Each replica keeps its own unless the
+/// module passes a guard its replicas share; a module makes each operation idempotent on
+/// `Idempotency-Key`.
+pub trait ReplayGuard: Send + Sync {
+    /// Records `jti` until `until` (Unix seconds) and answers [`Admitted`]; [`Refused::Seen`] when
+    /// it was already recorded and has not expired at `now`; [`Refused::Full`] when the guard
+    /// cannot record it without forgetting an unexpired entry.
+    fn admit<'a>(&'a self, jti: &'a str, until: i64, now: i64) -> AdmitFuture<'a>;
+}
+
+/// The default bound of a [`MemoryReplayGuard`] (kn-dev spec p4/10 C10).
+pub const DEFAULT_MAX_REPLAY_ENTRIES: usize = 100_000;
+
+/// An in-memory [`ReplayGuard`] holding at most `max_entries` unexpired `jti`s. It evicts only
+/// expired entries: when every entry is unexpired, a new `jti` is [`Refused::Full`].
+#[derive(Debug)]
 pub struct MemoryReplayGuard {
+    max_entries: usize,
     seen: Mutex<HashMap<String, i64>>,
 }
 
-impl ReplayGuard for MemoryReplayGuard {
-    fn admit(&self, jti: &str, until: i64, now: i64) -> bool {
+impl Default for MemoryReplayGuard {
+    fn default() -> Self {
+        Self::new(DEFAULT_MAX_REPLAY_ENTRIES)
+    }
+}
+
+impl MemoryReplayGuard {
+    /// A guard of at most `max_entries` (at least 1) unexpired entries.
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries: max_entries.max(1),
+            seen: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The bound.
+    pub fn max_entries(&self) -> usize {
+        self.max_entries
+    }
+
+    fn admit_now(&self, jti: &str, until: i64, now: i64) -> Result<Admitted, Refused> {
         let mut seen = match self.seen.lock() {
             Ok(seen) => seen,
             Err(poisoned) => poisoned.into_inner(),
         };
-        seen.retain(|_, expires| *expires >= now);
-        if seen.contains_key(jti) {
-            return false;
+        if let Some(expires) = seen.get(jti)
+            && *expires >= now
+        {
+            return Err(Refused::Seen);
+        }
+        if seen.len() >= self.max_entries {
+            seen.retain(|_, expires| *expires >= now);
+            if seen.len() >= self.max_entries {
+                return Err(Refused::Full);
+            }
         }
         seen.insert(jti.to_owned(), until);
-        true
+        Ok(Admitted)
+    }
+}
+
+impl ReplayGuard for MemoryReplayGuard {
+    fn admit<'a>(&'a self, jti: &'a str, until: i64, now: i64) -> AdmitFuture<'a> {
+        let outcome = self.admit_now(jti, until, now);
+        Box::pin(std::future::ready(outcome))
     }
 }
 
@@ -250,7 +312,7 @@ pub struct CallVerifier {
     native: Option<String>,
 }
 
-struct Admitted {
+struct Unkeyed {
     decoded: Decoded,
     kid: String,
 }
@@ -310,11 +372,11 @@ impl CallVerifier {
             KeyLookup::Unknown => return Err(refuse(Check::M3, "unknown kid")),
             KeyLookup::Unavailable => return Err(CallError::Unavailable),
         };
-        self.finish(admitted, &key, request, now, replay)
+        self.finish(admitted, &key, request, now, replay).await
     }
 
     /// M1–M14 against a fixed set: an unknown `kid` is refused (M3).
-    pub fn verify_with(
+    pub async fn verify_with(
         &self,
         request: &CallRequest<'_>,
         keys: &KeySet,
@@ -326,11 +388,11 @@ impl CallVerifier {
             .get(&admitted.kid)
             .cloned()
             .ok_or(refuse(Check::M3, "unknown kid"))?;
-        self.finish(admitted, &key, request, now, replay)
+        self.finish(admitted, &key, request, now, replay).await
     }
 
     /// M1 and M2: everything before a key is looked up.
-    fn admit(&self, request: &CallRequest<'_>) -> Result<Admitted, CallError> {
+    fn admit(&self, request: &CallRequest<'_>) -> Result<Unkeyed, CallError> {
         let token = request
             .authorization
             .and_then(|value| value.strip_prefix("Bearer "))
@@ -353,19 +415,19 @@ impl CallVerifier {
                 )
             })?
             .to_owned();
-        Ok(Admitted { decoded, kid })
+        Ok(Unkeyed { decoded, kid })
     }
 
     /// M4–M12, then M14, then the claims' part of M13.
-    fn finish(
+    async fn finish(
         &self,
-        admitted: Admitted,
+        admitted: Unkeyed,
         key: &PublicKey,
         request: &CallRequest<'_>,
         now: i64,
         replay: &dyn ReplayGuard,
     ) -> Result<VerifiedCall, CallError> {
-        let Admitted { decoded, kid } = admitted;
+        let Unkeyed { decoded, kid } = admitted;
         if decoded.signature().len() != 64 {
             return Err(refuse(Check::M4, "signature length"));
         }
@@ -427,8 +489,11 @@ impl CallVerifier {
         let jti = text("jti")
             .filter(|jti| !jti.is_empty())
             .ok_or(refuse(Check::M12, "jti missing"))?;
-        if !replay.admit(jti, exp + self.skew, now) {
-            return Err(refuse(Check::M12, "jti replayed"));
+        match replay.admit(jti, exp + self.skew, now).await {
+            Ok(Admitted) => {}
+            Err(Refused::Seen) => return Err(refuse(Check::M12, "jti replayed")),
+            // A full guard keeps every unexpired `jti` (kn-dev spec p4/10 C10): the platform retries.
+            Err(Refused::Full) => return Err(CallError::Unavailable),
         }
         // M14 (after M12, as the contract orders it): a route call's content is its caller's, so
         // the claim that marks one is bound to the path a module routes on. M9 already tied the
@@ -563,16 +628,16 @@ mod tests {
             .unwrap_or_else(|| panic!("no vector {name}"))
     }
 
-    fn guard(vector: &Value) -> MemoryReplayGuard {
+    async fn guard(vector: &Value) -> MemoryReplayGuard {
         let guard = MemoryReplayGuard::default();
         for jti in vector["seen"].as_array().unwrap() {
-            assert!(guard.admit(jti.as_str().unwrap(), i64::MAX, 0));
+            assert_eq!(guard.admit(jti.as_str().unwrap(), i64::MAX, 0).await, Ok(Admitted));
         }
         guard
     }
 
-    #[test]
-    fn module_call_vectors() {
+    #[tokio::test]
+    async fn module_call_vectors() {
         let vectors = vectors();
         let verifier = verifier(&vectors);
         let keys = KeySet::from_value(&vectors["jwks"]).unwrap();
@@ -582,7 +647,8 @@ mod tests {
             let owned = Owned::of(vector);
             let now = vector["now"].as_i64().unwrap();
             let verifier = verifier_for(&vectors, vector);
-            let verdict = verifier.verify_with(&owned.request(), &keys, now, &guard(vector));
+            let replay = guard(vector).await;
+            let verdict = verifier.verify_with(&owned.request(), &keys, now, &replay).await;
             if vector["expect"]["ok"].as_bool().unwrap() {
                 assert!(verdict.is_ok(), "{name}: {verdict:?}");
                 let call = verdict.unwrap();
@@ -611,24 +677,27 @@ mod tests {
             assert!(failing.contains(&format!("M{n}")), "no failing vector for M{n}");
         }
         // kn-dev spec p4/06 C14: the admitted route calls carry what the contract says.
-        let admitted = |name: &str| {
+        let admitted = async |name: &str| {
             let vector = named(&vectors, name);
             let owned = Owned::of(vector);
+            let replay = guard(vector).await;
             verifier
-                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &replay)
+                .await
                 .unwrap()
         };
-        let public = admitted("route-public-with-raw-body");
+        let public = admitted("route-public-with-raw-body").await;
         let route = public.route().unwrap();
         assert_eq!(route.key, "stripe-webhook");
         assert_eq!(route.client.as_deref(), Some("203.0.113.7"));
         assert!(public.caller().is_none(), "a public route call names no caller");
-        let required = admitted("route-required-with-caller");
+        let required = admitted("route-required-with-caller").await;
         assert!(required.route().unwrap().client.is_none());
         assert_eq!(required.caller().unwrap().user_type, "INTERNAL");
-        assert!(admitted("route-at-the-prefix").route().is_some());
+        assert!(admitted("route-at-the-prefix").await.route().is_some());
         assert!(
             admitted("route-socket-handshake-without-token")
+                .await
                 .claims
                 .get("ath")
                 .is_none()
@@ -636,13 +705,14 @@ mod tests {
         // Every call off a route path is admitted without the claim.
         assert!(
             admitted(vectors["vectors"][0]["name"].as_str().unwrap())
+                .await
                 .route()
                 .is_none()
         );
     }
 
-    #[test]
-    fn native_and_http_audiences_never_cross() {
+    #[tokio::test]
+    async fn native_and_http_audiences_never_cross() {
         // kn-dev spec p4/07 C15: the native base is not an `https` URL, so neither assertion
         // passes the other's `aud` check (M6).
         let vectors = vectors();
@@ -651,31 +721,36 @@ mod tests {
         let native_base = vectors["native"]["base"].as_str().unwrap();
         let native = CallVerifier::new(vectors["issuer"].as_str().unwrap(), native_base, 30).unwrap();
         assert!(native.is_native() && !http.is_native());
-        let verdict = |verifier: &CallVerifier, name: &str| {
+        let verdict = async |verifier: &CallVerifier, name: &str| {
             let vector = named(&vectors, name);
             let owned = Owned::of(vector);
-            verifier.verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+            let replay = guard(vector).await;
+            verifier
+                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &replay)
+                .await
         };
         // Each admitted call passes its own verifier only.
         let native_call = "native-port-call-from-an-install";
         let http_call = vectors["vectors"][0]["name"].as_str().unwrap();
-        assert!(verdict(&native, native_call).is_ok());
-        assert!(verdict(&http, http_call).is_ok());
-        assert_eq!(verdict(&http, native_call).unwrap_err(), refuse(Check::M6, "aud"));
-        assert_eq!(verdict(&native, http_call).unwrap_err(), refuse(Check::M6, "aud"));
+        assert!(verdict(&native, native_call).await.is_ok());
+        assert!(verdict(&http, http_call).await.is_ok());
+        assert_eq!(verdict(&http, native_call).await.unwrap_err(), refuse(Check::M6, "aud"));
+        assert_eq!(verdict(&native, http_call).await.unwrap_err(), refuse(Check::M6, "aud"));
         for name in [
             "native-assertion-at-an-http-module",
             "http-assertion-at-a-native-module",
         ] {
             let vector = named(&vectors, name);
             let owned = Owned::of(vector);
+            let replay = guard(vector).await;
             let refused = verifier_for(&vectors, vector)
-                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &guard(vector))
+                .verify_with(&owned.request(), &keys, vector["now"].as_i64().unwrap(), &replay)
+                .await
                 .unwrap_err();
             assert_eq!(refused, refuse(Check::M6, "aud"), "{name}");
         }
         // The system caller is read as signed (C7).
-        let system = verdict(&native, "native-port-call-from-a-system-module").unwrap();
+        let system = verdict(&native, "native-port-call-from-a-system-module").await.unwrap();
         let caller = system.caller().unwrap();
         assert_eq!(
             (caller.sub.as_str(), caller.user_type.as_str(), caller.source.as_deref()),
@@ -686,23 +761,23 @@ mod tests {
             )
         );
         // The platform-scope credential test has no tenant.
-        let platform = verdict(&native, "native-platform-credential-test").unwrap();
+        let platform = verdict(&native, "native-platform-credential-test").await.unwrap();
         assert!(platform.is_platform_scope());
         assert_eq!(platform.tenant_id(), None);
-        assert!(!verdict(&native, native_call).unwrap().is_platform_scope());
+        assert!(!verdict(&native, native_call).await.unwrap().is_platform_scope());
         // An http module refuses `scope` on every path.
         assert_eq!(
-            verdict(&http, "platform-scope-at-an-http-module").unwrap_err(),
+            verdict(&http, "platform-scope-at-an-http-module").await.unwrap_err(),
             refuse(Check::M13, "scope off a native credential test")
         );
     }
 
-    #[test]
-    fn a_malformed_route_claim_is_refused() {
+    #[tokio::test]
+    async fn a_malformed_route_claim_is_refused() {
         let (key, _) = SigningKey::generate().unwrap();
         let keys = KeySet::new(vec![key.public_key().clone()]);
         let verifier = CallVerifier::new(ISSUER, BASE, 30).unwrap();
-        let verify = |path: &str, route: Option<Value>| {
+        let verify = async |path: &str, route: Option<Value>| {
             let call = OutgoingCall {
                 method: "GET",
                 base_url: BASE,
@@ -737,18 +812,20 @@ mod tests {
                 access_token: None,
                 body: b"",
             };
-            verifier.verify_with(&request, &keys, 1_000, &MemoryReplayGuard::default())
+            verifier
+                .verify_with(&request, &keys, 1_000, &MemoryReplayGuard::default())
+                .await
         };
         let good = serde_json::json!({"key": "plans", "url": "https://platform.example.com/acme/modules/x/plans"});
-        assert!(verify("/routes/plans", Some(good.clone())).is_ok());
+        assert!(verify("/routes/plans", Some(good.clone())).await.is_ok());
         // A query that names `/routes` does not make a route path.
-        assert!(verify("/health", None).is_ok());
+        assert!(verify("/health", None).await.is_ok());
         assert_eq!(
-            verify("/health", Some(good)).unwrap_err(),
+            verify("/health", Some(good)).await.unwrap_err(),
             refuse(Check::M14, "route claim off a route path")
         );
         assert_eq!(
-            verify("/routes/plans", None).unwrap_err(),
+            verify("/routes/plans", None).await.unwrap_err(),
             refuse(Check::M14, "route path without a route claim")
         );
         for malformed in [
@@ -759,14 +836,14 @@ mod tests {
             Value::Null,
         ] {
             assert_eq!(
-                verify("/routes/plans", Some(malformed)).unwrap_err(),
+                verify("/routes/plans", Some(malformed)).await.unwrap_err(),
                 refuse(Check::M14, "route claim malformed")
             );
         }
     }
 
-    #[test]
-    fn a_replayed_jti_is_refused_after_the_first_admission() {
+    #[tokio::test]
+    async fn a_replayed_jti_is_refused_after_the_first_admission() {
         let vectors = vectors();
         let verifier = verifier(&vectors);
         let keys = KeySet::from_value(&vectors["jwks"]).unwrap();
@@ -774,17 +851,25 @@ mod tests {
         let owned = Owned::of(vector);
         let now = vector["now"].as_i64().unwrap();
         let guard = MemoryReplayGuard::default();
-        assert!(verifier.verify_with(&owned.request(), &keys, now, &guard).is_ok());
+        assert!(verifier.verify_with(&owned.request(), &keys, now, &guard).await.is_ok());
         assert_eq!(
-            verifier.verify_with(&owned.request(), &keys, now, &guard).unwrap_err(),
+            verifier
+                .verify_with(&owned.request(), &keys, now, &guard)
+                .await
+                .unwrap_err(),
             refuse(Check::M12, "jti replayed")
         );
         // A refused call records nothing: the same jti is still new to another guard.
         let other = MemoryReplayGuard::default();
         let mut tampered = Owned::of(vector);
         tampered.body.push(b' ');
-        assert!(verifier.verify_with(&tampered.request(), &keys, now, &other).is_err());
-        assert!(verifier.verify_with(&owned.request(), &keys, now, &other).is_ok());
+        assert!(
+            verifier
+                .verify_with(&tampered.request(), &keys, now, &other)
+                .await
+                .is_err()
+        );
+        assert!(verifier.verify_with(&owned.request(), &keys, now, &other).await.is_ok());
     }
 
     /// A source that panics: the lookup must never happen.
@@ -976,11 +1061,44 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_replay_guard_forgets_expired_entries() {
+    #[tokio::test]
+    async fn the_replay_guard_forgets_expired_entries() {
         let guard = MemoryReplayGuard::default();
-        assert!(guard.admit("a", 100, 50));
-        assert!(!guard.admit("a", 100, 60));
-        assert!(guard.admit("a", 200, 101));
+        assert_eq!(guard.admit("a", 100, 50).await, Ok(Admitted));
+        assert_eq!(guard.admit("a", 100, 60).await, Err(Refused::Seen));
+        assert_eq!(guard.admit("a", 200, 101).await, Ok(Admitted));
+    }
+
+    #[tokio::test]
+    async fn full_guard_is_unavailable_not_replayed() {
+        let vectors = vectors();
+        let verifier = verifier(&vectors);
+        let keys = KeySet::from_value(&vectors["jwks"]).unwrap();
+        let vector = &vectors["vectors"][0];
+        let owned = Owned::of(vector);
+        let now = vector["now"].as_i64().unwrap();
+        let guard = MemoryReplayGuard::new(1);
+        assert_eq!(guard.admit("other", i64::MAX, now).await, Ok(Admitted));
+        let verdict = verifier
+            .verify_with(&owned.request(), &keys, now, &guard)
+            .await
+            .unwrap_err();
+        assert_eq!(verdict, CallError::Unavailable);
+        assert_eq!(verdict.status(), 503);
+    }
+
+    #[tokio::test]
+    async fn bounded_guard_evicts_only_expired() {
+        let guard = MemoryReplayGuard::new(2);
+        assert_eq!(guard.max_entries(), 2);
+        assert_eq!(guard.admit("a", 100, 50).await, Ok(Admitted));
+        assert_eq!(guard.admit("b", 200, 50).await, Ok(Admitted));
+        // Both unexpired: nothing to evict.
+        assert_eq!(guard.admit("c", 300, 60).await, Err(Refused::Full));
+        // A seen, unexpired jti is still a replay when the guard is full.
+        assert_eq!(guard.admit("b", 200, 60).await, Err(Refused::Seen));
+        // `a` expired: it is evicted, `c` fits, and `b` is kept.
+        assert_eq!(guard.admit("c", 300, 150).await, Ok(Admitted));
+        assert_eq!(guard.admit("b", 200, 150).await, Err(Refused::Seen));
     }
 }
