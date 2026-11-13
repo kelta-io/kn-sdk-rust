@@ -97,8 +97,10 @@ engine() {
   sdk="$(wasi_sdk)"
   # rquickjs-sys reads WASI_SDK; without it, it would download an unchecked one. The cc crate
   # reads the target's CFLAGS before the CFLAGS rquickjs-sys sets, so the sysroot is repeated here.
-  # bindgen reads QuickJS's header with wasi-sdk's libclang, not whatever this machine has.
-  WASI_SDK="$sdk" LIBCLANG_PATH="$sdk/lib" \
+  # bindgen reads QuickJS's header with wasi-sdk's libclang and finds the compiler's own headers
+  # through wasi-sdk's clang, not whatever clang this machine has, or lacks.
+  WASI_SDK="$sdk" LIBCLANG_PATH="$sdk/lib" CLANG_PATH="$sdk/bin/clang" \
+  BINDGEN_EXTRA_CLANG_ARGS="-resource-dir=$("$sdk/bin/clang" -print-resource-dir)" \
   CFLAGS_wasm32_wasip1="--sysroot=$sdk/share/wasi-sysroot -ffile-prefix-map=$work=/build -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$sdk=/wasi-sdk" \
   RUSTFLAGS="$remap" cargo "+$toolchain" build --release --locked -j "$jobs" \
     --manifest-path "$manifest" -p kn-js-engine \
@@ -120,7 +122,9 @@ clippy() {
   cargo "+$toolchain" clippy --profile wasm-guest --locked -j "$jobs" --manifest-path "$root/Cargo.toml" \
     -p kn-extension-stub -p kn-extension-net \
     --target wasm32-wasip2 --target-dir "$work/stubs" -- -D warnings
-  WASI_SDK="$sdk" LIBCLANG_PATH="$sdk/lib" CFLAGS_wasm32_wasip1="--sysroot=$sdk/share/wasi-sysroot" \
+  WASI_SDK="$sdk" LIBCLANG_PATH="$sdk/lib" CLANG_PATH="$sdk/bin/clang" \
+  BINDGEN_EXTRA_CLANG_ARGS="-resource-dir=$("$sdk/bin/clang" -print-resource-dir)" \
+  CFLAGS_wasm32_wasip1="--sysroot=$sdk/share/wasi-sysroot" \
   cargo "+$toolchain" clippy --release --locked -j "$jobs" --manifest-path "$manifest" -p kn-js-engine \
     --target wasm32-wasip1 --target-dir "$work/engine" -- -D warnings
   cargo "+$toolchain" clippy --release --locked -j "$jobs" --manifest-path "$manifest" -p kn-js-engine-host \
