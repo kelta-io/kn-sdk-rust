@@ -1,5 +1,5 @@
 {
-  "description": "Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + \"/routes\"` or below it carries a `route` claim, and no other call does. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module's own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.",
+  "description": "Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector's `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + \"/routes\"` or below it carries a `route` claim, and no other call does. Kn-dev spec p4/07 C15 adds native calls: a vector with its own `audience` is verified with it (a native module's is its native base `kn-native://<id>`, `native.base`), its `request.url` is the native base followed by the path below the native address and the query (what `htu` binds), and `receivedUrl` is the URL at the native address (`native.address`) the listener saw. A native call carries no `Kn-Access-Token` and no `ath` (M10). After M14 the vectors check the part of M13 a library can: on a native base `sub` is the module id; a call carries `tenant_id` and `tenant_slug`, except the platform-scope credential test (`scope: \"platform\"`, neither tenant claim), accepted only as a native module's `POST {base}/credential-tests/{type}`. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module's own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.",
   "key": {
     "kty": "EC",
     "crv": "P-256",
@@ -9,6 +9,10 @@
   },
   "issuer": "https://platform.example.com/api/modules",
   "audience": "https://modules.example.com/example/api",
+  "native": {
+    "base": "kn-native://kn-notify",
+    "address": "http://127.0.0.1:41873/modules/kn-notify"
+  },
   "skew": 30,
   "jwks": {
     "keys": [
@@ -833,6 +837,286 @@
       "expect": {
         "ok": false,
         "check": "M14"
+      }
+    },
+    {
+      "name": "native-port-call-from-an-install",
+      "description": "A port call to a native provider (kn-dev spec p4/07 C7, C15): `aud` the native base, `htu` the native base and the path below the native address, `sub` the module id, no `Kn-Access-Token` and so no `ath`; `caller` the requirer's principal with `source` `port`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAxIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDIiLCJ1c2VyX3R5cGUiOiJTRVJWSUNFIiwic291cmNlIjoicG9ydCJ9fQ.FTFqD1yukd44UHxArXDve8GfyIEXJTia-lM3vYnHHGHiBRnkYg8wqzeXOgYAT9FBEokiRf7LHlGzomkhYjVVuw"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-port-call-from-a-system-module",
+      "description": "A system caller's port call (C7): `caller.sub` is the system module's id and `user_type` `SYSTEM`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAyIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImNhbGxlciI6eyJzdWIiOiJrbi1pZGVudGl0eSIsInVzZXJfdHlwZSI6IlNZU1RFTSIsInNvdXJjZSI6InBvcnQifX0.gKu64rDIMI-aWvJf_-P3Cae_xkFGtVJp5pdIW-nbEdhUQ9IXBYr0vlhG3uZCp64V6UNyDdXMU7YdVEcuCotrlA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-job-with-query",
+      "description": "A native job run (C21): the query stays on `htu` as sent.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/jobs/email-log.retention?attempt=2",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/jobs/email-log.retention?attempt=2",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a4b2c-3d4e-7f50-8a61-000000000401",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2pvYnMvZW1haWwtbG9nLnJldGVudGlvbj9hdHRlbXB0PTIiLCJib2R5X3NoYTI1NiI6IlJCTnZvMVd6WjRvUlJxMFc5LWhrbnBUN1Q4SWY1MzZERU1CZzloeXFfNG8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzAzIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE0YjJjLTNkNGUtN2Y1MC04YTYxLTAwMDAwMDAwMDQwMSJ9.MlxblLCTxtqlKfAQoBpI0BCSscEqz3LGtVmoGvDdLRwaifXE7ZrhbQPd51UhtvmDFpuHYXM6-CI_o8EwcHms-Q"
+        },
+        "body": "e30="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-platform-credential-test",
+      "description": "The one platform-scope call (C15, C23): a `platform` credential type's test has no tenant, so no `tenant_id` or `tenant_slug`, and `scope: \"platform\"`, accepted only on `POST {base}/credential-tests/{type}`.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/credential-tests/smtp-login",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiZ2o4Q2g4OG5HUDlEeTJIVUlqWEY0NEZ1cnJhVWtsZldtT1A4NkpzYjVxTSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwic2NvcGUiOiJwbGF0Zm9ybSJ9.Y9PuoDtEiFgarMpEmI_pL75fqcFkHypsAbL0Q7tuV_FIW3o4xISIxr1cRfA1_8341o-OwFaweR3_Iw_fP5PZsQ"
+        },
+        "body": "eyJjcmVkZW50aWFsVHlwZSI6InNtdHAtbG9naW4iLCJwcm9wZXJ0aWVzIjp7Imhvc3QiOiJzbXRwLmV4YW1wbGUuY29tIiwidXNlcm5hbWUiOiJrZWx0YSJ9LCJzZWNyZXQiOnsicGFzc3dvcmQiOiJub3QtYS1yZWFsLXBhc3N3b3JkIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "native-platform-scope-on-a-port",
+      "description": "`scope` on any path but a credential test is refused: a platform-scope call reaches no tenant data.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA1IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsInNjb3BlIjoicGxhdGZvcm0ifQ.lIMPizg99EugPRMgnW_XghKe-ZHliu-1T0XrkCs3-dHS0qNAwqDtyozaUa2khKTSXIzeRlwiihpND8kXnoo3Ig"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-platform-scope-with-a-tenant",
+      "description": "A platform-scope call names no tenant.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/credential-tests/smtp-login",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiZ2o4Q2g4OG5HUDlEeTJIVUlqWEY0NEZ1cnJhVWtsZldtT1A4NkpzYjVxTSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDYiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwic2NvcGUiOiJwbGF0Zm9ybSJ9.x64De40xtol8DMy1lIID91cCND3YbB0G4guqOI4rj0vlTl7gUa6M3NP0OVnHAb2E2ZmsDkqj4xEgVBl79zuesA"
+        },
+        "body": "eyJjcmVkZW50aWFsVHlwZSI6InNtdHAtbG9naW4iLCJwcm9wZXJ0aWVzIjp7Imhvc3QiOiJzbXRwLmV4YW1wbGUuY29tIiwidXNlcm5hbWUiOiJrZWx0YSJ9LCJzZWNyZXQiOnsicGFzc3dvcmQiOiJub3QtYS1yZWFsLXBhc3N3b3JkIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-tenant-call-without-a-tenant",
+      "description": "Without `scope`, a call carries its tenant.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA3IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.nLp-3Nq5hHXqXOPtcG6kcToxuGHxB38in0mqIiYs6J5Akf35RcIx1u--frVwVQGGQzw1WLdPP4QfMiCBc5HThA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-sub-not-the-module",
+      "description": "On a native base, `sub` is the module's id (C15, C18), never an install.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA4IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.GZrogIRQjTevwUJ0Gym9zXr3tXv8xWqZQW2OKf4Tbuf4j2pLadn3W_IhakgzGS4qFkKDOFJx1MfDIbvjDN3H1g"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
+      }
+    },
+    {
+      "name": "native-with-an-access-token",
+      "description": "A native module has no install and no principal: a call that carries `Kn-Access-Token` (and its `ath`) is refused.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzA5IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.5NuNDAl7H160AvkT889mpcMw--gs0GaT7L7QjQhttzwYtzUxled2wD8SJSDFyTyDgZNfrnGbsCJjEbmxGnB_SQ"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "native-htu-at-the-address",
+      "description": "`htu` is the native base and the path below the native address, never the address itself, so a call signed for one deployment is not bound to its network address.",
+      "audience": "kn-native://kn-notify",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cDovLzEyNy4wLjAuMTo0MTg3My9tb2R1bGVzL2tuLW5vdGlmeS9wb3J0cy9rbi1ub3RpZnkuc2VuZC9zZW5kIiwiYm9keV9zaGEyNTYiOiJ3Zkw0S0JzUFkzYWcwZ18yU1Z6eXNtbTVDRjNmeXdTamZaeGRZRXI0cTFvIiwiaWF0IjoxNzYyODUxNjAwLCJleHAiOjE3NjI4NTE2MzAsImp0aSI6ImQyZTNmNGE1LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDcxMCIsImhjdCI6ImFwcGxpY2F0aW9uL2pzb24iLCJpZGsiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTcifQ.GMsiiVCH8UHY4B-I8yFwhLZj565GabS3_xeJ-aC1lq3N8R8FNR-excHYVgOMJU3pTGfs0mpST-LqX60QHa0R5A"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M9"
+      }
+    },
+    {
+      "name": "native-assertion-at-an-http-module",
+      "description": "The native base is not an `https` URL: a native assertion never passes an `http` module's `aud` check.",
+      "audience": "https://modules.example.com/example/api",
+      "receivedUrl": "http://127.0.0.1:41873/modules/kn-notify/ports/kn-notify.send/send",
+      "request": {
+        "method": "POST",
+        "url": "kn-native://kn-notify/ports/kn-notify.send/send",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "82f73fe9-d545-5073-bf96-544fe4748ae7",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoia24tbmF0aXZlOi8va24tbm90aWZ5Iiwic3ViIjoia24tbm90aWZ5IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1Ijoia24tbmF0aXZlOi8va24tbm90aWZ5L3BvcnRzL2tuLW5vdGlmeS5zZW5kL3NlbmQiLCJib2R5X3NoYTI1NiI6IndmTDRLQnNQWTNhZzBnXzJTVnp5c21tNUNGM2Z5d1NqZlp4ZFlFcjRxMW8iLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzExIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjgyZjczZmU5LWQ1NDUtNTA3My1iZjk2LTU0NGZlNDc0OGFlNyJ9.Y3NgO6ZnIlsYG4ILyC097YpsV3gfBVlOiLxuLqErihZzo0mB98MUQmsoNJU_QFe-9QcHmvI6N8QhQEeR1PwMJA"
+        },
+        "body": "eyJjYWxsSWQiOiI4MmY3M2ZlOS1kNTQ1LTUwNzMtYmY5Ni01NDRmZTQ3NDhhZTciLCJwb3J0Ijoia24tbm90aWZ5LnNlbmQiLCJ2ZXJzaW9uIjoxLCJvcCI6InNlbmQiLCJpbnB1dCI6eyJ0byI6ImFkYUBleGFtcGxlLmNvbSIsInRlbXBsYXRlS2V5IjoiYWNjX3Nob3Aud2VsY29tZSJ9LCJjYWxsZXIiOnsibW9kdWxlIjoiYWNjLXNob3AiLCJ0aWVyIjoidGVuYW50IiwidGVuYW50TW9kdWxlIjoiMDE5M2Y1YTItNzAwMC03MDAwLTgwMDAtMDAwMDAwMDAwYTAxIn0sInRpbWVvdXRNcyI6MTAwMDB9"
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      }
+    },
+    {
+      "name": "http-assertion-at-a-native-module",
+      "description": "And no `http` module's assertion passes a native module's.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZDJlM2Y0YTUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzEyIiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAifQ.6uqEvI7aWyu0Hck1wxm3YN5dscUaUp5AlSMFaxiS1a_0NRokgxwetHVl79wTNCxVB019oCjbe776DTJjwPvTyw"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M6"
+      },
+      "audience": "kn-native://kn-notify"
+    },
+    {
+      "name": "platform-scope-at-an-http-module",
+      "description": "Only a native module takes a platform-scope call: an `http` module refuses `scope` on every path.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/credential-tests/smtp-login",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2Iiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2NyZWRlbnRpYWwtdGVzdHMvc210cC1sb2dpbiIsImJvZHlfc2hhMjU2IjoiWUxhOVJWOTJPRzcyQlJ5NnFzZ3ZRRktFa1lka2pVTkdCa2tienA0X1JuZyIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJkMmUzZjRhNS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MTMiLCJoY3QiOiJhcHBsaWNhdGlvbi9qc29uIiwiaWRrIjoiMDE5YTdhMTAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwNWExIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInNjb3BlIjoicGxhdGZvcm0ifQ.E6yEKv0fM9g3odGagQjBcviGfyC6Glx2tl-IozfoUs9wxZI3UwnpAe5SzCvv5SqF7f1ojhx7l_Uicm5oAmjY9g"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M13"
       }
     },
     {

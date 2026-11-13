@@ -1,4 +1,4 @@
-//! ES256 JWS for the calls the platform signs (kn-dev spec p4/02). A security path (CODEOWNERS).
+//! JWS for the calls the platform signs (kn-dev spec p4/02, p4/07). A security path (CODEOWNERS).
 //!
 //! - [`jwk`]: a P-256 public key, its RFC 7638 thumbprint, and JWK sets (RFC 7517): the
 //!   document core serves and the usable keys a verifier keeps from one (M3).
@@ -8,14 +8,19 @@
 //!   refreshing at most once per minimum interval and single-flight, a failed fetch keeping the
 //!   old set, and [`cache::KeyLookup::Unavailable`] (`503`) while a `kid` is unknown and the last
 //!   fetch failed.
-//! - [`call`]: the module-call assertion's claims, base-URL normalization (C9) and signing.
-//! - [`verify`]: a module's checks M1–M12 of a call, in order (kn-protocol
-//!   `module/openapi.yaml` → Authenticating the platform).
+//! - [`call`]: the module-call assertion's claims, base-URL normalization (C9) and signing; a
+//!   native module's base `kn-native://<id>` and the platform-scope credential test (kn-dev spec
+//!   p4/07 C15).
+//! - [`verify`]: a module's checks M1–M14 of a call, in order (kn-protocol
+//!   `module/openapi.yaml` → Authenticating the platform), for an `http` or a native module.
 //! - [`grant`]: core's principal grant request (C20): claims, signing, and the header and
 //!   signature checks kn-identity runs before its own.
+//! - [`system_call`]: the `Kn-System-Call` a system module signs for core's
+//!   `POST /internal/port-calls` (kn-dev spec p4/07 C9): RS256 with kn-identity's access-token
+//!   ring, built by kn-identity and checked by core (S1–S9).
 //!
-//! Every signature is `ES256` with a fixed 64-byte `r‖s`; any other `alg`, `none` included,
-//! fails before a key is looked up. No key comes from a token (`jku`, `jwk`, `x5u` and `x5c` are
+//! Every module-call and grant signature is `ES256` with a fixed 64-byte `r‖s`; a system call's
+//! is `RS256`. Any other `alg`, `none` included, fails before a key is looked up. No key comes from a token (`jku`, `jwk`, `x5u` and `x5c` are
 //! ignored); `crit` is refused.
 
 pub mod cache;
@@ -23,6 +28,7 @@ pub mod call;
 pub mod grant;
 pub mod jwk;
 pub mod jws;
+pub mod system_call;
 pub mod verify;
 
 pub use cache::{Intervals, JwksCache, KeyLookup, KeySource};

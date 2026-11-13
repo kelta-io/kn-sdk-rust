@@ -1,6 +1,13 @@
 //! The module-call assertion (spec p4/02 C7–C10; kn-protocol
 //! `schemas/modules/module-call-assertion.v1.schema.json`): its claims, the base-URL rules of C9
 //! and signing.
+//!
+//! A native module (kn-dev spec p4/07 C15) is called with the same assertion, signed for its
+//! native base `kn-native://<module id>` ([`native_base`]): `aud` is the native base, `htu` the
+//! native base followed by the path below the native address and the query
+//! ([`native_request_url`]), `sub` the module id, and no `Kn-Access-Token` (so no `ath`). The one
+//! call without a tenant is a native module's platform-scope credential test
+//! ([`CallClaims::bind_platform`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -26,13 +33,82 @@ pub const MAX_ASSERTION_BYTES: usize = 8 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Caller {
-    /// The user's id.
+    /// The user's id; for [`USER_TYPE_SYSTEM`], the system module's id (kn-dev spec p4/07 C7).
     pub sub: String,
-    /// `INTERNAL`, `PORTAL` or `SERVICE`.
+    /// `INTERNAL`, `PORTAL`, `SERVICE` or [`USER_TYPE_SYSTEM`].
     pub user_type: String,
-    /// `initiator`, `run_as`, `owner` on a flow's action; absent off a flow.
+    /// `initiator`, `run_as`, `owner` on a flow's action; [`SOURCE_PORT`] on a port call; absent
+    /// off a flow and a port call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+}
+
+/// The `user_type` of a system module's port call (kn-dev spec p4/07 C7): `sub` is its module id.
+pub const USER_TYPE_SYSTEM: &str = "SYSTEM";
+
+/// The `source` of a port call's caller (kn-dev spec p4/07 C7).
+pub const SOURCE_PORT: &str = "port";
+
+/// The scheme of a native base (kn-dev spec p4/07 C15). It is never `https`, so a native
+/// assertion never passes an `http` module's `aud` check (M6), and the reverse.
+pub const NATIVE_SCHEME: &str = "kn-native://";
+
+/// The `scope` claim of the one platform-scope call (kn-dev spec p4/07 C15).
+pub const PLATFORM_SCOPE: &str = "platform";
+
+/// The path below the base of a credential test (kn-dev spec p4/07 C23), before its `{type}`.
+pub const CREDENTIAL_TESTS_PATH: &str = "/credential-tests/";
+
+/// `true` for a module id: `^[a-z][a-z0-9-]{1,62}$`.
+pub fn is_module_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    (2..=63).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// The native base of `module_id`, `kn-native://<module id>`, or `None` when it is not a module
+/// id.
+pub fn native_base(module_id: &str) -> Option<String> {
+    is_module_id(module_id).then(|| format!("{NATIVE_SCHEME}{module_id}"))
+}
+
+/// The module id of a native base, or `None` when `base` is not exactly one.
+pub fn native_module_id(base: &str) -> Option<&str> {
+    base.strip_prefix(NATIVE_SCHEME).filter(|id| is_module_id(id))
+}
+
+/// `true` when `base` is a native base.
+pub fn is_native_base(base: &str) -> bool {
+    native_module_id(base).is_some()
+}
+
+/// The URL a native module verifies (`htu`, C15): its native base, then what follows its native
+/// address in `received` (the full URL the listener saw, path and query exactly as received).
+/// `None` when `received` is not at or below `address` (a segment boundary: `/modules/a` is not
+/// below `/modules/ab`) or the path below it does not start with `/`.
+pub fn native_request_url(base: &str, address: &str, received: &str) -> Option<String> {
+    let address = address.strip_suffix('/').unwrap_or(address);
+    let rest = received.strip_prefix(address)?;
+    if !(rest.starts_with('/') || rest.starts_with('?')) {
+        return None;
+    }
+    Some(format!("{base}{rest}"))
+}
+
+/// `true` when `path` (below the base, no query) is a credential test's,
+/// `/credential-tests/{type}` with `{type}` matching `^[a-z][a-z0-9-]{0,99}$`.
+pub fn is_credential_test_path(path: &str) -> bool {
+    path.strip_prefix(CREDENTIAL_TESTS_PATH).is_some_and(|kind| {
+        let bytes = kind.as_bytes();
+        (1..=100).contains(&bytes.len())
+            && bytes[0].is_ascii_lowercase()
+            && bytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+    })
 }
 
 /// The route a route call serves (kn-dev spec p4/06 C14): on a call whose path is
@@ -65,14 +141,17 @@ pub fn is_route_path(path: &str) -> bool {
 pub struct CallClaims {
     /// `{platform.public-base-url}/api/modules`.
     pub iss: String,
-    /// The install's normalized base URL (C9).
+    /// The install's normalized base URL (C9), or a native module's native base (kn-dev spec
+    /// p4/07 C15).
     pub aud: String,
-    /// The install id.
+    /// The install id; on a native base, the module id.
     pub sub: String,
-    /// The install's tenant.
-    pub tenant_id: String,
-    /// That tenant's slug.
-    pub tenant_slug: String,
+    /// The install's tenant: on every call but the platform-scope credential test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    /// That tenant's slug: on every call but the platform-scope credential test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_slug: Option<String>,
     /// [`PROTOCOL_VERSION`].
     pub kpv: i64,
     /// The request method.
@@ -102,14 +181,25 @@ pub struct CallClaims {
     /// The route, exactly on a route call (M14).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<RouteClaim>,
+    /// [`PLATFORM_SCOPE`], exactly on a native module's platform-scope credential test (kn-dev
+    /// spec p4/07 C15), which then has no `tenant_id` or `tenant_slug`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
+
+/// Why [`CallClaims::bind_platform`] refuses a call: only a native module's
+/// `POST {native base}/credential-tests/{type}`, without a query or a `Kn-Access-Token`, is
+/// platform-scoped (kn-dev spec p4/07 C15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("only a native module's POST /credential-tests/{{type}} is a platform-scope call")]
+pub struct NotPlatformScope;
 
 /// One call's request, as the platform sends it.
 #[derive(Clone, Copy, Debug)]
 pub struct OutgoingCall<'a> {
     /// The method, upper case.
     pub method: &'a str,
-    /// The install's normalized base URL.
+    /// The install's normalized base URL, or a native module's native base ([`native_base`]).
     pub base_url: &'a str,
     /// The path below the base URL, starting with `/` (already refused by [`path_escapes`]).
     pub path: &'a str,
@@ -121,7 +211,7 @@ pub struct OutgoingCall<'a> {
     pub content_type: Option<&'a str>,
     /// `Idempotency-Key`.
     pub idempotency_key: Option<&'a str>,
-    /// `Kn-Access-Token`: the principal's token.
+    /// `Kn-Access-Token`: the principal's token. Never on a native call (C15).
     pub access_token: Option<&'a str>,
 }
 
@@ -130,7 +220,7 @@ pub struct OutgoingCall<'a> {
 pub struct CallSubject<'a> {
     /// `{platform.public-base-url}/api/modules`.
     pub issuer: &'a str,
-    /// The install id.
+    /// The install id; for a native module, its module id (C15).
     pub install_id: &'a str,
     /// The tenant id.
     pub tenant_id: &'a str,
@@ -156,8 +246,8 @@ impl CallClaims {
             iss: subject.issuer.to_owned(),
             aud: call.base_url.to_owned(),
             sub: subject.install_id.to_owned(),
-            tenant_id: subject.tenant_id.to_owned(),
-            tenant_slug: subject.tenant_slug.to_owned(),
+            tenant_id: Some(subject.tenant_id.to_owned()),
+            tenant_slug: Some(subject.tenant_slug.to_owned()),
             kpv: PROTOCOL_VERSION,
             htm: call.method.to_owned(),
             htu: request_url(call.base_url, call.path, call.query),
@@ -170,7 +260,43 @@ impl CallClaims {
             jti,
             caller: subject.caller,
             route: subject.route,
+            scope: None,
         }
+    }
+
+    /// The claims of a native module's platform-scope credential test (kn-dev spec p4/07 C15,
+    /// C23): `call.base_url` the native base, `sub` its module id, `scope` [`PLATFORM_SCOPE`], no
+    /// `tenant_id` or `tenant_slug`, no caller and no route. Anything but a `POST` to
+    /// `/credential-tests/{type}` without a query or an access token is refused.
+    pub fn bind_platform(
+        issuer: &str,
+        call: &OutgoingCall<'_>,
+        iat: i64,
+        lifetime_seconds: i64,
+        jti: String,
+    ) -> Result<Self, NotPlatformScope> {
+        let module_id = native_module_id(call.base_url).ok_or(NotPlatformScope)?;
+        if call.method != "POST"
+            || call.query.is_some()
+            || call.access_token.is_some()
+            || !is_credential_test_path(call.path)
+        {
+            return Err(NotPlatformScope);
+        }
+        let subject = CallSubject {
+            issuer,
+            install_id: module_id,
+            tenant_id: "",
+            tenant_slug: "",
+            caller: None,
+            route: None,
+        };
+        Ok(Self {
+            tenant_id: None,
+            tenant_slug: None,
+            scope: Some(PLATFORM_SCOPE.to_owned()),
+            ..Self::bind(subject, call, iat, lifetime_seconds, jti)
+        })
     }
 
     /// M14, as a module checks it: the `route` claim is present exactly when the call's path is
@@ -233,6 +359,8 @@ pub fn path_escapes(path: &str) -> bool {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::Value;
 
     use super::*;
@@ -317,6 +445,161 @@ mod tests {
             serde_json::from_value::<CallClaims>(Value::Object(decoded.claims)).unwrap(),
             claims
         );
+    }
+
+    /// The claims of a vector's assertion.
+    fn signed_claims(vector: &Value) -> CallClaims {
+        let authorization = vector["request"]["headers"]["authorization"].as_str().unwrap();
+        let token = authorization.strip_prefix("Bearer ").unwrap();
+        let decoded = crate::jws::decode(token, MAX_ASSERTION_BYTES).unwrap();
+        serde_json::from_value(Value::Object(decoded.claims)).unwrap()
+    }
+
+    #[test]
+    fn native_base() {
+        // kn-dev spec p4/07 C15: what core signs for a native module, against the vectors.
+        let vectors = vectors();
+        let base = vectors["native"]["base"].as_str().unwrap();
+        let address = vectors["native"]["address"].as_str().unwrap();
+        assert_eq!(crate::call::native_base("kn-notify").as_deref(), Some(base));
+        assert_eq!(native_module_id(base), Some("kn-notify"));
+        assert!(is_native_base(base));
+        for bad in ["Kn-Notify", "k", "kn_notify", "kn-notify/x", ""] {
+            assert_eq!(crate::call::native_base(bad), None, "{bad}");
+        }
+        assert!(!is_native_base("https://kn-notify"));
+        assert!(!is_native_base("kn-native://kn-notify/ports"));
+        // The native base is never a normalized `https` base URL, and the reverse.
+        assert_eq!(normalize_base_url(base), None);
+        assert!(!is_native_base(vectors["audience"].as_str().unwrap()));
+
+        let mut native = 0;
+        for vector in vectors["vectors"].as_array().unwrap() {
+            let Some(received) = vector.get("receivedUrl").and_then(Value::as_str) else {
+                continue;
+            };
+            let url = vector["request"]["url"].as_str().unwrap();
+            if !url.starts_with(base) {
+                continue;
+            }
+            // `htu` is the native base and what follows the native address, exactly as received.
+            assert_eq!(native_request_url(base, address, received).as_deref(), Some(url));
+            if !vector["expect"]["ok"].as_bool().unwrap() {
+                continue;
+            }
+            native += 1;
+            let signed = signed_claims(vector);
+            let headers = &vector["request"]["headers"];
+            let body = STANDARD.decode(vector["request"]["body"].as_str().unwrap()).unwrap();
+            let below = url.strip_prefix(base).unwrap();
+            let (path, query) = match below.split_once('?') {
+                Some((path, query)) => (path, Some(query)),
+                None => (below, None),
+            };
+            let call = OutgoingCall {
+                method: vector["request"]["method"].as_str().unwrap(),
+                base_url: base,
+                path,
+                query,
+                body: &body,
+                content_type: headers["content-type"].as_str(),
+                idempotency_key: headers["idempotency-key"].as_str(),
+                access_token: None,
+            };
+            let lifetime = signed.exp - signed.iat;
+            let bound = if signed.scope.is_some() {
+                CallClaims::bind_platform(&signed.iss, &call, signed.iat, lifetime, signed.jti.clone()).unwrap()
+            } else {
+                let subject = CallSubject {
+                    issuer: &signed.iss,
+                    install_id: "kn-notify",
+                    tenant_id: signed.tenant_id.as_deref().unwrap(),
+                    tenant_slug: signed.tenant_slug.as_deref().unwrap(),
+                    caller: signed.caller.clone(),
+                    route: None,
+                };
+                CallClaims::bind(subject, &call, signed.iat, lifetime, signed.jti.clone())
+            };
+            assert_eq!(bound, signed, "{}", vector["name"]);
+            assert_eq!(bound.aud, base);
+            assert!(bound.ath.is_none());
+        }
+        assert!(native >= 4, "the vectors' admitted native calls");
+
+        // The address and the received URL meet at a segment boundary.
+        assert_eq!(
+            native_request_url(base, &format!("{address}/"), &format!("{address}/health")).as_deref(),
+            Some("kn-native://kn-notify/health")
+        );
+        assert_eq!(native_request_url(base, address, &format!("{address}x/health")), None);
+        assert_eq!(
+            native_request_url(base, address, "http://other:1/modules/kn-notify/health"),
+            None
+        );
+        assert_eq!(native_request_url(base, address, address), None);
+    }
+
+    #[test]
+    fn a_platform_scope_call_is_only_a_native_credential_test() {
+        let base = crate::call::native_base("kn-notify").unwrap();
+        let test = OutgoingCall {
+            method: "POST",
+            base_url: &base,
+            path: "/credential-tests/smtp-login",
+            query: None,
+            body: b"{}",
+            content_type: Some("application/json"),
+            idempotency_key: None,
+            access_token: None,
+        };
+        let issuer = "https://platform.example.com/api/modules";
+        let claims = CallClaims::bind_platform(issuer, &test, 100, 30, "j".to_owned()).unwrap();
+        let json = serde_json::to_value(&claims).unwrap();
+        assert_eq!(json["scope"], PLATFORM_SCOPE);
+        assert_eq!(json["sub"], "kn-notify");
+        assert_eq!(json["htu"], "kn-native://kn-notify/credential-tests/smtp-login");
+        for absent in ["tenant_id", "tenant_slug", "caller", "route", "ath"] {
+            assert!(json.get(absent).is_none(), "{absent}");
+        }
+        let http = OutgoingCall {
+            base_url: "https://modules.example.com/example/api",
+            ..test
+        };
+        let refused = [
+            http,
+            OutgoingCall { method: "GET", ..test },
+            OutgoingCall {
+                query: Some("a=1"),
+                ..test
+            },
+            OutgoingCall {
+                access_token: Some("a.b.c"),
+                ..test
+            },
+            OutgoingCall {
+                path: "/ports/kn-notify.send/send",
+                ..test
+            },
+            OutgoingCall {
+                path: "/credential-tests/",
+                ..test
+            },
+            OutgoingCall {
+                path: "/credential-tests/smtp-login/x",
+                ..test
+            },
+            OutgoingCall {
+                path: "/credential-tests/SMTP",
+                ..test
+            },
+        ];
+        for call in refused {
+            assert_eq!(
+                CallClaims::bind_platform(issuer, &call, 100, 30, "j".to_owned()),
+                Err(NotPlatformScope),
+                "{call:?}"
+            );
+        }
     }
 
     #[test]

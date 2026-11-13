@@ -199,7 +199,7 @@ pub enum HeaderError {
     /// `typ` is absent or another type.
     #[error("typ")]
     Typ,
-    /// `alg` is not `ES256` (`none` and `HS256` included).
+    /// `alg` is not the expected one, `ES256` unless stated (`none` and `HS256` included).
     #[error("alg")]
     Alg,
     /// `crit` is present.
@@ -214,11 +214,21 @@ pub enum HeaderError {
 /// `alg` is `ES256`, no `crit`, and a non-empty `kid`, which is returned. `jku`, `jwk`, `x5u` and
 /// `x5c` are ignored.
 pub fn check_header<'a>(header: &'a Map<String, Value>, expected_typ: &str) -> Result<&'a str, HeaderError> {
+    check_header_alg(header, expected_typ, ES256)
+}
+
+/// [`check_header`] for another algorithm: `alg` must equal `expected_alg` exactly (the system
+/// call's `RS256`, kn-dev spec p4/07 C9). Every check still runs before any key lookup.
+pub fn check_header_alg<'a>(
+    header: &'a Map<String, Value>,
+    expected_typ: &str,
+    expected_alg: &str,
+) -> Result<&'a str, HeaderError> {
     let typ = header.get("typ").and_then(Value::as_str);
     if !typ.is_some_and(|typ| typ.eq_ignore_ascii_case(expected_typ)) {
         return Err(HeaderError::Typ);
     }
-    if header.get("alg").and_then(Value::as_str) != Some(ES256) {
+    if header.get("alg").and_then(Value::as_str) != Some(expected_alg) {
         return Err(HeaderError::Alg);
     }
     if header.contains_key("crit") {
