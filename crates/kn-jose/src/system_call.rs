@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 use crate::call::is_module_id;
 use crate::jwk::MAX_JWKS_BYTES;
 use crate::jws::{DecodeError, Decoded, HeaderError, KeyError, check_header_alg, decode};
-use crate::verify::ReplayGuard;
+use crate::verify::{Admitted, Refused, ReplayGuard};
 use crate::{b64url, same_bytes, sha256_b64url};
 
 /// The request header that carries the call.
@@ -424,6 +424,27 @@ impl SystemCallRefusal {
     }
 }
 
+/// Why a system call was not admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SystemCallError {
+    /// `401`.
+    #[error(transparent)]
+    Refused(#[from] SystemCallRefusal),
+    /// `503`: the replay guard is full (kn-dev spec p4/10 C10), so the caller retries.
+    #[error("the replay guard is full")]
+    Unavailable,
+}
+
+impl SystemCallError {
+    /// The HTTP status: `401` or `503`.
+    pub fn status(&self) -> u16 {
+        match self {
+            Self::Refused(refusal) => refusal.status(),
+            Self::Unavailable => 503,
+        }
+    }
+}
+
 fn refuse(check: SystemCheck, reason: &'static str) -> SystemCallRefusal {
     SystemCallRefusal { check, reason }
 }
@@ -512,44 +533,44 @@ impl SystemCallVerifier {
     /// S4–S9 with `key`, the identity JWKS's key for [`AdmittedSystemCall::kid`] (S3 is the
     /// caller's lookup: an unknown `kid` is `S3`, [`Self::unknown_kid`]), on the exact `body`
     /// bytes, at `now` (Unix seconds). An admitted `jti` is kept until `exp` plus skew.
-    pub fn finish(
+    pub async fn finish(
         &self,
         admitted: AdmittedSystemCall,
         key: &RsaPublicKey,
         body: &[u8],
         now: i64,
         replay: &dyn ReplayGuard,
-    ) -> Result<VerifiedSystemCall, SystemCallRefusal> {
+    ) -> Result<VerifiedSystemCall, SystemCallError> {
         let AdmittedSystemCall { decoded, kid } = admitted;
         if !key.verify(decoded.signing_input(), decoded.signature()) {
-            return Err(refuse(SystemCheck::S4, "signature"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S4, "signature")));
         }
         let claims: &Map<String, Value> = &decoded.claims;
         let text = |name: &str| claims.get(name).and_then(Value::as_str);
         if text("iss") != Some(self.issuer.as_str()) {
-            return Err(refuse(SystemCheck::S5, "iss"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S5, "iss")));
         }
         if text("aud") != Some(AUDIENCE) {
-            return Err(refuse(SystemCheck::S6, "aud"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S6, "aud")));
         }
         let (Some(iat), Some(exp)) = (
             claims.get("iat").and_then(Value::as_i64),
             claims.get("exp").and_then(Value::as_i64),
         ) else {
-            return Err(refuse(SystemCheck::S7, "iat or exp"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S7, "iat or exp")));
         };
         if iat > now + self.skew {
-            return Err(refuse(SystemCheck::S7, "iat in the future"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S7, "iat in the future")));
         }
         if exp <= now - self.skew {
-            return Err(refuse(SystemCheck::S7, "expired"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S7, "expired")));
         }
         if exp - iat > MAX_LIFETIME_SECONDS {
-            return Err(refuse(SystemCheck::S7, "lifetime"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S7, "lifetime")));
         }
         let digest = sha256_b64url(body);
         if !same_bytes(digest.as_bytes(), text("body_sha256").unwrap_or("").as_bytes()) {
-            return Err(refuse(SystemCheck::S8, "body_sha256"));
+            return Err(SystemCallError::Refused(refuse(SystemCheck::S8, "body_sha256")));
         }
         let sub = text("sub")
             .filter(|sub| is_module_id(sub))
@@ -560,8 +581,10 @@ impl SystemCallVerifier {
         let jti = text("jti")
             .filter(|jti| is_uuid(jti))
             .ok_or(refuse(SystemCheck::S9, "jti"))?;
-        if !replay.admit(jti, exp + self.skew, now) {
-            return Err(refuse(SystemCheck::S9, "jti replayed"));
+        match replay.admit(jti, exp + self.skew, now).await {
+            Ok(Admitted) => {}
+            Err(Refused::Seen) => return Err(refuse(SystemCheck::S9, "jti replayed").into()),
+            Err(Refused::Full) => return Err(SystemCallError::Unavailable),
         }
         Ok(VerifiedSystemCall {
             sub: sub.to_owned(),
@@ -577,17 +600,17 @@ impl SystemCallVerifier {
     }
 
     /// S1–S9 against a fixed key set.
-    pub fn verify_with(
+    pub async fn verify_with(
         &self,
         system_call: Option<&str>,
         body: &[u8],
         keys: &RsaKeySet,
         now: i64,
         replay: &dyn ReplayGuard,
-    ) -> Result<VerifiedSystemCall, SystemCallRefusal> {
+    ) -> Result<VerifiedSystemCall, SystemCallError> {
         let admitted = self.admit(system_call)?;
         let key = keys.get(admitted.kid()).cloned().ok_or_else(Self::unknown_kid)?;
-        self.finish(admitted, &key, body, now, replay)
+        self.finish(admitted, &key, body, now, replay).await
     }
 }
 
@@ -598,7 +621,7 @@ mod tests {
     use base64::engine::general_purpose::STANDARD;
 
     use super::*;
-    use crate::verify::MemoryReplayGuard;
+    use crate::verify::{Admitted, MemoryReplayGuard};
 
     /// kn-protocol `schemas/modules/system-call-vectors.json`, vendored (9083502: kn-dev spec
     /// p4/07 C9).
@@ -610,10 +633,10 @@ mod tests {
         SystemCallVerifier::new(vectors["issuer"].as_str().unwrap(), vectors["skew"].as_i64().unwrap()).unwrap()
     }
 
-    fn guard(vector: &Value) -> MemoryReplayGuard {
+    async fn guard(vector: &Value) -> MemoryReplayGuard {
         let guard = MemoryReplayGuard::default();
         for jti in vector["seen"].as_array().unwrap() {
-            assert!(guard.admit(jti.as_str().unwrap(), i64::MAX, 0));
+            assert_eq!(guard.admit(jti.as_str().unwrap(), i64::MAX, 0).await, Ok(Admitted));
         }
         guard
     }
@@ -665,8 +688,8 @@ mod tests {
         SystemCallKey::from_pkcs1_der(&der, kid).unwrap()
     }
 
-    #[test]
-    fn system_call_vectors() {
+    #[tokio::test]
+    async fn system_call_vectors() {
         let vectors = vectors();
         assert_eq!(vectors["audience"], AUDIENCE);
         let verifier = verifier(&vectors);
@@ -674,13 +697,16 @@ mod tests {
         let mut failing = std::collections::HashSet::new();
         for vector in vectors["vectors"].as_array().unwrap() {
             let name = vector["name"].as_str().unwrap();
-            let verdict = verifier.verify_with(
-                header(vector),
-                &body(vector),
-                &keys,
-                vector["now"].as_i64().unwrap(),
-                &guard(vector),
-            );
+            let replay = guard(vector).await;
+            let verdict = verifier
+                .verify_with(
+                    header(vector),
+                    &body(vector),
+                    &keys,
+                    vector["now"].as_i64().unwrap(),
+                    &replay,
+                )
+                .await;
             let expect = &vector["expect"];
             if expect["ok"].as_bool().unwrap() {
                 let call = verdict.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -688,7 +714,10 @@ mod tests {
                 assert_eq!(call.tenant_id, expect["tenantId"].as_str().unwrap(), "{name}");
             } else {
                 let check = expect["check"].as_str().unwrap();
-                let refusal = verdict.map(|_| ()).unwrap_err();
+                let refusal = match verdict {
+                    Err(SystemCallError::Refused(refusal)) => refusal,
+                    other => panic!("{name}: expected {check}, got {other:?}"),
+                };
                 assert_eq!(refusal.check.name(), check, "{name}: {refusal}");
                 assert_eq!(refusal.status(), 401);
                 failing.insert(check.to_owned());
@@ -736,8 +765,8 @@ mod tests {
         assert!(!format!("{key:?}").contains(vectors["key"]["d"].as_str().unwrap()));
     }
 
-    #[test]
-    fn a_signed_call_verifies_once() {
+    #[tokio::test]
+    async fn a_signed_call_verifies_once() {
         let vectors = vectors();
         let key = vector_key(&vectors);
         let keys = RsaKeySet::from_value(&vectors["jwks"]).unwrap();
@@ -747,24 +776,40 @@ mod tests {
         let body = br#"{"port":"kn-notify.send","op":"send","input":{}}"#;
         let token = sign(&key, issuer, "kn-identity", tenant, body, 1_000).unwrap();
         let guard = MemoryReplayGuard::default();
-        let call = verifier.verify_with(Some(&token), body, &keys, 1_010, &guard).unwrap();
+        let call = verifier
+            .verify_with(Some(&token), body, &keys, 1_010, &guard)
+            .await
+            .unwrap();
         assert_eq!((call.sub.as_str(), call.tenant_id.as_str()), ("kn-identity", tenant));
         assert!(is_uuid(&call.jti));
         assert_eq!(&call.jti[14..15], "4");
         let replayed = verifier
             .verify_with(Some(&token), body, &keys, 1_011, &guard)
+            .await
             .unwrap_err();
-        assert_eq!(replayed, refuse(SystemCheck::S9, "jti replayed"));
+        assert_eq!(
+            replayed,
+            SystemCallError::Refused(refuse(SystemCheck::S9, "jti replayed"))
+        );
         // Each call gets its own jti.
         let again = sign(&key, issuer, "kn-identity", tenant, body, 1_000).unwrap();
         assert_ne!(again, token);
-        assert!(verifier.verify_with(Some(&again), body, &keys, 1_010, &guard).is_ok());
+        assert!(
+            verifier
+                .verify_with(Some(&again), body, &keys, 1_010, &guard)
+                .await
+                .is_ok()
+        );
         // The body binds the exact bytes.
         let other = sign(&key, issuer, "kn-identity", tenant, body, 1_000).unwrap();
         let refusal = verifier
             .verify_with(Some(&other), b"{}", &keys, 1_010, &MemoryReplayGuard::default())
+            .await
             .unwrap_err();
-        assert_eq!(refusal.check, SystemCheck::S8);
+        assert!(
+            matches!(refusal, SystemCallError::Refused(refusal) if refusal.check == SystemCheck::S8),
+            "{refusal:?}"
+        );
     }
 
     #[test]
