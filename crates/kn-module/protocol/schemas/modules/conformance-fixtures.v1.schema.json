@@ -186,7 +186,28 @@
               "secret",
               "payload"
             ],
-            "description": "How the kit signs a `public` route's fixture request, as the webhook provider would (kn-dev spec p4/10 C29): `header` gets `sha256=<signature>` for `payload` `body`, or `t=<unix seconds>,sha256=<signature>` for `timestamp.body` (the HMAC of `<t>.<body>`).",
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "scheme"
+                  ],
+                  "properties": {
+                    "scheme": {
+                      "const": "stripe-v1"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "payload": {
+                      "const": "timestamp.body"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "How the kit signs a `public` route's fixture request, as the webhook provider would (kn-dev spec p4/10 C29): `header` gets `sha256=<signature>` for `payload` `body`, or `t=<unix seconds>,sha256=<signature>` for `timestamp.body` (the HMAC of `<t>.<body>`). The scheme `stripe-v1` (kn-dev spec p4/12 C26) signs as Stripe does: `header` gets `t=<unix seconds now>,v1=<lower-case hex HMAC-SHA256 of \"<t>.<body>\">`, and its `payload` is `timestamp.body`.",
             "properties": {
               "header": {
                 "type": "string",
@@ -196,7 +217,8 @@
               "scheme": {
                 "enum": [
                   "hmac-sha256-hex",
-                  "hmac-sha256-base64"
+                  "hmac-sha256-base64",
+                  "stripe-v1"
                 ]
               },
               "secret": {

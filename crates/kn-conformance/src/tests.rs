@@ -165,6 +165,8 @@ enum Break {
     WrongAccept,
     /// Answers a notice without `Kn-Access-Token` `500`.
     NeedsToken,
+    /// Refuses a route call whose `route` claim has a member it does not know (`ui`).
+    StrictRouteClaim,
 }
 
 fn is_version_file(path: &str) -> bool {
@@ -202,6 +204,18 @@ async fn broken(kind: Break, request: Request, next: Next) -> Response {
         Break::RefusesAll => return StatusCode::UNAUTHORIZED.into_response(),
         Break::AlwaysAccepted if path.starts_with("/actions/") => {
             return (StatusCode::ACCEPTED, axum::Json(json!({}))).into_response();
+        }
+        Break::StrictRouteClaim
+            if path.starts_with("/routes/")
+                && request
+                    .headers()
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .and_then(claims_of)
+                    .is_some_and(|claims| claims.pointer("/route/ui").is_some()) =>
+        {
+            return StatusCode::UNAUTHORIZED.into_response();
         }
         Break::NeedsToken if path == "/lifecycle" && token.is_none() => {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -248,11 +262,15 @@ async fn broken(kind: Break, request: Request, next: Next) -> Response {
 
 /// The `iss` of a JWT, read without verifying (the broken module needs the API's address).
 fn issuer_of(jwt: &str) -> Option<String> {
+    claims_of(jwt)?.get("iss")?.as_str().map(str::to_owned)
+}
+
+/// The claims of a JWT, read without verifying.
+fn claims_of(jwt: &str) -> Option<Value> {
     use base64::Engine;
     let payload = jwt.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
-    let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    claims.get("iss")?.as_str().map(str::to_owned)
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// Which checks each broken module must fail (C30). Every call check is somewhere.
@@ -331,6 +349,7 @@ fn breaks() -> Vec<(Break, Vec<&'static str>)> {
         (Break::SseAsText, vec!["route.sse-stream"]),
         (Break::WrongAccept, vec!["route.ws-handshake"]),
         (Break::NeedsToken, vec!["lifecycle.disabled-no-token"]),
+        (Break::StrictRouteClaim, vec!["route.ui-claim"]),
     ]
 }
 

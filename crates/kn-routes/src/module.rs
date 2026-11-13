@@ -83,6 +83,53 @@ pub enum Access {
     Public,
 }
 
+/// The most hosts a redirect answer may declare.
+pub const MAX_ANSWER_HOSTS: usize = 8;
+
+/// What a route's `2xx` answer is, when it is not the module's own bytes (kn-dev spec p4/12 C19).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// A JSON:API document whose `data.attributes.url` core checks and re-serializes: an
+    /// absolute `https` URL whose host is one of `hosts`. Only on a `required` route whose
+    /// methods are exactly `POST`.
+    Redirect {
+        /// The hosts the URL may name, as declared: 1 to [`MAX_ANSWER_HOSTS`] lower-case DNS
+        /// names, without a port, a wildcard or an address literal.
+        hosts: Vec<String>,
+    },
+}
+
+impl Answer {
+    /// The hosts of a redirect answer.
+    pub fn hosts(&self) -> &[String] {
+        match self {
+            Self::Redirect { hosts } => hosts,
+        }
+    }
+}
+
+/// `true` when `host` may be a redirect answer's host: a lower-case DNS name of two or more
+/// labels whose last label starts with a letter (so no address literal), at most 253 characters,
+/// with no port and no wildcard.
+pub fn is_answer_host(host: &str) -> bool {
+    let label = |label: &str| {
+        let bytes = label.as_bytes();
+        (1..=63).contains(&bytes.len())
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+            && bytes[0] != b'-'
+            && bytes[bytes.len() - 1] != b'-'
+    };
+    let labels: Vec<&str> = host.split('.').collect();
+    host.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|l| label(l))
+        && labels
+            .last()
+            .is_some_and(|last| last.as_bytes()[0].is_ascii_lowercase())
+}
+
 /// One entry of a checked `module-routes.json`, defaults filled in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleRoute {
@@ -100,6 +147,9 @@ pub struct ModuleRoute {
     pub timeout_ms: u64,
     /// The request body cap.
     pub max_body_bytes: u64,
+    /// A declared answer kind (kn-dev spec p4/12 C19); `None`: the module's own bytes, under
+    /// spec p4/06 C16's rules.
+    pub answer: Option<Answer>,
 }
 
 impl ModuleRoute {
@@ -326,7 +376,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 8] = [
+const MEMBERS: [&str; 9] = [
     "key",
     "path",
     "methods",
@@ -335,6 +385,7 @@ const MEMBERS: [&str; 8] = [
     "kind",
     "timeoutMs",
     "maxBodyBytes",
+    "answer",
 ];
 
 /// A member that must be a string: `Err` when it is something else (reported), `Ok(None)` when
@@ -551,6 +602,33 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         problems.push(problem("enum", format!("{at}/methods/{i}"), "an sse route has no HEAD"));
     }
 
+    let answer = entry_answer(object, &at, problems);
+    if object.contains_key("answer") {
+        // Where a redirect answer may be declared.
+        if auth == Some(Auth::Public) {
+            problems.push(problem(
+                "notAllowed",
+                format!("{at}/answer"),
+                "a public route cannot declare an answer",
+            ));
+        } else if kind.is_some_and(|kind| kind != Kind::Http) {
+            problems.push(problem(
+                "notAllowed",
+                format!("{at}/answer"),
+                "only an http route can declare an answer",
+            ));
+        } else if methods
+            .as_ref()
+            .is_some_and(|methods| methods.as_slice() != [Method::Post])
+        {
+            problems.push(problem(
+                "notAllowed",
+                format!("{at}/answer"),
+                "a route that declares an answer has methods exactly [POST]",
+            ));
+        }
+    }
+
     if problems.len() != before {
         return None;
     }
@@ -568,7 +646,67 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         kind: kind?,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
+        answer,
     })
+}
+
+/// The entry's `answer` member, its own shape checked: `{kind: "redirect", hosts: [...]}`.
+fn entry_answer(object: &Map<String, Value>, at: &str, problems: &mut Vec<FileProblem>) -> Option<Answer> {
+    let at = format!("{at}/answer");
+    let answer = match object.get("answer")? {
+        Value::Object(answer) => answer,
+        _ => {
+            problems.push(problem("type", at, "answer must be an object"));
+            return None;
+        }
+    };
+    let before = problems.len();
+    unknown_members(answer, &["kind", "hosts"], &at, problems);
+    match answer.get("kind") {
+        Some(Value::String(kind)) if kind == "redirect" => {}
+        Some(_) => problems.push(problem(
+            "enum",
+            format!("{at}/kind"),
+            "an answer's kind must be redirect",
+        )),
+        None => problems.push(problem("required", at.clone(), "kind is required")),
+    }
+    let mut hosts = Vec::new();
+    match answer.get("hosts") {
+        Some(Value::Array(entries)) => {
+            if entries.is_empty() {
+                problems.push(problem("minItems", format!("{at}/hosts"), "hosts must not be empty"));
+            }
+            if entries.len() > MAX_ANSWER_HOSTS {
+                problems.push(problem(
+                    "maxItems",
+                    format!("{at}/hosts"),
+                    format!("at most {MAX_ANSWER_HOSTS} hosts"),
+                ));
+            }
+            for (i, entry) in entries.iter().enumerate() {
+                match entry.as_str() {
+                    Some(host) if is_answer_host(host) => hosts.push(host.to_owned()),
+                    Some(_) => problems.push(problem(
+                        "pattern",
+                        format!("{at}/hosts/{i}"),
+                        "a host is a lower-case DNS name, without a port, a wildcard or an address",
+                    )),
+                    None => problems.push(problem("type", format!("{at}/hosts/{i}"), "a host must be a string")),
+                }
+            }
+            if hosts.iter().collect::<BTreeSet<_>>().len() != hosts.len() {
+                problems.push(problem(
+                    "uniqueItems",
+                    format!("{at}/hosts"),
+                    "hosts must not repeat a host",
+                ));
+            }
+        }
+        Some(_) => problems.push(problem("type", format!("{at}/hosts"), "hosts must be an array")),
+        None => problems.push(problem("required", at.clone(), "hosts is required")),
+    }
+    (problems.len() == before).then_some(Answer::Redirect { hosts })
 }
 
 /// The derived routes of a checked file for `module_id` (C3), sorted by id, as the tenant
@@ -815,7 +953,7 @@ mod tests {
         routes.iter().find(|r| r.id == id).expect(id)
     }
 
-    /// kn-protocol `schemas/module/examples/module-routes/<dir>`, vendored (e0c7f96): each file but
+    /// kn-protocol `schemas/module/examples/module-routes/<dir>`, vendored (d859775: kn-dev spec p4/12 adds the `answer` cases): each file but
     /// `expectations.json`, and the expectations.
     fn vectors(dir: &str) -> (Vec<(String, Vec<u8>)>, Value) {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -864,6 +1002,125 @@ mod tests {
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
         }
+    }
+
+    /// kn-dev spec p4/12 C19: where a redirect answer may be declared, and what its hosts are.
+    #[test]
+    fn redirect_answer_rules() {
+        let route = |edit: &dyn Fn(&mut Value)| {
+            let mut route = json!({
+                "key": "checkout", "path": "/checkout-sessions", "methods": ["POST"],
+                "auth": "required", "permission": "ACC__MEMBER",
+                "answer": {"kind": "redirect", "hosts": ["checkout.example.com"]}
+            });
+            edit(&mut route);
+            route
+        };
+        // As declared, it is kept on the checked route, and derives nothing new.
+        let checked = check_value(&file(json!([route(&|_| {})]))).unwrap();
+        let answer = checked.routes[0].answer.clone().unwrap();
+        assert_eq!(answer.hosts(), ["checkout.example.com"]);
+        let derived = serde_json::to_value(compile("acc", &checked)).unwrap();
+        assert!(derived[0].get("answer").is_none());
+        let plain = check_value(&file(json!([
+            {"key": "a", "path": "/a", "methods": ["GET"], "auth": "public"}
+        ])))
+        .unwrap();
+        assert_eq!(plain.routes[0].answer, None);
+
+        // Only a required http route whose methods are exactly POST.
+        let public = route(&|r| {
+            r["auth"] = json!("public");
+            r.as_object_mut().unwrap().remove("permission");
+        });
+        assert_eq!(one(public), ["notAllowed /routes/0/answer"]);
+        for methods in [json!(["GET"]), json!(["POST", "PUT"]), json!(["GET", "POST"])] {
+            assert_eq!(
+                one(route(&|r| r["methods"] = methods.clone())),
+                ["notAllowed /routes/0/answer"]
+            );
+        }
+        let sse = route(&|r| {
+            r["kind"] = json!("sse");
+        });
+        assert_eq!(one(sse), ["notAllowed /routes/0/answer"]);
+
+        // The member's own shape.
+        for (answer, expected) in [
+            (json!("redirect"), "type /routes/0/answer"),
+            (json!({"hosts": ["a.example.com"]}), "required /routes/0/answer"),
+            (json!({"kind": "redirect"}), "required /routes/0/answer"),
+            (
+                json!({"kind": "proxy", "hosts": ["a.example.com"]}),
+                "enum /routes/0/answer/kind",
+            ),
+            (
+                json!({"kind": "redirect", "hosts": "a.example.com"}),
+                "type /routes/0/answer/hosts",
+            ),
+            (
+                json!({"kind": "redirect", "hosts": []}),
+                "minItems /routes/0/answer/hosts",
+            ),
+            (
+                json!({"kind": "redirect", "hosts": ["a.example.com", "a.example.com"]}),
+                "uniqueItems /routes/0/answer/hosts",
+            ),
+            (
+                json!({"kind": "redirect", "hosts": ["a.example.com"], "status": 303}),
+                "additionalProperties /routes/0/answer/status",
+            ),
+            (
+                json!({"kind": "redirect", "hosts": [7]}),
+                "type /routes/0/answer/hosts/0",
+            ),
+        ] {
+            assert_eq!(one(route(&|r| r["answer"] = answer.clone())), [expected], "{answer}");
+        }
+        let nine: Vec<String> = (0..9).map(|n| format!("h{n}.example.com")).collect();
+        assert_eq!(
+            one(route(&|r| r["answer"]["hosts"] = json!(nine))),
+            ["maxItems /routes/0/answer/hosts"]
+        );
+        let eight: Vec<String> = (0..8).map(|n| format!("h{n}.example.com")).collect();
+        assert!(check_value(&file(json!([route(&|r| r["answer"]["hosts"] = json!(eight))]))).is_ok());
+
+        // A host is a lower-case DNS name: no port, wildcard, address literal, scheme or path.
+        for host in [
+            "checkout.example.com:443",
+            "*.example.com",
+            "192.0.2.7",
+            "[2001:db8::1]",
+            "2001:db8::1",
+            "Checkout.example.com",
+            "localhost",
+            "example.com.",
+            "https://checkout.example.com",
+            "checkout.example.com/pay",
+            "-a.example.com",
+            "a-.example.com",
+            "a..example.com",
+            "user@example.com",
+            "",
+            "example.123",
+        ] {
+            assert!(!is_answer_host(host), "{host}");
+            assert_eq!(
+                one(route(&|r| r["answer"]["hosts"] = json!([host]))),
+                ["pattern /routes/0/answer/hosts/0"],
+                "{host}"
+            );
+        }
+        for host in [
+            "checkout.example.com",
+            "a.b-c.example.co",
+            "xn--bcher-kva.example",
+            "1.example.com",
+        ] {
+            assert!(is_answer_host(host), "{host}");
+        }
+        assert!(!is_answer_host(&format!("{}.example.com", "a".repeat(64))));
+        assert!(!is_answer_host(&format!("{}.com", ["abcdefgh"; 30].join("."))));
     }
 
     #[test]

@@ -60,6 +60,7 @@ pub const CALLS: &[&str] = &[
     "port.idempotent",
     "health.ok",
     "route.raw-body",
+    "route.ui-claim",
     "route.answer-media",
     "route.sse-stream",
     "route.ws-handshake",
@@ -111,8 +112,8 @@ mod tests {
     #[test]
     fn ids_are_unique_and_match_the_report_pattern() {
         let ids: Vec<&str> = all().collect();
-        assert_eq!(ids.len(), 55);
-        assert_eq!(CALLS.len(), 47);
+        assert_eq!(ids.len(), 56);
+        assert_eq!(CALLS.len(), 48);
         for (i, id) in ids.iter().enumerate() {
             assert!(!ids[..i].contains(id), "{id} repeats");
             let (group, rest) = id.split_once('.').unwrap_or_default();

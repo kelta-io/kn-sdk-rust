@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json",
   "title": "Module routes file v1 (module-routes.json)",
-  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
+  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["formatVersion", "routes"],
@@ -65,6 +65,27 @@
           "maximum": 4194304,
           "default": 262144,
           "description": "The request body cap; core also applies `modules.routes.max-body-bytes`."
+        },
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "hosts"],
+          "description": "A redirect answer (kn-dev spec p4/12 C19): the module answers `2xx` with a JSON:API document whose `data.attributes.url` is the page the caller's browser opens next (a hosted checkout, a provider's consent page). Core reads every `2xx` answer of such a route (at most 16 KiB), requires an absolute `https` URL with no userinfo, the default port and a host in `hosts`, and answers `200` with a document it writes itself (`data.type` and `data.id` copied, `data.attributes.url` re-serialized); anything else is `502 MODULE_ANSWER_REFUSED`, and the URL is never echoed. A module `4xx` passes as on any route. Only on a `required` `http` route whose `methods` are exactly `[\"POST\"]`. The plan lists the hosts under the route, and a new `answer` or an added host widens consent. The derived edge route does not carry it: core reads it from the installed version's file.",
+          "properties": {
+            "kind": { "const": "redirect" },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              },
+              "description": "The hosts the URL may name, each compared exactly: a lower-case DNS name of at least two labels, with no port, no wildcard and no IP literal."
+            }
+          }
         }
       },
       "allOf": [
@@ -74,7 +95,15 @@
         },
         {
           "if": { "required": ["auth"], "properties": { "auth": { "const": "public" } } },
-          "then": { "properties": { "permission": false, "kind": { "const": "http" } } }
+          "then": { "properties": { "permission": false, "kind": { "const": "http" }, "answer": false } }
+        },
+        {
+          "if": { "not": { "required": ["methods"], "properties": { "methods": { "const": ["POST"] } } } },
+          "then": { "properties": { "answer": false } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "enum": ["sse", "ws"] } } },
+          "then": { "properties": { "answer": false } }
         },
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "ws" } } },
@@ -92,7 +121,7 @@
       "formatVersion": 1,
       "routes": [
         { "key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS" },
-        { "key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required", "permission": "ACC_BILLING__CHECKOUT", "timeoutMs": 15000, "maxBodyBytes": 8192 },
+        { "key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required", "permission": "ACC_BILLING__CHECKOUT", "timeoutMs": 15000, "maxBodyBytes": 8192, "answer": { "kind": "redirect", "hosts": ["checkout.example.com"] } },
         { "key": "invoice-pdf", "path": "/invoices/*/pdf", "methods": ["GET"], "auth": "required", "permission": "ACC_BILLING__VIEW" },
         { "key": "events", "path": "/events", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "sse" },
         { "key": "live", "path": "/live", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "ws" },

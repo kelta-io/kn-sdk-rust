@@ -130,5 +130,65 @@
   "ambiguous-wildcards": {
     "constraint": "ambiguous",
     "pointer": "/routes/1"
+  },
+  "answer-on-public": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/answer"
+  },
+  "answer-on-get": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/answer"
+  },
+  "answer-on-post-and-put": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/answer"
+  },
+  "answer-on-sse": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/answer"
+  },
+  "answer-kind-unknown": {
+    "constraint": "enum",
+    "pointer": "/routes/0/answer/kind"
+  },
+  "answer-without-hosts": {
+    "constraint": "required",
+    "pointer": "/routes/0/answer"
+  },
+  "answer-hosts-empty": {
+    "constraint": "minItems",
+    "pointer": "/routes/0/answer/hosts"
+  },
+  "answer-too-many-hosts": {
+    "constraint": "maxItems",
+    "pointer": "/routes/0/answer/hosts"
+  },
+  "answer-host-duplicate": {
+    "constraint": "uniqueItems",
+    "pointer": "/routes/0/answer/hosts"
+  },
+  "answer-host-with-port": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/answer/hosts/0"
+  },
+  "answer-host-wildcard": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/answer/hosts/0"
+  },
+  "answer-host-ip-literal": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/answer/hosts/0"
+  },
+  "answer-host-upper-case": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/answer/hosts/0"
+  },
+  "answer-host-single-label": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/answer/hosts/0"
+  },
+  "answer-unknown-member": {
+    "constraint": "additionalProperties",
+    "pointer": "/routes/0/answer/status"
   }
 }

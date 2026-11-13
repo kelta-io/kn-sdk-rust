@@ -1,0 +1,28 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "checkout",
+      "path": "/checkout",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "answer": {
+        "kind": "redirect",
+        "hosts": [
+          "h0.example.com",
+          "h1.example.com",
+          "h2.example.com",
+          "h3.example.com",
+          "h4.example.com",
+          "h5.example.com",
+          "h6.example.com",
+          "h7.example.com",
+          "h8.example.com"
+        ]
+      }
+    }
+  ]
+}

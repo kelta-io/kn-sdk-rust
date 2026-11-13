@@ -564,7 +564,11 @@ pub(crate) mod tests {
             {"key": "root", "path": "/", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
             {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
             {"key": "live", "path": "/live", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "ws"},
-            {"key": "stripe-webhook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public"}
+            {"key": "stripe-webhook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public"},
+            {"key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required",
+                "permission": "API_ACCESS", "answer": {"kind": "redirect", "hosts": ["checkout.example.com"]}},
+            {"key": "portal-sessions", "path": "/portal-sessions", "methods": ["POST"], "auth": "required",
+                "permission": "API_ACCESS"}
         ]})
     }
 
@@ -623,6 +627,8 @@ pub(crate) mod tests {
             .route("root", ok)
             .route("plans", ok)
             .route("stripe-webhook", ok)
+            .route("checkout-sessions", ok)
+            .route("portal-sessions", ok)
             .ws("live", ["kn.test"], |_, _| async {})
             .build()
             .unwrap()

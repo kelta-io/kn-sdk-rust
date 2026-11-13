@@ -781,6 +781,46 @@
       }
     },
     {
+      "name": "route-required-with-ui-base",
+      "description": "A route call with `route.ui` (kn-dev spec p4/12 C33): the tenant's shell base, which a module joins its return paths to. A verifier accepts the claim with and without it.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout-sessions",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000012a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dC1zZXNzaW9ucyIsImJvZHlfc2hhMjU2IjoiZGVNck91RkRaTjFzUkIwZ2Jxd1lIeEpBNzRPdXptUV93TVlRanhZQW1GUSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJjMWQyZTNmNC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDE0MDgiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJpZGsiOiIwMTlhN2ExMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDEyYTEiLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicm91dGUiOnsia2V5IjoiY2hlY2tvdXQtc2Vzc2lvbnMiLCJ1cmwiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FjbWUvbW9kdWxlcy9leGFtcGxlL2NoZWNrb3V0LXNlc3Npb25zIiwidWkiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9hY21lIn0sImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9fQ.vccUbvr31AzIYhq4tzWpEQeQ3-6XWZaMyiUlbHgQU91ysRn9bLnn114lpqEDXDl7Cjb0B8N-TpEJdZiHmw8IfA"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyIsImF0dHJpYnV0ZXMiOnsicGxhbiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGMwMSJ9fX0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "route-with-resolved-settings",
+      "description": "A route call with `route.settings` (kn-dev spec p4/12 C8, C14): the install's resolved settings, signed, so the caller cannot choose them. A verifier accepts the claim with and without it.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/portal-sessions",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000012a2",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9wb3J0YWwtc2Vzc2lvbnMiLCJib2R5X3NoYTI1NiI6IndXdUE1ME9aejJFM0x6QTRKcWU5UEdOdzJ6MWUxNHEtN051NXVreWg2ZnciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDA5IiwiaGN0IjoiYXBwbGljYXRpb24vdm5kLmFwaStqc29uIiwiaWRrIjoiMDE5YTdhMTAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAxMmEyIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInJvdXRlIjp7ImtleSI6InBvcnRhbC1zZXNzaW9ucyIsInVybCI6Imh0dHBzOi8vcGxhdGZvcm0uZXhhbXBsZS5jb20vYWNtZS9tb2R1bGVzL2V4YW1wbGUvcG9ydGFsLXNlc3Npb25zIiwidWkiOiJodHRwczovL2FwcC5leGFtcGxlLmNvbS9hY21lIiwic2V0dGluZ3MiOnsicG9ydGFsUmV0dXJuUGF0aCI6Ii9tL2V4YW1wbGUvYWNjb3VudCIsIndlYmhvb2tUb2xlcmFuY2VTZWNvbmRzIjozMDB9fSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.32YlNasZvQmdMl9MFKZwZpzO1hub9N4y1HEYmeCBcc3RcHXXxGvWYuejzLUDAPPh8jSU6SSjC5hLPjF5Y59f-w"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJwb3J0YWwtc2Vzc2lvbnMifX0="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
       "name": "route-path-without-route-claim",
       "description": "A call at or below `{base path}/routes` without a `route` claim (M14): every other check passes.",
       "request": {

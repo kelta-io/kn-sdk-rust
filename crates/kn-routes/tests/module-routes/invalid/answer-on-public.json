@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "checkout",
+      "path": "/checkout",
+      "methods": [
+        "POST"
+      ],
+      "auth": "public",
+      "answer": {
+        "kind": "redirect",
+        "hosts": [
+          "checkout.example.com"
+        ]
+      }
+    }
+  ]
+}

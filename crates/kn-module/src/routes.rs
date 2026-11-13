@@ -183,6 +183,8 @@ impl RouteCall {
         };
         let meta = CallMeta {
             timeout: input.timeout,
+            // A route call's settings are the signed claim's, never the body's (the caller's).
+            settings: input.route.settings.clone().unwrap_or_default(),
             ..CallMeta::default()
         };
         Self {
@@ -226,9 +228,31 @@ impl RouteCall {
         &self.body
     }
 
-    /// The signed `route` claim: `{key, url, client}`.
+    /// The signed `route` claim: `{key, url, client, ui}`.
     pub fn route(&self) -> &RouteClaim {
         &self.route
+    }
+
+    /// The tenant's shell base from the signed claim (`route.ui`, kn-dev spec p4/12 C33): the
+    /// origin and slug the caller's browser has the shell on. A return URL is built from it and
+    /// a path of the module's own, never from anything the caller sent. `None` from a platform
+    /// that does not send it.
+    pub fn ui(&self) -> Option<&str> {
+        self.route.ui.as_deref()
+    }
+
+    /// The install's resolved settings, from the signed claim (`route.settings`, kn-dev spec
+    /// p4/12): `{}` when the claim has none. Never read from the body, the query or a header.
+    pub fn settings(&self) -> &serde_json::Map<String, serde_json::Value> {
+        self.call.settings()
+    }
+
+    /// The settings as `S`, as an action's call gives them (spec p4/10 C25).
+    ///
+    /// # Errors
+    /// A settings object `S` does not describe.
+    pub fn settings_as<S: serde::de::DeserializeOwned>(&self) -> Result<S, crate::call::SettingsError> {
+        self.call.settings_as()
     }
 
     /// The signed-in caller on a `required` route; `None` on a `public` one.
@@ -704,6 +728,7 @@ mod tests {
             kind,
             timeout_ms: 10_000,
             max_body_bytes,
+            answer: None,
         }
     }
 
@@ -902,6 +927,82 @@ mod tests {
         assert_eq!(method, Method::POST);
         let answered = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(&answered[..], &[1, 2, 3]);
+    }
+
+    /// kn-dev spec p4/12 C33: the signed claim's `ui` reaches the handler, and a claim without it
+    /// (an older platform) is still a route call.
+    #[test]
+    fn route_ui_exposed() {
+        let call = |ui: Option<&str>| {
+            let mut claims = route_claims("hook", false);
+            if let Some(ui) = ui {
+                claims["route"]["ui"] = json!(ui);
+            }
+            let ctx = context(claims, Some("token"));
+            let route = ctx.verified.route().unwrap();
+            let input = RouteInput {
+                ctx,
+                parts: request(Method::POST, "/routes/hook", &[]),
+                body: Bytes::new(),
+                route,
+                public: false,
+                timeout: Some(Duration::from_secs(10)),
+                keepalive: Duration::from_secs(30),
+            };
+            RouteCall::new(&input, RouteKind::Http)
+        };
+        let with = call(Some("https://app.example/acme"));
+        assert_eq!(with.ui(), Some("https://app.example/acme"));
+        assert_eq!(with.route().ui.as_deref(), Some("https://app.example/acme"));
+        assert_eq!(with.route().key, "hook");
+        assert_eq!(call(None).ui(), None);
+    }
+
+    /// kn-dev spec p4/12: a route call's settings are the signed claim's `route.settings`, typed
+    /// as an action's are; without the member they are `{}`, and a body cannot set them.
+    #[test]
+    fn route_settings_from_the_claim() {
+        #[derive(serde::Deserialize, Debug, PartialEq)]
+        #[serde(rename_all = "camelCase")]
+        struct Settings {
+            success_path: String,
+        }
+        let call = |settings: Option<serde_json::Value>, body: &[u8]| {
+            let mut claims = route_claims("hook", false);
+            if let Some(settings) = settings {
+                claims["route"]["settings"] = settings;
+            }
+            let ctx = context(claims, Some("token"));
+            let route = ctx.verified.route().unwrap();
+            let input = RouteInput {
+                ctx,
+                parts: request(Method::POST, "/routes/hook", &[("content-type", "application/json")]),
+                body: Bytes::copy_from_slice(body),
+                route,
+                public: false,
+                timeout: Some(Duration::from_secs(10)),
+                keepalive: Duration::from_secs(30),
+            };
+            RouteCall::new(&input, RouteKind::Http)
+        };
+        let with = call(Some(json!({"successPath": "/m/acc/done"})), b"{}");
+        assert_eq!(with.settings()["successPath"], "/m/acc/done");
+        assert_eq!(
+            with.settings_as::<Settings>().unwrap(),
+            Settings {
+                success_path: "/m/acc/done".to_owned()
+            }
+        );
+        // No member: `{}`, whatever the caller's body says, and the typed read fails as an
+        // action's does.
+        let without = call(None, br#"{"settings": {"successPath": "/evil"}}"#);
+        assert!(without.settings().is_empty());
+        assert!(without.settings_as::<Settings>().is_err());
+        assert!(
+            call(Some(json!({"successPath": 7})), b"")
+                .settings_as::<Settings>()
+                .is_err()
+        );
     }
 
     /// C17, C19: a `ws` call has no platform client even with a token; `http` and `sse` do.
