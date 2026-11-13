@@ -101,11 +101,16 @@
       "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$",
       "description": "A capability, component or credential key; unique within its list."
     },
-    "collectionName": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9_]*$" },
+    "collectionName": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "description": "A collection's `name`: the pattern and length of `collection-definition.v1`'s `name`, so a core collection (`user-entitlements`, `tenant-modules`) and a tenant's hyphenated one are both named. It types a permission or field grant's `collection`, a subscription's `collections` and a hook's `reads`."
+    },
     "hookCollection": {
       "type": "string",
       "maxLength": 63,
-      "pattern": "^(?:\\*|[a-z][a-z0-9_]*)$",
+      "pattern": "^(?:\\*|[a-z][a-z0-9_-]*)$",
       "description": "A user collection name, or `*` alone: every user collection, later ones included (spec p4/11)."
     },
     "fieldName": { "type": "string", "maxLength": 63, "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$" },

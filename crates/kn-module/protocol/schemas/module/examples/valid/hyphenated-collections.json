@@ -1,0 +1,53 @@
+{
+  "protocolVersion": 2,
+  "id": "acme-example",
+  "version": "1.0.0",
+  "name": "Example",
+  "description": "A tenant module that writes and listens to core's hyphenated collections.",
+  "tier": "tenant",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070"
+  },
+  "baseUrl": "https://modules.example.com/example/api",
+  "subscriptions": [
+    {
+      "key": "on-entitlements",
+      "eventTypes": [
+        "record.updated"
+      ],
+      "collections": [
+        "user-entitlements",
+        "member-quotas"
+      ],
+      "timeoutMs": 5000
+    }
+  ],
+  "permissions": {
+    "objects": [
+      {
+        "collection": "user-entitlements",
+        "actions": [
+          "read",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      {
+        "collection": "acme-passes",
+        "actions": [
+          "read",
+          "create"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "collection": "user-entitlements",
+        "field": "values",
+        "visibility": "READ_ONLY"
+      }
+    ]
+  }
+}

@@ -185,5 +185,23 @@
     "code": "INVALID_MANIFEST",
     "constraint": "maxValue",
     "pointer": "/jobs/0/timeoutMs"
+  },
+  "collection-leading-hyphen": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/permissions/objects/0/collection"
+  },
+  "collection-upper-case": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/permissions/objects/0/collection"
+  },
+  "collection-space": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/permissions/objects/0/collection"
   }
 }
