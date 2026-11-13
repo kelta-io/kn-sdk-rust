@@ -1,0 +1,26 @@
+package kn:extension@1.0.0;
+
+/// kn's JavaScript engine (kn-sdk-rust `kn-js-engine`), not for modules.
+interface javascript {
+    use types.{write, problem, save-verdict, delete-verdict};
+
+    variant js-error {
+        /// Not one self-contained ES module, or a syntax error; the text says where.
+        syntax(string),
+        /// The bundle threw; the text is the error's name and message.
+        exception(string),
+        /// The bundle returned a value that is no verdict; the text says why.
+        invalid-result(string),
+    }
+
+    record compiled {
+        bytecode: list<u8>,
+        /// Which of `beforeSave`, `beforeDelete`, `validate` the bundle exports.
+        exports: list<string>,
+    }
+
+    compile: func(source: string) -> result<compiled, js-error>;
+    before-save: func(code: list<u8>, write: write) -> result<save-verdict, js-error>;
+    before-delete: func(code: list<u8>, write: write) -> result<delete-verdict, js-error>;
+    validate: func(code: list<u8>, write: write) -> result<list<problem>, js-error>;
+}

@@ -1,0 +1,26 @@
+package kn:extension@1.0.0;
+
+/// Record reads as the install's service principal, inside the write's transaction.
+interface records {
+    use types.{json};
+
+    variant read-error {
+        /// The calling capability's `reads` does not name this collection.
+        not-declared,
+        /// The install's principal may not read this collection.
+        forbidden,
+        /// The call's read limits are spent.
+        limit-exceeded,
+        /// The filter does not parse; the text says why.
+        invalid-filter(string),
+        /// The read could not run now.
+        unavailable,
+    }
+
+    /// One record by id; none when it does not exist or the principal cannot see it.
+    get: func(collection: string, id: string) -> result<option<json>, read-error>;
+
+    /// Up to `limit` records matching `filter`, in id order. `filter` is the list grammar's
+    /// `filter[…]` query parameters, URL-encoded and `&`-joined; empty matches all.
+    find: func(collection: string, filter: string, limit: u32) -> result<list<json>, read-error>;
+}

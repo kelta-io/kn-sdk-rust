@@ -1,0 +1,10 @@
+package kn:extension@1.0.0;
+
+/// A module's write-path code. A component exports both interfaces; the guest SDKs default
+/// an export the author does not write (`allow`, or no problems).
+world write {
+    import log;
+    import records;
+    export hooks;
+    export validators;
+}

@@ -1,0 +1,109 @@
+name: Wasm guests
+
+# The guests of the wasm sandbox (kn-dev spec p4/11): the JavaScript engine kn-core vendors and
+# the conformance stubs. The org template (ci.yml) builds none of them for WebAssembly, and the
+# engine is a workspace of its own, which it does not reach. This workflow builds each guest
+# twice, in two directories, and fails unless both builds give one sha256 and the engine's is the
+# committed one (crates/kn-js-engine/BUILD.md). Then it lints the guests for their targets, runs
+# their tests on the built files, and runs fmt and cargo-deny on the engine's workspace.
+on:
+  pull_request:
+    paths:
+      - "crates/kn-extension/**"
+      - "crates/kn-js-engine/**"
+      - "scripts/build-wasm-guests.sh"
+      - "rust-toolchain.toml"
+      - "deny.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/wasm-guests.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-guests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  guests:
+    name: Wasm guests
+    runs-on: kn-rust-runner
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustc" --version
+      - name: Install cargo tools
+        timeout-minutes: 5
+        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: cargo-deny
+      - name: Format
+        timeout-minutes: 5
+        run: cargo fmt --all --check --manifest-path crates/kn-js-engine/Cargo.toml
+      - name: Build the guests
+        timeout-minutes: 25
+        run: scripts/build-wasm-guests.sh all --out "$RUNNER_TEMP/first"
+      - name: Build them again, in another directory
+        timeout-minutes: 20
+        env:
+          KN_WASM_GUESTS_WORK: ${{ runner.temp }}/second-work
+          # The build tool runs on this machine and is no part of a guest: it is not built twice.
+          KN_WASM_GUESTS_HOST_TARGET: ${{ github.workspace }}/target/wasm-guests-build/host
+        run: scripts/build-wasm-guests.sh all --out "$RUNNER_TEMP/second"
+      - name: Two builds, one digest
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          for name in kn-extension-stub kn-extension-net kn-js-engine; do
+            first="$(cat "$RUNNER_TEMP/first/$name.wasm.sha256")"
+            second="$(cat "$RUNNER_TEMP/second/$name.wasm.sha256")"
+            echo "$name $first"
+            if [ "$first" != "$second" ]; then
+              echo "::error::$name.wasm is not reproducible: $first, then $second."
+              exit 1
+            fi
+          done
+          committed="$(cat crates/kn-js-engine/kn-js-engine.wasm.sha256)"
+          built="$(cat "$RUNNER_TEMP/first/kn-js-engine.wasm.sha256")"
+          if [ "$committed" != "$built" ]; then
+            echo "::error::kn-js-engine.wasm is $built, and crates/kn-js-engine/kn-js-engine.wasm.sha256 says $committed. Commit the new digest with the change that moved it (crates/kn-js-engine/BUILD.md)."
+            exit 1
+          fi
+      - name: Clippy
+        timeout-minutes: 15
+        run: scripts/build-wasm-guests.sh clippy
+      - name: Tests
+        timeout-minutes: 15
+        env:
+          KN_WASM_GUESTS: ${{ runner.temp }}/first
+        run: >-
+          cargo test --release --locked -j 8
+          --manifest-path crates/kn-js-engine/Cargo.toml -p kn-js-engine-host
+          --target-dir target/wasm-guests-build/host
+      # The repo's one policy (deny.toml) over the engine's whole graph: the guest and its build
+      # tool. The stubs are members of the root workspace, which ci.yml checks.
+      - name: cargo-deny
+        timeout-minutes: 5
+        run: cargo deny --manifest-path crates/kn-js-engine/Cargo.toml --workspace --config deny.toml check
+      - name: Keep the guests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-guests
+          path: ${{ runner.temp }}/first/
+          if-no-files-found: error
+          retention-days: 14

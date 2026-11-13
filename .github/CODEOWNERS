@@ -16,3 +16,8 @@
 # kn-routes holds the route table's rules and a module's route checks: what the edge may serve
 # for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9).
 /crates/kn-routes/                     @cklinker
+# kn-js-engine is the JavaScript engine kn-core vendors and runs for every tenant's modules, and
+# the script is its build: the engine's digest is committed and CI holds the build to it
+# (kn-dev spec p4/11 -> JavaScript, provenance).
+/crates/kn-js-engine/                  @cklinker
+/scripts/build-wasm-guests.sh          @cklinker

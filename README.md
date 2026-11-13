@@ -13,6 +13,8 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-outbox`](crates/kn-outbox) | The transactional outbox: enqueue in the write's transaction, the relay, dead rows | p1/05 |
 | [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
 | [`kn-template`](crates/kn-template) | Strict standalone email templates, HTML escaping, instruction fuel and streamed output limits; shared by Core validation and kn-notify | p2/07 |
+| [`kn-extension`](crates/kn-extension) | The Rust guest SDK of the WIT world `kn:extension/write`: a module's write hooks and validators as a WebAssembly component; the conformance stubs | p4/11 |
+| [`kn-js-engine`](crates/kn-js-engine) | kn's JavaScript engine, the component kn-core vendors: the world `kn:extension/js-engine` on javy's QuickJS. Its own workspace; [`BUILD.md`](crates/kn-js-engine/BUILD.md) pins the build | p4/11 |
 
 Planned: `kn-module`.
 

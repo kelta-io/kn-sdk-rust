@@ -1,0 +1,30 @@
+[package]
+name = "kn-extension"
+description = "The Rust guest SDK of the WIT world kn:extension/write: a module's before-save hooks, before-delete hooks and validators (kn-dev spec p4/11)."
+# Its own version, not the workspace's: a component's digest covers the version of every crate in
+# it, so the guest SDK moves only when it changes (CLAUDE.md → Guest crates).
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Not the workspace's lints: wit-bindgen's output needs `unsafe`, so `unsafe_code` is `deny` here,
+# allowed only on the generated bindings module (CLAUDE.md → Guest crates). Everything else is the
+# workspace's list.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[dependencies]
+serde_json.workspace = true
+wit-bindgen.workspace = true

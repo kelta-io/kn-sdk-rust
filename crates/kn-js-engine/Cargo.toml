@@ -1,0 +1,54 @@
+# kn's JavaScript engine (kn-dev spec p4/11 → JavaScript): a guest that implements the world
+# `kn:extension/js-engine` on javy's QuickJS. A security path: kn-core vendors and runs the built
+# component. It is its own workspace, with its own lock file: the guest's release profile, and the
+# build tool `host/`, which links wasmtime. BUILD.md pins every build input.
+[package]
+name = "kn-js-engine"
+description = "kn's JavaScript engine: the world kn:extension/js-engine on javy's QuickJS, as a WebAssembly component (kn-dev spec p4/11)."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/kelta-io/kn-sdk-rust"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Exact versions: each is an input of the engine's digest (BUILD.md).
+getrandom = "=0.3.4"
+fastrand = "=2.4.1"
+javy = { version = "=8.1.0", default-features = false }
+# javy's QuickJS binding, with the module loader the engine refuses imports through.
+rquickjs = { version = "=0.12.2", features = ["loader"] }
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[workspace]
+members = [".", "host"]
+resolver = "3"
+
+# A guest: `unsafe` is needed for wit-bindgen's output, the pre-initialization export and
+# QuickJS's bytecode load, so it is `deny`, allowed item by item with a reason
+# (../../CLAUDE.md → Guest crates). The sandbox contains a guest's memory safety.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"

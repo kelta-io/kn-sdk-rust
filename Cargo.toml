@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# The conformance stubs are guests of the wasm sandbox (kn-dev spec p4/11): members here, so
+# their digests depend on no checkout path, and built with the profile `wasm-guest`.
+members = ["crates/*", "crates/kn-extension/stub", "crates/kn-extension/stub-net"]
+# The JavaScript engine is a workspace of its own, with its own lock file: the guest, and its
+# build tool, which links wasmtime.
+exclude = ["crates/kn-js-engine"]
 
 [workspace.package]
 version = "0.33.0"
@@ -27,6 +32,7 @@ kn-audit = { path = "crates/kn-audit" }
 kn-config = { path = "crates/kn-config" }
 kn-db = { path = "crates/kn-db" }
 kn-egress = { path = "crates/kn-egress" }
+kn-extension = { path = "crates/kn-extension" }
 kn-jose = { path = "crates/kn-jose" }
 kn-jobs = { path = "crates/kn-jobs" }
 kn-jsonapi = { path = "crates/kn-jsonapi" }
@@ -84,9 +90,24 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "jso
 url = "2.5"
 uuid = { version = "1.18", features = ["v4", "v7"] }
 
+# The guest bindings of kn-extension (kn-dev spec p4/11). Exact: the version is part of a guest's
+# reproducible build.
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
 # The settings client of core's internal endpoint (kn-settings); tests elsewhere.
 reqwest = { version = "0.13", default-features = false }
 
 # Tests only.
 insta = "1.49"
 trybuild = "1.0"
+
+# A wasm guest built from this workspace (the conformance stubs; CLAUDE.md → Guest crates):
+# small, one codegen unit so two builds agree, function names kept for the platform's backtraces,
+# and a panic is a trap.
+[profile.wasm-guest]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
