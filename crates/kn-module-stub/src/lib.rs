@@ -620,7 +620,7 @@ async fn hook(call: RouteCall) -> RouteAnswer {
         key: String,
     }
     let secret = match platform
-        .read_credential_as::<HookSecret>(HOOK_CREDENTIAL, Some("verify the hook route's signature"))
+        .read_credential_as::<HookSecret>(HOOK_CREDENTIAL, Some("verify-hook-signature"))
         .await
     {
         Ok(secret) => secret,

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::future::BoxFuture;
+use futures::stream::FusedStream as _;
 use kn_egress::{
     Blocked, Egress, EgressError, Limits, Lookup, Policy, Request, Roots, StreamLimits, Streamed, Upgrade,
 };
@@ -605,6 +606,7 @@ async fn drain(mut answer: Streamed) -> (Vec<u8>, Option<EgressError>) {
             Err(error) => return (body, Some(error)),
         }
     }
+    assert!(answer.body.next().await.is_none(), "an ended body stays ended");
     (body, None)
 }
 
@@ -973,5 +975,8 @@ async fn a_streamed_call_counts_its_cap_and_idle_timeout() {
         .await
         .unwrap();
     assert_eq!(answer.body.next().await, Some(Err(EgressError::Timeout)));
+    assert_eq!(answer.body.next().await, None);
+    // Fused: polled again after its end, it still yields `None` and never panics.
+    assert!(answer.body.is_terminated());
     assert_eq!(answer.body.next().await, None);
 }
