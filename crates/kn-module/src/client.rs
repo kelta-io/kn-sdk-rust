@@ -1501,4 +1501,63 @@ mod tests {
         assert_eq!(requests[1].uri, "/acme/api/orders?page%5Bnumber%5D=2");
         assert_eq!(requests.len(), 4, "the other origin was never called");
     }
+
+    /// Every credential-read purpose written in the workspace's sources matches
+    /// `module-credential-read.v1`'s pattern (`^[A-Za-z0-9_.:-]{1,64}$`): core refuses any other
+    /// with `400 INVALID_PAYLOAD`, as the Phase 4 gate found with the stub's hook route.
+    #[test]
+    fn every_purpose_literal_matches_the_schema() {
+        use std::str::FromStr;
+
+        use crate::protocol::generated::module_credential_read::CreateDataAttributesPurpose;
+
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        fn literal(rest: &str) -> &str {
+            &rest[..rest.find('"').unwrap()]
+        }
+
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files = Vec::new();
+        sources(crates, &mut files);
+        let mut found = Vec::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (at, _) in text.match_indices(".read_credential") {
+                let call = &text[at..];
+                let call = &call[..call.find(';').unwrap_or(call.len())];
+                if let Some(start) = call.find("Some(\"") {
+                    found.push((file.clone(), literal(&call[start + 6..]).to_owned()));
+                }
+            }
+            for (at, needle) in text.match_indices("\"purpose\": \"") {
+                found.push((file.clone(), literal(&text[at + needle.len()..]).to_owned()));
+            }
+        }
+        let purposes: Vec<&str> = found.iter().map(|(_, purpose)| purpose.as_str()).collect();
+        assert!(
+            purposes.contains(&"verify-hook-signature"),
+            "the stub's purpose was found: {purposes:?}"
+        );
+        assert!(
+            purposes.contains(&"checkout"),
+            "this module's test purpose was found: {purposes:?}"
+        );
+        for (file, purpose) in &found {
+            assert!(
+                CreateDataAttributesPurpose::from_str(purpose).is_ok(),
+                "{}: purpose {purpose:?} does not match module-credential-read.v1",
+                file.display()
+            );
+        }
+        assert!(CreateDataAttributesPurpose::from_str("verify the hook route's signature").is_err());
+    }
 }

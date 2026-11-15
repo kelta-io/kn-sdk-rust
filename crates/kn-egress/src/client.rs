@@ -372,10 +372,13 @@ pub struct Streamed {
 
 /// A streamed answer's body: each chunk as the destination sends it, never buffered here. It ends
 /// with one `Err` when a limit of [`StreamLimits`] is passed or the connection fails; dropping it
-/// closes the connection.
+/// closes the connection. It is fused: polled after its end, it yields `None` again.
 pub struct BodyStream {
-    inner: Pin<Box<dyn Stream<Item = Result<Bytes, EgressError>> + Send>>,
+    inner: futures::stream::Fuse<Chunks>,
 }
+
+/// The unfused chunk stream behind a [`BodyStream`].
+type Chunks = Pin<Box<dyn Stream<Item = Result<Bytes, EgressError>> + Send>>;
 
 impl fmt::Debug for BodyStream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -387,7 +390,13 @@ impl Stream for BodyStream {
     type Item = Result<Bytes, EgressError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.inner.as_mut().poll_next(cx)
+        Pin::new(&mut self.inner).poll_next(cx)
+    }
+}
+
+impl futures::stream::FusedStream for BodyStream {
+    fn is_terminated(&self) -> bool {
+        self.inner.is_terminated()
     }
 }
 
@@ -475,7 +484,9 @@ fn streamed(
     Ok(Streamed {
         status,
         headers,
-        body: BodyStream { inner: Box::pin(inner) },
+        body: BodyStream {
+            inner: (Box::pin(inner) as Chunks).fuse(),
+        },
     })
 }
 
