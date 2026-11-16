@@ -265,6 +265,10 @@ impl fmt::Display for Method {
 /// [`module`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Service {
+    /// kn-cli's static file server: the CLI's release files under `/cli/**` (kn-dev spec p5/19
+    /// C25; optional: its route answers 503 without an address).
+    #[serde(rename = "kn-cli")]
+    Cli,
     /// Core.
     #[serde(rename = "kn-core")]
     Core,
@@ -283,6 +287,7 @@ impl Service {
     /// The upstream name.
     pub fn as_str(self) -> &'static str {
         match self {
+            Service::Cli => "kn-cli",
             Service::Core => "kn-core",
             Service::Identity => "kn-identity",
             Service::Notify => "kn-notify",
