@@ -273,3 +273,33 @@ fn notify_routes_use_the_reserved_service_prefix() {
     );
     assert_eq!(kn_routes::Service::Notify.as_str(), "kn-notify");
 }
+
+#[test]
+fn every_service_round_trips_through_its_name() {
+    use kn_routes::Service;
+
+    for (service, name) in [
+        (Service::Cli, "kn-cli"),
+        (Service::Core, "kn-core"),
+        (Service::Identity, "kn-identity"),
+        (Service::Notify, "kn-notify"),
+        (Service::Shell, "kn-shell"),
+    ] {
+        assert_eq!(service.as_str(), name);
+        assert_eq!(serde_json::to_value(service).unwrap(), json!(name));
+        assert_eq!(serde_json::from_value::<Service>(json!(name)).unwrap(), service);
+    }
+    assert!(serde_json::from_value::<Service>(json!("kn-unknown")).is_err());
+}
+
+#[test]
+fn cli_files_route_targets_kn_cli() {
+    // kn-dev spec p5/19 C25: kn-core's `kn-cli` system package.
+    let route = route(json!({
+        "id": "cli.files", "owner": "kn-cli", "base": "root", "tenant": false, "path": "/cli/**",
+        "methods": ["GET", "HEAD"], "target": {"service": "kn-cli"}, "auth": "public",
+        "responseHeaders": "static"
+    }));
+    assert_eq!(route.target, kn_routes::Target::Service(kn_routes::Service::Cli));
+    validate(std::slice::from_ref(&route), ApiPrefixes::contract()).unwrap();
+}
