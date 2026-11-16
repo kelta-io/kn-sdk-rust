@@ -2,7 +2,7 @@ name: Nightly
 
 # The #[ignore]d tests: the kn-outbox crash suite (spec p1/05 §6: C1, C2, C3). The org template
 # with `run-ignored: only`, so the test cluster is the same one CI uses (spec p1/02 §6), on
-# kn-runner only. `.config/nextest.toml` runs each crash scenario alone. Not a required check.
+# the shared homelab ARC sizes only (rust-ci.yml defaults). `.config/nextest.toml` runs each crash scenario alone. Not a required check.
 on:
   schedule:
     - cron: "37 3 * * *"
