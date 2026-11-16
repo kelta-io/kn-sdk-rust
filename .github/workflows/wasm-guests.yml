@@ -34,7 +34,7 @@ env:
 jobs:
   guests:
     name: Wasm guests
-    runs-on: kn-rust-runner
+    runs-on: kelta-large
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
