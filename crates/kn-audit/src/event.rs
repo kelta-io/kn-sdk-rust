@@ -794,6 +794,7 @@ mod tests {
     fn a_service_api_token_is_no_login() {
         let details = SignInSucceeded {
             method: "api-activity".into(),
+            auth_method: None,
             forced_change: false,
         };
         // The catalog's enum refuses this at the writer; the builder has no catalog schema.

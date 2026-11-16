@@ -92,7 +92,13 @@ macro_rules! details {
 
 details! {
     /// `sign-in.succeeded`.
-    "sign-in.succeeded" => SignInSucceeded { method: String, forced_change: bool }
+    "sign-in.succeeded" => SignInSucceeded {
+        method: String,
+        /// The `auth-methods` row the sign-in used (kn-dev spec p5/02 C11); `None` from a producer
+        /// older than that slice.
+        #[serde(skip_serializing_if = "Option::is_none")] auth_method: Option<String>,
+        forced_change: bool,
+    }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
     "sign-in.failed" => SignInFailed {
         reason: String,
@@ -391,6 +397,48 @@ mod tests {
         for producer in ["kn-core", "kn-identity", "kn-edge"] {
             assert_eq!(problems_for(producer), Vec::<String>::new());
         }
+    }
+
+    /// Kn-dev spec p5/02 C11: `authMethod` names the `auth-methods` row; absent when `None`.
+    #[test]
+    fn sign_in_succeeded_carries_the_auth_method() {
+        let with = SignInSucceeded {
+            method: "password".into(),
+            auth_method: Some("password".into()),
+            forced_change: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&with).unwrap(),
+            r#"{"method":"password","authMethod":"password","forcedChange":false}"#
+        );
+        let without = SignInSucceeded {
+            auth_method: None,
+            ..with
+        };
+        assert_eq!(
+            serde_json::to_string(&without).unwrap(),
+            r#"{"method":"password","forcedChange":false}"#
+        );
+        let entry = file_entries()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.event_type == "sign-in.succeeded")
+            .unwrap();
+        let schema = entry.details_schema.unwrap();
+        assert_eq!(schema["properties"]["authMethod"]["pattern"], "^[a-z][a-z0-9-]*$");
+        assert!(!schema["required"].as_array().unwrap().iter().any(|r| r == "authMethod"));
+    }
+
+    /// Kn-dev spec p5/02 C12: a password attempt the tenant does not offer.
+    #[test]
+    fn sign_in_failed_knows_method_not_offered() {
+        let entry = file_entries()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.event_type == "sign-in.failed")
+            .unwrap();
+        let reasons = &entry.details_schema.unwrap()["properties"]["reason"]["enum"];
+        assert!(reasons.as_array().unwrap().iter().any(|r| r == "method-not-offered"));
     }
 
     #[test]
