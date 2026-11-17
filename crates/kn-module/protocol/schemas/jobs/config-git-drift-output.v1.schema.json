@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/jobs/config-git-drift-output.v1.schema.json",
+  "title": "Config git drift output v1",
+  "description": "The output of the job type `core.config-git.drift` (kn-dev spec p3/15 C9), stored on its `job-runs` row: what a save would change, as counts and names only, never a key, path or value. Without a connection a run calls nothing and answers `{\"configured\": false}`. With one, `environment` is `config.git.environment`, `repository` the credential's `owner/name`, `baseBranch` the base branch, `commit` its head, and `written`, `removed` and `unchanged` the comparison of a push on that head; `inSync` is `written + removed = 0`. The type's `outputSchema` in the `job-types` catalog is this schema, inlined.",
+  "type": "object",
+  "required": ["configured"],
+  "additionalProperties": false,
+  "properties": {
+    "configured": { "type": "boolean", "description": "`config.git.credential` names a credential." },
+    "inSync": { "type": "boolean" },
+    "environment": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+    "repository": { "type": "string", "maxLength": 201 },
+    "baseBranch": { "type": "string", "maxLength": 200 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "written": { "type": "integer", "minimum": 0 },
+    "removed": { "type": "integer", "minimum": 0 },
+    "unchanged": { "type": "integer", "minimum": 0 }
+  },
+  "if": { "properties": { "configured": { "const": true } } },
+  "then": { "required": ["inSync", "environment", "repository", "baseBranch", "commit", "written", "removed", "unchanged"] },
+  "else": { "maxProperties": 1 },
+  "examples": [
+    { "configured": false },
+    {
+      "configured": true,
+      "inSync": false,
+      "environment": "dev",
+      "repository": "acme/kelta-config",
+      "baseBranch": "main",
+      "commit": "5c2f0e8f1b0b6c1a9d3e7f4a2b8c6d0e1f2a3b4c",
+      "written": 1,
+      "removed": 0,
+      "unchanged": 217
+    }
+  ]
+}

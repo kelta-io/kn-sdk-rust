@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json",
+  "title": "List view filters v1 (the filters of a list-views row)",
+  "description": "A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.",
+  "type": "array",
+  "maxItems": 20,
+  "items": {
+    "type": "object",
+    "required": [
+      "field",
+      "op",
+      "value"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "field": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": {
+            "attribute": "collectionId"
+          }
+        }
+      },
+      "op": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "description": "A list grammar operator (eq, neq, gt, gte, lt, lte, in, contains, startsWith, isnull, \u2026)."
+      },
+      "value": {
+        "description": "The operand: a string, number or boolean, or an array of strings for a list operator.",
+        "anyOf": [
+          {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

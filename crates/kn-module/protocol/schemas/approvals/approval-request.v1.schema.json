@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-request.v1.schema.json",
+  "title": "approval-requests resource v1",
+  "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8, C13): a runtime system collection served by the generic record routes (`openapi/core/approvals.yaml`). Submit is a create, recall and cancel are updates; it takes no `DELETE` (`405`). The request pins a copy of its process at submit (steps, approvers, field updates, editability, recall, self-approval) and follows it to the end; the pinned version is not served, since it holds field-update values a reader of the request may not see. Read through its own scope: its submitter, its approvers (any step) and approvals admins (`MANAGE_APPROVALS`) read it, and the record's readers read it through the record path (`filter[collection][eq]` with `filter[record][eq]`, each needing the other: `400 required` alone; a guest is refused it, `403`). Anything else is `404`. Every change is a record event of `approval-requests` (C18). `$defs/attributes` is what a read serves; `$defs/create` and `$defs/update` are the request documents.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships"],
+  "properties": {
+    "type": {"const": "approval-requests"},
+    "id": {"type": "string", "format": "uuid"},
+    "attributes": {"$ref": "#/$defs/attributes"},
+    "relationships": {"$ref": "#/$defs/relationships"}
+  },
+  "$defs": {
+    "status": {
+      "enum": ["PENDING", "APPROVED", "REJECTED", "RECALLED", "CANCELLED"],
+      "description": "`PENDING` until the last approval (`APPROVED`), a rejection (`REJECTED`), a recall (`RECALLED`) or an approvals admin's cancel (`CANCELLED`); a delete of the record cancels its pending request (C11). A record has at most one `PENDING` request (R5)."
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["collection", "status", "submittedAt"],
+      "properties": {
+        "collection": {"type": "string", "description": "The record's collection, by name."},
+        "status": {"$ref": "#/$defs/status"},
+        "comment": {"type": ["string", "null"], "description": "The submit comment; immutable."},
+        "completionComment": {"type": ["string", "null"], "description": "A recall's or cancel's comment."},
+        "currentStep": {"type": ["string", "null"], "description": "The started step's name while `PENDING`; null when final."},
+        "submittedAt": {"type": "string", "format": "date-time"},
+        "completedAt": {"type": ["string", "null"], "format": "date-time"}
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "properties": {
+        "record": {"description": "The submitted record: polymorphic, its type is `collection`. `include=record` authorizes it as its own collection does."},
+        "process": {"description": "The `approval-processes` row it started from (`include=process` needs the read of `approval-processes`)."},
+        "submittedBy": {"description": "`users`: the submitter."},
+        "completedBy": {"description": "`users`: the recalling or cancelling user, the last approver or the rejecter; null while pending."},
+        "assignments": {"description": "To-many `approval-assignments` of the request."}
+      }
+    },
+    "create": {
+      "description": "`POST /api/approval-requests` (C3): submit `record`, with an optional `process` (by resource id) and `comment` (at most `approvals.comment-max-length`). Checks in order: the record's gate as the caller (an unknown collection or an unreadable record `404`, one they cannot update `403`); a pending request `409 APPROVAL_PENDING`; the process (a named process of another collection, or no such id, `400 reference` at `/data/relationships/process`; none that applies `409 APPROVAL_NOT_APPLICABLE`); the first step's approvers (`409 APPROVER_UNAVAILABLE`). Answers `201` with the request.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "relationships"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "approval-requests"},
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "comment": {"type": "string", "maxLength": 2000}
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": ["record"],
+              "additionalProperties": false,
+              "properties": {
+                "record": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": ["type", "id"],
+                      "properties": {
+                        "type": {"type": "string", "description": "The record's collection."},
+                        "id": {"type": "string"}
+                      }
+                    }
+                  }
+                },
+                "process": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": ["type", "id"],
+                      "properties": {
+                        "type": {"const": "approval-processes"},
+                        "id": {"type": "string", "format": "uuid"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "description": "`PATCH /api/approval-requests/{id}` (C8): `RECALLED` by the submitter when the pinned version allows recall, or by an approvals admin; pending assignments become `CANCELLED` and the `recall` field updates apply. `CANCELLED` by an approvals admin only; no field update applies. Anyone else who reads the request gets `403`; a final request is `409 APPROVAL_NOT_PENDING`. Any other attribute is `400 immutable` at its pointer.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "properties": {
+            "type": {"const": "approval-requests"},
+            "id": {"type": "string", "format": "uuid"},
+            "attributes": {
+              "type": "object",
+              "required": ["status"],
+              "additionalProperties": false,
+              "properties": {
+                "status": {"enum": ["RECALLED", "CANCELLED"]},
+                "completionComment": {"type": "string", "maxLength": 2000}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "approval-requests",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c1101",
+      "attributes": {
+        "collection": "expenses",
+        "status": "PENDING",
+        "comment": "please",
+        "completionComment": null,
+        "currentStep": "Manager",
+        "submittedAt": "2026-11-09T12:00:00Z",
+        "completedAt": null
+      },
+      "relationships": {
+        "record": {"data": {"type": "expenses", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"}},
+        "process": {"data": {"type": "approval-processes", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c1001"}},
+        "submittedBy": {"data": {"type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b00"}},
+        "completedBy": {"data": null}
+      }
+    }
+  ]
+}

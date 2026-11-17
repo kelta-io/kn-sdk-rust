@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/entitlements/values.v1.schema.json",
+  "title": "Entitlement values v1",
+  "description": "One member's entitlements, or a plan's (kn-dev spec p4/13 C4): an object of entitlement keys to values. It is the `json` field schema of `user-entitlements.values` and of `kn_billing_plans.entitlements`. Shape: at most 200 keys, each matching `$defs/key`; each value `true`, `false`, an integer 0–1000000000, `null`, or an array of at most 100 distinct strings of 1–200 characters. What a value means to a cap: `false` is 0; `true` and `null` are no limit; an integer is that limit; an array is not a cap value, so the reader's declared default applies (a member quota's `default`), never \"no limit\". An absent key has no value either: the reader's declared default applies. There is no \"empty means everything\" rule. The platform does not interpret the keys. `$defs/fieldSchema` is the part of this schema that kn-core's JSON Schema subset (`properties`, `additionalProperties`, `type`, the numeric bounds and the array keywords) can carry, and is what the two fields declare. Three limits are not in the subset and are server checks on every write of such a field, with the constraint code of the keyword they stand for: the key pattern (`pattern`), the number of keys (`maxProperties`) and the serialized size, at most 16384 bytes (`maxLength`). A key outside the pattern is `400 pattern` at the field.",
+  "type": "object",
+  "maxProperties": 200,
+  "propertyNames": { "$ref": "#/$defs/key" },
+  "additionalProperties": { "$ref": "#/$defs/value" },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$",
+      "description": "An entitlement key: one to four dot-separated lower-case segments of up to 63 characters (`projects`, `exports.pdf`). A member quota's `entitlement` has the same grammar (kn-dev spec p4/13 C5)."
+    },
+    "value": {
+      "type": ["boolean", "integer", "null", "array"],
+      "minimum": 0,
+      "maximum": 1000000000,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "maxItems": 100,
+      "uniqueItems": true,
+      "description": "A feature on or off, a cap (an integer; `null` and `true` are no limit, `false` is 0) or a list of allowed options. `minimum` and `maximum` bind integers, `items`, `maxItems` and `uniqueItems` bind arrays, and no keyword binds a boolean or `null`."
+    },
+    "fieldSchema": {
+      "type": "object",
+      "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are the server checks the root description names.",
+      "additionalProperties": {
+        "type": ["boolean", "integer", "null", "array"],
+        "minimum": 0,
+        "maximum": 1000000000,
+        "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "maxItems": 100,
+        "uniqueItems": true
+      }
+    }
+  },
+  "examples": [
+    {},
+    { "projects": 10, "exports.pdf": true, "channels": ["email", "sms"], "support-seats": null }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/record.create.v1.schema.json",
+  "title": "record.create v1",
+  "description": "The core tool `record.create` (kn-dev spec p3/06 C1): creates one record as the run's actor, through the gate and write pipeline of `POST /api/{collection}`. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "attributes"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "x-kn-widget": "field-map",
+          "x-kn-collection-from": "collection",
+          "description": "The record's attributes, as a `POST`'s `data.attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+        },
+        "references": {
+          "type": "object",
+          "description": "To-one references by field name, each the target's resource identifier or `null` to clear it: `{\"owner\": {\"type\": \"users\", \"id\": \"…\"}}`. The tool sends each as the API's `data.relationships.<field>.data`. The member is not `relationships`: run state and flow definitions are served as JSON:API attribute values, which never hold a `relationships` or `links` member (JSON:API 1.1 → Attributes)."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "The collection's name."
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "type": "object"
+        },
+        "references": {
+          "type": "object",
+          "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`."
+        },
+        "meta": {
+          "type": "object",
+          "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+        }
+      }
+    }
+  }
+}

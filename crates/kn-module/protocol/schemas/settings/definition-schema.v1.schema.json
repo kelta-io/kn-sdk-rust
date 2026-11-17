@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+  "title": "Setting definition schema subset v1",
+  "description": "The JSON Schema 2020-12 subset a setting definition's `schema` may use (spec p1/04 \u2192 Definition contract, Q11): `type` (one type or a type array, where `null` may appear), `enum`, `const`, the numeric bounds, `multipleOf`, the string lengths, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the kn format `cidr`), `items`, the array bounds, `uniqueItems`, `properties`, `required`, `additionalProperties`, the annotations `title`, `description`, `examples`, and `x-kn-` annotations. `x-kn-check` names a value check beyond JSON Schema that the server runs after the schema passes (build 2026-11-01): `tier-code` (a string naming a `tier` row, any case; code `enum`), `time-zone` (an IANA time zone; code `format`), `log-filter` (a `tracing` filter directive list; code `format`), `core-profile` (a string naming a profile the core package ships, exact case; code `enum`; spec p1/06 C8), `response-header-profiles` (an object of profiles whose header names are HTTP tokens and none of `Set-Cookie`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Location`, `Kn-*`, `Access-Control-*`, any case; code `format`; spec p1/10 Security headers), `oidc-clients` (an `identity.clients` value, spec p1/09a \u2192 Clients: a `clientId` used twice, code `unique`; a member the client's rule needs and lacks: `redirectUris` for `exact` and `origin-tenant-callback`, `postLogoutRedirectUris` for the post-logout `exact`, `tokenEndpointAuthMethods` on a confidential client, `openid` in `scopes`, `refreshTokens` with `refreshTokenCookie`, code `required`; a value the client's type refuses: `requirePkce` false or `tokenEndpointAuthMethods` on a public client, `refreshTokenCookie` on a confidential one, code `enum`; `accessTokenTtlSeconds` above 3600 with `refreshTokens`, code `maxValue`; a redirect or post-logout URI that is not absolute, not `https` (`http` only on `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`), or holds a fragment, userinfo, `*`, an upper-case scheme or host, an explicit default port, a trailing-dot host, a backslash, an encoded slash or dot, or a dot segment, code `format`; one error per problem, at the member), `at-most-inherited` (an integer that, at tenant scope or narrower, is at most the value the context would get without it: its tier's, else the platform's, else the default; a platform or tier value is free; code `maxValue`; spec p1/09b finding 19), `rate-limit-rules` (a rule list of `edge.rate-limit.ip-path-budgets`, kn-dev spec p2/18: `burst` above `requestsPerMinute` or a method in two rules of one surface and prefix, or a prefix that is not normalized; codes `maxValue`, `unique`, `format`), `git-ref-name` (a string none of whose `/`-separated parts ends in `.lock`, which git refuses in a ref name and the subset cannot say without `not`; the schema's `pattern` carries the rest of the grammar; code `format`; kn-dev spec p3/15 C1), or `{\"name\": \"window-of\", \"sibling\": <last key segment>, \"atLeast\": <integer>}` (an integer at most the sibling key's effective value and at least `atLeast`, or the sibling's value when smaller; codes `maxValue`, `minValue`). Other `x-kn-` annotations are hints for the editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`, `patternProperties`, \u2026) is refused, so the generic editor can render every setting. A failing value is answered with one field error per failing keyword (keyword \u2192 constraint code: `type` \u2192 `type`, or `nullable` for a null value; `enum`, `const` \u2192 `enum`; `minimum`, `exclusiveMinimum` \u2192 `minValue`; `maximum`, `exclusiveMaximum` \u2192 `maxValue`; every other keyword \u2192 its own name). Formula time zones use x-kn-check formula-time-zone: UTC, fixed offsets or an IANA name from the formula engine pinned tzdb; unknown names and invalid offsets fail format validation. `passive-media-types` (kn-dev spec p4/06 C16, C22: a list of media type essences a module route's answer may have, `modules.routes.response-media-types`; an entry a browser runs or renders as a document is refused: `text/html`, `text/css`, a subtype that is `xml` or ends in `+xml` (`application/xhtml+xml` and `image/svg+xml` among them), and a subtype holding `javascript` or `ecmascript`; code `enum`).",
+  "$ref": "#/$defs/schema",
+  "$defs": {
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-kn-": true
+      },
+      "properties": {
+        "type": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/typeName"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typeName"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ]
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1
+        },
+        "const": true,
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "exclusiveMinimum": {
+          "type": "number"
+        },
+        "exclusiveMaximum": {
+          "type": "number"
+        },
+        "multipleOf": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minLength": {
+          "$ref": "#/$defs/count"
+        },
+        "maxLength": {
+          "$ref": "#/$defs/count"
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A pattern in kn's regex syntax (fancy-regex, spec p1/03 Q16; backtracking capped by `metadata.validation.regex-backtrack-limit`). As JSON Schema says, it matches anywhere in the string unless anchored."
+        },
+        "format": {
+          "enum": [
+            "uri",
+            "email",
+            "hostname",
+            "ipv4",
+            "ipv6",
+            "cidr"
+          ]
+        },
+        "items": {
+          "$ref": "#/$defs/schema"
+        },
+        "minItems": {
+          "$ref": "#/$defs/count"
+        },
+        "maxItems": {
+          "$ref": "#/$defs/count"
+        },
+        "uniqueItems": {
+          "type": "boolean"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/schema"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/schema"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "examples": {
+          "type": "array"
+        },
+        "x-kn-check": {
+          "description": "A value check beyond JSON Schema (see the schema description).",
+          "oneOf": [
+            {
+              "enum": [
+                "tier-code",
+                "time-zone",
+                "formula-time-zone",
+                "log-filter",
+                "core-profile",
+                "response-header-profiles",
+                "oidc-clients",
+                "at-most-inherited",
+                "rate-limit-rules",
+                "git-ref-name",
+                "passive-media-types"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "sibling"
+              ],
+              "properties": {
+                "name": {
+                  "const": "window-of"
+                },
+                "sibling": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                },
+                "atLeast": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "typeName": {
+      "enum": [
+        "null",
+        "boolean",
+        "integer",
+        "number",
+        "string",
+        "array",
+        "object"
+      ]
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "examples": [
+    {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    {
+      "type": "string",
+      "maxLength": 35,
+      "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+    },
+    {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "cidr"
+      },
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "x-kn-placeholder": "https://example.com"
+    },
+    {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 86400000,
+      "x-kn-check": {
+        "name": "window-of",
+        "sibling": "max-age-ms",
+        "atLeast": 120000
+      }
+    },
+    {
+      "type": "string",
+      "maxLength": 64,
+      "x-kn-check": "tier-code"
+    }
+  ]
+}

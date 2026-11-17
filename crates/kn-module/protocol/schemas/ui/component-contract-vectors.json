@@ -1,0 +1,380 @@
+{
+  "description": "kn-dev spec p4/08 C7: a `component.v1` descriptor and the contract compiled from it (`ViewComponentContract` without its key): `version`; `propsSchema` without `title`, `description`, `examples` and `x-kn-*` except `x-kn-bindable` (at every level; `default`, `enum` and `const` values are kept as they are) as `props`; each slot's `name` and `multiple`; each event's `name`. kn-core's manifest compiler and kn-shell's `blockContracts` both pass every vector.",
+  "vectors": [
+    {
+      "name": "author-only keywords are removed, default and enum kept",
+      "descriptor": {
+        "key": "acc-example.plan-card",
+        "displayName": "Plan card",
+        "description": "Shows a plan.",
+        "category": "modules",
+        "icon": null,
+        "version": "1.0.0",
+        "placements": [
+          "view",
+          "slot"
+        ],
+        "bundle": null,
+        "authorPermission": null,
+        "codeExport": null,
+        "propsSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "type": "string",
+              "maxLength": 80,
+              "title": "Plan",
+              "description": "The plan name."
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ],
+              "default": "m",
+              "description": "How large."
+            }
+          }
+        },
+        "events": [
+          {
+            "name": "selected",
+            "description": "A plan was picked.",
+            "payloadSchema": {
+              "type": "object"
+            }
+          }
+        ],
+        "slots": [
+          {
+            "name": "footer",
+            "description": "Below the card.",
+            "multiple": false
+          }
+        ],
+        "testIds": {
+          "root": null,
+          "parts": [
+            {
+              "id": "plan-card-name",
+              "description": "The name."
+            }
+          ]
+        },
+        "a11y": {
+          "pattern": "none",
+          "keyboard": [],
+          "notes": null
+        }
+      },
+      "contract": {
+        "version": "1.0.0",
+        "props": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ],
+              "default": "m"
+            }
+          }
+        },
+        "slots": [
+          {
+            "name": "footer",
+            "multiple": false
+          }
+        ],
+        "events": [
+          "selected"
+        ]
+      }
+    },
+    {
+      "name": "x-kn-bindable stays, other x-kn- keywords go",
+      "descriptor": {
+        "key": "acc-example.plan-card",
+        "displayName": "Plan card",
+        "description": "Shows a plan.",
+        "category": "modules",
+        "icon": null,
+        "version": "1.0.0",
+        "placements": [
+          "view",
+          "slot"
+        ],
+        "bundle": null,
+        "authorPermission": null,
+        "codeExport": null,
+        "propsSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "x-kn-bindable": true,
+              "x-kn-widget": "text",
+              "examples": [
+                "a"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "x"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "events": [
+          {
+            "name": "selected",
+            "description": "A plan was picked.",
+            "payloadSchema": {
+              "type": "object"
+            }
+          }
+        ],
+        "slots": [
+          {
+            "name": "footer",
+            "description": "Below the card.",
+            "multiple": false
+          }
+        ],
+        "testIds": {
+          "root": null,
+          "parts": [
+            {
+              "id": "plan-card-name",
+              "description": "The name."
+            }
+          ]
+        },
+        "a11y": {
+          "pattern": "none",
+          "keyboard": [],
+          "notes": null
+        }
+      },
+      "contract": {
+        "version": "1.0.0",
+        "props": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "slots": [
+          {
+            "name": "footer",
+            "multiple": false
+          }
+        ],
+        "events": [
+          "selected"
+        ]
+      }
+    },
+    {
+      "name": "slots keep name and multiple, events keep names",
+      "descriptor": {
+        "key": "acc-example.plan-card",
+        "displayName": "Plan card",
+        "description": "Shows a plan.",
+        "category": "modules",
+        "icon": null,
+        "version": "1.0.0",
+        "placements": [
+          "view",
+          "slot"
+        ],
+        "bundle": null,
+        "authorPermission": null,
+        "codeExport": null,
+        "propsSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "type": "string",
+              "maxLength": 80,
+              "title": "Plan",
+              "description": "The plan name."
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ],
+              "default": "m",
+              "description": "How large."
+            }
+          }
+        },
+        "events": [
+          {
+            "name": "opened",
+            "description": "o",
+            "payloadSchema": {
+              "type": "object"
+            }
+          },
+          {
+            "name": "closed",
+            "description": "c",
+            "payloadSchema": {
+              "type": "object"
+            }
+          }
+        ],
+        "slots": [
+          {
+            "name": "body",
+            "description": "b",
+            "multiple": true
+          },
+          {
+            "name": "aside",
+            "description": "a",
+            "multiple": false
+          }
+        ],
+        "testIds": {
+          "root": null,
+          "parts": [
+            {
+              "id": "plan-card-name",
+              "description": "The name."
+            }
+          ]
+        },
+        "a11y": {
+          "pattern": "none",
+          "keyboard": [],
+          "notes": null
+        }
+      },
+      "contract": {
+        "version": "1.0.0",
+        "props": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "s",
+                "m",
+                "l"
+              ],
+              "default": "m"
+            }
+          }
+        },
+        "slots": [
+          {
+            "name": "body",
+            "multiple": true
+          },
+          {
+            "name": "aside",
+            "multiple": false
+          }
+        ],
+        "events": [
+          "opened",
+          "closed"
+        ]
+      }
+    },
+    {
+      "name": "no props, slots or events",
+      "descriptor": {
+        "key": "acc-example.plan-card",
+        "displayName": "Plan card",
+        "description": "Shows a plan.",
+        "category": "modules",
+        "icon": null,
+        "version": "2.3.4",
+        "placements": [
+          "view",
+          "slot"
+        ],
+        "bundle": null,
+        "authorPermission": null,
+        "codeExport": null,
+        "propsSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "events": [],
+        "slots": [],
+        "testIds": {
+          "root": null,
+          "parts": [
+            {
+              "id": "plan-card-name",
+              "description": "The name."
+            }
+          ]
+        },
+        "a11y": {
+          "pattern": "none",
+          "keyboard": [],
+          "notes": null
+        }
+      },
+      "contract": {
+        "version": "2.3.4",
+        "props": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "slots": [],
+        "events": []
+      }
+    }
+  ]
+}

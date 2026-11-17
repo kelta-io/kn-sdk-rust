@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/access-token-claims.v1.schema.json",
+  "title": "Access token claims v1",
+  "description": "The payload of a kn-identity access token (spec p1/09a → Tokens, Claims; kn-dev spec p4/02 C21): a compact JWS signed RS256 with header `typ` `at+jwt` (RFC 9068), issued by the tenant issuer `I = {issuer base}/{slug}`. `auth_method` says how it was issued: `internal` for a user's sign-in at kn-identity (the code flow, direct login, a refresh), `service` for a module install's service principal through the internal JWT bearer grant (`POST /internal/oauth2/token`). A `service` token has `user_type` `SERVICE`, `client_id` `kn-module-host`, `scope` `[]`, `aud` `[I/api]`, and no `email`, `preferred_username` or `sid`; no ID token or refresh token is issued with it. The edge refuses a `service` token unless its principal is a `SERVICE` user, and an `internal` token unless it is `INTERNAL` or `PORTAL`. It signs `Kn-Assertion` with `amr` `oidc` for `internal` and `service` for `service`.",
+  "type": "object",
+  "required": ["iss", "sub", "aud", "client_id", "scope", "tenant_id", "user_type", "auth_method", "iat", "nbf", "exp", "jti"],
+  "properties": {
+    "iss": { "type": "string", "format": "uri" },
+    "sub": { "type": "string", "format": "uuid" },
+    "aud": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string", "format": "uri" }, "description": "`[I/api]` for a client with `apiAccess` (always for `service`), `[I/userinfo]` otherwise." },
+    "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$" },
+    "scope": { "type": "array", "items": { "type": "string" } },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "profile_id": { "type": "string", "format": "uuid" },
+    "profile_name": { "type": "string" },
+    "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
+    "auth_method": { "enum": ["internal", "service"] },
+    "email": { "type": "string" },
+    "preferred_username": { "type": "string" },
+    "sid": { "type": "string", "format": "uuid" },
+    "iat": { "type": "integer" },
+    "nbf": { "type": "integer" },
+    "exp": { "type": "integer" },
+    "jti": { "type": "string", "format": "uuid" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "auth_method": { "const": "service" } }, "required": ["auth_method"] },
+      "then": {
+        "properties": {
+          "user_type": { "const": "SERVICE" },
+          "client_id": { "const": "kn-module-host" },
+          "scope": { "maxItems": 0 }
+        },
+        "not": { "anyOf": [{ "required": ["email"] }, { "required": ["preferred_username"] }, { "required": ["sid"] }] }
+      },
+      "else": { "properties": { "user_type": { "enum": ["INTERNAL", "PORTAL"] } } }
+    }
+  ],
+  "examples": [
+    {
+      "iss": "https://auth.example.com/acme",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+      "aud": ["https://auth.example.com/acme/api"],
+      "client_id": "kn-module-host",
+      "scope": [],
+      "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "profile_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0805",
+      "profile_name": "module-019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+      "user_type": "SERVICE",
+      "auth_method": "service",
+      "iat": 1762851600,
+      "nbf": 1762851600,
+      "exp": 1762852500,
+      "jti": "019a7a10-0000-7000-8000-0000000002a1"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-assignment.v1.schema.json",
+  "title": "approval-assignments resource v1",
+  "description": "One approver of one started step of a request (kn-dev spec p3/11 C5, C6, C13; spec p3/12 C5): a runtime system collection served by the generic record routes (`openapi/core/approvals.yaml`). The server writes it when a step starts; approve and reject are updates by its approver; it takes no `POST` and no `DELETE` (`405`). `collection`, `record` and `submittedBy` are copied from the request when it is written and never change; `createdAt` is when its step started. Read through its own scope: its approver, its request's submitter and approvals admins read it, and the record's readers read it through the record path (`filter[collection][eq]` with `filter[record][eq]`, each needing the other; a guest is refused it, `403`). Anything else is `404`. Every change is a record event of `approval-assignments` (C18). `$defs/attributes` is what a read serves; `$defs/update` is the decision document.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships"],
+  "properties": {
+    "type": {"const": "approval-assignments"},
+    "id": {"type": "string", "format": "uuid"},
+    "attributes": {"$ref": "#/$defs/attributes"},
+    "relationships": {"$ref": "#/$defs/relationships"}
+  },
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "required": ["status", "step", "collection"],
+      "properties": {
+        "status": {
+          "enum": ["PENDING", "APPROVED", "REJECTED", "CANCELLED"],
+          "description": "`CANCELLED` when its step completed without it, its request ended or the record was deleted (C7, C8, C11)."
+        },
+        "step": {"type": "string", "description": "The step's name."},
+        "collection": {"type": "string", "description": "The request's collection, by name (spec p3/12 C5)."},
+        "comment": {"type": ["string", "null"], "description": "The decision's comment."},
+        "decidedAt": {"type": ["string", "null"], "format": "date-time"},
+        "createdAt": {"type": "string", "format": "date-time", "description": "When its step started."}
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "properties": {
+        "request": {"description": "`approval-requests`."},
+        "approver": {"description": "`users`: the one user who may decide it."},
+        "record": {"description": "The request's record: polymorphic, its type is `collection` (spec p3/12 C5)."},
+        "submittedBy": {"description": "`users`: the request's submitter (spec p3/12 C5)."}
+      }
+    },
+    "update": {
+      "description": "`PATCH /api/approval-assignments/{id}` (C6, C7): approve or reject. Only the assignment's approver decides, and only while still available (active, `API_ACCESS`, the collection's read, re-checked now); anyone else who reads it gets `403`. A decided or cancelled assignment, or a final request, is `409 APPROVAL_NOT_PENDING`. Any other attribute is `400 immutable` at its pointer. A rejection rejects the request; an approval completes its step when the step does not `requireAll` or when every assignment of the step is approved, then starts the next step (`409 APPROVER_UNAVAILABLE` when its approvers do not resolve) or approves the request. An outcome's field updates the record refuses answer `409 APPROVAL_OUTCOME_REFUSED`, and nothing is written.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "properties": {
+            "type": {"const": "approval-assignments"},
+            "id": {"type": "string", "format": "uuid"},
+            "attributes": {
+              "type": "object",
+              "required": ["status"],
+              "additionalProperties": false,
+              "properties": {
+                "status": {"enum": ["APPROVED", "REJECTED"]},
+                "comment": {"type": "string", "maxLength": 2000, "description": "At most `approvals.comment-max-length`."}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "approval-assignments",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c1201",
+      "attributes": {
+        "status": "APPROVED",
+        "step": "Manager",
+        "collection": "expenses",
+        "comment": "looks right",
+        "decidedAt": "2026-11-09T12:05:00Z",
+        "createdAt": "2026-11-09T12:00:00Z"
+      },
+      "relationships": {
+        "request": {"data": {"type": "approval-requests", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c1101"}},
+        "approver": {"data": {"type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01"}},
+        "record": {"data": {"type": "expenses", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"}},
+        "submittedBy": {"data": {"type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b00"}}
+      }
+    }
+  ]
+}

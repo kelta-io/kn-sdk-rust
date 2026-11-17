@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/message-template-variants.v1.schema.json",
+  "title": "Message template variants v1 (GET /internal/message-templates/{tenantId}/{key})",
+  "description": "Core returns only the 1\u20133 requested locale candidates of a template key, compared case-insensitively, in the tenant transaction. Authored locale spelling is retained. No unfiltered reads. Each html/text source is at most 512KiB, variables schema at most 256KiB compact JSON; the caller caps streamed response bytes at 24MiB before JSON decoding. version is the committed metadata history version. 404 when no candidate exists. Core revalidates stored variants against compiled packaged secret classifications before returning them; an unsafe stored override answers 503 SERVICE_UNAVAILABLE without source content.",
+  "type": "object",
+  "required": [
+    "key",
+    "variants"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "$ref": "../notify/message-template.v1.schema.json#/$defs/key"
+    },
+    "variants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "locale",
+          "subject",
+          "html",
+          "text",
+          "variables",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "$ref": "../notify/message-template.v1.schema.json#/$defs/locale"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "html": {
+            "type": "string",
+            "maxLength": 524288,
+            "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 524288,
+            "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
+          },
+          "variables": {
+            "type": "object",
+            "description": "At most 256 KiB of UTF-8 template source or compact JSON, enforced by the service."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "maxItems": 3
+    },
+    "brand": {
+      "description": "The tenant's brand for its mail (kn-dev spec p5/02 C17): the tenant-scope active theme's light logo, only when it is https, has no userinfo and its origin is in the effective edge.image-origins, and its light primary color. Each member null when unset or not allowed. kn-notify re-checks both before they reach the render context as tenant.brand, and drops a failing value to null. Absent from a core older than p5/02: kn-notify then renders with both null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logoUrl",
+        "primaryColor"
+      ],
+      "properties": {
+        "logoUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        },
+        "primaryColor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "key": "user.password_changed",
+      "variants": [
+        {
+          "locale": "en",
+          "subject": "Your {{ tenant.name }} password was changed",
+          "html": "<p>Hi {{ firstName|default('there') }}, your password was changed at {{ changedAt }}.</p>",
+          "text": null,
+          "variables": {
+            "type": "object",
+            "required": [
+              "changedAt"
+            ],
+            "properties": {
+              "firstName": {
+                "type": "string"
+              },
+              "changedAt": {
+                "type": "string"
+              }
+            }
+          },
+          "version": 1
+        }
+      ]
+    }
+  ]
+}

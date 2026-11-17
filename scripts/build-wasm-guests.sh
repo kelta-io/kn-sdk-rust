@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the wasm guests of kn-dev spec p4/11, reproducibly, into `<out>` (default
-# `target/wasm-guests`):
+# `target/wasm-guests` at the repository root):
 #
 #   kn-extension-stub.wasm   the conformance stub            (crates/kn-extension/stub)
 #   kn-extension-net.wasm    the stub that must be refused   (crates/kn-extension/stub-net)
@@ -17,6 +17,11 @@
 # Needs: rustup (it installs the pinned toolchain's wasm targets), curl, tar, sha256sum, and for
 # the engine's build tool a C compiler.
 #
+# The stubs are members of the repository's one Cargo workspace (spec ops/monorepo D4) and build
+# from its root manifest; the engine is a workspace of its own under crates/kn-js-engine. Paths
+# under kn-sdk-rust/ are remapped to /kn-sdk-rust, as when it was a repository of its own, so the
+# engine's digest did not move with the monorepo.
+#
 # Environment: KN_WASM_GUESTS_WORK (the build directory, default target/wasm-guests-build),
 # KN_WASM_GUESTS_HOST_TARGET (the build tool's target directory, default <work>/host: the tool
 # runs on this machine and is no part of a guest, so a second build may share it),
@@ -25,8 +30,9 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$root/.." && pwd)"
 what="all"
-out="$root/target/wasm-guests"
+out="$repo/target/wasm-guests"
 while [ $# -gt 0 ]; do
   case "$1" in
     stubs | engine | all | clippy) what="$1" ;;
@@ -37,11 +43,11 @@ while [ $# -gt 0 ]; do
 done
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-work="${KN_WASM_GUESTS_WORK:-$root/target/wasm-guests-build}"
+work="${KN_WASM_GUESTS_WORK:-$repo/target/wasm-guests-build}"
 host_target="${KN_WASM_GUESTS_HOST_TARGET:-$work/host}"
 jobs="${KN_WASM_GUESTS_JOBS:-8}"
 
-toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$root/rust-toolchain.toml")"
+toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$repo/rust-toolchain.toml")"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
 
@@ -51,8 +57,8 @@ wasi_sdk_tag="wasi-sdk-34"
 wasi_sdk_sha256="b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
 
 # No path of this machine reaches a guest: the checkout, cargo's home, rustup's home, the build
-# directory.
-remap="--remap-path-prefix=$root=/kn-sdk-rust --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$work=/build"
+# directory. rustc applies the last matching prefix, so kn-sdk-rust/ wins over the repository.
+remap="--remap-path-prefix=$repo=/kn-dev --remap-path-prefix=$root=/kn-sdk-rust --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$work=/build"
 
 digest() {
   sha256sum "$1" | cut -d' ' -f1 > "$1.sha256"
@@ -62,7 +68,7 @@ digest() {
 stub() { # <package> <artifact name>
   rustup target add wasm32-wasip2 --toolchain "$toolchain" > /dev/null
   RUSTFLAGS="$remap" cargo "+$toolchain" build --profile wasm-guest --locked -j "$jobs" \
-    --manifest-path "$root/Cargo.toml" -p "$1" \
+    --manifest-path "$repo/Cargo.toml" -p "$1" \
     --target wasm32-wasip2 --target-dir "$work/stubs"
   cp "$work/stubs/wasm32-wasip2/wasm-guest/${1//-/_}.wasm" "$out/$2.wasm"
   digest "$out/$2.wasm"
@@ -119,7 +125,7 @@ clippy() {
   rustup target add wasm32-wasip1 wasm32-wasip2 --toolchain "$toolchain" > /dev/null
   local sdk manifest="$root/crates/kn-js-engine/Cargo.toml"
   sdk="$(wasi_sdk)"
-  cargo "+$toolchain" clippy --profile wasm-guest --locked -j "$jobs" --manifest-path "$root/Cargo.toml" \
+  cargo "+$toolchain" clippy --profile wasm-guest --locked -j "$jobs" --manifest-path "$repo/Cargo.toml" \
     -p kn-extension-stub -p kn-extension-net \
     --target wasm32-wasip2 --target-dir "$work/stubs" -- -D warnings
   WASI_SDK="$sdk" LIBCLANG_PATH="$sdk/lib" CLANG_PATH="$sdk/bin/clang" \

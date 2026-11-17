@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/record-version.v1.schema.json",
+  "title": "record-versions resource v1 (one version of a record)",
+  "description": "One version of a record (spec p1/03 → History contract for a `config` collection, spec p2/30 for a tracked user collection), as `GET /api/{collection}/{id}/_history`, `GET /api/{collection}/{id}/_history/{version}` and `GET /api/{collection}/_history` serve it: a JSON:API resource of type `record-versions` whose `id` is the version row's id, random and not time-ordered. The foreign keys are relationships (spec p2/40 A15): `collection` (`collections`), `record` (the record's type) and `changedBy` (`users`, `null` for a platform write, spec p1/03 C27), and on a version a flow's record tool wrote, `flowRun` (`flow-runs`, kn-dev spec p3/06 C11), and on one an approval outcome wrote, `approvalRequest` (`approval-requests`, kn-dev spec p3/11 C10). On a user collection a version's author and time are field values (spec p2/30 C10): the `createdAt` attribute and the `changedBy` relationship are absent when the caller may not read `updatedAt` and `updatedBy` (`createdAt` and `createdBy` for version 1), and absent differs from `changedBy` `data: null`. `links.self` is `/{slug}/api/<collection>/<id>/_history/<versionNumber>`. `$defs/document` and `$defs/list` are the two answers.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "record-versions"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "versionNumber",
+        "changeType",
+        "changeSource",
+        "changedFields",
+        "snapshot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "versionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Previous + 1 per (tenant, collection, record), from 1."
+        },
+        "changeType": {
+          "enum": [
+            "CREATED",
+            "UPDATED",
+            "DELETED"
+          ]
+        },
+        "changeSource": {
+          "enum": [
+            "API",
+            "WORKFLOW",
+            "SYSTEM",
+            "IMPORT",
+            "APPLY",
+            "APPROVAL"
+          ],
+          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship)."
+        },
+        "applyId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The apply that wrote the version (spec p2/31 R34)."
+        },
+        "changedFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Non-audit attributes: non-null ones on create, changed ones on update, none on delete. On a user collection, only fields the caller may read."
+        },
+        "snapshot": {
+          "type": "object",
+          "description": "The record after the change (before it, for a delete), without server-only fields. On a user collection, by the fields' current names and only fields the caller may read; a platform-derived field is not in it."
+        },
+        "moduleChanges": {
+          "type": "array",
+          "description": "Present only on a version of a user collection in which a module's before-save hook set fields (kn-dev spec p4/11 C19): one entry per install, in the order its hooks ran. The version's actor stays the caller. `fields` holds only fields the caller may read; an entry left with none is omitted.",
+          "items": {
+            "type": "object",
+            "required": ["principal", "fields"],
+            "additionalProperties": false,
+            "properties": {
+              "principal": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The install's service principal (a `users` id, kn-dev spec p4/02)."
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string" },
+                "description": "The fields the install's hooks set, sorted."
+              }
+            }
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the version was written. Always present on a `config` collection."
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "collection",
+        "record"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The collection's definition row (type `collections`).",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "record": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The record (its collection's type); it may have been deleted since.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "changedBy": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The acting user (type `users`), or `null` for a platform write. Always present on a `config` collection.",
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/identifier"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "flowRun": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "Present only on a version a record tool wrote (`changeSource` `WORKFLOW`, kn-dev spec p3/06 C11): the run (type `flow-runs`) whose step wrote it; `changedBy` is that run's actor. Shown with `changedBy`, so absent when `changedBy` is.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "approvalRequest": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "Present only on a version an approval outcome wrote (`changeSource` `APPROVAL`, kn-dev spec p3/11 C10): the request (type `approval-requests`) whose submit, decision or recall wrote it; `changedBy` is the acting user (the submitter, the deciding approver or the recalling user). Shown with `changedBy`, so absent when `changedBy` is.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "record-versions",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401",
+      "attributes": {
+        "versionNumber": 2,
+        "changeType": "UPDATED",
+        "changeSource": "API",
+        "changedFields": [
+          "description"
+        ],
+        "snapshot": {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+          "name": "Standard User",
+          "description": "Read and edit records",
+          "isSystem": true
+        },
+        "createdAt": "2026-11-01T10:15:00Z"
+      },
+      "relationships": {
+        "collection": {
+          "data": {
+            "type": "collections",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0200"
+          }
+        },
+        "record": {
+          "data": {
+            "type": "profiles",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+          }
+        },
+        "changedBy": {
+          "data": {
+            "type": "users",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"
+          }
+        }
+      },
+      "links": {
+        "self": "/acme/api/profiles/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201/_history/2"
+      }
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#"
+            }
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "A record's versions are newest first. A `config` collection's and a user collection's lists are paged (spec p2/30 C13), with `meta.page` and the page links. `GET /api/{collection}/_history` is newest first across records.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

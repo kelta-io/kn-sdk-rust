@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/profile-object-permission.v1.schema.json",
+  "title": "Profile object permission v1",
+  "description": "The attributes of a `profile-object-permissions` record (spec p2/04 → Grants): the record actions one profile may take on one collection, system collections included. The four flags are independent; an unset flag is false. Natural key (`profileId`, `collectionId`), rendered `<profile>:<collection>` (`Standard User:accounts`); both are immutable. Deleting the profile or the collection deletes the grant. Built-in profiles take object grants like custom ones. The record API adds the four audit attributes.",
+  "type": "object",
+  "required": [
+    "profileId",
+    "collectionId"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id."
+    },
+    "collectionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The collection (`collections`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id."
+    },
+    "canCreate": {
+      "type": "boolean",
+      "default": false
+    },
+    "canRead": {
+      "type": "boolean",
+      "default": false
+    },
+    "canEdit": {
+      "type": "boolean",
+      "default": false
+    },
+    "canDelete": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "examples": [
+    {
+      "profileId": "Standard User",
+      "collectionId": "accounts",
+      "canCreate": true,
+      "canRead": true,
+      "canEdit": true,
+      "canDelete": false
+    },
+    {
+      "profileId": "Field Sales",
+      "collectionId": "visits",
+      "canCreate": true,
+      "canRead": true,
+      "canEdit": false,
+      "canDelete": false
+    }
+  ]
+}

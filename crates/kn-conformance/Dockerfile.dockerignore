@@ -1,4 +1,23 @@
-target
-.git
-.claude
-**/target
+# The build context of kn-sdk-rust/crates/kn-conformance/Dockerfile is the repo root (spec ops/monorepo D10).
+# Admit only the Cargo workspace: its root files and every area with workspace members or files they
+# embed (Cargo loads every member's manifest, even for one -p).
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo/
+!kn/
+!kn-sdk-rust/
+!kn-core/
+!kn-identity/
+!kn-edge/
+!kn-notify/
+!kn-protocol/
+**/target/
+**/node_modules/
+**/.claude/
+**/.github/
+**/*.md
+**/.env
+**/.env.*
+**/*.key

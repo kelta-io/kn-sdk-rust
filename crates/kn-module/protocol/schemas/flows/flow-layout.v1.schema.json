@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json",
+  "title": "Flow layout v1",
+  "description": "A flow's `layout` (kn-dev spec p3/13 C5): where the designer draws each state, keyed by the state's JSON pointer within `definition` (`/states/Check`, `/states/Fan/branches/0/states/A`). The designer writes positions of existing states only and lays out a state without one automatically. The engine never reads it (spec p3/02). A layout outside this schema is `400` at `/data/attributes/layout` with the schema's constraint code.",
+  "type": "object",
+  "required": ["version", "positions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "positions": {
+      "type": "object",
+      "maxProperties": 2000,
+      "propertyNames": { "pattern": "^(/states/[A-Za-z][A-Za-z0-9_-]{0,79})((/branches/[0-9]+|/iterator)/states/[A-Za-z][A-Za-z0-9_-]{0,79})*$", "maxLength": 1000 },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["x", "y"],
+        "additionalProperties": false,
+        "properties": {
+          "x": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "y": { "type": "number", "minimum": -1000000, "maximum": 1000000 }
+        }
+      }
+    }
+  }
+}

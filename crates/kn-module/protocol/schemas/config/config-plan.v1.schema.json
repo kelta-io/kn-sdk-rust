@@ -1,0 +1,1019 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-plan.v1.schema.json",
+  "title": "Configuration plan, apply and approval v1",
+  "description": "Kn-dev spec p2/31. A plan compares a config tree with a tenant's live configuration and writes nothing; an apply runs the planned steps in one transaction through the write pipeline; an approval records that a signed-in person approved one plan digest for a PAT apply. Digest framing is normative in schemas/config/README.md \u2192 Plan and base digests. Kn-dev spec p2/36 adds the `bundle` member and its provenance actions; p2/37 the `config-states` singleton.",
+  "$ref": "#/$defs/PlanDocument",
+  "$defs": {
+    "JsonApi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      }
+    },
+    "Mode": {
+      "enum": [
+        "full",
+        "merge"
+      ],
+      "description": "`full`: the tree is the whole tenant; what it lacks is deleted or reset. `merge`: the tree updates what it names and leaves the rest."
+    },
+    "ItemReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      }
+    },
+    "TreeFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "content"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "PlanRequestAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/TreeFile"
+          },
+          "description": "The tree as files. Only this representation is parsed before admission (R3)."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
+        }
+      },
+      "description": "A sealed tree (one holding `config-tree.json`) derives `mode` from its selection; a `mode` that disagrees is `400 INVALID_PAYLOAD`. An authored tree must name it. `environment` defaults to `default`."
+    },
+    "ApplyRequestAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "planDigest"
+      ],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/TreeFile"
+          },
+          "description": "The tree as files. Only this representation is parsed before admission (R3)."
+        },
+        "planDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "allowDestructive": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchesAdministrators": {
+          "type": "boolean",
+          "default": false,
+          "description": "The plan's own flag, repeated so the coordinator knows its lock footprint before it reads. A value that disagrees with the recomputed plan is `409 PLAN_STALE`."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
+        }
+      }
+    },
+    "ApprovalRequestAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "planDigest"
+      ],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/TreeFile"
+          },
+          "description": "The tree as files. Only this representation is parsed before admission (R3)."
+        },
+        "planDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
+        }
+      }
+    },
+    "PlanRequestDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-plans"
+            },
+            "attributes": {
+              "$ref": "#/$defs/PlanRequestAttributes"
+            }
+          }
+        }
+      }
+    },
+    "ApplyRequestDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-applies"
+            },
+            "attributes": {
+              "$ref": "#/$defs/ApplyRequestAttributes"
+            }
+          }
+        }
+      }
+    },
+    "ApprovalRequestDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-approvals"
+            },
+            "attributes": {
+              "$ref": "#/$defs/ApprovalRequestAttributes"
+            }
+          }
+        }
+      }
+    },
+    "Action": {
+      "enum": [
+        "create",
+        "update",
+        "replace",
+        "delete",
+        "reset",
+        "adopt",
+        "keep-modified",
+        "keep-deleted",
+        "orphan"
+      ],
+      "description": "p2/31's five, plus a bundle plan's provenance decisions (kn-dev spec p2/36 R6, R7): `adopt` (present without provenance: only its provenance row is written, and it is listed for a human to see), `orphan` (the installed version had it, the new one lacks it and it is kept: its provenance row is dropped, so the row becomes the tenant's), and `keep-modified` and `keep-deleted` (the tenant changed or deleted it: nothing is written). The two `keep-` actions never make a plan non-empty."
+    },
+    "Change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pointer"
+      ],
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        },
+        "before": {
+          "description": "Absent when the attribute was not set. A sidecar-sized value is `{\"sha256\": \"<hex>\"}`."
+        },
+        "after": {
+          "description": "Absent when the attribute is cleared. A sidecar-sized value is `{\"sha256\": \"<hex>\"}`."
+        }
+      }
+    },
+    "DdlStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The closed `DdlOp` name."
+        },
+        "table": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "column": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Records affected now; information only, never a flag (R18)."
+        }
+      }
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "type",
+        "key",
+        "destructive",
+        "blocked",
+        "sharedLock",
+        "ddl",
+        "cascade",
+        "changes"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "blockedBy": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "maxLength": 64,
+          "description": "Why the step is blocked besides a reset without packaged content (R23): the error code its apply answers. Kn-dev spec p5/02: AUTH_METHODS_LOCKOUT on every auth-methods step of a plan whose end state leaves no enabled INTERNAL sign-in method."
+        },
+        "sharedLock": {
+          "type": "boolean",
+          "description": "The step's DDL touches a shared `public` table (R30)."
+        },
+        "phase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7,
+          "description": "The R17 step order group."
+        },
+        "ddl": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DdlStep"
+          }
+        },
+        "cascade": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "description": "What this step removes with it (R20)."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          }
+        }
+      }
+    },
+    "AccessEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "type",
+        "key"
+      ],
+      "properties": {
+        "change": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "widens": {
+          "type": "boolean",
+          "description": "Removal of a `HIDDEN` or restricting row."
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PlanAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digest",
+        "treeDigest",
+        "baseDigest",
+        "environment",
+        "mode",
+        "empty",
+        "destructive",
+        "touchesAdministrators",
+        "selfLockout",
+        "steps",
+        "access",
+        "blocked",
+        "unwritable"
+      ],
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "treeDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "baseDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "empty": {
+          "type": "boolean",
+          "description": "No step writes and, for a bundle plan, no seed record is to create or record and `install` is false (p2/36 R16)."
+        },
+        "destructive": {
+          "type": "boolean",
+          "description": "Some step needs `allowDestructive` for this caller."
+        },
+        "touchesAdministrators": {
+          "type": "boolean"
+        },
+        "selfLockout": {
+          "type": "boolean",
+          "description": "Outside the digest: true for this caller only (R22, R24)."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "access": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessEntry"
+          }
+        },
+        "blocked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          }
+        },
+        "unwritable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "description": "Outside the digest: steps this caller could not apply (R49)."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/PlanBundle"
+        }
+      }
+    },
+    "PlanDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-plans"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "$ref": "#/$defs/PlanAttributes"
+            },
+            "links": {
+              "type": "object"
+            }
+          }
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "Counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "create": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "update": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replace": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "adopt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keep-modified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keep-deleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "orphan": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "ApplyAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "mode",
+        "treeDigest",
+        "planDigest",
+        "baseDigest",
+        "outcome",
+        "counts",
+        "destructiveCount",
+        "startedAt"
+      ],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "treeDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "planDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "baseDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "outcome": {
+          "enum": [
+            "applied",
+            "partial",
+            "failed"
+          ],
+          "description": "`partial`: a bundle's config applied and its seed records failed (p2/36 R16); a repeat of the same bundle finishes the job."
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "counts": {
+          "$ref": "#/$defs/Counts"
+        },
+        "destructiveCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selfLockout": {
+          "type": "boolean"
+        },
+        "actorId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "approverId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "bundle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "version"
+              ],
+              "properties": {
+                "name": {
+                  "$ref": "bundle.v1.schema.json#/$defs/BundleName"
+                },
+                "version": {
+                  "$ref": "bundle.v1.schema.json#/$defs/SemVer"
+                }
+              }
+            }
+          ],
+          "description": "The bundle this apply installed (p2/36 C6), or null."
+        }
+      },
+      "description": "One row of the apply log (R39). No item value and no file content."
+    },
+    "ApplyResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "properties": {
+        "type": {
+          "const": "config-applies"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attributes": {
+          "$ref": "#/$defs/ApplyAttributes"
+        },
+        "links": {
+          "type": "object"
+        }
+      }
+    },
+    "ApplyDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "$ref": "#/$defs/ApplyResource"
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "enum": [
+                "applied",
+                "seed-failed"
+              ],
+              "description": "Present on a bundle apply. `seed-failed`: the config committed and the seed records did not; the log row is `partial` and `error` says why (p2/36 R16)."
+            },
+            "seed": {
+              "$ref": "#/$defs/SeedResult"
+            },
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "detail"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        }
+      }
+    },
+    "ApplyList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApplyResource"
+          }
+        },
+        "meta": {
+          "type": "object"
+        },
+        "links": {
+          "type": "object"
+        }
+      }
+    },
+    "NoChanges": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data",
+        "meta"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome"
+          ],
+          "properties": {
+            "outcome": {
+              "const": "no-changes"
+            }
+          }
+        },
+        "data": {
+          "type": "null"
+        }
+      },
+      "description": "An apply of an empty plan: nothing written, no log row (R38)."
+    },
+    "ApprovalAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planDigest",
+        "expiresAt"
+      ],
+      "properties": {
+        "planDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ApprovalDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-approvals"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "$ref": "#/$defs/ApprovalAttributes"
+            },
+            "links": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "SeedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "created",
+        "recorded"
+      ],
+      "properties": {
+        "created": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recorded": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Present rows whose provenance was written (R17)."
+        }
+      }
+    },
+    "ConfigStateAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "lastApply",
+        "changesSinceApply"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "warn",
+            "block"
+          ],
+          "description": "The tenant's `config.managed-by-git`."
+        },
+        "lastApply": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "finishedAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "planDigest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          ],
+          "description": "The newest `config-applies` row with outcome `applied` or `partial`; null before the first (p2/37 R19, R20)."
+        },
+        "changesSinceApply": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "History rows of config types whose `change_source` is not `APPLY`, since `lastApply`; null with it. Counted, never a computed tree."
+        }
+      }
+    },
+    "ConfigStateDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-states"
+            },
+            "id": {
+              "const": "current"
+            },
+            "attributes": {
+              "$ref": "#/$defs/ConfigStateAttributes"
+            },
+            "links": {
+              "type": "object"
+            }
+          }
+        },
+        "meta": {
+          "type": "object"
+        },
+        "links": {
+          "type": "object"
+        }
+      },
+      "description": "`GET /api/admin/config/state`: a singleton (kn-dev spec p2/37 R19)."
+    }
+  }
+}

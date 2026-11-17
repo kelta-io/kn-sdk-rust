@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json",
+  "title": "List view sort v1 (the sort of a list-views row)",
+  "description": "A list view's sort levels (kn-dev spec p2/28), first level first, at most 5: the list request's `sort=a,-b`. Each `field` is a sortable field of the view's collection.",
+  "type": "array",
+  "maxItems": 5,
+  "items": {
+    "type": "object",
+    "required": [
+      "field",
+      "direction"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "field": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": {
+            "attribute": "collectionId"
+          }
+        }
+      },
+      "direction": {
+        "enum": [
+          "asc",
+          "desc"
+        ]
+      }
+    }
+  }
+}

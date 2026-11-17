@@ -1,7 +1,13 @@
+# nextest for the kn-sdk-rust mirror (spec ops/monorepo D13): the SDK's part of kn-dev's
+# .config/nextest.toml. scripts/monorepo/export.sh writes it to .config/nextest.toml.
+
+[test-groups]
+# kn-sdk-rust's fixtures start real NATS servers; two at a time bound their subnets and I/O.
+sdk-docker-fixtures = { max-threads = 2 }
+
+# --- kn-sdk-rust
 # Bound real Docker/JetStream fixture startup independently of CPU-only tests. Sharing the
 # bridge bounds subnet use; it does not make concurrent container I/O or stream creation free.
-[test-groups]
-docker-fixtures = { max-threads = 2 }
 
 # Timing tests measure the code, not the runner: each runs with no other test beside it.
 [[profile.default.overrides]]
@@ -17,4 +23,5 @@ threads-required = "num-test-threads"
 # Preserve every assertion/deadline while limiting simultaneous isolated server provisioning.
 [[profile.default.overrides]]
 filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name)) | (package(kn-nats) & test(=testing::tests::a_leased_account_is_empty)) | (package(kn-nats) & test(=testing::tests::concurrent_callers_on_a_fresh_name_share_one_server)) | (package(kn-nats) & test(=testing::tests::a_container_stuck_in_created_is_replaced))'
-test-group = 'docker-fixtures'
+test-group = 'sdk-docker-fixtures'
+

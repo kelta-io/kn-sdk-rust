@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
+  "title": "List view modes v1 (the modeConfig of a list-views row)",
+  "description": "Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kanban": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "laneField": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "attribute": "collectionId"
+            }
+          }
+        },
+        "cardFields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "x-kn-ref": {
+              "type": "fields",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict",
+              "within": {
+                "attribute": "collectionId"
+              }
+            }
+          },
+          "maxItems": 3
+        }
+      }
+    },
+    "calendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dateField": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "attribute": "collectionId"
+            }
+          }
+        }
+      }
+    },
+    "gallery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imageField": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "attribute": "collectionId"
+            }
+          }
+        },
+        "titleField": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "attribute": "collectionId"
+            }
+          }
+        },
+        "cardFields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "x-kn-ref": {
+              "type": "fields",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict",
+              "within": {
+                "attribute": "collectionId"
+              }
+            }
+          },
+          "maxItems": 4
+        }
+      }
+    }
+  }
+}

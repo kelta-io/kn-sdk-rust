@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/user-delivery-work.v1.schema.json",
+  "title": "Secret-free canonical user delivery work v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "data"
+  ],
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "properties": {
+        "type": {
+          "const": "user-delivery-work"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "userId",
+            "expectedGeneration",
+            "revision",
+            "decision"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "userId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "expectedGeneration": {
+              "type": "string",
+              "minLength": 130,
+              "maxLength": 130,
+              "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+              "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil incarnation/tenant/user UUIDs and positive tenant/user/grant epochs. The profile UUID is nonnil with a positive profile epoch, or exactly nil with epoch0 for an actually absent optional profile; mixed pairs are invalid; never a value hash."
+            },
+            "decidedGeneration": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 130,
+                  "maxLength": 130,
+                  "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+                  "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil incarnation/tenant/user UUIDs and positive tenant/user/grant epochs. The profile UUID is nonnil with a positive profile epoch, or exactly nil with epoch0 for an actually absent optional profile; mixed pairs are invalid; never a value hash."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "decision": {
+              "enum": [
+                "PENDING",
+                "SUPPRESSED_AUTO_DISABLED",
+                "SUPPRESSED_INELIGIBLE",
+                "SUPERSEDED",
+                "INTENT_COMMITTED"
+              ]
+            },
+            "reason": {
+              "enum": [
+                "AUTO_DISABLED",
+                "PAT_ORIGIN",
+                "TARGET_INELIGIBLE",
+                "GENERATION_CHANGED",
+                "ALREADY_CLAIMED",
+                "PROTECTED_TARGET",
+                "EXPIRED"
+              ]
+            },
+            "intentId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "messageId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "deliveryState": {
+              "enum": [
+                "PENDING",
+                "RETRYING",
+                "ACCEPTED",
+                "CANCELED",
+                "EXPIRED"
+              ]
+            },
+            "autoInviteSetting": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "etag",
+                    "value",
+                    "scope"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    },
+                    "etag": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 256,
+                      "pattern": "^\"[^\"\\r\\n]+\"$"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    },
+                    "scope": {
+                      "enum": [
+                        "platform",
+                        "tenant"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "value",
+                    "scope",
+                    "catalogVersion",
+                    "definitionHash"
+                  ],
+                  "properties": {
+                    "key": {
+                      "const": "identity.auto-invite-on-create"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    },
+                    "scope": {
+                      "const": "default"
+                    },
+                    "catalogVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "definitionHash": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "decision": {
+                    "const": "PENDING"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "decidedGeneration"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "intentId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "messageId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "deliveryState"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "decidedGeneration"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "decision": {
+                    "const": "INTENT_COMMITTED"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "then": {
+                "required": [
+                  "intentId",
+                  "deliveryState"
+                ]
+              },
+              "else": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "intentId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "messageId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "deliveryState"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "deliveryState": {
+                    "const": "ACCEPTED"
+                  }
+                },
+                "required": [
+                  "deliveryState"
+                ]
+              },
+              "then": {
+                "required": [
+                  "messageId"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "decision": {
+                    "const": "SUPPRESSED_AUTO_DISABLED"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "then": {
+                "required": [
+                  "reason",
+                  "autoInviteSetting"
+                ],
+                "properties": {
+                  "reason": {
+                    "const": "AUTO_DISABLED"
+                  },
+                  "autoInviteSetting": {
+                    "properties": {
+                      "value": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "decision": {
+                    "enum": [
+                      "SUPPRESSED_INELIGIBLE",
+                      "SUPERSEDED"
+                    ]
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "then": {
+                "required": [
+                  "reason"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "decidedGeneration"
+                ],
+                "properties": {
+                  "decidedGeneration": {
+                    "type": "null"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "decision": {
+                    "const": "SUPERSEDED"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "description": "Authorized current OIDC manager/platform observer only. GET never creates work. Acceptance means Notify enqueue, not SMTP. No recipient, URL/token, ciphertext, variables, claim hash or transport diagnostics."
+}

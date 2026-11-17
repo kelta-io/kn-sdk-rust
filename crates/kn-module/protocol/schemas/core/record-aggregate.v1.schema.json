@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/record-aggregate.v1.schema.json",
+  "title": "Record aggregate v1 (the record-aggregates resource)",
+  "description": "The answer of `GET /api/{collection}/_aggregate` (kn-dev spec p2/03 → Aggregate contract): one resource per distinct question. `id` is the lowercase hex of the first 16 bytes of the SHA-256 of `links.self`, the canonical request (parameters sorted by name, each value as parsed, field lists in request order). `groupBy` echoes the grouping fields in request order (`[]` without `groupBy`). `total` is the number of matching rows, the sum of the counts. Each group has `key` (one member per `groupBy` field; `{}` without `groupBy`, when there is exactly one group) and `count`; `sum`, `avg`, `min` and `max` only when the request named them, each with one member per named field. Keys, `sum`, `min` and `max` are rendered as the field's record values are (spec p1/08 → Values; a reference key is the id string); `avg` is a JSON number rounded half-even to `query.aggregate.avg-scale` digits; a measure over only null values is `null`, and a null key is a group of its own. Groups are ordered by `count` descending, then the key values ascending (collation `C`, nulls last). `$defs/document` is the whole answer.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "record-aggregates" },
+    "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "attributes": {
+      "type": "object",
+      "required": ["groupBy", "total", "groups"],
+      "additionalProperties": false,
+      "properties": {
+        "groupBy": { "type": "array", "items": { "type": "string" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": ["collection"],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "object",
+          "required": ["data"],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "additionalProperties": false,
+              "properties": {
+                "type": { "const": "collections" },
+                "id": { "type": "string", "format": "uuid" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "additionalProperties": false,
+      "properties": {
+        "self": { "type": "string", "description": "`/{slug}/api/<collection>/_aggregate?…`, path-absolute, percent-encoded (spec p2/40 D8)." }
+      }
+    }
+  },
+  "$defs": {
+    "group": {
+      "type": "object",
+      "required": ["key", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "object", "description": "One member per `groupBy` field, the group's value of it (`null` included)." },
+        "count": { "type": "integer", "minimum": 0 },
+        "sum": { "$ref": "#/$defs/measure" },
+        "avg": { "$ref": "#/$defs/measure" },
+        "min": { "$ref": "#/$defs/measure" },
+        "max": { "$ref": "#/$defs/measure" }
+      }
+    },
+    "measure": {
+      "type": "object",
+      "description": "One member per field the parameter named.",
+      "additionalProperties": { "type": ["number", "string", "null"] }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": ["version"],
+          "properties": { "version": { "const": "1.1" } }
+        },
+        "data": { "$ref": "#" },
+        "links": {
+          "type": "object",
+          "required": ["self"],
+          "properties": { "self": { "type": "string" } }
+        },
+        "meta": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "record-aggregates",
+      "id": "3f6c0e2b9a7d41c5b0e8f2a4d6c8e0b1",
+      "attributes": {
+        "groupBy": ["status"],
+        "total": 5,
+        "groups": [
+          { "key": { "status": "open" }, "count": 3, "avg": { "rating": 4 }, "sum": { "rating": 8 } },
+          { "key": { "status": "closed" }, "count": 1, "avg": { "rating": 4 }, "sum": { "rating": 4 } },
+          { "key": { "status": null }, "count": 1, "avg": { "rating": 1 }, "sum": { "rating": 1 } }
+        ]
+      },
+      "relationships": { "collection": { "data": { "type": "collections", "id": "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70" } } },
+      "links": { "self": "/acme/api/tickets/_aggregate?avgOf=rating&groupBy=status&sumOf=rating" }
+    },
+    {
+      "type": "record-aggregates",
+      "id": "9b1d2c3e4f5061728394a5b6c7d8e9f0",
+      "attributes": {
+        "groupBy": [],
+        "total": 0,
+        "groups": [{ "key": {}, "count": 0, "max": { "opened": null } }]
+      },
+      "relationships": { "collection": { "data": { "type": "collections", "id": "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70" } } },
+      "links": { "self": "/acme/api/tickets/_aggregate?filter%5Bstatus%5D%5Beq%5D=nobody&maxOf=opened" }
+    }
+  ]
+}

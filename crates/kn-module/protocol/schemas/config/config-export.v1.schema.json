@@ -1,0 +1,663 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-export.v1.schema.json",
+  "title": "Configuration export v1",
+  "description": "Approved P2/20 wire format only. Requires full current-authorized bounded coherent snapshot and shared strict codec; no claim those runtimes or Linux/macOS/Windows exclusive publication exist. No secret/UUID fallback, partial success, import/apply or legacy restoration. Hash framing and path/annotation obligations are normative in README.",
+  "$ref": "#/$defs/ExportDocument",
+  "$defs": {
+    "ItemReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      }
+    },
+    "RequestAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "roots": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "uniqueItems": true
+        },
+        "closure": {
+          "enum": [
+            "exact",
+            "dependencies",
+            "dependants",
+            "dependants-with-dependencies"
+          ]
+        },
+        "excludeTypes": {
+          "type": "array",
+          "maxItems": 100000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 100
+          }
+        }
+      },
+      "description": "Omitted roots selects whole tree; roots[] selects none. Explicit roots default exact; omitted roots rejects any closure override. Excludes never cause implicit widening.",
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "required": [
+                "roots"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "closure"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "RequestResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "properties": {
+        "type": {
+          "const": "config-exports"
+        },
+        "attributes": {
+          "$ref": "#/$defs/RequestAttributes"
+        }
+      }
+    },
+    "RequestDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/document.schema.json#/$defs/jsonapi"
+        },
+        "data": {
+          "$ref": "#/$defs/RequestResource"
+        }
+      }
+    },
+    "Selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "closure",
+        "excludeTypes"
+      ],
+      "properties": {
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "maxLength": 63
+        },
+        "roots": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "uniqueItems": true
+        },
+        "closure": {
+          "enum": [
+            "exact",
+            "dependencies",
+            "dependants",
+            "dependants-with-dependencies"
+          ]
+        },
+        "excludeTypes": {
+          "type": "array",
+          "maxItems": 100000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 100
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "required": [
+                "roots"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "closure": {
+                "const": "exact"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TypeSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaId",
+        "schemaHash"
+      ],
+      "properties": {
+        "schemaId": {
+          "type": "string",
+          "format": "uri"
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
+    },
+    "ManifestItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key",
+        "file"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[A-Za-z0-9_%~./-]+$",
+          "description": "Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission."
+        }
+      }
+    },
+    "FileMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[A-Za-z0-9_%~./-]+$",
+          "description": "Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 134217728
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
+    },
+    "ExportFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "content",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[A-Za-z0-9_%~./-]+$",
+          "description": "Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission."
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 134217728
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 134217728
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      },
+      "description": "Exact UTF8 file text; bytes is UTF8 octet count, sha256 hashes exact bytes. No newline/Unicode conversion. Dynamic aggregate content/escaped-response limits also apply."
+    },
+    "ResolvedSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key",
+        "pointer",
+        "schemaHash",
+        "contentHash"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
+    },
+    "Annotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key",
+        "pointer",
+        "kind",
+        "schemaHash",
+        "resolvedSources"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        },
+        "kind": {
+          "enum": [
+            "env",
+            "sidecar"
+          ]
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "resolvedSources": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "$ref": "#/$defs/ResolvedSource"
+          }
+        },
+        "sidecarPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[A-Za-z0-9_%~./-]+$",
+          "description": "Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission."
+        }
+      },
+      "description": "Effective annotation plan on original logical values. schemaHash is SHA256 of canonical compact {typeSchemaHash,resolvedSources}, DISTINCT from08 static type-schema hash; sources form the complete bounded same-snapshot transitive closure, sorted(type,key,pointer), duplicates/cycles/unauthorized resolution refused.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "sidecar"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "sidecarPath"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "sidecarPath"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formatVersion",
+        "selection",
+        "types",
+        "items",
+        "externalRequirements",
+        "files",
+        "annotations"
+      ],
+      "properties": {
+        "formatVersion": {
+          "const": 1
+        },
+        "selection": {
+          "$ref": "#/$defs/Selection"
+        },
+        "types": {
+          "type": "object",
+          "maxProperties": 100000,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 100
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/TypeSchema"
+          }
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/ManifestItem"
+          }
+        },
+        "externalRequirements": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "uniqueItems": true
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 400000,
+          "items": {
+            "$ref": "#/$defs/FileMetadata"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "$ref": "#/$defs/Annotation"
+          }
+        }
+      },
+      "description": "Canonical config-tree.json. No tenant/instance IDs, timestamps, aggregate digest or own file metadata. files inventories EXACT emitted data paths excluding config-tree.json; all emitted files INCLUDING manifest participate once in aggregate digest. Sorted unsigned UTF8 paths/type-key tuples; semantic uniqueness/cross-reference/closure/hash checks mandatory."
+    },
+    "JsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        }
+      ]
+    },
+    "EnvironmentEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key",
+        "pointer",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      }
+    },
+    "EnvironmentOverlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "$ref": "#/$defs/EnvironmentEntry"
+          }
+        }
+      },
+      "description": "Sorted exact(type,key,pointer) entries for outermost x-kn-env positions; retain actual null/absence/arrays/root. Hydrate only declared existing positions once; no arbitrary path creation or recursive interpretation of literal marker-shaped data."
+    },
+    "EnvPlaceholder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$knEnv"
+      ],
+      "properties": {
+        "$knEnv": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$"
+        }
+      }
+    },
+    "FilePlaceholder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$knFile"
+      ],
+      "properties": {
+        "$knFile": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[A-Za-z0-9_%~./-]+$",
+          "description": "Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission."
+        }
+      }
+    },
+    "ExportAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formatVersion",
+        "digest",
+        "files"
+      ],
+      "properties": {
+        "formatVersion": {
+          "const": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 400000,
+          "items": {
+            "$ref": "#/$defs/ExportFile"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "ExportResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "properties": {
+        "type": {
+          "const": "config-exports"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "attributes": {
+          "$ref": "#/$defs/ExportAttributes"
+        }
+      },
+      "description": "Operation result, not a durable resource: no self/read URL. id MUST equal attributes.digest; files are complete exact manifest+data, semantic empty export still has its manifest."
+    },
+    "ExportDocument": {
+      "allOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ExportResource"
+            },
+            "included": false
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "data": {
+        "type": "config-exports",
+        "id": "04feff21f8acdb8bc0b114392bb5d928c676eba5935543112c13720d5d7c345d",
+        "attributes": {
+          "formatVersion": 1,
+          "digest": "04feff21f8acdb8bc0b114392bb5d928c676eba5935543112c13720d5d7c345d",
+          "files": [
+            {
+              "path": "config-tree.json",
+              "content": "{\n  \"annotations\": [],\n  \"externalRequirements\": [],\n  \"files\": [],\n  \"formatVersion\": 1,\n  \"items\": [],\n  \"selection\": {\n    \"closure\": \"exact\",\n    \"environment\": \"default\",\n    \"excludeTypes\": [],\n    \"roots\": []\n  },\n  \"types\": {}\n}\n",
+              "bytes": 237,
+              "sha256": "c7012c5ad5c91c38b9f5e964c2aee61a64bd4908a4b99ba653f4d00fe23c5601"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,12 +1,12 @@
 [package]
 name = "kn-jobs"
 description = "The durable job queue: enqueue in the write's transaction, one claim path with leases, retries with backoff, enforced timeouts, per-tenant fairness and dead jobs."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -19,15 +19,20 @@ testing = ["kn-db/testing", "dep:kn-outbox", "kn-outbox/testing"]
 [dependencies]
 futures.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 kn-config.workspace = true
 kn-db.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v4", "v7"]
 # The tenant fixture of the test databases (`testing` only).
 kn-outbox = { workspace = true, optional = true }
 
@@ -37,4 +42,4 @@ insta.workspace = true
 kn-jobs = { path = ".", features = ["testing"] }
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

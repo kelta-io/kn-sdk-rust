@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
+  "title": "Collection definition v1 (POST /api/collection-definitions)",
+  "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "properties": {
+        "type": {
+          "const": "collection-definitions"
+        },
+        "attributes": {
+          "$ref": "#/$defs/collection"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "collection": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "Immutable. Not a reserved name: a system collection, the first segment of a core `/api/` route (`collection-definitions` included), `links` or `relationships` (spec p2/40 D7) (`RESERVED_COLLECTION_NAME`)."
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "displayField": {
+          "type": "string",
+          "description": "The name of one of its fields, or an audit field."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "uniqueConstraints": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "items": {
+            "type": "object",
+            "required": [
+              "fields"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 31,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+        },
+        "type": {
+          "type": "string",
+          "description": "A key of the field-type catalog or one of its aliases (`number`, `object`, `array`, `reference`, …); stored as the key."
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "unique": {
+          "type": "boolean"
+        },
+        "default": {},
+        "enum": {
+          "type": "array"
+        },
+        "validation": {
+          "type": "object"
+        },
+        "reference": {
+          "type": "object",
+          "required": [
+            "collection"
+          ],
+          "additionalProperties": false,
+          "description": "Required on a `LOOKUP` or `MASTER_DETAIL` field, refused on any other.",
+          "properties": {
+            "collection": {
+              "type": "string",
+              "description": "The target collection's name: an active user collection, or a system collection a tenant may reference."
+            },
+            "relationshipName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The display label of the relationship."
+            },
+            "inverseName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+              "description": "The name of the to-many relationship this field gives its target collection (kn-dev spec p2/03 → Inverse name contract): a relationship name, unique among the target's field names and inverse names, not a reserved field name or `links`. Refused on a reference to a system collection."
+            }
+          }
+        },
+        "immutable": {
+          "type": "boolean"
+        },
+        "systemMaintained": {
+          "type": "boolean"
+        },
+        "encrypted": {
+          "description": "The stored value is ciphertext (spec p2/21). Set when the field is created, never changed; on a user collection only. `classification: secret` implies true, and an explicit false with it is refused.",
+          "type": "boolean",
+          "default": false
+        },
+        "classification": {
+          "description": "How sensitive the value is (spec p2/21): a closed vocabulary, each value naming enforcement in code; null is unclassified. `secret` implies `encrypted`, and is refused in a package.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pii",
+            "sensitive",
+            "secret",
+            null
+          ]
+        },
+        "typeConfig": {
+          "type": "object"
+        },
+        "picklist": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "autoNumber": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required on FORMULA fields only; no stored column or caller-provided record value."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "type": "collection-definitions",
+        "attributes": {
+          "name": "projects",
+          "displayName": "Projects",
+          "description": "Every project",
+          "active": true,
+          "displayField": "title",
+          "fields": [
+            {
+              "name": "title",
+              "type": "STRING",
+              "required": true,
+              "validation": {
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "budget",
+              "type": "number"
+            },
+            {
+              "name": "owner",
+              "type": "LOOKUP",
+              "reference": {
+                "collection": "users",
+                "relationshipName": "Owner"
+              }
+            },
+            {
+              "name": "account",
+              "type": "MASTER_DETAIL",
+              "reference": {
+                "collection": "accounts",
+                "inverseName": "lines"
+              }
+            },
+            {
+              "name": "code",
+              "type": "STRING"
+            }
+          ],
+          "uniqueConstraints": [
+            {
+              "fields": [
+                "account",
+                "code"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

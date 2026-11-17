@@ -56,7 +56,7 @@ fn parse(text: &str) -> Result<ApiPrefixes, String> {
 }
 
 impl ApiPrefixes {
-    /// The byte-identical copy of kn-protocol's `public-api/api-prefixes.yaml`, parsed once.
+    /// kn-protocol's `public-api/api-prefixes.yaml`, read in place (the link `public-api`), parsed once.
     /// A malformed embedded contract is a build defect, checked by the contract test.
     pub fn contract() -> &'static Self {
         static PREFIXES: LazyLock<ApiPrefixes> = LazyLock::new(|| {

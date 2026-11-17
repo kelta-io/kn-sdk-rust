@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-client-message.v1.schema.json",
+  "title": "Realtime client message v1",
+  "description": "A message a client sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. The server ignores members it does not know. A frame that is not a JSON object is answered with an `error` of code `INVALID_MESSAGE` (`Message must be a JSON object`); a missing or non-string `type` with `Member type must be a string`; a `subscribe` or `unsubscribe` whose `collection` is missing, not a string or empty with `Member collection must be a non-empty string`; any other `type` with `UNKNOWN_TYPE` (`Unknown message type: <type>`). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009. P2/29 adds closed view.subscribe and view.unsubscribe frames; only the existing collection frames ignore unknown members. View watches require current OIDC socket authority and fresh fenced per-view admission, not collection or setup permission. Unknown/unsupported view-watch capability leaves the view unavailable; never fall back to polling or a cached tree.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/subscribe"
+    },
+    {
+      "$ref": "#/$defs/unsubscribe"
+    },
+    {
+      "$ref": "#/$defs/viewSubscribe"
+    },
+    {
+      "$ref": "#/$defs/viewUnsubscribe"
+    }
+  ],
+  "$defs": {
+    "collection": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A collection's `name`, as in the record API's `/api/{collection}`."
+    },
+    "subscribe": {
+      "type": "object",
+      "required": [
+        "type",
+        "collection"
+      ],
+      "properties": {
+        "type": {
+          "const": "subscribe"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
+      },
+      "description": "Start receiving `record.changed` for the collection. Answered with `subscribed` once the subscription is registered (no change committed after the reply is missed), or with an `error`: `NOT_FOUND` and `FORBIDDEN` exactly when a list read of the collection by the same caller answers 404 or 403, with the list path's detail as `detail`; `SUBSCRIPTION_LIMIT` (`Subscription limit reached`) over `realtime.socket.max-subscriptions`. A second subscribe of the same collection is answered again and changes nothing."
+    },
+    "unsubscribe": {
+      "type": "object",
+      "required": [
+        "type",
+        "collection"
+      ],
+      "properties": {
+        "type": {
+          "const": "unsubscribe"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
+      },
+      "description": "Stop receiving the collection's changes. Always answered with `unsubscribed`, also for a collection the socket did not subscribe to."
+    },
+    "viewWatchId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "viewSubscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId",
+        "view"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.subscribe"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "not": {
+            "pattern": "[^a-z0-9.\\-]"
+          }
+        }
+      },
+      "description": "Request a current authorized watch by view natural key. subscriptionId is fresh for every admission attempt and must not be reused within this socket. Register the closed watch before fenced current admission; acknowledge only after serialized epoch revalidation. Record and view watches share the existing subscription/byte ceilings. No title, definition or record data is returned."
+    },
+    "viewUnsubscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.unsubscribe"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        }
+      },
+      "description": "Retire this watch. Unknown or already retired IDs are harmless; no separate acknowledgment is emitted. The client retires the ID and clears pending work immediately, ignoring all later frames/completions for it."
+    }
+  },
+  "examples": [
+    {
+      "type": "subscribe",
+      "collection": "orders"
+    },
+    {
+      "type": "unsubscribe",
+      "collection": "orders"
+    },
+    {
+      "type": "view.subscribe",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
+      "view": "core.work-queue"
+    },
+    {
+      "type": "view.unsubscribe",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901"
+    }
+  ]
+}

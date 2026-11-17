@@ -1,0 +1,453 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/formula-check.v1.schema.json",
+  "title": "Nonpersisted formula checks v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "formula-checks"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "expression": {
+              "type": "string",
+              "description": "Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error."
+            },
+            "returnType": {
+              "type": "string",
+              "enum": [
+                "TEXT",
+                "NUMBER",
+                "BOOLEAN"
+              ]
+            },
+            "values": {
+              "type": "object",
+              "description": "Optional caller-supplied sample attributes; no record is fetched."
+            }
+          },
+          "required": [
+            "expression",
+            "returnType"
+          ]
+        },
+        "relationships": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "collectionId": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "collections"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ]
+                }
+              },
+              "required": [
+                "data"
+              ]
+            },
+            "fieldId": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "fields"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ]
+                }
+              },
+              "required": [
+                "data"
+              ]
+            }
+          },
+          "required": [
+            "collectionId"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "attributes",
+        "relationships"
+      ]
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "formula-checks"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expression": {
+                  "type": "string",
+                  "description": "Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error."
+                },
+                "returnType": {
+                  "type": "string",
+                  "enum": [
+                    "TEXT",
+                    "NUMBER",
+                    "BOOLEAN"
+                  ]
+                },
+                "values": {
+                  "type": "object",
+                  "description": "Optional caller-supplied sample attributes; no record is fetched."
+                }
+              },
+              "required": [
+                "expression",
+                "returnType"
+              ]
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "collectionId": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "collections"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                },
+                "fieldId": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "fields"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              },
+              "required": [
+                "collectionId"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ]
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "formula-checks"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "valid": {
+                  "type": "boolean"
+                },
+                "inferredType": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-environment.v1.schema.json#/$defs/inferredType"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "fieldRefs": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Unique compiler-derived names in first-appearance order, including ignored arguments and lazy branches."
+                },
+                "diagnostics": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json"
+                  },
+                  "description": "Static diagnostics ordered by position, then code. A valid definition has none."
+                },
+                "environment": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-environment.v1.schema.json"
+                },
+                "engineVersion": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "tzdbVersion": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "limits": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-environment.v1.schema.json#/$defs/limits"
+                },
+                "preview": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Numbers up to 15 significant digits are JSON numbers; larger exact decimals are normalized decimal strings."
+                    },
+                    "error": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "required": [
+                          "error"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "null"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "valid",
+                "inferredType",
+                "nullable",
+                "fieldRefs",
+                "diagnostics",
+                "environment",
+                "engineVersion",
+                "tzdbVersion",
+                "limits"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "valid": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "diagnostics": {
+                        "maxItems": 0
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "diagnostics": {
+                        "minItems": 1
+                      }
+                    },
+                    "not": {
+                      "required": [
+                        "preview"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ]
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "type": "formula-checks",
+        "attributes": {
+          "expression": "quantity * 2",
+          "returnType": "NUMBER",
+          "values": {
+            "quantity": 3
+          }
+        },
+        "relationships": {
+          "collectionId": {
+            "data": {
+              "type": "collections",
+              "id": "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

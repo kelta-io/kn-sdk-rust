@@ -1,5 +1,5 @@
 //! The Rust guest SDK of `kn:extension/write@1.0.0`: the code a module runs inside a record write
-//! (kn-dev spec p4/11; the contract is kn-protocol's `wit/kn-extension/`, vendored in `wit/`).
+//! (kn-dev spec p4/11; the contract is kn-protocol's `wit/kn-extension/`, read in place through the link `wit/`).
 //!
 //! A module's `runtime: wasm` capability is a WebAssembly component of the world `write`. It
 //! exports before-save hooks, before-delete hooks and validators, and may import `log` and

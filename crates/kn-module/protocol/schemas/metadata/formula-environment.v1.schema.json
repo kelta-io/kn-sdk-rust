@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-environment.v1.schema.json",
+  "title": "Explicit formula environment v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "now": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "description": "One request captures one UTC instant with millisecond precision; every evaluation shares it."
+    },
+    "tz": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Tenant UTC, valid fixed ±HH:MM offset or IANA zone from the engine bundled tzdb. No ambient browser/server zone."
+    }
+  },
+  "required": [
+    "now",
+    "tz"
+  ],
+  "$defs": {
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxExpressionBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "maxNesting": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "maxEvaluationSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000000
+        },
+        "maxOutputBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        }
+      },
+      "required": [
+        "maxExpressionBytes",
+        "maxNesting",
+        "maxEvaluationSteps",
+        "maxOutputBytes"
+      ]
+    },
+    "fieldSchema": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "NUMBER",
+              "BOOLEAN",
+              "DATE",
+              "DATETIME",
+              "JSON"
+            ]
+          },
+          "nullable": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "description": "Exact-case field names. NUMBER accepts exact decimal JSON numbers or numeric strings; TEXT strings stay text; DATE/DATETIME are typed, JSON/many values opaque. Reference IDs use TEXT. Supplying an empty schema is strict; omitting a schema is the generic untyped boundary."
+    },
+    "inferredType": {
+      "type": "string",
+      "enum": [
+        "TEXT",
+        "NUMBER",
+        "BOOLEAN",
+        "DATE",
+        "DATETIME",
+        "JSON",
+        "NULL",
+        "UNKNOWN"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "now": "2026-01-15T12:00:00.000Z",
+      "tz": "UTC"
+    }
+  ]
+}

@@ -1,23 +1,2 @@
-# Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
-/.github/                              @cklinker
-/crates/kn-service/src/assertion.rs    @cklinker
-/crates/kn-service/src/internal.rs     @cklinker
-# kn-config's lib.rs parses the key material: KN_ASSERTION_PUBLIC_KEYS and KN_INTERNAL_TOKEN.
-/crates/kn-config/src/lib.rs           @cklinker
-# kn-revocation is on the edge's authorization path: the marker grammar, the writer's TTL rule
-# and the view that refuses revoked tokens (spec p1/09b, spec p1/10).
-/crates/kn-revocation/                 @cklinker
-# kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18).
-/crates/kn-egress/                     @cklinker
-# kn-jose signs and verifies the platform's module calls and core's principal grant requests;
-# kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02).
-/crates/kn-jose/                       @cklinker
-/crates/kn-module/                     @cklinker
-# kn-routes holds the route table's rules and a module's route checks: what the edge may serve
-# for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9).
-/crates/kn-routes/                     @cklinker
-# kn-js-engine is the JavaScript engine kn-core vendors and runs for every tenant's modules, and
-# the script is its build: the engine's digest is committed and CI holds the build to it
-# (kn-dev spec p4/11 -> JavaScript, provenance).
-/crates/kn-js-engine/                  @cklinker
-/scripts/build-wasm-guests.sh          @cklinker
+# A mirror of kelta-io/kn-dev (spec ops/monorepo D13): changes land on kn-dev.
+* @cklinker

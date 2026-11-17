@@ -4,8 +4,8 @@ The Rust guest SDK of the WIT world `kn:extension/write@1.0.0` (kn-dev spec p4/1
 module runs inside a record write. A module's `runtime: wasm` capability names a WebAssembly
 component; this crate is how to write one in Rust.
 
-The contract is kn-protocol's `wit/kn-extension/`, vendored in [`wit/`](wit/) at the commit in
-`wit/KN_PROTOCOL_COMMIT`. kn-protocol's `wit/README.md` says what WIT cannot: the JSON forms, the
+The contract is kn-protocol's `wit/kn-extension/`, read in place: [`wit/`](wit/) is a link to
+kn-protocol's `wit/` in kn-dev (the SDK mirror holds a copy). kn-protocol's `wit/README.md` says what WIT cannot: the JSON forms, the
 protocol constants, what a guest can rely on.
 
 ## Write an extension
@@ -152,11 +152,7 @@ The stubs' tests are `crates/kn-js-engine/host/tests/kn_extension_stub.rs`: they
 files in wasmtime. The stub as a JavaScript bundle is kn-sdk-web's; the engine's tests keep a
 copy of its behaviors in `crates/kn-js-engine/host/tests/fixtures/stub.js`.
 
-## Refreshing the WIT
+## Changing the WIT
 
-```bash
-scripts/vendor-wit.sh ../kn-protocol origin/main
-```
-
-copies `wit/kn-extension/*.wit` and records the commit. Then rebuild the guests and commit the
-engine's new digest (`crates/kn-js-engine/BUILD.md`).
+Change kn-protocol's `wit/kn-extension/` in kn-dev; this crate reads it through the link. Then
+rebuild the guests and commit the engine's new digest (`crates/kn-js-engine/BUILD.md`).

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/cli/manifest.v1.schema.json",
+  "title": "CLI manifest v1",
+  "description": "The kn-cli release image's `GET /cli/manifest.json` (kn-dev spec p5/19 C22, C23): the build the platform serves, and for each target the path-absolute path of its binary under `/cli/releases/`, its SHA-256 and its size. `kelta update` and `install.sh` read it and check the downloaded binary's digest before installing it (C24, C26); kn-dev's `distribution.py` pins each target's digest from it (C23). The image writes it at build time and serves it with `Cache-Control: no-cache`.",
+  "type": "object",
+  "required": [
+    "manifestVersion",
+    "version",
+    "commit",
+    "builtAt",
+    "targets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "manifestVersion": {
+      "const": 1,
+      "description": "This format's version."
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "description": "The build's semantic version (SemVer 2.0.0), from the kn-cli tag `v<version>`."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The kn-cli commit the binaries were built from, full and lower-case."
+    },
+    "builtAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the binaries were built (RFC 3339)."
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^(linux-x64|linux-arm64|darwin-arm64)$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/target"
+      },
+      "description": "Each built target, keyed by its name (C21: `linux-x64`, `linux-arm64`, `darwin-arm64`)."
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "size"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^/cli/releases/[0-9][0-9A-Za-z.+-]*/kelta-(linux-x64|linux-arm64|darwin-arm64)$",
+          "description": "The binary's path on the platform's origin: `/cli/releases/<version>/kelta-<target>`. Path-absolute under `/cli/releases/`, no dot segment, no percent-encoding (C26)."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The binary's SHA-256, lower-case hex."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The binary's size in bytes."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "manifestVersion": 1,
+      "version": "0.1.0",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "builtAt": "2026-11-14T12:00:00Z",
+      "targets": {
+        "linux-x64": {
+          "path": "/cli/releases/0.1.0/kelta-linux-x64",
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "size": 61234567
+        },
+        "linux-arm64": {
+          "path": "/cli/releases/0.1.0/kelta-linux-arm64",
+          "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+          "size": 60123456
+        },
+        "darwin-arm64": {
+          "path": "/cli/releases/0.1.0/kelta-darwin-arm64",
+          "sha256": "fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13",
+          "size": 59012345
+        }
+      }
+    }
+  ]
+}

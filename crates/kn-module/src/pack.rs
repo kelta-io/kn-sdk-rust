@@ -1448,6 +1448,9 @@ mod tests {
         let mut seen = 0;
         for entry in std::fs::read_dir(&modules).unwrap() {
             let dir = entry.unwrap().path();
+            if !dir.is_dir() {
+                continue; // `index.json`
+            }
             let manifest = std::fs::read(dir.join(MANIFEST)).unwrap();
             let document = std::fs::read(dir.join(PACKAGE_DOCUMENT)).unwrap();
             let mut files = files_below(&dir.join("package"), "package");
@@ -1470,7 +1473,7 @@ mod tests {
             assert_eq!(again.manifest_bytes(), packed.manifest_bytes());
             seen += 1;
         }
-        assert!(seen >= 2, "the vendored vectors");
+        assert!(seen >= 2, "kn-protocol's distribution modules");
     }
 
     fn copy_dir(from: &Path, to: &Path) {

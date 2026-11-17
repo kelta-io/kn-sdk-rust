@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/protection-status-line.v1.schema.json",
+  "title": "Protection status line v1 (`kn protection status --json`)",
+  "description": "One JSON line per counted group of `kn protection status --json`, ids and counts only, never a value, ciphertext or key. The field form (spec p2/21): one line per (tenant, field, part, key id). The vault form (spec p3/05 C6): one line per (tenant or platform, key id) over the stored credential secrets, `scope: vault`. Without `--tenant`, the vault form also counts the module signing keys (kn-dev spec p4/02 C2) on their own lines, `purpose: module-signing`, `tenantId` null.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/field"
+    },
+    {
+      "$ref": "#/$defs/vault"
+    }
+  ],
+  "$defs": {
+    "field": {
+      "type": "object",
+      "required": [
+        "tenantId",
+        "collectionId",
+        "fieldId",
+        "part",
+        "keyId",
+        "known",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "collectionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "fieldId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "part": {
+          "type": "string",
+          "description": "Empty for the field's own column, else the companion suffix."
+        },
+        "keyId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Null for a value too short to carry a key id (malformed)."
+        },
+        "known": {
+          "type": "boolean",
+          "description": "Whether this process's ring holds keyId; false for a null keyId."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "vault": {
+      "type": "object",
+      "required": [
+        "scope",
+        "tenantId",
+        "keyId",
+        "known",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "const": "vault"
+        },
+        "tenantId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The tenant; null for the platform's credentials."
+        },
+        "purpose": {
+          "const": "module-signing",
+          "description": "Present only on the module signing keys' lines (kn-dev spec p4/02 C2): platform rows of `module_signing_key`, sealed with the vault's platform envelope. Absent for credential secrets."
+        },
+        "keyId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "The key id the envelopes claim."
+        },
+        "known": {
+          "type": "boolean",
+          "description": "Whether this process's ring holds keyId."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "if": {
+        "required": [
+          "purpose"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tenantId": {
+            "const": null
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "tenantId": "019a4b2c-3d4e-7f50-8a61-000000000001",
+      "collectionId": "019a4b2c-3d4e-7f50-8a61-000000000002",
+      "fieldId": "019a4b2c-3d4e-7f50-8a61-000000000003",
+      "part": "",
+      "keyId": "0123456789abcdef",
+      "known": true,
+      "rows": 12
+    },
+    {
+      "scope": "vault",
+      "tenantId": null,
+      "keyId": "0123456789abcdef",
+      "known": true,
+      "rows": 1
+    },
+    {
+      "scope": "vault",
+      "tenantId": null,
+      "purpose": "module-signing",
+      "keyId": "0123456789abcdef",
+      "known": true,
+      "rows": 4
+    }
+  ]
+}

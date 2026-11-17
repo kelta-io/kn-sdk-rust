@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-user-types.v1.schema.json",
+  "title": "Auth method user types v1 (auth-methods.userTypes)",
+  "description": "The user types a sign-in method signs in (kn-dev spec p5/02). Core refuses a type no release serves (AUTH_METHOD_NOT_SERVED); p5/02 serves INTERNAL and PORTAL for the password kind (Craig, 2026-11-15). Later versions may only add members.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 8,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "pattern": "^[A-Z][A-Z_]*$",
+    "maxLength": 32
+  },
+  "examples": [
+    [
+      "INTERNAL"
+    ]
+  ]
+}

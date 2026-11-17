@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
+  "title": "Formula field definition v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "expression": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges.",
+      "maxLength": 1048576,
+      "x-kn-sidecar": {
+        "extension": "formula"
+      }
+    },
+    "returnType": {
+      "type": "string",
+      "enum": [
+        "TEXT",
+        "NUMBER",
+        "BOOLEAN"
+      ],
+      "description": "Immutable after create. Results may be null. Formula fields have no stored column, default, required, index, unique key or companions."
+    }
+  },
+  "required": [
+    "expression",
+    "returnType"
+  ],
+  "examples": [
+    {
+      "expression": "quantity * 2",
+      "returnType": "NUMBER"
+    },
+    {
+      "expression": "TEXT(total) + ' units'",
+      "returnType": "TEXT"
+    }
+  ]
+}

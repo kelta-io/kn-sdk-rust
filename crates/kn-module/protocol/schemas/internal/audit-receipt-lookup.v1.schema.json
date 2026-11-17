@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/audit-receipt-lookup.v1.schema.json",
+  "title": "Audit receipt lookup v1 (POST /internal/audit-receipts/lookup)",
+  "description": "A source's bounded, read-only question to core (spec p2/11 → Durable transfer), and the compact receipt behind the answer. `digest` is the audit digest of asyncapi/internal.v1.yaml (`auditEvent`), lower-case hex. A receipt holds no raw login, address, user agent or payload, and it outlives payload retention as a tombstone.",
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "tenantId",
+        "source",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^kn-[a-z][a-z0-9-]*$",
+          "description": "The producer asking: a receipt matches only its own producer."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Empty asks for the storage states alone.",
+          "items": {
+            "type": "object",
+            "required": [
+              "eventId",
+              "digest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "digest": {
+                "$ref": "#/$defs/digest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "items",
+        "storage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "required": [
+              "eventId",
+              "state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "enum": [
+                  "STORED",
+                  "MISSING"
+                ]
+              }
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "required": [
+            "atWatermark",
+            "pastContainmentMargin"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "atWatermark": {
+              "type": "boolean",
+              "description": "Stored bytes reached `audit.storage.max-bytes`: `ordinary` is closed."
+            },
+            "pastContainmentMargin": {
+              "type": "boolean",
+              "description": "Stored bytes passed the watermark by `audit.pending.containment-bytes`: `containment` is closed too."
+            }
+          }
+        }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "description": "One row of `audit_receipt` (spec p2/11 → Storage), the durable proof a writer stored an event. Append-only in Phase 2.",
+      "required": [
+        "eventId",
+        "producer",
+        "digest",
+        "storedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "producer": {
+          "type": "string",
+          "pattern": "^kn-[a-z][a-z0-9-]*$"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "windowId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "phase": {
+          "enum": [
+            "first",
+            "closed",
+            null
+          ]
+        },
+        "storedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "examples": []
+}

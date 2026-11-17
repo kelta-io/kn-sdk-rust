@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/public-api/api-prefixes.v1.schema.json",
+  "title": "API prefix list v1 (public-api/api-prefixes.yaml)",
+  "description": "The `/api/` first segments that belong to the external contract or to a service other than kn-core (spec p1/08 → Routing contract, finding 22). kn-core reserves each as a collection name; kn-edge routes each to its owner (spec p1/10). `scripts/validate.mjs` also checks that the list is sorted by segment, names each segment once, and holds no first segment of a kn-core static route.",
+  "type": "object",
+  "required": [
+    "version",
+    "prefixes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "prefixes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "segment",
+          "owner",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "segment": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "The first path segment after `/api/`, matched byte for byte."
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$",
+            "description": "The service or package that serves or routes the segment."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "version": 1,
+      "prefixes": [
+        {
+          "segment": "modules",
+          "owner": "kn-edge",
+          "description": "Module routes (/api/modules/{id}/…)."
+        }
+      ]
+    }
+  ]
+}

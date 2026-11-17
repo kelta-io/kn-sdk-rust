@@ -1,12 +1,12 @@
 [package]
 name = "kn-conformance"
 description = "The module conformance kit (kn-dev spec p4/10 C27-C31): plays the platform against a module under test, in any language, and writes a JSON report."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -20,8 +20,10 @@ aws-lc-rs.workspace = true
 base64.workspace = true
 bytes.workspace = true
 clap.workspace = true
+clap.features = ["std", "derive", "help", "usage", "error-context"]
 http.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 jsonschema.workspace = true
 kn-config.workspace = true
 kn-jose.workspace = true
@@ -33,13 +35,14 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v4", "v7"]
 wasmparser.workspace = true
 wit-parser.workspace = true
 
 [dev-dependencies]
-axum = { workspace = true, features = ["ws"] }
+axum = { workspace = true, features = ["ws", "http1", "http2", "json", "matched-path", "query", "tokio"] }
 futures.workspace = true
 kn-module-stub.workspace = true

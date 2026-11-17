@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/admin-setting-value.v1.schema.json",
+  "title": "Admin setting value v1",
+  "description": "The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
+  "type": "object",
+  "required": [
+    "scope",
+    "key",
+    "value"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "scope": {
+      "enum": [
+        "tenant",
+        "profile",
+        "tier",
+        "platform"
+      ],
+      "description": "Immutable. A `user` value answers `400` at `/data/attributes/scope` (spec p2/23)."
+    },
+    "key": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Immutable. A defined key whose `allowedScopes` holds `scope`."
+    },
+    "tier": {
+      "type": "string",
+      "description": "Immutable. The tier code; present exactly when `scope` is `tier`. Trimmed and upper-cased on write; an unknown code answers `400` `enum` at `/data/attributes/tier`."
+    },
+    "value": {
+      "description": "Any JSON value that passes the definition's schema; JSON `null` only when the schema allows it. At most `settings.value-max-bytes` bytes as compact JSON."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "setting-values"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "relationships": {
+          "description": "`profileId`, exactly on a `profile` value (spec p2/40 D6).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "profileId": {
+              "$ref": "#/$defs/profileRelationship"
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/admin/setting-values/[^/]+$"
+            }
+          }
+        }
+      }
+    },
+    "profileRelationship": {
+      "description": "The profile of a `profile` value. Immutable.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "profiles"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
+    },
+    "create": {
+      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "key",
+                "scope",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "scope": {
+                  "enum": [
+                    "tenant",
+                    "profile",
+                    "tier",
+                    "platform"
+                  ]
+                },
+                "tier": {
+                  "type": "string"
+                },
+                "value": {}
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "profileId": {
+                  "$ref": "#/$defs/profileRelationship"
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "query.page-size.default",
+              "scope": "tier",
+              "tier": "PRO",
+              "value": 100
+            }
+          }
+        },
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "query.page-size.default",
+              "scope": "profile",
+              "value": 50
+            },
+            "relationships": {
+              "profileId": {
+                "data": {
+                  "type": "profiles",
+                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0102"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "update": {
+      "description": "`PATCH /api/admin/setting-values/{id}`: `value` only. `data.type` and `data.id` must equal the URL's (`409` `TYPE_CONFLICT` / `ID_CONFLICT`).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            }
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "Not paged: one value per key and scope at most.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "scope": "tenant",
+      "key": "query.page-size.default",
+      "value": 50
+    },
+    {
+      "scope": "tier",
+      "key": "query.page-size.default",
+      "tier": "PRO",
+      "value": 100,
+      "createdAt": "2026-11-01T12:00:00Z",
+      "updatedAt": "2026-11-01T12:00:00Z"
+    },
+    {
+      "scope": "platform",
+      "key": "users.timezone.default",
+      "value": "Europe/Amsterdam"
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "tier"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "tier"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "tier"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/document.schema.json",
+  "title": "JSON:API 1.1 document",
+  "description": "Every document an API route answers (kn-dev spec p2/40 → The rule, as checks): JSON:API 1.1 (https://jsonapi.org/format/1.1/) as Kelta Next serves it, always `Content-Type: application/vnd.api+json` with no parameter. Top level: `data` or `errors`, never both; optional `meta` and `links`; `included` only with `data`; `jsonapi` `{\"version\": \"1.1\"}` on every document; no other member. A resource has string `type` and `id`, and `links.self` unless it has no read URL (an operation with `x-kn-no-location`); no attribute or relationship is named `type` or `id`, and no name is both an attribute and a relationship (the conformance checker tests that rule, which JSON Schema cannot express). Links are strings: path-absolute references with the tenant slug (`/{slug}/api/…`), percent-encoded. An OpenAPI response under `/api/**` `$ref`s or `allOf`s `$defs/resourceDocument`, `$defs/collectionDocument` or `$defs/errorDocument` (`scripts/jsonapi-lint.mjs`).",
+  "oneOf": [
+    { "$ref": "#/$defs/resourceDocument" },
+    { "$ref": "#/$defs/collectionDocument" },
+    { "$ref": "#/$defs/errorDocument" }
+  ],
+  "$defs": {
+    "jsonapi": {
+      "description": "The `jsonapi` member: version 1.1, no extension or profile applied.",
+      "type": "object",
+      "required": ["version"],
+      "additionalProperties": false,
+      "properties": { "version": { "const": "1.1" } }
+    },
+    "memberName": {
+      "description": "A member name of the document's structure (attribute, relationship, meta and link names): JSON:API's allowed characters, starting and ending with a letter or digit.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$"
+    },
+    "fieldName": {
+      "description": "An attribute or relationship name: a member name other than `type` and `id`.",
+      "allOf": [{ "$ref": "#/$defs/memberName" }, { "not": { "enum": ["type", "id"] } }]
+    },
+    "meta": {
+      "description": "Non-standard information. Its keys are member names; its values are data.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/memberName" }
+    },
+    "link": {
+      "description": "A path-absolute URI reference with the tenant slug (`/acme/api/accounts?page%5Bnumber%5D=2`), or `null` where the spec allows it (`prev`, `next` at the ends).",
+      "type": ["string", "null"],
+      "pattern": "^/[^\\s\\[\\]]*$"
+    },
+    "links": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/memberName" },
+      "additionalProperties": { "$ref": "#/$defs/link" }
+    },
+    "resourceIdentifier": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "relationship": {
+      "description": "Resource linkage (`data`: an identifier, `null`, or an array of identifiers), `links` (`self`, `related`) or `meta`: at least one.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/resourceIdentifier" },
+            { "type": "array", "items": { "$ref": "#/$defs/resourceIdentifier" } }
+          ]
+        },
+        "links": {
+          "allOf": [
+            { "$ref": "#/$defs/links" },
+            { "minProperties": 1, "propertyNames": { "enum": ["self", "related"] } }
+          ]
+        },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "attributes": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/fieldName" }
+        },
+        "relationships": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/fieldName" },
+          "additionalProperties": { "$ref": "#/$defs/relationship" }
+        },
+        "links": {
+          "allOf": [{ "$ref": "#/$defs/links" }, { "required": ["self"] }]
+        },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "pageMeta": {
+      "description": "A paged collection's `meta.page` (spec p2/40 D5): `number` from 1, `size` the page size served, `total` the matching resources, `totalPages` = ceil(total / size), 0 when empty. `requestedSize` and `clamped` only when `page[size]` was above the maximum.",
+      "type": "object",
+      "required": ["number", "size", "total", "totalPages"],
+      "additionalProperties": false,
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "size": { "type": "integer", "minimum": 1 },
+        "total": { "type": "integer", "minimum": 0 },
+        "totalPages": { "type": "integer", "minimum": 0 },
+        "requestedSize": { "type": "integer" },
+        "clamped": { "const": true }
+      },
+      "dependentRequired": { "clamped": ["requestedSize"], "requestedSize": ["clamped"] }
+    },
+    "keysetPageMeta": {
+      "description": "A keyset-paged collection's `meta.page` (a live position, no count: the setup audit trail, kn-dev spec p2/19 R7): `size` the page size served; `requestedSize` and `clamped` only when `page[size]` was above the maximum. Its links still hold `first`, `last`, `prev` and `next`.",
+      "type": "object",
+      "required": ["size"],
+      "additionalProperties": false,
+      "properties": {
+        "size": { "type": "integer", "minimum": 1 },
+        "requestedSize": { "type": "integer" },
+        "clamped": { "const": true }
+      },
+      "dependentRequired": { "clamped": ["requestedSize"], "requestedSize": ["clamped"] }
+    },
+    "resourceDocument": {
+      "description": "A document whose primary data is one resource (`null` where a to-one read finds none).",
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "$ref": "#/$defs/jsonapi" },
+        "data": { "oneOf": [{ "$ref": "#/$defs/resource" }, { "type": "null" }] },
+        "included": { "type": "array", "items": { "$ref": "#/$defs/resource" } },
+        "links": { "$ref": "#/$defs/links" },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "collectionDocument": {
+      "description": "A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page` (`pageMeta`, or `keysetPageMeta` for a keyset-paged one); an unpaged one `links.self` only.",
+      "type": "object",
+      "required": ["jsonapi", "data", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "$ref": "#/$defs/jsonapi" },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/resource" } },
+        "included": { "type": "array", "items": { "$ref": "#/$defs/resource" } },
+        "links": {
+          "allOf": [
+            { "$ref": "#/$defs/links" },
+            {
+              "required": ["self"],
+              "propertyNames": { "enum": ["self", "first", "last", "prev", "next"] },
+              "dependentRequired": { "first": ["last", "prev", "next"] }
+            }
+          ]
+        },
+        "meta": {
+          "allOf": [
+            { "$ref": "#/$defs/meta" },
+            { "properties": { "page": { "oneOf": [{ "$ref": "#/$defs/pageMeta" }, { "$ref": "#/$defs/keysetPageMeta" }] } } }
+          ]
+        }
+      }
+    },
+    "errorDocument": {
+      "description": "Every 4xx and 5xx answer of an API route: `error-document.schema.json`.",
+      "allOf": [{ "$ref": "error-document.schema.json" }]
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "accounts",
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+        "attributes": { "name": "Acme Corp", "createdAt": "2026-11-01T10:00:00Z", "updatedAt": "2026-11-01T10:00:00Z" },
+        "relationships": {
+          "owner": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101" } },
+          "createdBy": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101" } },
+          "updatedBy": { "data": null }
+        },
+        "links": { "self": "/acme/api/accounts/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201" }
+      }
+    },
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": [
+        {
+          "type": "accounts",
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+          "attributes": { "name": "Acme Corp" },
+          "links": { "self": "/acme/api/accounts/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201" }
+        }
+      ],
+      "meta": { "page": { "number": 2, "size": 1, "total": 3, "totalPages": 3 } },
+      "links": {
+        "self": "/acme/api/accounts?fields%5Baccounts%5D=name&page%5Bnumber%5D=2&page%5Bsize%5D=1",
+        "first": "/acme/api/accounts?fields%5Baccounts%5D=name&page%5Bnumber%5D=1&page%5Bsize%5D=1",
+        "last": "/acme/api/accounts?fields%5Baccounts%5D=name&page%5Bnumber%5D=3&page%5Bsize%5D=1",
+        "prev": "/acme/api/accounts?fields%5Baccounts%5D=name&page%5Bnumber%5D=1&page%5Bsize%5D=1",
+        "next": "/acme/api/accounts?fields%5Baccounts%5D=name&page%5Bnumber%5D=3&page%5Bsize%5D=1"
+      }
+    },
+    {
+      "jsonapi": { "version": "1.1" },
+      "errors": [
+        {
+          "status": "406",
+          "code": "NOT_ACCEPTABLE",
+          "title": "Not Acceptable",
+          "detail": "The Accept header allows no supported JSON:API media type",
+          "source": { "header": "Accept" },
+          "meta": { "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718297" }
+        }
+      ]
+    }
+  ]
+}

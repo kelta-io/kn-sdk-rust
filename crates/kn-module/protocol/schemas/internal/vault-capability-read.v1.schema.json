@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/vault-capability-read.v1.schema.json",
+  "title": "Vault capability read v1",
+  "description": "`POST /internal/vault/capabilities/{key}/reads` (kn-dev spec p3/05 C13, C14): a consumer service opens the one credential its capability chooses. The request names nothing: the capability reads the credential's name and the destination from its own source (`notify.smtp`: the platform settings `notify.smtp.credential` and `notify.smtp.host`), never from the caller. The answer is `Cache-Control: no-store`, logged by no layer, and deserialized by the consumer straight into a secret type; it is kept for one operation (one delivery attempt). A refusal is a JSON:API error with `CREDENTIAL_UNAVAILABLE` (missing, inactive, no secret, wrong type, or the envelope does not open), `CREDENTIAL_NEEDS_TLS` (`notify.smtp`: `notify.smtp.tls` is `none`) or `CREDENTIAL_BINDING_MISMATCH` (the destination is not the credential's normalized binding); the log has the reason, never a value.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 0
+    },
+    "answer": {
+      "type": "object",
+      "required": ["credential", "credentialType", "properties", "secret"],
+      "additionalProperties": false,
+      "properties": {
+        "credential": { "$ref": "../vault/credential.v1.schema.json#/$defs/name" },
+        "credentialType": { "type": "string", "maxLength": 100 },
+        "properties": { "type": "object" },
+        "secret": {
+          "type": "object",
+          "description": "The opened secret, as the type's `secretSchema` describes it."
+        }
+      }
+    },
+    "refusal": {
+      "enum": ["CREDENTIAL_UNAVAILABLE", "CREDENTIAL_NEEDS_TLS", "CREDENTIAL_BINDING_MISMATCH"]
+    }
+  },
+  "type": "object",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/answer" }],
+  "examples": [
+    {},
+    {
+      "credential": "relay-login",
+      "credentialType": "smtp-login",
+      "properties": { "host": "smtp.example.com", "username": "kelta" },
+      "secret": { "password": "correct horse battery staple" }
+    }
+  ]
+}

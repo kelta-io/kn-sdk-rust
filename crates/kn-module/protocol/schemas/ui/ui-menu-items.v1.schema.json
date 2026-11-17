@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-menu-items.v1.schema.json",
+  "title": "UI menu items v1 (the items of a ui-menus row)",
+  "description": "A menu's whole tree (spec p2/22 → The config type ui-menus), in display order. An item is exactly one of a link (`route`, with an optional `count` badge, kn-dev spec p3/12 C10), a group (`label` and `children`), a source (`source`) or an action (`action`). A group holds one level of links and `collections` sources. `key` is unique in the menu. A link names a route by its stable `name`, never a path, so a path rename changes nothing. `params` holds exactly the route's `:parameters`, which kn-core checks at write with one error pointer per item, as it checks the catalog below: this schema states the shape, and carries the route reference for the config graph. The manifest serves the same shape after filtering for the caller: sources expanded to links and groups, and every link's `label` filled in.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/item" },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,201}$" },
+    "count": {
+      "type": "object",
+      "description": "A link's count badge (kn-dev spec p3/12 C10): for a signed-in user the shell asks `GET /api/{collection}/_aggregate` with these filters, `{\"$user\": \"id\"}` replaced by the user's id, and shows the one group's `count` on the link (`nav-count-<key>`). kn-core checks it at write under the author's read scope, each `400` at its pointer under `/data/attributes/items/<n>/count`: `collection` names a collection the author reads (`reference`), each `field` is one it serves and filters by `eq` (`unknownAttribute`), `op` is `eq` (`enum`), a `value` object is exactly `{\"$user\": \"id\"}` (`invalidToken`); and a menu holds at most `ui.menus.max-counts` counts (`maxItems` at `/data/attributes/items`).",
+      "required": ["collection", "filters"],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The collection counted, by name.",
+          "x-kn-ref": { "by": "key", "onDelete": "restrict", "scope": "tenant", "type": "collections" }
+        },
+        "filters": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["field", "op", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "field": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "op": { "const": "eq" },
+              "value": {
+                "description": "A string, number or boolean, or the closed token `{\"$user\": \"id\"}`: the signed-in user's id.",
+                "anyOf": [
+                  { "type": "string", "maxLength": 500 },
+                  { "type": "number" },
+                  { "type": "boolean" },
+                  { "type": "object", "required": ["$user"], "additionalProperties": false, "properties": { "$user": { "const": "id" } } }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key", "description": "Test ids and diffs. Stored keys match ^[a-zA-Z0-9_-]{1,100}$; the manifest's expanded keys add `<source key>.<route or collection name>`." },
+        "label": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Plain text. Required on a group, absent on a source." },
+        "icon": { "type": "string", "maxLength": 50, "description": "A name of the catalog's icon set. Absent on a source." },
+        "areas": {
+          "type": "array",
+          "description": "Show the item only in these areas. Absent on a source.",
+          "uniqueItems": true,
+          "items": { "enum": ["app", "setup"] }
+        },
+        "route": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "A link's target: a ui-routes name.",
+          "x-kn-ref": { "by": "key", "onDelete": "restrict", "scope": "tenant", "type": "ui-routes" }
+        },
+        "params": {
+          "type": "object",
+          "description": "Exactly the route's :parameters.",
+          "additionalProperties": { "type": "string", "maxLength": 200 }
+        },
+        "query": {
+          "type": "object",
+          "description": "Added to the URL by the shell.",
+          "maxProperties": 8,
+          "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]*$" },
+          "additionalProperties": { "type": "string", "maxLength": 500 }
+        },
+        "count": { "$ref": "#/$defs/count" },
+        "children": {
+          "type": "array",
+          "description": "A group's items: links or collections sources, one level deep.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/item" }
+        },
+        "source": {
+          "enum": ["collections", "setup-categories"],
+          "description": "Expanded per caller in the manifest. setup-categories is top level only."
+        },
+        "action": {
+          "enum": ["shell.switch-workspace", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
+          "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change."
+        }
+      },
+      "oneOf": [
+        { "required": ["route"], "not": { "anyOf": [{ "required": ["children"] }, { "required": ["source"] }, { "required": ["action"] }] } },
+        { "required": ["label", "children"], "not": { "anyOf": [{ "required": ["route"] }, { "required": ["params"] }, { "required": ["query"] }, { "required": ["count"] }, { "required": ["source"] }, { "required": ["action"] }] } },
+        { "required": ["source"], "not": { "anyOf": [{ "required": ["label"] }, { "required": ["icon"] }, { "required": ["areas"] }, { "required": ["route"] }, { "required": ["params"] }, { "required": ["query"] }, { "required": ["count"] }, { "required": ["children"] }, { "required": ["action"] }] } },
+        { "required": ["action"], "not": { "anyOf": [{ "required": ["route"] }, { "required": ["params"] }, { "required": ["query"] }, { "required": ["count"] }, { "required": ["children"] }, { "required": ["source"] }] } }
+      ]
+    }
+  },
+  "examples": [
+    [
+      { "key": "home", "route": "core.app.home" },
+      { "key": "approvals", "route": "core.app.approvals", "icon": "inbox", "count": { "collection": "approval-assignments", "filters": [{ "field": "approver", "op": "eq", "value": { "$user": "id" } }, { "field": "status", "op": "eq", "value": "PENDING" }] } },
+      { "key": "accounts", "label": "Accounts", "route": "core.app.records", "params": { "collection": "accounts" }, "query": { "view": "my-open-accounts" } },
+      { "key": "reports", "label": "Reports", "children": [{ "key": "pipeline", "route": "core.app.records", "params": { "collection": "deals" } }] },
+      { "key": "all", "source": "collections" },
+      { "key": "sign-out", "action": "shell.sign-out" }
+    ]
+  ]
+}

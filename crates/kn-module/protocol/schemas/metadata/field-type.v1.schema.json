@@ -1,0 +1,881 @@
+{
+  "$defs": {
+    "Companion": {
+      "additionalProperties": false,
+      "description": "A value a field type stores in its own column beside the field's value (spec p2/05 → Companion\ncontract): column `<column>_<suffix>`, served as the attribute `<field>_<suffix>`.",
+      "properties": {
+        "displayName": {
+          "description": "Label.",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "storageConfig": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StorageConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The storage parameters."
+        },
+        "storageType": {
+          "$ref": "#/$defs/StorageType",
+          "description": "The storage type of the companion column: not `json`, `vector`, `bytes` or `reference`."
+        },
+        "suffix": {
+          "description": "The column and attribute suffix, unique within the entry.",
+          "pattern": "^[a-z][a-z0-9_]{0,19}$",
+          "type": "string"
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The companion's type rules; a failure answers `400 type`, detail `Invalid type, expected\n<KEY>.<suffix>`."
+        }
+      },
+      "required": [
+        "suffix",
+        "displayName",
+        "storageType"
+      ],
+      "type": "object"
+    },
+    "Relationship": {
+      "description": "The relationship of a reference entry.",
+      "oneOf": [
+        {
+          "const": "LOOKUP",
+          "description": "Optional; a deleted target clears it (`ON DELETE SET NULL`).",
+          "type": "string"
+        },
+        {
+          "const": "MASTER_DETAIL",
+          "description": "Required by default; a deleted target deletes the child (`ON DELETE CASCADE`).",
+          "type": "string"
+        }
+      ]
+    },
+    "SearchMode": {
+      "description": "Search behavior (Phase 2).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Not indexed for search.",
+          "type": "string"
+        },
+        {
+          "const": "fulltext",
+          "description": "Full-text indexed.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact-match indexed.",
+          "type": "string"
+        }
+      ]
+    },
+    "StorageConfig": {
+      "additionalProperties": false,
+      "description": "A storage type's parameters (`storageConfig` of a `field-types` entry).",
+      "properties": {
+        "bits": {
+          "description": "`integer`: 32 or 64 (default 32).",
+          "maximum": 64,
+          "minimum": 32,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "dimension": {
+          "description": "`vector`: 1–16000 (default 1536).",
+          "maximum": 16000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "many": {
+          "description": "`string`: an array of strings (`TEXT[]`).",
+          "type": "boolean"
+        },
+        "maxLength": {
+          "description": "`string`: the longest value (a validator rule, not `VARCHAR(n)`).",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "precision": {
+          "description": "`decimal`: total digits.",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scale": {
+          "description": "`decimal`: digits after the point.",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StorageType": {
+      "description": "A column kind a field type is built on (Appendix B).",
+      "oneOf": [
+        {
+          "const": "string",
+          "description": "`TEXT` (`TEXT[]` with `many`); `maxLength` is a validator rule.",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "description": "`TEXT`.",
+          "type": "string"
+        },
+        {
+          "const": "integer",
+          "description": "`INTEGER` (`bits: 32`) or `BIGINT` (`bits: 64`).",
+          "type": "string"
+        },
+        {
+          "const": "float",
+          "description": "`DOUBLE PRECISION`.",
+          "type": "string"
+        },
+        {
+          "const": "decimal",
+          "description": "`NUMERIC(precision, scale)`.",
+          "type": "string"
+        },
+        {
+          "const": "boolean",
+          "description": "`BOOLEAN`.",
+          "type": "string"
+        },
+        {
+          "const": "date",
+          "description": "`DATE`.",
+          "type": "string"
+        },
+        {
+          "const": "datetime",
+          "description": "`TIMESTAMPTZ`.",
+          "type": "string"
+        },
+        {
+          "const": "json",
+          "description": "`JSONB`.",
+          "type": "string"
+        },
+        {
+          "const": "uuid",
+          "description": "`UUID`.",
+          "type": "string"
+        },
+        {
+          "const": "vector",
+          "description": "`vector(dimension)`.",
+          "type": "string"
+        },
+        {
+          "const": "bytes",
+          "description": "`BYTEA`, never served.",
+          "type": "string"
+        },
+        {
+          "const": "reference",
+          "description": "`UUID` with a composite foreign key to the target's table.",
+          "type": "string"
+        }
+      ]
+    },
+    "ValidationRules": {
+      "additionalProperties": false,
+      "description": "Validation rules: a field's own (`validation` in a package file, `constraints` on a field\nrow) or an entry's type rules (spec p2/05 C1).",
+      "properties": {
+        "maxLength": {
+          "description": "Longest string.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxValue": {
+          "description": "Largest number.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minLength": {
+          "description": "Shortest string.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minValue": {
+          "description": "Smallest number.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pattern": {
+          "description": "A pattern the whole string must match (spec p1/03 Q16: `fancy-regex` syntax).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-type.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One `field-types` record (`kn-protocol/schemas/metadata/field-type.v1.schema.json`).",
+  "else": {
+    "required": [
+      "storageType"
+    ]
+  },
+  "examples": [
+    {
+      "active": true,
+      "aliases": [
+        "formula"
+      ],
+      "computed": true,
+      "description": "Read-only record-local expression; no stored output column.",
+      "displayName": "Formula",
+      "key": "FORMULA",
+      "platformDerived": true,
+      "renderer": "formula",
+      "search": "none"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary"
+      ],
+      "description": "Count, sum, average, minimum or maximum over master-detail children, kept current by their writes.",
+      "displayName": "Rollup summary",
+      "key": "ROLLUP_SUMMARY",
+      "platformDerived": true,
+      "renderer": "number",
+      "search": "none",
+      "storageConfig": {
+        "precision": 28,
+        "scale": 10
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary_date"
+      ],
+      "description": "Earliest or latest date among master-detail children.",
+      "displayName": "Rollup summary (date)",
+      "key": "ROLLUP_SUMMARY_DATE",
+      "platformDerived": true,
+      "renderer": "date",
+      "search": "none",
+      "storageType": "date"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary_datetime"
+      ],
+      "description": "Earliest or latest date and time among master-detail children.",
+      "displayName": "Rollup summary (date and time)",
+      "key": "ROLLUP_SUMMARY_DATETIME",
+      "platformDerived": true,
+      "renderer": "datetime",
+      "search": "none",
+      "storageType": "datetime"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "auto_number"
+      ],
+      "description": "The next formatted number of a per-field counter, given to each new record.",
+      "displayName": "Auto-number",
+      "key": "AUTO_NUMBER",
+      "renderer": "text",
+      "search": "exact",
+      "storageType": "string",
+      "unique": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "picklist"
+      ],
+      "displayName": "Picklist",
+      "key": "PICKLIST",
+      "renderer": "picklist",
+      "search": "exact",
+      "storageType": "string"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "multi_picklist"
+      ],
+      "displayName": "Multi-picklist",
+      "key": "MULTI_PICKLIST",
+      "renderer": "multi_picklist",
+      "search": "exact",
+      "storageConfig": {
+        "many": true
+      },
+      "storageType": "string"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "string"
+      ],
+      "description": "Short text. A length limit is a validation rule.",
+      "displayName": "String",
+      "key": "STRING",
+      "renderer": "text",
+      "search": "fulltext",
+      "storageType": "string"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "text"
+      ],
+      "description": "Long text.",
+      "displayName": "Text",
+      "key": "TEXT",
+      "renderer": "textarea",
+      "search": "fulltext",
+      "storageType": "text"
+    },
+    {
+      "active": true,
+      "description": "Whole number within 32 bits.",
+      "displayName": "Integer",
+      "key": "INTEGER",
+      "renderer": "integer",
+      "search": "none",
+      "storageConfig": {
+        "bits": 32
+      },
+      "storageType": "integer"
+    },
+    {
+      "active": true,
+      "description": "Whole number within 64 bits.",
+      "displayName": "Long",
+      "key": "LONG",
+      "renderer": "integer",
+      "search": "none",
+      "storageConfig": {
+        "bits": 64
+      },
+      "storageType": "integer"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "number"
+      ],
+      "description": "Floating-point number.",
+      "displayName": "Number",
+      "key": "DOUBLE",
+      "renderer": "number",
+      "search": "none",
+      "storageType": "float"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "boolean"
+      ],
+      "description": "True or false.",
+      "displayName": "Boolean",
+      "key": "BOOLEAN",
+      "renderer": "checkbox",
+      "search": "none",
+      "storageType": "boolean"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "date"
+      ],
+      "description": "Calendar date (YYYY-MM-DD).",
+      "displayName": "Date",
+      "key": "DATE",
+      "renderer": "date",
+      "search": "none",
+      "storageType": "date"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "datetime"
+      ],
+      "description": "Instant in time, served in UTC.",
+      "displayName": "Date and Time",
+      "key": "DATETIME",
+      "renderer": "datetime",
+      "search": "none",
+      "storageType": "datetime"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "json",
+        "object",
+        "array"
+      ],
+      "description": "Any JSON value: object, array, string, number or boolean.",
+      "displayName": "JSON",
+      "key": "JSON",
+      "renderer": "json",
+      "search": "none",
+      "storageType": "json"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "lookup"
+      ],
+      "description": "Optional reference to a record of another collection; cleared when the target is deleted.",
+      "displayName": "Lookup",
+      "key": "LOOKUP",
+      "relationship": "LOOKUP",
+      "renderer": "reference",
+      "search": "none",
+      "storageType": "reference"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "master_detail",
+        "reference"
+      ],
+      "description": "Required reference to a parent record; deleted with its parent.",
+      "displayName": "Master-Detail",
+      "key": "MASTER_DETAIL",
+      "relationship": "MASTER_DETAIL",
+      "renderer": "reference",
+      "search": "none",
+      "storageType": "reference"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "currency"
+      ],
+      "companions": [
+        {
+          "displayName": "Currency Code",
+          "storageType": "string",
+          "suffix": "currency_code",
+          "validation": {
+            "pattern": "^([A-Z]{3})?$"
+          }
+        }
+      ],
+      "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
+      "displayName": "Currency",
+      "key": "CURRENCY",
+      "renderer": "currency",
+      "search": "none",
+      "storageConfig": {
+        "precision": 18,
+        "scale": 2
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "percent"
+      ],
+      "description": "Percentage with 4 decimals.",
+      "displayName": "Percent",
+      "key": "PERCENT",
+      "renderer": "percent",
+      "search": "none",
+      "storageConfig": {
+        "precision": 8,
+        "scale": 4
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "phone"
+      ],
+      "description": "Telephone number.",
+      "displayName": "Phone",
+      "key": "PHONE",
+      "renderer": "phone",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^([+]?[0-9() \\-.ext]+)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "email"
+      ],
+      "description": "Email address.",
+      "displayName": "Email",
+      "key": "EMAIL",
+      "renderer": "email",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 320,
+        "pattern": "^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "url"
+      ],
+      "description": "Web address (http, https or ftp).",
+      "displayName": "URL",
+      "key": "URL",
+      "renderer": "url",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 2048,
+        "pattern": "^((https?|ftp)://.*)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rich_text"
+      ],
+      "description": "Formatted text, stored as HTML.",
+      "displayName": "Rich Text",
+      "key": "RICH_TEXT",
+      "renderer": "rich_text",
+      "search": "fulltext",
+      "storageType": "text"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "external_id"
+      ],
+      "description": "Identifier from another system, unique in the collection.",
+      "displayName": "External ID",
+      "key": "EXTERNAL_ID",
+      "renderer": "text",
+      "search": "exact",
+      "storageType": "string",
+      "unique": true,
+      "validation": {
+        "maxLength": 255
+      }
+    },
+    {
+      "active": true,
+      "description": "A JSON array; its items may be of any kind.",
+      "displayName": "Array",
+      "key": "ARRAY",
+      "renderer": "json",
+      "schema": {
+        "type": "array"
+      },
+      "search": "none",
+      "storageType": "json"
+    },
+    {
+      "active": true,
+      "description": "A member's or a plan's entitlements: an object of entitlement keys to a boolean, an integer cap, null (no limit) or a list of strings (kn-dev spec p4/13 C4). The key pattern, the key count (200) and the size (16 KiB) are checked on every write.",
+      "displayName": "Entitlements",
+      "key": "ENTITLEMENTS",
+      "renderer": "json",
+      "schema": {
+        "additionalProperties": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": [
+            "boolean",
+            "integer",
+            "null",
+            "array"
+          ],
+          "uniqueItems": true
+        },
+        "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are server checks (kn-dev spec p4/13 C4).",
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "geolocation"
+      ],
+      "description": "A point: latitude and longitude in degrees.",
+      "displayName": "Geolocation",
+      "key": "GEOLOCATION",
+      "renderer": "geolocation",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
+    }
+  ],
+  "if": {
+    "properties": {
+      "computed": {
+        "const": true
+      }
+    },
+    "required": [
+      "computed"
+    ]
+  },
+  "properties": {
+    "active": {
+      "description": "Inactive entries take no new fields.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "aliases": {
+      "description": "Input names accepted for this key besides the key itself.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "companions": {
+      "description": "Extra columns a field of the type stores beside its value, each served as its own\nattribute (spec p2/05 → Companion contract).",
+      "items": {
+        "$ref": "#/$defs/Companion"
+      },
+      "maxItems": 4,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "computed": {
+      "description": "A computed logical entry has no physical storage type.",
+      "type": "boolean"
+    },
+    "description": {
+      "description": "What the type is for.",
+      "maxLength": 500,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "displayName": {
+      "description": "Label.",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "formatter": {
+      "description": "Formatter key (Phase 2).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "key": {
+      "description": "The catalog key, today's `FieldType` name; the natural key.",
+      "maxLength": 50,
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "type": "string"
+    },
+    "masking": {
+      "description": "Masking default (Phase 2)."
+    },
+    "platformDerived": {
+      "description": "The platform derives the value: record history keeps it out of snapshots, `changedFields`\nand `_diff` (spec p2/30). True on computed entries and on stored rollups, which `computed`\ndoes not cover.",
+      "type": "boolean"
+    },
+    "relationship": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Relationship"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "On reference entries only."
+    },
+    "renderer": {
+      "description": "UI control key (slice 11's catalog).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "description": "On a `json` entry: a JSON Schema of spec p1/04's subset every value must meet (a type\nrule, spec p2/05 D16)."
+    },
+    "search": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SearchMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Search behavior (Phase 2)."
+    },
+    "storageConfig": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StorageConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The storage parameters."
+    },
+    "storageType": {
+      "$ref": "#/$defs/StorageType",
+      "description": "The physical storage type; absent only for a computed entry."
+    },
+    "unique": {
+      "description": "Every field of the type gets a unique index, whatever its own `uniqueConstraint`.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "validation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ValidationRules"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Type rules: checked on every value of every field of the type, before and independently\nof the field's own rules (spec p2/05 C1)."
+    }
+  },
+  "required": [
+    "key",
+    "displayName"
+  ],
+  "then": {
+    "not": {
+      "required": [
+        "storageType"
+      ]
+    },
+    "properties": {
+      "companions": {
+        "maxItems": 0,
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "relationship": {
+        "type": "null"
+      },
+      "schema": {
+        "type": "null"
+      },
+      "search": {
+        "enum": [
+          "none",
+          null
+        ]
+      },
+      "storageConfig": {
+        "type": "null"
+      },
+      "unique": {
+        "enum": [
+          false,
+          null
+        ]
+      },
+      "validation": {
+        "type": "null"
+      }
+    }
+  },
+  "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
+  "type": "object"
+}

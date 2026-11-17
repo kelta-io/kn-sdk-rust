@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/identity-invitation-requested.v1.schema.json",
+  "title": "Canonical runtime identity invitation request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operationId",
+    "tenantId",
+    "userId",
+    "subjectGeneration",
+    "origin",
+    "initiator"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "operationId": {
+      "type": "string",
+      "format": "uuid",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "userId": {
+      "type": "string",
+      "format": "uuid",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "subjectGeneration": {
+      "type": "string",
+      "minLength": 130,
+      "maxLength": 130,
+      "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+      "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash."
+    },
+    "origin": {
+      "enum": [
+        "RUNTIME_USER",
+        "RUNTIME_FIRST_ADMIN"
+      ]
+    },
+    "initiator": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "credentialKind",
+            "tenantId",
+            "userId"
+          ],
+          "properties": {
+            "credentialKind": {
+              "enum": [
+                "OIDC",
+                "PAT"
+              ]
+            },
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "userId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "credentialKind",
+            "producer"
+          ],
+          "properties": {
+            "credentialKind": {
+              "const": "TRUSTED_PROVISIONER"
+            },
+            "producer": {
+              "const": "runtime-provisioner"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "description": "Core-owned creation provenance, finalized with source commit. Never copied from caller JSON. PAT-origin commits no-credential suppression. Trusted provisioner requires its explicit service entry; actor absence never grants privilege. Match tenant to outer envelope/header/subject."
+}

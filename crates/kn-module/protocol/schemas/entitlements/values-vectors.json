@@ -1,0 +1,298 @@
+{
+  "description": "Entitlement value vectors (kn-dev spec p4/13 C4). `valid` values pass `values.v1.schema.json` and its `$defs/fieldSchema`. An `invalid` entry fails the root schema with the constraint code of the keyword it breaks, unless `server` says otherwise: `\"subset\"` fails the root schema but is admitted by `$defs/fieldSchema` (a server check on the key pattern or the key count refuses it), and `\"size\"` is admitted by both schemas and refused by the server's 16384-byte limit on the serialized value. A string `GENERATED:<what>` is built by the test: `chars-201` is 201 characters, `101` a list of 101 strings, `keys-201` an object of 201 keys, `size` one list of 100 strings of 200 characters.",
+  "valid": [
+    {
+      "name": "empty",
+      "value": {}
+    },
+    {
+      "name": "every value kind",
+      "value": {
+        "projects": 10,
+        "exports.pdf": true,
+        "beta": false,
+        "support-seats": null,
+        "channels": [
+          "email",
+          "sms"
+        ],
+        "none": []
+      }
+    },
+    {
+      "name": "a cap at the limit",
+      "value": {
+        "projects": 1000000000
+      }
+    },
+    {
+      "name": "a four-segment key",
+      "value": {
+        "a.b.c.d": 1
+      }
+    },
+    {
+      "name": "a 63-character segment",
+      "value": {
+        "a23456789012345678901234567890123456789012345678901234567890123": true
+      }
+    },
+    {
+      "name": "a list of 100 strings",
+      "value": {
+        "options": [
+          "o000",
+          "o001",
+          "o002",
+          "o003",
+          "o004",
+          "o005",
+          "o006",
+          "o007",
+          "o008",
+          "o009",
+          "o010",
+          "o011",
+          "o012",
+          "o013",
+          "o014",
+          "o015",
+          "o016",
+          "o017",
+          "o018",
+          "o019",
+          "o020",
+          "o021",
+          "o022",
+          "o023",
+          "o024",
+          "o025",
+          "o026",
+          "o027",
+          "o028",
+          "o029",
+          "o030",
+          "o031",
+          "o032",
+          "o033",
+          "o034",
+          "o035",
+          "o036",
+          "o037",
+          "o038",
+          "o039",
+          "o040",
+          "o041",
+          "o042",
+          "o043",
+          "o044",
+          "o045",
+          "o046",
+          "o047",
+          "o048",
+          "o049",
+          "o050",
+          "o051",
+          "o052",
+          "o053",
+          "o054",
+          "o055",
+          "o056",
+          "o057",
+          "o058",
+          "o059",
+          "o060",
+          "o061",
+          "o062",
+          "o063",
+          "o064",
+          "o065",
+          "o066",
+          "o067",
+          "o068",
+          "o069",
+          "o070",
+          "o071",
+          "o072",
+          "o073",
+          "o074",
+          "o075",
+          "o076",
+          "o077",
+          "o078",
+          "o079",
+          "o080",
+          "o081",
+          "o082",
+          "o083",
+          "o084",
+          "o085",
+          "o086",
+          "o087",
+          "o088",
+          "o089",
+          "o090",
+          "o091",
+          "o092",
+          "o093",
+          "o094",
+          "o095",
+          "o096",
+          "o097",
+          "o098",
+          "o099"
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not an object",
+      "value": [
+        1
+      ],
+      "code": "type"
+    },
+    {
+      "name": "a negative number",
+      "value": {
+        "projects": -1
+      },
+      "code": "minValue"
+    },
+    {
+      "name": "a number past the cap",
+      "value": {
+        "projects": 1000000001
+      },
+      "code": "maxValue"
+    },
+    {
+      "name": "a fraction",
+      "value": {
+        "projects": 1.5
+      },
+      "code": "type"
+    },
+    {
+      "name": "a string value",
+      "value": {
+        "plan": "gold"
+      },
+      "code": "type"
+    },
+    {
+      "name": "an object value",
+      "value": {
+        "plan": {
+          "a": 1
+        }
+      },
+      "code": "type"
+    },
+    {
+      "name": "a list of numbers",
+      "value": {
+        "options": [
+          1
+        ]
+      },
+      "code": "type"
+    },
+    {
+      "name": "an empty list entry",
+      "value": {
+        "options": [
+          ""
+        ]
+      },
+      "code": "minLength"
+    },
+    {
+      "name": "a list entry of 201 characters",
+      "value": {
+        "options": [
+          "GENERATED:chars-201"
+        ]
+      },
+      "code": "maxLength"
+    },
+    {
+      "name": "a duplicate list entry",
+      "value": {
+        "options": [
+          "a",
+          "a"
+        ]
+      },
+      "code": "uniqueItems"
+    },
+    {
+      "name": "a list of 101 strings",
+      "value": {
+        "options": "GENERATED:101"
+      },
+      "code": "maxItems"
+    },
+    {
+      "name": "an upper-case key",
+      "value": {
+        "Projects": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "an underscore in a key",
+      "value": {
+        "max_projects": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "a key starting with a digit",
+      "value": {
+        "1projects": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "a five-segment key",
+      "value": {
+        "a.b.c.d.e": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "a 64-character segment",
+      "value": {
+        "a234567890123456789012345678901234567890123456789012345678901234": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "a trailing dot",
+      "value": {
+        "projects.": 1
+      },
+      "code": "pattern",
+      "server": "subset"
+    },
+    {
+      "name": "201 keys",
+      "value": "GENERATED:keys-201",
+      "code": "maxProperties",
+      "server": "subset"
+    },
+    {
+      "name": "over 16 KiB serialized",
+      "value": "GENERATED:size",
+      "code": "maxLength",
+      "server": "size"
+    }
+  ]
+}

@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-schema.v1.schema.json",
+  "title": "Collection schema v1 (the collection-definitions attributes)",
+  "description": "The attributes of a `collection-definitions` resource (spec p2/40 → Non-resource endpoints; spec p1/07 → Schema endpoint contract, R23): what `GET /api/collection-definitions/{name}` and `POST /api/collection-definitions` answer, `id` the collection's `name`. The active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them. Spec p1/11 adds what the shell's catalog blocks need in the same call: the collection's `readOnly` and `displayField`, and per field its label (`displayName`), `immutable`, `unique` and the client-side checks of its `constraints` (`minLength`, `maxLength`, `pattern`, `minimum`, `maximum`), each present only when the field sets it. `$defs/resource` is the resource (relationships `collection` and `fieldRecords`), `$defs/document` the answer.",
+  "type": "object",
+  "required": [
+    "name",
+    "displayName",
+    "systemCollection",
+    "readOnly",
+    "displayField",
+    "kind",
+    "tenancy",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "displayName": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "systemCollection": {
+      "type": "boolean"
+    },
+    "readOnly": {
+      "type": "boolean",
+      "description": "A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION."
+    },
+    "displayField": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id."
+    },
+    "trackHistory": {
+      "type": "boolean",
+      "description": "Whether the collection's records keep versions (spec p2/30). The shell shows a record's History tab from it."
+    },
+    "kind": {
+      "description": "What the collection holds (kn-dev spec p2/08 C12): `config` (configuration, with history and `ConfigChanged`), `data` or `log`. A user collection is `data`. A system collection that is `config` with tenancy `tenant` is a config type.",
+      "enum": [
+        "config",
+        "data",
+        "log"
+      ]
+    },
+    "tenancy": {
+      "description": "How the collection's rows belong to tenants (kn-dev spec p2/08 C12): `tenant`, or `self` for the kernel `tenants` (a tenant reads its own row).",
+      "enum": [
+        "tenant",
+        "self"
+      ]
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "schema": {
+      "description": "Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-type-schema.v1.schema.json"
+    },
+    "schemaHash": {
+      "description": "Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relatedLists": {
+      "type": "array",
+      "description": "Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
+      "items": {
+        "type": "object",
+        "required": [
+          "collection",
+          "field"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "description": "The child collection's name."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "The child collection's label."
+          },
+          "field": {
+            "type": "string",
+            "description": "The child's reference field to this collection."
+          }
+        }
+      }
+    },
+    "validationRules": {
+      "type": "array",
+      "description": "Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless.",
+      "items": {
+        "$ref": "#/$defs/client-rule"
+      }
+    },
+    "formulaTimeZone": {
+      "type": "string",
+      "description": "Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only."
+    }
+  },
+  "dependentRequired": {
+    "schema": [
+      "schemaHash"
+    ],
+    "schemaHash": [
+      "schema"
+    ]
+  },
+  "$defs": {
+    "field": {
+      "type": "object",
+      "required": [
+        "name",
+        "displayName",
+        "type",
+        "required",
+        "unique",
+        "immutable",
+        "isRelationship",
+        "description",
+        "systemMaintained"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The field's label."
+        },
+        "type": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "unique": {
+          "type": "boolean",
+          "description": "The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it."
+        },
+        "immutable": {
+          "type": "boolean",
+          "description": "Set on create only; an update that changes it is refused."
+        },
+        "isRelationship": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "systemMaintained": {
+          "type": "boolean"
+        },
+        "encrypted": {
+          "description": "The stored value is ciphertext (spec p2/21): no filter, sort, group or unique on it.",
+          "type": "boolean"
+        },
+        "classification": {
+          "description": "How sensitive the value is (spec p2/21); null is unclassified.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pii",
+            "sensitive",
+            "secret",
+            null
+          ]
+        },
+        "writeOnly": {
+          "description": "Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list.",
+          "const": true
+        },
+        "default": {},
+        "enum": {
+          "type": "array"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shortest string (constraints.minLength)."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Longest string (constraints.maxLength)."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A pattern the whole string must match (constraints.pattern; fancy-regex syntax on the server)."
+        },
+        "minimum": {
+          "type": "number",
+          "description": "Smallest number (constraints.minValue)."
+        },
+        "maximum": {
+          "type": "number",
+          "description": "Largest number (constraints.maxValue)."
+        },
+        "reference": {
+          "type": "object",
+          "required": [
+            "target",
+            "targetField",
+            "relationshipType",
+            "relationshipName"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "target": {
+              "type": "string"
+            },
+            "targetField": {
+              "const": "id"
+            },
+            "relationshipType": {
+              "enum": [
+                "LOOKUP",
+                "MASTER_DETAIL"
+              ]
+            },
+            "relationshipName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "picklist": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
+          "description": "Resolved source options (global source included) for record users without setup-list permission."
+        },
+        "operators": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "operand"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "operand": {
+                "enum": [
+                  "value",
+                  "boolean",
+                  "string",
+                  "string-array",
+                  "values"
+                ]
+              }
+            }
+          },
+          "description": "Generated supported filter operators and operands, from the server operator matrix."
+        },
+        "computed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Evaluated on read; no persisted attribute or query operators."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "default": false
+        },
+        "returnType": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json#/properties/returnType"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "computed"
+            ],
+            "properties": {
+              "computed": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "readOnly",
+              "returnType",
+              "operators"
+            ],
+            "properties": {
+              "readOnly": {
+                "const": true
+              },
+              "operators": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "collection-definitions"
+        },
+        "id": {
+          "type": "string",
+          "description": "The collection's `name`."
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "collection",
+            "fieldRecords"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "collections"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              },
+              "description": "The `collections` record."
+            },
+            "fieldRecords": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "fields"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "The `fields` records, in field order (audit fields first). Named `fieldRecords` because the attribute `fields` holds the field descriptors, and a name cannot be both."
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/collection-definitions/[^/]+$"
+            }
+          }
+        }
+      }
+    },
+    "list": {
+      "description": "Spec p2/10 K5: `GET /api/collection-definitions`, one page of definitions, each with `schema` and `schemaHash`.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "document": {
+      "description": "The answer. `included`, when present, holds the `collections` record and the `fields` records (each once), linked from `relationships`.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            }
+          }
+        }
+      ]
+    },
+    "client-rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "errorConditionFormula",
+        "errorMessage",
+        "errorField",
+        "evaluateOn",
+        "severity"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "errorConditionFormula": {
+          "type": "string",
+          "description": "The formula, true when the record is in error."
+        },
+        "errorMessage": {
+          "type": "string"
+        },
+        "errorField": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The field the failure belongs to; `null` for the record."
+        },
+        "evaluateOn": {
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "CREATE_AND_UPDATE"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "ERROR",
+            "WARNING"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "projects",
+      "displayName": "Projects",
+      "systemCollection": false,
+      "readOnly": false,
+      "displayField": "title",
+      "kind": "data",
+      "tenancy": "tenant",
+      "fields": [
+        {
+          "name": "createdAt",
+          "displayName": "Created At",
+          "type": "DATETIME",
+          "required": false,
+          "unique": false,
+          "immutable": false,
+          "isRelationship": false,
+          "description": "When the record was created",
+          "systemMaintained": true
+        },
+        {
+          "name": "createdBy",
+          "displayName": "Created By",
+          "type": "LOOKUP",
+          "required": false,
+          "unique": false,
+          "immutable": false,
+          "isRelationship": true,
+          "description": "Who created the record",
+          "systemMaintained": true,
+          "reference": {
+            "target": "users",
+            "targetField": "id",
+            "relationshipType": "LOOKUP",
+            "relationshipName": null
+          }
+        },
+        {
+          "name": "title",
+          "displayName": "Title",
+          "type": "STRING",
+          "required": true,
+          "unique": true,
+          "immutable": false,
+          "isRelationship": false,
+          "description": null,
+          "systemMaintained": false,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9 ]+$"
+        },
+        {
+          "name": "budget",
+          "displayName": "Budget",
+          "type": "DOUBLE",
+          "required": false,
+          "unique": false,
+          "immutable": false,
+          "isRelationship": false,
+          "description": null,
+          "systemMaintained": false,
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        {
+          "name": "code",
+          "displayName": null,
+          "type": "STRING",
+          "required": false,
+          "unique": false,
+          "immutable": true,
+          "isRelationship": false,
+          "description": null,
+          "systemMaintained": false
+        },
+        {
+          "name": "status",
+          "displayName": "Status",
+          "type": "STRING",
+          "required": false,
+          "unique": false,
+          "immutable": false,
+          "isRelationship": false,
+          "description": null,
+          "systemMaintained": false,
+          "default": "open",
+          "enum": [
+            "open",
+            "done"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ui-routes",
+      "displayName": "UI routes",
+      "systemCollection": true,
+      "readOnly": true,
+      "displayField": "name",
+      "kind": "config",
+      "tenancy": "tenant",
+      "fields": [
+        {
+          "name": "name",
+          "displayName": "Name",
+          "type": "STRING",
+          "required": true,
+          "unique": true,
+          "immutable": false,
+          "isRelationship": false,
+          "description": "The natural key that pages and redirects refer to.",
+          "systemMaintained": false,
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+        }
+      ]
+    }
+  ]
+}

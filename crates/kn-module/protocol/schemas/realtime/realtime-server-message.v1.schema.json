@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-server-message.v1.schema.json",
+  "title": "Realtime server message v1",
+  "description": "A message the server sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. Events carry no record data (spec p2/02 C2): a client refetches what it shows (invalidation only). New members and new `type` values may be added within v1; a client ignores members and `type` values it does not know. P2/29 view-watch frames are closed, invalidation-only and contain no view or record payload. Every invalidation reason and view.unavailable closes the gate; old collection resync also closes all view gates. Socket close/token expiry/revocation clears views immediately. A fresh subscription ID, watch generation and fresh fenced HTTP render are required before repaint.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/subscribed"
+    },
+    {
+      "$ref": "#/$defs/unsubscribed"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/recordChanged"
+    },
+    {
+      "$ref": "#/$defs/resync"
+    },
+    {
+      "$ref": "#/$defs/viewSubscribed"
+    },
+    {
+      "$ref": "#/$defs/viewInvalidated"
+    },
+    {
+      "$ref": "#/$defs/viewDenied"
+    },
+    {
+      "$ref": "#/$defs/viewUnavailable"
+    },
+    {
+      "$ref": "#/$defs/manifestChanged"
+    }
+  ],
+  "$defs": {
+    "collection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "subscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "collection"
+      ],
+      "properties": {
+        "type": {
+          "const": "subscribed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
+      },
+      "description": "The subscription is registered: every change of the collection committed after this reply reaches the socket, if the caller may read the record (spec p2/02 C3). After a reconnect, a client refetches the collection when this reply arrives (resync, spec p2/02 C13)."
+    },
+    "unsubscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "collection"
+      ],
+      "properties": {
+        "type": {
+          "const": "unsubscribed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "code",
+        "detail"
+      ],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "code": {
+          "enum": [
+            "INVALID_MESSAGE",
+            "UNKNOWN_TYPE",
+            "NOT_FOUND",
+            "FORBIDDEN",
+            "SUBSCRIPTION_LIMIT"
+          ],
+          "description": "What a client branches on (spec p2/02 C6)."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For people, never parsed: `Message must be a JSON object`, `Member type must be a string`, `Member collection must be a non-empty string`, `Unknown message type: <type>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`)."
+        },
+        "collection": {
+          "$ref": "#/$defs/collection",
+          "description": "The collection the failed request named. A `FORBIDDEN` or `NOT_FOUND` with `collection` and no request before it means the caller lost read access or the collection is gone: the subscription has ended (spec p2/02 C15)."
+        }
+      }
+    },
+    "recordChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "collection",
+        "changeType",
+        "recordId",
+        "timestamp"
+      ],
+      "properties": {
+        "type": {
+          "const": "record.changed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        },
+        "changeType": {
+          "enum": [
+            "CREATED",
+            "UPDATED",
+            "DELETED"
+          ]
+        },
+        "recordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the write committed (the event envelope's timestamp), RFC 3339 in UTC."
+        }
+      },
+      "description": "A record of a subscribed collection was created, updated or deleted. Delivered at least once, after commit, in commit order per record; a duplicate is harmless (the client refetches). No record data."
+    },
+    "resync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "resync"
+        }
+      },
+      "description": "New in Kelta Next (spec p2/02 C12): events for this socket may have been dropped (its send queue overflowed, or the server's event consumer restarted past a gap). The client refetches every collection it subscribes to; the subscriptions stay."
+    },
+    "viewWatchId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "viewWatchSequence": {
+      "type": "string",
+      "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+      "description": "Canonical positive decimal integer through signed-i64 maximum, compared without lossy JavaScript-number coercion. Monotone per watch; overflow closes/restarts admission rather than wrapping. Not a permission or bearer capability.",
+      "not": {
+        "pattern": "[^0-9]"
+      }
+    },
+    "viewSubscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId",
+        "watchGeneration",
+        "sequence"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.subscribed"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "watchGeneration": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "sequence": {
+          "$ref": "#/$defs/viewWatchSequence"
+        }
+      },
+      "description": "The watch is registered and admitted under current socket and fenced view authority. Before first paint the client must bind this fresh lease to a fresh admitted HTTP render; the lease is not a cached definition or capability."
+    },
+    "viewInvalidated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId",
+        "watchGeneration",
+        "sequence",
+        "reason"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.invalidated"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "watchGeneration": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "sequence": {
+          "$ref": "#/$defs/viewWatchSequence"
+        },
+        "reason": {
+          "enum": [
+            "refresh",
+            "access",
+            "resync"
+          ]
+        }
+      },
+      "description": "Every reason closes the rendering gate. Retire the subscription ID, cancel obsolete reads/actions, clear tree/state/dialogs and ignore old completions before scheduling a fresh watch and admitted render. Refresh is never permission to keep a forbidden or stale tree visible."
+    },
+    "viewDenied": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId",
+        "watchGeneration",
+        "sequence",
+        "code"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.denied"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "watchGeneration": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "sequence": {
+          "$ref": "#/$defs/viewWatchSequence"
+        },
+        "code": {
+          "const": "VIEW_NOT_FOUND"
+        }
+      },
+      "description": "Identical denial for missing, foreign, inactive, unpublished and stable permission-denied views. Close and clear all content; do not reveal title, restriction or protected-target facts. Fresh unusable authorization remains unavailable, not a stable denial."
+    },
+    "viewUnavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "subscriptionId",
+        "watchGeneration",
+        "sequence"
+      ],
+      "properties": {
+        "type": {
+          "const": "view.unavailable"
+        },
+        "subscriptionId": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "watchGeneration": {
+          "$ref": "#/$defs/viewWatchId"
+        },
+        "sequence": {
+          "$ref": "#/$defs/viewWatchSequence"
+        }
+      },
+      "description": "Admission cannot prove a usable current snapshot, lifecycle lost synchronization or the view exceeds current bounds. Close and clear all content and require fresh watch plus HTTP admission before display; no polling, request-fill grace or last-good fallback."
+    },
+    "manifestChanged": {
+      "type": "object",
+      "description": "Tells a shell to re-read `GET /api/ui/manifest` (kn-dev spec p2/33 R26). It carries nothing else: no id, no collection, no row. Core sends it to every socket of the tenant, without a subscription, after a committed change to a manifest input and after a change to a principal's authorization. Bursts coalesce per tenant within 250 ms. A client compares the manifest's `version` and ignores an unchanged one.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "manifest.changed"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "subscribed",
+      "collection": "orders"
+    },
+    {
+      "type": "unsubscribed",
+      "collection": "orders"
+    },
+    {
+      "type": "error",
+      "code": "UNKNOWN_TYPE",
+      "detail": "Unknown message type: presence.join"
+    },
+    {
+      "type": "error",
+      "code": "FORBIDDEN",
+      "detail": "Insufficient permissions for read on users",
+      "collection": "users"
+    },
+    {
+      "type": "error",
+      "code": "SUBSCRIPTION_LIMIT",
+      "detail": "Subscription limit reached",
+      "collection": "orders"
+    },
+    {
+      "type": "record.changed",
+      "collection": "orders",
+      "changeType": "UPDATED",
+      "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+      "timestamp": "2026-11-02T10:15:30.123Z"
+    },
+    {
+      "type": "resync"
+    },
+    {
+      "type": "view.subscribed",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
+      "watchGeneration": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2902",
+      "sequence": "1"
+    },
+    {
+      "type": "view.invalidated",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
+      "watchGeneration": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2902",
+      "sequence": "1",
+      "reason": "refresh"
+    },
+    {
+      "type": "view.denied",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
+      "watchGeneration": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2902",
+      "sequence": "1",
+      "code": "VIEW_NOT_FOUND"
+    },
+    {
+      "type": "view.unavailable",
+      "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
+      "watchGeneration": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2902",
+      "sequence": "1"
+    },
+    {
+      "type": "manifest.changed"
+    }
+  ]
+}

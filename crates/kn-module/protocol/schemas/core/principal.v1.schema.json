@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/principal.v1.schema.json",
+  "title": "Principal v1 (the principals resource)",
+  "description": "The caller as `GET /api/me` answers it (spec p2/40 → `/api/me`, Q1; spec p1/06 R22, R26–R28 for the content): the attributes of a `principals` resource whose `id` is the caller's user id (whatever form the token's subject has), built from the principal core reads in the request's `TenantTx` by the verified assertion's `sub` (spec p1/06 C18, C22). Relationships: `user` (`users`, the same id), `profile` (`profiles`, `null` without one), `tenant` (`tenants`) and `permissions` (`principal-permissions`, `links.related` `/{slug}/api/me/permissions`, included with `include=permissions`). It replaces `GET /api/me/identity` (`userId`, `email`, `profileId`), which answers `404`. `$defs/resource` is the resource, `$defs/document` the answer.",
+  "type": "object",
+  "required": [
+    "email",
+    "displayName",
+    "userType",
+    "status",
+    "platformAdmin"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 320,
+      "description": "Null exactly for a `SERVICE` caller, a module install's service principal (kn-dev spec p4/02 C14)."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "`firstName` and `lastName` joined by one space and trimmed, or the email when both are blank."
+    },
+    "userType": {
+      "enum": [
+        "INTERNAL",
+        "PORTAL",
+        "SERVICE"
+      ]
+    },
+    "status": {
+      "enum": [
+        "ACTIVE"
+      ],
+      "description": "Always `ACTIVE`: core answers `401` for a principal in any other status."
+    },
+    "platformAdmin": {
+      "type": "boolean",
+      "description": "The caller holds an effective platform-admin grant (the `MANAGE_TENANTS` entry of its permissions)."
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "principals"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The caller's user id."
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "user",
+            "profile",
+            "tenant",
+            "permissions"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "user": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "users"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "profile": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "profiles"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "tenant": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "tenants"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "permissions": {
+              "type": "object",
+              "required": [
+                "data",
+                "links"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "principal-permissions"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "links": {
+                  "type": "object",
+                  "required": [
+                    "related"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "related": {
+                      "type": "string",
+                      "pattern": "^/[^/]+/api/me/permissions$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/me$"
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "description": "The answer. With `include=permissions`, `included` holds the one `principal-permissions` resource; without it, no `included`.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            },
+            "included": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "principal-permissions.v1.schema.json#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "email": "admin@example.com",
+      "displayName": "Ada Lovelace",
+      "userType": "INTERNAL",
+      "status": "ACTIVE",
+      "platformAdmin": true
+    },
+    {
+      "email": "member@example.com",
+      "displayName": "member@example.com",
+      "userType": "PORTAL",
+      "status": "ACTIVE",
+      "platformAdmin": false
+    },
+    {
+      "email": null,
+      "displayName": "Sample Sync",
+      "userType": "SERVICE",
+      "status": "ACTIVE",
+      "platformAdmin": false
+    }
+  ]
+}

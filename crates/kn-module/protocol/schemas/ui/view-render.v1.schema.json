@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-render.v1.schema.json",
+  "title": "View render v1 (the view-renders resource)",
+  "description": "The answer of `GET /{slug}/api/ui-views/{name}/render` (kn-dev spec p2/29 → Metadata, admission and render, annex §2 and §4; p2/41 → Direct database updates): one admitted definition, from the live row. `id` is the view's name. No record data, no credential, no grant list, no catalog descriptor. `viewVersion` and `contentHash` are correlation and integrity data, never capabilities: a row changed by SQL moves no `viewVersion`, and only the hash shows it. `Cache-Control: private, no-store`; the first build has no `304`.",
+  "type": "object",
+  "required": ["jsonapi", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "required": ["version"],
+      "properties": { "version": { "const": "1.1" } }
+    },
+    "data": { "$ref": "#/$defs/resource" },
+    "links": { "type": "object" },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "counter": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$",
+      "description": "A canonical positive decimal at most 9223372036854775807. Compared as a string of digits, never through a JavaScript number."
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18})$",
+      "description": "The tenant's authorization revision (spec p2/14): zero is valid."
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "resource": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "meta"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "view-renders" },
+        "id": { "$ref": "view.v1.schema.json#/$defs/key" },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "links": { "type": "object" },
+        "meta": { "$ref": "#/$defs/meta" }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["contractVersion", "viewVersion", "area", "contentHash", "definition"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "const": 1 },
+        "viewVersion": { "type": "integer", "minimum": 0, "description": "The row's latest config version; 0 before a first recorded version." },
+        "area": { "enum": ["app", "setup"] },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the definition's canonical form (`canonical-vectors.json`). A moved hash swaps a mounted tree."
+        },
+        "definition": { "$ref": "view.v1.schema.json" }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "required": ["viewStamp", "effectiveLimits"],
+      "additionalProperties": false,
+      "properties": {
+        "viewStamp": { "$ref": "#/$defs/viewStamp" },
+        "effectiveLimits": { "$ref": "#/$defs/effectiveLimits" }
+      }
+    },
+    "viewStamp": {
+      "type": "object",
+      "description": "The admitted generation, for the client's consistency checks only. The server reruns admission on every request.",
+      "required": ["viewId", "viewVersion", "tenantId", "subjectId", "tenantIncarnation", "globalIncarnation", "authzRevision", "catalogGeneration", "limitGeneration", "globalGeneration", "schemaEpoch"],
+      "additionalProperties": false,
+      "properties": {
+        "viewId": { "$ref": "#/$defs/uuid" },
+        "viewVersion": { "type": "integer", "minimum": 0 },
+        "tenantId": { "$ref": "#/$defs/uuid" },
+        "subjectId": { "$ref": "#/$defs/uuid" },
+        "tenantIncarnation": { "$ref": "#/$defs/uuid" },
+        "globalIncarnation": { "$ref": "#/$defs/uuid" },
+        "authzRevision": { "$ref": "#/$defs/revision" },
+        "catalogGeneration": { "$ref": "#/$defs/counter" },
+        "limitGeneration": { "$ref": "#/$defs/counter" },
+        "globalGeneration": { "$ref": "#/$defs/counter" },
+        "schemaEpoch": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "effectiveLimits": {
+      "type": "object",
+      "description": "min(valid tenant request, valid platform ceiling) of each `ui.views.*` setting. The runtime enforces them again on what it receives.",
+      "required": ["maxBytes", "maxNodes", "maxDepth", "maxSources", "maxActions", "maxSourceConcurrency", "maxSourcePageSize", "maxBindingSegments", "sourceTimeoutMs", "maxActionsPerEvent"],
+      "additionalProperties": false,
+      "properties": {
+        "maxBytes": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "maxDepth": { "type": "integer", "minimum": 1, "maximum": 128 },
+        "maxSources": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "maxActions": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "maxSourceConcurrency": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "maxSourcePageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "maxBindingSegments": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "sourceTimeoutMs": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "maxActionsPerEvent": { "type": "integer", "minimum": 1, "maximum": 64 }
+      }
+    }
+  }
+}

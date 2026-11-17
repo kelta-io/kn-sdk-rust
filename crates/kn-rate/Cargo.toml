@@ -1,12 +1,12 @@
 [package]
 name = "kn-rate"
 description = "Rate admission's shared mechanism (kn-dev spec p2/18): exact GCRA, the policies the edge and core must read alike, their revisions and the private wire types."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -16,4 +16,4 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["serde", "v4", "v7"] }

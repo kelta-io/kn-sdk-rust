@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json",
+  "title": "Rollup field definition v1",
+  "description": "An aggregate of a parent's MASTER_DETAIL children, stored on the parent and exact when the child's write commits (kn-dev spec p2/27).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "childCollection": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "An active user collection of the tenant. Immutable after create."
+    },
+    "relationshipField": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create."
+    },
+    "function": {
+      "type": "string",
+      "enum": ["COUNT", "SUM", "AVG", "MIN", "MAX"],
+      "description": "ROLLUP_SUMMARY takes all five; ROLLUP_SUMMARY_DATE and ROLLUP_SUMMARY_DATETIME take MIN and MAX."
+    },
+    "field": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT."
+    },
+    "filter": {
+      "type": "array",
+      "description": "Conditions on the child, ANDed.",
+      "items": { "$ref": "#/$defs/condition" }
+    }
+  },
+  "required": ["childCollection", "relationshipField", "function"],
+  "$defs": {
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "A stored child field, not a rollup or a formula."
+        },
+        "op": {
+          "type": "string",
+          "description": "An operator of the record list grammar that applies to the field.",
+          "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "isnull", "contains", "starts", "ends", "icontains", "istarts", "iends", "ieq", "in"]
+        },
+        "value": {
+          "description": "Coerced to the field's type on save. A list for in, a boolean for isnull."
+        }
+      },
+      "required": ["field", "op", "value"]
+    }
+  }
+}

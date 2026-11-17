@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-item-reset.v1.schema.json",
+  "title": "Config item reset v1 (the config-item-resets resource)",
+  "description": "`POST /{slug}/api/admin/config/item-resets` and `POST /{slug}/api/admin/tenants/{tenantId}/config/item-resets` (kn-dev spec p2/41 → Recovery, Reset): return package rows to the content embedded in this binary, through the write pipeline, atomically, with a new version. The request names one row (`configType` and `key`, any config type; the caller needs the collection's `writePermission`, and `If-Match` is checked when the row exists) or the admin set (`scope: \"admin-ui\"`, `CUSTOMIZE_APPLICATION`, no `If-Match`: every modified or deleted `core` and module row of `ui-routes`, `ui-views`, `ui-slot-assignments`, `ui-messages` of area `setup`, `ui-menus` of region `setup` or `user`, all `ui-setup-categories` and `ui-themes`). Tenant-created rows are untouched; a collision with a tenant row refuses the whole reset unless `disableColliding` is true, which instead sets `enabled: false` on the colliding tenant `ui-routes` or `ui-menus` row and on every enabled tenant redirect naming one. The cross-tenant route is a platform admin's (`MANAGE_TENANTS`), limited to the seven `ui-*` types. A row whose provenance is `ADOPTED`, `bundle:<name>` or the tenant is `409 RESET_NOT_AVAILABLE`; a missing reference or a route collision is `422` with the pointer, nothing written. The answer is `201` with the resource: `changed` false when nothing differed from the package. Nothing is stored, so there is no `GET` and no `Location`. `Cache-Control: no-store`.",
+  "$defs": {
+    "oneRow": {
+      "type": "object",
+      "required": ["configType", "key"],
+      "additionalProperties": false,
+      "properties": {
+        "configType": { "$ref": "config-graph.v1.schema.json#/$defs/typeName" },
+        "key": { "$ref": "config-graph.v1.schema.json#/$defs/key" }
+      }
+    },
+    "adminSet": {
+      "type": "object",
+      "required": ["scope"],
+      "additionalProperties": false,
+      "properties": {
+        "scope": { "const": "admin-ui" },
+        "disableColliding": { "type": "boolean", "default": false }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "config-item-resets" },
+            "attributes": {
+              "oneOf": [{ "$ref": "#/$defs/oneRow" }, { "$ref": "#/$defs/adminSet" }]
+            }
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["configType", "key", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "configType": { "$ref": "config-graph.v1.schema.json#/$defs/typeName" },
+        "key": { "$ref": "config-graph.v1.schema.json#/$defs/key" },
+        "action": {
+          "enum": ["updated", "created", "unchanged", "disabled"],
+          "description": "`updated`: an edited package row went back to its embedded content. `created`: a deleted package row was re-created (provenance `CREATED`). `unchanged`: the row already equalled the package. `disabled`: a colliding tenant row, or a redirect naming one, got `enabled: false` (`disableColliding`)."
+        }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["changed", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "configType": { "$ref": "config-graph.v1.schema.json#/$defs/typeName", "description": "A one-row reset only." },
+        "key": { "$ref": "config-graph.v1.schema.json#/$defs/key", "description": "A one-row reset only." },
+        "scope": { "const": "admin-ui", "description": "An admin-set reset only." },
+        "disableColliding": { "type": "boolean", "description": "An admin-set reset only, as requested." },
+        "changed": { "type": "boolean", "description": "False when no row was written." },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/item" },
+          "description": "Every row the reset looked at, ordered by (configType, key)."
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": ["version"],
+          "properties": { "version": { "const": "1.1" } }
+        },
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "config-item-resets" },
+            "id": { "type": "string", "format": "uuid", "description": "Generated: the reset is not stored as a resource." },
+            "attributes": { "$ref": "#/$defs/attributes" },
+            "links": { "type": "object" }
+          }
+        },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "type": "config-item-resets",
+        "attributes": { "configType": "ui-views", "key": "core.users" }
+      }
+    },
+    {
+      "data": {
+        "type": "config-item-resets",
+        "attributes": { "scope": "admin-ui", "disableColliding": true }
+      }
+    },
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "config-item-resets",
+        "id": "019a5e10-0000-7000-8000-000000004101",
+        "attributes": {
+          "configType": "ui-views",
+          "key": "core.users",
+          "changed": true,
+          "items": [{ "configType": "ui-views", "key": "core.users", "action": "updated" }]
+        }
+      }
+    },
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "config-item-resets",
+        "id": "019a5e10-0000-7000-8000-000000004102",
+        "attributes": {
+          "scope": "admin-ui",
+          "disableColliding": true,
+          "changed": true,
+          "items": [
+            { "configType": "ui-messages", "key": "setup.hub.title:en", "action": "unchanged" },
+            { "configType": "ui-routes", "key": "core.users", "action": "created" },
+            { "configType": "ui-routes", "key": "tenant.people", "action": "disabled" }
+          ]
+        }
+      }
+    }
+  ],
+  "anyOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/document" }]
+}

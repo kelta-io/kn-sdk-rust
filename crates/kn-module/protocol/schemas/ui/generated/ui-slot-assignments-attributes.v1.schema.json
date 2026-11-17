@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/generated/ui-slot-assignments-attributes.v1.schema.json",
+  "title": "UI slot assignments record attributes",
+  "description": "Generated from https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json by scripts/generate-protocol-types.mjs; do not edit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "slot",
+    "target"
+  ],
+  "properties": {
+    "active": {
+      "anyOf": [
+        {
+          "default": true,
+          "description": "False keeps the row without applying it.",
+          "title": "active",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 8
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "area": {
+      "anyOf": [
+        {
+          "default": "app",
+          "description": "The routes and chrome the row applies to. A row of area app may not name setup code.",
+          "enum": [
+            "app",
+            "setup"
+          ],
+          "title": "area",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "collection": {
+      "anyOf": [
+        {
+          "description": "The collection of a record slot. A shell slot has none.",
+          "maxLength": 100,
+          "title": "collection",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 3,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "profile": {
+      "anyOf": [
+        {
+          "description": "The one profile the row applies to; absent means every profile.",
+          "maxLength": 100,
+          "title": "profile",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 4,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "profiles"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "slot": {
+      "description": "Where the target renders.",
+      "enum": [
+        "detail.page",
+        "form.page",
+        "detail.tab",
+        "detail.rail",
+        "detail.actions",
+        "list.toolbar",
+        "form.section",
+        "shell.header",
+        "shell.overlay"
+      ],
+      "title": "slot",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "sortOrder": {
+      "anyOf": [
+        {
+          "default": 0,
+          "description": "The order within a slot, then name.",
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "title": "sortOrder",
+          "type": "integer",
+          "x-kn-field-type": "INTEGER",
+          "x-kn-order": 7
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "target": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-slot-target.v1.schema.json",
+      "description": "The view or component (kn-protocol ui/ui-slot-target.v1).",
+      "title": "target",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "title": {
+      "anyOf": [
+        {
+          "description": "The tab's label; `detail.tab` needs one.",
+          "maxLength": 100,
+          "title": "title",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 6
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

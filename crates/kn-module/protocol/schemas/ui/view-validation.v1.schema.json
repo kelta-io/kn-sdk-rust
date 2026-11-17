@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-validation.v1.schema.json",
+  "title": "View validation v1 (the view-validations resource)",
+  "description": "`POST /{slug}/api/ui-view-validations` (kn-dev spec p2/29): the same validator a save runs, with nothing written. Diagnostics hold no record or source value.",
+  "$defs": {
+    "code": {
+      "description": "A stable diagnostic code. Unknown forms get a specific code, never an exception string.",
+      "enum": [
+        "VIEW_ACTION_INVALID",
+        "VIEW_ACTION_UNRESOLVED",
+        "VIEW_ADAPTER_UNAVAILABLE",
+        "VIEW_BINDING_POSITION",
+        "VIEW_BINDING_UNKNOWN",
+        "VIEW_COMPONENT_PLACEMENT",
+        "VIEW_COMPONENT_UNKNOWN",
+        "VIEW_COMPONENT_VERSION",
+        "VIEW_CONTRACT_UNSUPPORTED",
+        "VIEW_CONTROL_DEPENDENCY",
+        "VIEW_EVENT_UNKNOWN",
+        "VIEW_FIELD_DUPLICATE",
+        "VIEW_FIELD_UNKNOWN",
+        "VIEW_FORM_REQUIRED_FIELD_MISSING",
+        "VIEW_FORMULA_INVALID",
+        "VIEW_INVALID",
+        "VIEW_LIMIT_EXCEEDED",
+        "VIEW_NODE_DUPLICATE",
+        "VIEW_PROP_INVALID",
+        "VIEW_PROP_REQUIRED",
+        "VIEW_PROP_UNKNOWN",
+        "VIEW_SETUP_CODE",
+        "VIEW_SLOT_INVALID",
+        "VIEW_SLOT_UNKNOWN",
+        "VIEW_SOURCE_CYCLE",
+        "VIEW_SOURCE_INVALID",
+        "VIEW_SOURCE_UNRESOLVED",
+        "VIEW_STATE_ASSIGNMENT",
+        "VIEW_STATE_DEFAULT",
+        "VIEW_STATE_SCHEMA",
+        "VIEW_STATE_UNRESOLVED",
+        "VIEW_VISIBILITY_SOURCE_MODE"
+      ]
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["severity", "code", "pointer", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "severity": { "enum": ["error", "warning"] },
+        "code": { "$ref": "#/$defs/code" },
+        "pointer": { "type": "string", "maxLength": 2000, "description": "A JSON pointer rooted at the definition." },
+        "message": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "view-validations" },
+            "attributes": {
+              "type": "object",
+              "required": ["definition"],
+              "additionalProperties": false,
+              "properties": {
+                "definition": { "description": "Any JSON: an unusable one is a diagnostic, not a 400." },
+                "published": { "type": "boolean", "default": false, "description": "Check as publishing would." },
+                "area": { "enum": ["app", "setup"], "default": "app" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": ["version"],
+          "properties": { "version": { "const": "1.1" } }
+        },
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "view-validations" },
+            "id": { "type": "string", "format": "uuid", "description": "Generated: the result is not stored." },
+            "attributes": {
+              "type": "object",
+              "required": ["valid", "diagnostics"],
+              "additionalProperties": false,
+              "properties": {
+                "valid": { "type": "boolean" },
+                "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" } }
+              }
+            },
+            "links": { "type": "object" }
+          }
+        },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    }
+  }
+}

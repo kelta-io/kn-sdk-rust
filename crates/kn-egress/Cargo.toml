@@ -1,12 +1,12 @@
 [package]
 name = "kn-egress"
 description = "The outbound guard for calls to a destination a tenant chose (kn-dev spec p3/05 C18)."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -21,9 +21,10 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 rustls-pki-types = { version = "1.12", features = ["std"] }
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 url.workspace = true
 webpki-roots = "1"
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "process"] }
+tokio = { workspace = true, features = ["io-util", "process", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/tenancy-tenant.v1.schema.json",
+  "title": "Internal tenant v1 (GET /internal/tenants, /internal/tenants/{id})",
+  "description": "One tenant as kn-edge (slice p1/10) and kn-identity (slice p1/09a) keep it in their tenant registries (spec p1/06 → Internal tenancy API, Q9; spec p1/09b X17). Core answers it from the `tenant` table in a `PlatformTx` labelled `internal-tenants`, never from its own registry, so a caller gets the committed state. Only an `ACTIVE` tenant is routable (`TenantStatus::is_routable` in kn-sdk-rust, C3): a caller serves no other status. `statusChangedAt` is the database's `now()` of the write that last changed `status` (set by a trigger, and at creation); kn-identity compares it with its sessions' `created_at`. `$defs/list` is the answer of `GET /internal/tenants`. The display name is committed tenant metadata; consumers use it as escaped text on identity pages.",
+  "type": "object",
+  "required": [
+    "id",
+    "slug",
+    "name",
+    "status",
+    "edition",
+    "statusChangedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+    },
+    "status": {
+      "enum": [
+        "PROVISIONING",
+        "ACTIVE",
+        "SUSPENDED",
+        "DECOMMISSIONED"
+      ]
+    },
+    "edition": {
+      "type": "string",
+      "description": "A tier code (spec p1/04 Q28)."
+    },
+    "statusChangedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The tenant display name, used on identity pages (p2/13)."
+    }
+  },
+  "$defs": {
+    "list": {
+      "description": "`GET /internal/tenants`: every tenant that is not `DECOMMISSIONED`, ordered by slug.",
+      "type": "object",
+      "required": [
+        "tenants"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenants": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "slug": "acme",
+      "status": "ACTIVE",
+      "edition": "PROFESSIONAL",
+      "statusChangedAt": "2026-11-01T09:30:00.123456Z",
+      "name": "Acme workspace"
+    },
+    {
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0702",
+      "slug": "old-sandbox",
+      "status": "SUSPENDED",
+      "edition": "FREE",
+      "statusChangedAt": "2026-11-01T10:00:00Z",
+      "name": "Old sandbox"
+    }
+  ]
+}

@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/permission.v1.schema.json",
+  "title": "Permission v1",
+  "description": "The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 17 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+  "type": "object",
+  "required": [
+    "name",
+    "displayName",
+    "category",
+    "setupGrade"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "description": "The natural key, as `/api/me/permissions`' `systemPermissions`, a route's `permissions` and a collection's `readPermission` / `writePermission` name it. Immutable."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The editor's label."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 500,
+      "description": "The editor's help text."
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The editor groups permissions under one heading per category."
+    },
+    "sortOrder": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Order inside the category; null sorts last, then by `name`."
+    },
+    "platformOnly": {
+      "type": "boolean",
+      "default": false,
+      "description": "True: no profile may hold it; only the platform-admin grant carries it (`MANAGE_TENANTS`)."
+    },
+    "setupGrade": {
+      "type": "boolean",
+      "description": "True: holding it opens the setup area (kn-dev spec p2/41 → Views gain an area). A `ui-routes` row of area `setup` must list at least one setup-grade permission and only those (`routeSetupPermission`), and setup access, the manifest and setup-view admission count only these names, read from the embedded catalog, never from a database row. Core's catalog seeds it true on every permission except the four ordinary users hold (`API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS`, `MANAGE_APPROVALS`); a module states it on each of its rows. Package data tied to code: not configurable, so no edit can open admin code to a member."
+    },
+    "serviceGrantable": {
+      "type": "boolean",
+      "default": true,
+      "description": "False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"catalog\"`). Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one, and (kn-dev spec p4/03 C4) on `MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, `MANAGE_GROUPS` and `MANAGE_SHARING`, so no module installs modules or writes the access model (collection definitions, groups, sharing), which code gates with no `writePermission`; a module's own rows are grantable unless they say otherwise. Package data, not a list in code."
+    },
+    "dataActions": {
+      "type": "array",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "read",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      "description": "The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4)."
+    }
+  },
+  "examples": [
+    {
+      "name": "VIEW_SETUP",
+      "displayName": "View Setup",
+      "description": "View the setup and configuration area",
+      "category": "Application Setup",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": []
+    },
+    {
+      "name": "CUSTOMIZE_APPLICATION",
+      "displayName": "Customize Application",
+      "description": "Modify application metadata, collections, and fields",
+      "category": "Application Setup",
+      "sortOrder": 20,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_MODULES",
+      "displayName": "Manage Modules",
+      "description": "Fetch, install, upgrade and remove modules. A module acts with the grants you consent to.",
+      "category": "Application Setup",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_USERS",
+      "displayName": "Manage Users",
+      "description": "Create, edit, and deactivate user accounts",
+      "category": "User & Group Management",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_GROUPS",
+      "displayName": "Manage Groups",
+      "description": "Create and manage public and private groups",
+      "category": "User & Group Management",
+      "sortOrder": 20,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_SHARING",
+      "displayName": "Manage Sharing",
+      "description": "Configure organization-wide sharing defaults",
+      "category": "User & Group Management",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_DELEGATED_ADMINS",
+      "displayName": "Manage Delegated Admins",
+      "description": "Define delegated-admin scopes for scoped user management",
+      "category": "User & Group Management",
+      "sortOrder": 40,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_WORKFLOWS",
+      "displayName": "Manage Workflows",
+      "description": "Create and modify workflow rules and automations",
+      "category": "Automation & Workflows",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_APPROVALS",
+      "displayName": "Manage Approvals",
+      "description": "Configure approval processes and chains",
+      "category": "Automation & Workflows",
+      "sortOrder": 20,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    },
+    {
+      "name": "MANAGE_LISTVIEWS",
+      "displayName": "Manage List Views",
+      "description": "Create and manage public list views",
+      "category": "Data & Reporting",
+      "sortOrder": 10,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    },
+    {
+      "name": "VIEW_ALL_DATA",
+      "displayName": "View All Data",
+      "description": "View all records regardless of sharing rules",
+      "category": "Data & Reporting",
+      "sortOrder": 20,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [
+        "read"
+      ]
+    },
+    {
+      "name": "MODIFY_ALL_DATA",
+      "displayName": "Modify All Data",
+      "description": "Create, edit, and delete all records regardless of sharing rules",
+      "category": "Data & Reporting",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [
+        "create",
+        "edit",
+        "delete"
+      ]
+    },
+    {
+      "name": "MANAGE_CONNECTED_APPS",
+      "displayName": "Manage Connected Apps",
+      "description": "Configure OAuth and third-party integrations",
+      "category": "Integration & API",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "API_ACCESS",
+      "displayName": "API Access",
+      "description": "Access the platform through its API",
+      "category": "Integration & API",
+      "sortOrder": 20,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    },
+    {
+      "name": "MANAGE_CREDENTIALS",
+      "displayName": "Manage Credentials",
+      "description": "Create, rotate and delete stored credentials",
+      "category": "Integration & API",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "VIEW_CREDENTIALS",
+      "displayName": "View Credentials",
+      "description": "See stored credentials' names and metadata, never their secrets",
+      "category": "Integration & API",
+      "sortOrder": 40,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    },
+    {
+      "name": "MANAGE_TENANTS",
+      "displayName": "Manage Tenants",
+      "description": "Provision tenants and run the platform. Held only through the platform-admin grant",
+      "category": "Platform",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": true,
+      "dataActions": [],
+      "serviceGrantable": false
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/bundle.v1.schema.json",
+  "title": "Configuration bundle v1",
+  "description": "Kn-dev spec p2/36. A bundle is a gzip-compressed POSIX ustar file named `*.kn-bundle.tgz` holding `bundle.json` (`Manifest`), a sealed config tree under `tree/` (spec p2/20) and optional seed records under `seed/` (`SeedFile`). Clients unpack it (the browser with `DecompressionStream`, the CLI) and send `files` plus `bundle` (`BundleRequest`) to the plan, apply and approval routes: the server never receives an archive. The container rules, the pack determinism, the bundle digest and the seed id derivation are normative in schemas/config/README.md → Bundles, and `36-bundle-vectors.json` fixes them.",
+  "$ref": "#/$defs/Manifest",
+  "$defs": {
+    "BundleName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "Provenance `bundle:<name>` of every row the bundle installs."
+    },
+    "SemVer": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "Manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formatVersion", "name", "version", "title", "requires"],
+      "properties": {
+        "formatVersion": { "const": 1 },
+        "name": { "$ref": "#/$defs/BundleName" },
+        "version": { "$ref": "#/$defs/SemVer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "requires": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "platform": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A semver requirement as Cargo reads one (comma-separated comparators `=`, `>`, `>=`, `<`, `<=`, `~`, `^`, `*`) against the running Core package version. Unmet is `422 BUNDLE_REQUIREMENT_UNMET` (R10)."
+            },
+            "bundles": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "version"],
+                "properties": {
+                  "name": { "$ref": "#/$defs/BundleName" },
+                  "version": { "$ref": "#/$defs/SemVer" }
+                }
+              },
+              "description": "Each must be installed at this version or newer (`package_install` key `bundle:<name>`). There is no automatic install of a dependency."
+            }
+          }
+        }
+      },
+      "description": "`bundle.json`. Closed (R2)."
+    },
+    "SeedReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "key"],
+      "properties": {
+        "collection": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 63 },
+        "key": { "$ref": "#/$defs/SeedKey" }
+      },
+      "description": "Another seed record of the same bundle, by seed key. A bundle has no ids and no lookups by a business attribute (R13, C7)."
+    },
+    "SeedKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "description": "Only characters p2/20's key codec keeps literal, at most one path chunk: the file name is `k~<key>.json`."
+    },
+    "SeedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "attributes"],
+      "properties": {
+        "key": { "$ref": "#/$defs/SeedKey" },
+        "attributes": { "type": "object", "description": "The record's attributes, as the record API takes them, without `id` or a reference field." },
+        "relationships": {
+          "type": "object",
+          "maxProperties": 200,
+          "additionalProperties": { "$ref": "#/$defs/SeedReference" },
+          "description": "Reference fields, each naming another seed record."
+        }
+      },
+      "description": "One file `seed/<collection>/k~<encoded key>.json`, the key encoded as p2/20 encodes item keys (R13)."
+    },
+    "SeedRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "key", "attributes"],
+      "properties": {
+        "collection": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 63 },
+        "key": { "$ref": "#/$defs/SeedKey" },
+        "attributes": { "type": "object" },
+        "relationships": {
+          "type": "object",
+          "maxProperties": 200,
+          "additionalProperties": { "$ref": "#/$defs/SeedReference" }
+        }
+      },
+      "description": "A seed file as a client sends it: its collection, from the file's directory, plus the file's members."
+    },
+    "BundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest"],
+      "properties": {
+        "manifest": { "$ref": "#/$defs/Manifest" },
+        "seed": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": { "$ref": "#/$defs/SeedRecord" },
+          "description": "Absent or empty skips the seed records (`--no-seed`, an unchecked box, R18). Each `(collection, key)` once."
+        }
+      },
+      "description": "The `bundle` member of a plan, apply or approval request (R6). Its request is always `merge` (p2/31 R2), and its tree must be sealed (R5)."
+    },
+    "SeedCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "keep", "keepDeleted", "record"],
+      "properties": {
+        "create": { "type": "integer", "minimum": 0, "description": "Seed records still to create." },
+        "keep": { "type": "integer", "minimum": 0, "description": "Present with provenance." },
+        "keepDeleted": { "type": "integer", "minimum": 0, "description": "Deleted by the tenant: never recreated (R14)." },
+        "record": { "type": "integer", "minimum": 0, "description": "Present without provenance: the provenance row is written (R17)." }
+      },
+      "description": "R19: counts only; a seed record's values are never shown."
+    },
+    "PlanBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "installedVersion", "digest", "install", "seed"],
+      "properties": {
+        "name": { "$ref": "#/$defs/BundleName" },
+        "version": { "$ref": "#/$defs/SemVer" },
+        "installedVersion": {
+          "oneOf": [{ "$ref": "#/$defs/SemVer" }, { "type": "null" }],
+          "description": "`package_install` before this plan; null on a first install."
+        },
+        "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The bundle digest (`bundleDigest`), over the manifest and the seed records." },
+        "install": { "type": "boolean", "description": "Apply writes `package_install` (its version or hash differs). Part of `empty`." },
+        "seed": { "$ref": "#/$defs/SeedCounts" }
+      },
+      "description": "The `bundle` member of a bundle plan's attributes."
+    }
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/tier.v1.schema.json",
+  "title": "Tier v1",
+  "description": "One tier (a tenant's edition; spec p1/04 Q28; kn-dev spec p2/06 → Tier admin API): a row of the platform table `tier`. Core's `platform/tiers.json` (resource `tiers`, natural key `code`) is seed content (`\"apply\": \"seed\"`): `migrate` creates FREE, PROFESSIONAL, ENTERPRISE and UNLIMITED once and never changes them again, so the operator owns them. Platform admins list, create, rename and delete tiers through `/api/admin/tiers` (`openapi/core/tiers.yaml`): the resource `tiers` has `id` = the code, attributes `code` and `label`. A tenant's `edition` names a tier by `code`; tier values reference it by `id`. Codes are upper case: a code in a path or body is trimmed and upper-cased before the lookup, and never changes. `id` (the table's UUIDv7) is served only in the internal layers; a package file never carries it. `$defs/resource` is the API resource, `$defs/document` and `$defs/list` its answers, `$defs/create` and `$defs/update` the write bodies.",
+  "type": "object",
+  "required": [
+    "code",
+    "label"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Served only; never in a package file."
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "examples": [
+    {
+      "code": "PROFESSIONAL",
+      "label": "Professional"
+    },
+    {
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0301",
+      "code": "FREE",
+      "label": "Free"
+    }
+  ],
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "tiers"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "description": "The code."
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "code",
+            "label"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "$ref": "#/properties/code"
+            },
+            "label": {
+              "$ref": "#/properties/label"
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          },
+          "description": "`self`: `/{slug}/api/admin/tiers/{code}`."
+        }
+      }
+    },
+    "document": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/resource"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "list": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "description": "Every tier, ordered by code; not paged.",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource"
+          }
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "description": "`POST /api/admin/tiers`. `code` is trimmed and upper-cased, then must match the pattern (`400` `pattern`); an existing code is `409` `DUPLICATE`.",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "tiers"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "code",
+                "label"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "label": {
+                  "$ref": "#/properties/label"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "description": "`PATCH /api/admin/tiers/{code}`: `label` only; a different `code` is `400` `immutable`.",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "tiers"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "label": {
+                  "$ref": "#/properties/label"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

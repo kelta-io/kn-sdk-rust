@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json",
+  "title": "Trigger-types catalog entry v1",
+  "description": "One entry of the `trigger-types` catalog (kn-dev spec p3/02 C14): what can start a flow. Entries come from packages and join with the engine that fires them (slice p3/02 ships `manual`, whose optional `collection` (kn-dev spec p3/12 C8) lets a launch name a record of it; slices p3/07 `record`, p3/09 `event`, p3/14 `webhook`); a tenant reads them and cannot write them. A flow's `trigger.type` names one by `key` and its `trigger.config` must satisfy `configSchema`.",
+  "type": "object",
+  "required": ["key", "displayName", "description", "configSchema", "requiresRunAs", "inputSchemaAllowed", "runState", "since"],
+  "additionalProperties": false,
+  "properties": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,49}$" },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "configSchema": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+      "description": "The JSON Schema (spec p1/04's subset) of a flow's `trigger.config`; the designer renders it."
+    },
+    "requiresRunAs": {
+      "type": "boolean",
+      "description": "True: an active flow of this type needs `runAs`, an active user of the tenant (spec p3/02 C7). False: the run acts as its caller (a launch) or the scheduled job's `runAs`."
+    },
+    "inputSchemaAllowed": {
+      "type": "boolean",
+      "description": "True: a flow of this type may declare its launch input with `inputSchema` (`manual`, `webhook`). False: the trigger supplies `$.input` itself (`record`, `event`), so a flow that sets `inputSchema` is `400 inputSchemaNotAllowed` at `/data/attributes/inputSchema` (kn-dev spec p3/13 C10, D6), and the designer hides the input-schema editor."
+    },
+    "runState": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+      "description": "The JSON Schema of what this trigger puts in the run state (`trigger`, `input`, `record`; spec p3/03). A trigger whose `configSchema` has a `collection` lists `record`: a `record` trigger's run always has it, a `manual` one's only when its launch named a record (kn-dev spec p3/12 C8)."
+    },
+    "since": { "type": "string", "pattern": "^p[0-9]+/[0-9a-z]+$", "description": "The slice that added it." }
+  }
+}

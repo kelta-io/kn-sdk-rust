@@ -1,12 +1,12 @@
 [package]
 name = "kn-service"
 description = "The Service value, health endpoints, startup tasks and graceful shutdown for kn binaries."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -18,6 +18,7 @@ testing = ["p256/getrandom"]
 
 [dependencies]
 axum.workspace = true
+axum.features = ["http1", "http2", "json", "matched-path", "query", "tokio"]
 base64.workspace = true
 futures.workspace = true
 http.workspace = true
@@ -31,14 +32,18 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v4", "v7"]
 
 [dev-dependencies]
 p256 = { workspace = true, features = ["getrandom"] }
 reqwest.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "json", "default"]

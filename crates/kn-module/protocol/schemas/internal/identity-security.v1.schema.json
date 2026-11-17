@@ -1,0 +1,1356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/identity-security.v1.schema.json",
+  "title": "Identity security admission and subject observations v1",
+  "$ref": "#/$defs/admissionRequest",
+  "$defs": {
+    "admissionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "actor",
+        "action",
+        "target"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "userId",
+            "credentialKind"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "userId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "credentialKind": {
+              "const": "OIDC"
+            }
+          }
+        },
+        "action": {
+          "enum": [
+            "INVITE_FIRST_PASSWORD",
+            "ADMIN_RESET",
+            "CLAIM_FIRST_PASSWORD",
+            "VIEW_DELIVERY_WORK"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "resource"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "resource": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "userId"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "USER"
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "workId"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "DELIVERY_WORK"
+                    },
+                    "workId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                },
+                {
+                  "$ref": "#/$defs/deliveryWorkCollection"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "VIEW_DELIVERY_WORK"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "resource": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "workId"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "DELIVERY_WORK"
+                          },
+                          "workId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "$ref": "#/$defs/deliveryWorkCollection"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "resource": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "userId"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "USER"
+                      },
+                      "userId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "admission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "actor",
+        "action",
+        "target",
+        "admissionId",
+        "admittedAt",
+        "expiresAt",
+        "caller"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "userId",
+            "credentialKind"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "userId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "credentialKind": {
+              "const": "OIDC"
+            }
+          }
+        },
+        "action": {
+          "enum": [
+            "INVITE_FIRST_PASSWORD",
+            "ADMIN_RESET",
+            "CLAIM_FIRST_PASSWORD",
+            "VIEW_DELIVERY_WORK"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "resource"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "resource": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "userId"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "USER"
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "workId"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "DELIVERY_WORK"
+                    },
+                    "workId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                },
+                {
+                  "$ref": "#/$defs/deliveryWorkCollection"
+                }
+              ]
+            }
+          }
+        },
+        "admissionId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "admittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "caller": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantActive",
+            "userActiveInternal",
+            "profileId",
+            "manageUsers",
+            "platformAdmin",
+            "coordination",
+            "authorization"
+          ],
+          "properties": {
+            "tenantActive": {
+              "const": true
+            },
+            "userActiveInternal": {
+              "const": true
+            },
+            "profileId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "manageUsers": {
+              "type": "boolean"
+            },
+            "platformAdmin": {
+              "type": "boolean"
+            },
+            "coordination": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "incarnation",
+                "revision"
+              ],
+              "properties": {
+                "incarnation": {
+                  "type": "string",
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  }
+                },
+                "revision": {
+                  "type": "string",
+                  "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$"
+                }
+              }
+            },
+            "authorization": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "revision",
+                "inputHash"
+              ],
+              "properties": {
+                "revision": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9][0-9]{0,14}|[1-8][0-9]{15}|900[0-6][0-9]{12}|90070[0-9]{11}|90071[0-8][0-9]{10}|900719[0-8][0-9]{9}|9007199[0-1][0-9]{8}|90071992[0-4][0-9]{7}|900719925[0-3][0-9]{6}|9007199254[0-6][0-9]{5}|90071992547[0-3][0-9]{4}|9007199254740[0-8][0-9]{2}|90071992547409[0-8][0-9]{1}|9007199254740990|9007199254740991)$"
+                },
+                "inputHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "VIEW_DELIVERY_WORK"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "resource": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "workId"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "DELIVERY_WORK"
+                          },
+                          "workId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "$ref": "#/$defs/deliveryWorkCollection"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "resource": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "userId"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "USER"
+                      },
+                      "userId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "All facts required. Core checks usable current14 bundle against locked authoritative revision. Identity checks exact echo and fresh DB-clock expiry (maximum30s and no later than request deadline); no raw-principal/default-false fallback."
+    },
+    "subjectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "userId"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        }
+      }
+    },
+    "subjectObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "userId",
+        "coordination",
+        "subjectGeneration",
+        "platformAdmin",
+        "observedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "coordination": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "incarnation",
+            "revision"
+          ],
+          "properties": {
+            "incarnation": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$"
+            }
+          }
+        },
+        "subjectGeneration": {
+          "type": "string",
+          "minLength": 130,
+          "maxLength": 130,
+          "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+          "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil incarnation/tenant/user UUIDs and positive tenant/user/grant epochs. The profile UUID is nonnil with a positive profile epoch, or exactly nil with epoch0 for an actually absent optional profile; mixed pairs are invalid; never a value hash."
+        },
+        "platformAdmin": {
+          "type": "boolean"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      },
+      "description": "Strict privileged target observation, not caller authority. Required generation/protection facts must never default. Revalidate under final same-connection guards; maximum30s fresh DB-clock expiry."
+    },
+    "coordination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incarnation",
+        "revision"
+      ],
+      "properties": {
+        "incarnation": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$"
+        }
+      }
+    },
+    "subjectGeneration": {
+      "type": "string",
+      "minLength": 130,
+      "maxLength": 130,
+      "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+      "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil incarnation/tenant/user UUIDs and positive tenant/user/grant epochs. The profile UUID is nonnil with a positive profile epoch, or exactly nil with epoch0 for an actually absent optional profile; mixed pairs are invalid; never a value hash."
+    },
+    "policySource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "etag"
+          ],
+          "properties": {
+            "kind": {
+              "const": "TENANT"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 3,
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "etag",
+            "scopeId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "TIER"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 3,
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            },
+            "scopeId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "etag"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PLATFORM"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 3,
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "key",
+            "catalogVersion",
+            "definitionHash",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PACKAGED_DEFAULT"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "catalogVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "definitionHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "value": {}
+          }
+        }
+      ]
+    },
+    "automaticPolicySource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "etag"
+          ],
+          "properties": {
+            "kind": {
+              "const": "TENANT"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 3,
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "etag"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PLATFORM"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 3,
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "key",
+            "catalogVersion",
+            "definitionHash",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PACKAGED_DEFAULT"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "catalogVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "definitionHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "value": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "policyVersion",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "FIRST_ADMIN_INDEPENDENT"
+            },
+            "policyVersion": {
+              "const": 1
+            },
+            "value": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "automaticPolicyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "origin"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "origin": {
+          "enum": [
+            "RUNTIME_USER",
+            "RUNTIME_FIRST_ADMIN"
+          ]
+        }
+      }
+    },
+    "automaticPolicyObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "origin",
+        "value",
+        "source",
+        "observedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "origin": {
+          "enum": [
+            "RUNTIME_USER",
+            "RUNTIME_FIRST_ADMIN"
+          ]
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/automaticPolicySource"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      }
+    },
+    "passwordPolicyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        }
+      }
+    },
+    "passwordPolicyObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "values",
+        "sources",
+        "observedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identity.password.min-length",
+            "identity.password.max-length",
+            "identity.password.dictionary-check",
+            "identity.password.personal-data-check",
+            "identity.password.argon2"
+          ],
+          "properties": {
+            "identity.password.min-length": {
+              "type": "integer",
+              "minimum": 12,
+              "maximum": 64
+            },
+            "identity.password.max-length": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 128
+            },
+            "identity.password.dictionary-check": {
+              "type": "boolean"
+            },
+            "identity.password.personal-data-check": {
+              "type": "boolean"
+            },
+            "identity.password.argon2": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "memoryKib",
+                "iterations",
+                "parallelism"
+              ],
+              "properties": {
+                "memoryKib": {
+                  "type": "integer",
+                  "minimum": 19456,
+                  "maximum": 1048576
+                },
+                "iterations": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 10
+                },
+                "parallelism": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                }
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identity.password.min-length",
+            "identity.password.max-length",
+            "identity.password.dictionary-check",
+            "identity.password.personal-data-check",
+            "identity.password.argon2"
+          ],
+          "properties": {
+            "identity.password.min-length": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.max-length": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.dictionary-check": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.personal-data-check": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.argon2": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id",
+                    "etag"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "PLATFORM"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    },
+                    "etag": {
+                      "type": "string",
+                      "minLength": 3,
+                      "pattern": "^\"[^\"\\r\\n]+\"$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "key",
+                    "catalogVersion",
+                    "definitionHash",
+                    "value"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "PACKAGED_DEFAULT"
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "catalogVersion": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "definitionHash": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "value": {}
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      }
+    },
+    "creationReceiptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "tenantId",
+        "userId",
+        "operationId"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        }
+      }
+    },
+    "creationReceiptObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "operationId",
+        "tenantId",
+        "userId",
+        "subjectGeneration",
+        "origin",
+        "initiator",
+        "requestId",
+        "observedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "subjectGeneration": {
+          "type": "string",
+          "minLength": 130,
+          "maxLength": 130,
+          "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+          "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash."
+        },
+        "origin": {
+          "enum": [
+            "RUNTIME_USER",
+            "RUNTIME_FIRST_ADMIN"
+          ]
+        },
+        "initiator": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "credentialKind",
+                "tenantId",
+                "userId"
+              ],
+              "properties": {
+                "credentialKind": {
+                  "enum": [
+                    "OIDC",
+                    "PAT"
+                  ]
+                },
+                "tenantId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  }
+                },
+                "userId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "credentialKind",
+                "producer"
+              ],
+              "properties": {
+                "credentialKind": {
+                  "const": "TRUSTED_PROVISIONER"
+                },
+                "producer": {
+                  "const": "runtime-provisioner"
+                }
+              }
+            }
+          ]
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      },
+      "description": "Authenticated Core durable same-transaction creation provenance, not caller-supplied producer metadata. Exact event/target/request bindings required. Fresh observation outside B; unknown/mismatched receipts quarantine. Subject facts alone never grant automatic authority."
+    },
+    "deliveryWorkCollection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "DELIVERY_WORK_COLLECTION"
+        }
+      },
+      "description": "Coarse permission check for malformed-work-ID404 only. Cannot authorize a work lookup; valid reads bind an exact DELIVERY_WORK workId."
+    }
+  }
+}

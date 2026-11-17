@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/settings-layers.v1.schema.json",
+  "title": "Settings layers v1 (answer of GET /internal/settings/layers)",
+  "description": "What a process that has no database access to core's tables (kn-edge, kn-identity) loads its settings cache from (spec p1/04 → Internal layers endpoint, C21). Core answers the platform part from its in-memory registry and a tenant's part from that tenant's snapshot (loaded in the tenant's `TenantTx`). The caller resolves with the same `kn-settings` code core uses, so resolution never differs between processes. `definitions` and `values` hold only keys under the requested prefixes; `tiers` is the whole tier list. `tenant` is present only when the request named a `tenantId`. A tenant's tier is its `edition` code as stored: the caller maps it to a tier (trimmed, upper case; blank or unknown → the platform setting `tenancy.default-tier`), exactly as core does.",
+  "type": "object",
+  "required": [
+    "definitions",
+    "tiers",
+    "values"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "definitions": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "setting-definition.v1.schema.json"
+          },
+          {
+            "required": [
+              "owner"
+            ]
+          }
+        ]
+      }
+    },
+    "tiers": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "tier.v1.schema.json"
+          },
+          {
+            "required": [
+              "id"
+            ]
+          }
+        ]
+      }
+    },
+    "values": {
+      "type": "array",
+      "description": "Platform and tier values.",
+      "items": {
+        "$ref": "#/$defs/platformValue"
+      }
+    },
+    "tenant": {
+      "$ref": "#/$defs/tenantLayer"
+    }
+  },
+  "$defs": {
+    "platformValue": {
+      "type": "object",
+      "required": [
+        "scope",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "enum": [
+            "platform",
+            "tier"
+          ]
+        },
+        "tierId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Present exactly when `scope` is `tier`."
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "value": {}
+      }
+    },
+    "tenantLayer": {
+      "type": "object",
+      "required": [
+        "tenantId",
+        "edition",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "edition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The tenant row's `edition` as stored; null when the tenant has no row."
+        },
+        "values": {
+          "type": "array",
+          "description": "The tenant's values, scope `tenant` only: the edge and kn-identity read no profile or user value (spec p2/23).",
+          "items": {
+            "type": "object",
+            "required": [
+              "scope",
+              "key",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "scope": {
+                "enum": [
+                  "tenant"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "value": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "definitions": [
+        {
+          "key": "edge.request.max-body-bytes",
+          "label": "Maximum request body",
+          "description": "",
+          "category": "edge",
+          "schema": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 1073741824
+          },
+          "default": 10485760,
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "exposure": "admin",
+          "writePermission": "CUSTOMIZE_APPLICATION",
+          "userEditable": false,
+          "protected": false,
+          "owner": "module:kn-edge"
+        }
+      ],
+      "tiers": [
+        {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0301",
+          "code": "FREE",
+          "label": "Free"
+        }
+      ],
+      "values": [
+        {
+          "scope": "platform",
+          "key": "edge.request.max-body-bytes",
+          "value": 20971520
+        },
+        {
+          "scope": "tier",
+          "tierId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0301",
+          "key": "edge.request.max-body-bytes",
+          "value": 1048576
+        }
+      ],
+      "tenant": {
+        "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+        "edition": "FREE",
+        "values": [
+          {
+            "scope": "tenant",
+            "key": "edge.request.max-body-bytes",
+            "value": 2097152
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json",
+  "title": "UI theme logo v1 (the logo of a ui-themes row)",
+  "description": "A tenant theme's logo per mode (kn-dev spec p2/23 \u2192 Logo): `https://` URLs the browser loads as an <img>, so an SVG runs no script. `dark` defaults to `light`. The write does not check the origin: one outside `edge.image-origins` is blocked by the CSP, the shell shows the product mark, and the editor warns.",
+  "type": "object",
+  "required": [
+    "light"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "light": {
+      "$ref": "#/$defs/url",
+      "description": "The light mode's logo."
+    },
+    "dark": {
+      "$ref": "#/$defs/url",
+      "description": "The dark mode's logo; absent, the light one."
+    }
+  },
+  "$defs": {
+    "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^\\s]+$"
+    }
+  },
+  "examples": [
+    {
+      "light": "https://cdn.example.com/logo.svg",
+      "dark": "https://cdn.example.com/logo-dark.svg"
+    }
+  ]
+}

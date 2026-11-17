@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/profile.v1.schema.json",
+  "title": "Profile v1",
+  "description": "The attributes of a `profiles` record (spec p2/04 → Profiles): what a user holds, and so what the user may do. Tenant config, natural key `name` (unique in the tenant). A built-in profile (`isSystem`) is core's package's: its name, description and system permissions are fixed, and it is never in a tenant's config tree; a tenant copies one to vary it. Its object and field grants are tenant rows. `examples` are core's seven built-in profiles. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+  "type": "object",
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "The natural key: unique in the tenant."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "isSystem": {
+      "type": "boolean",
+      "default": false,
+      "readOnly": true,
+      "description": "A built-in profile. System-maintained: only a package sets it."
+    }
+  },
+  "examples": [
+    {
+      "name": "System Administrator",
+      "description": "Full, unrestricted access to all features and data",
+      "isSystem": true
+    },
+    {
+      "name": "Standard User",
+      "description": "Read, create, and edit records in all collections",
+      "isSystem": true
+    },
+    {
+      "name": "Read Only",
+      "description": "View all records and reports, no create/edit/delete capability",
+      "isSystem": true
+    },
+    {
+      "name": "Marketing User",
+      "description": "Standard User plus manage email templates and campaigns",
+      "isSystem": true
+    },
+    {
+      "name": "Contract Manager",
+      "description": "Standard User plus manage approval processes",
+      "isSystem": true
+    },
+    {
+      "name": "Solution Manager",
+      "description": "Customize application structure: collections, fields, layouts, picklists, reports",
+      "isSystem": true
+    },
+    {
+      "name": "Minimum Access",
+      "description": "Login only, no data access until explicitly granted via Permission Sets",
+      "isSystem": true
+    },
+    {
+      "name": "Field Sales",
+      "description": "Standard User for the field team",
+      "isSystem": false
+    }
+  ]
+}

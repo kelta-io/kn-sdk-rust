@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/generated/ui-setup-categories-attributes.v1.schema.json",
+  "title": "UI setup categories record attributes",
+  "description": "Generated from https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json by scripts/generate-protocol-types.mjs; do not edit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "displayName",
+    "group"
+  ],
+  "properties": {
+    "description": {
+      "anyOf": [
+        {
+          "description": "What the category holds.",
+          "maxLength": 500,
+          "title": "description",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "displayName": {
+      "description": "Label.",
+      "maxLength": 100,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "group": {
+      "description": "The setup hub's filter tabs: one per group present.",
+      "maxLength": 50,
+      "title": "group",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
+    },
+    "icon": {
+      "anyOf": [
+        {
+          "description": "A name of the catalog's icon set.",
+          "maxLength": 50,
+          "title": "icon",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 3
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "The natural key that a route row names in setupCategory.",
+      "maxLength": 100,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9]*$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "sortOrder": {
+      "anyOf": [
+        {
+          "default": 0,
+          "description": "Order on the setup hub.",
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "title": "sortOrder",
+          "type": "integer",
+          "x-kn-field-type": "INTEGER",
+          "x-kn-order": 5
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

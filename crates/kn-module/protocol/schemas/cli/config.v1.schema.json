@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/cli/config.v1.schema.json",
+  "title": "CLI config v1",
+  "description": "The kn-cli release image's `GET /cli/config.json` (kn-dev spec p5/19 C2, C22): the deploy-time facts `kelta auth login --base-url <origin>/<slug>` needs before it can sign in. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_CLI_CLIENT_ID` (default `kelta-cli`), with the shell's checks (`schemas/ui/shell-config.v1.schema.json`), and refuses to start on a missing or invalid value. The tenant issuer is `{issuerBase}/{slug}`. Served with `Cache-Control: no-cache`.",
+  "type": "object",
+  "required": [
+    "issuerBase",
+    "clientId",
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "issuerBase": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https?://[^/?#@\\s]+(/[^?#\\s]*[^/?#\\s])?$",
+      "description": "The issuer base, as `KELTA_AUTH_ISSUER_URI` (spec p1/09a): absolute, no userinfo, query, fragment or trailing slash; `http` only on a loopback host."
+    },
+    "clientId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,100}$",
+      "description": "The OAuth client the CLI signs in as; default `kelta-cli`, kn-identity's seeded public client (C11)."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The image's version. The CLI ignores it (C2)."
+    }
+  },
+  "examples": [
+    {
+      "issuerBase": "https://example.com/auth",
+      "clientId": "kelta-cli",
+      "version": "0.1.0"
+    },
+    {
+      "issuerBase": "https://auth.example.com",
+      "clientId": "kelta-cli",
+      "version": "0.1.0"
+    },
+    {
+      "issuerBase": "http://localhost:8080/auth",
+      "clientId": "kelta-cli",
+      "version": "0.0.0-dev+0123456"
+    }
+  ]
+}

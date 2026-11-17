@@ -1,12 +1,12 @@
 [package]
 name = "kn-db"
 description = "Typed tenant and platform transactions over Postgres row-level security, the schema conventions check and the migrate job."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -21,14 +21,19 @@ futures.workspace = true
 kn-config.workspace = true
 kn-telemetry.workspace = true
 sea-query.workspace = true
+sea-query.features = ["backend-postgres", "with-uuid"]
 sha2.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v4", "v7"]
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "json", "default"]
 trybuild.workspace = true

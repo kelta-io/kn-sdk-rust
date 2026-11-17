@@ -1,7 +1,8 @@
 //! The module protocol's wire types (kn-dev spec p4/10 C3), generated from kn-protocol's schemas.
 //!
-//! `crates/kn-module/protocol/` holds kn-protocol's module contracts, copied byte for byte from the
-//! ref in `protocol/SOURCE` by `scripts/vendor-module-protocol.sh`. [`generated`] is typify's
+//! `crates/kn-module/protocol/` reads kn-protocol's module contracts in place: `module/`,
+//! `modules/` and `schemas/` are links to kn-protocol's (kn-dev spec ops/monorepo D6), and the SDK
+//! mirror export dereferences them. [`generated`] is typify's
 //! output for the schemas a module reads or writes, checked in; the test
 //! `protocol::tests::generated_is_fresh` regenerates it in memory and fails on any difference.
 //! Hand-written code adds names, never a wire member. `protocol/modules/kn-notify/` and
@@ -99,9 +100,10 @@ pub use generated::conformance_fixtures::ConformanceFixtures;
 /// The conformance kit's report (`schemas/modules/conformance-report.v1.schema.json`).
 pub use generated::conformance_report::ConformanceReport;
 
-/// The kn-protocol commit the vendored contracts come from (`protocol/SOURCE`).
+/// The kn-protocol ref the contracts come from: kn-protocol is read in place in kn-dev, so it is the
+/// SDK release tag of this crate's version, `sdk-rust/v<version>` (kn-dev spec ops/monorepo D9).
 pub fn source() -> &'static str {
-    include_str!("../../protocol/SOURCE").trim()
+    concat!("sdk-rust/v", env!("CARGO_PKG_VERSION"))
 }
 
 /// Vendored schemas the SDK checks documents against at run time (C6), byte for byte.
@@ -165,9 +167,9 @@ mod tests {
         let current = std::fs::read_to_string(&path).unwrap();
         assert!(
             current == text,
-            "src/protocol/generated.rs is stale: run scripts/vendor-module-protocol.sh"
+            "src/protocol/generated.rs is stale: run KN_UPDATE_PROTOCOL=1 cargo test -p kn-module --lib \
+             protocol::tests::generated_is_fresh"
         );
-        assert!(text.contains(super::source()), "generated.rs names the vendored ref");
     }
 
     /// `value` with a member no schema defines added to the top-level object.

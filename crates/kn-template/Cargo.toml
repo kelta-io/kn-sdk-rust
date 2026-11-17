@@ -1,12 +1,12 @@
 [package]
 name = "kn-template"
 description = "Bounded standalone email templates shared by Core validation and kn-notify."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 kn-config.workspace = true
 minijinja.workspace = true
+minijinja.features = ["builtins", "serde", "fuel", "unstable_machinery"]
 serde_json.workspace = true
 thiserror.workspace = true
 

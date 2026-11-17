@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/search-reindex.v1.schema.json",
+  "title": "Search reindex job v1 (search-reindexes)",
+  "description": "One `search-reindexes` resource (kn-dev spec p2/32 → §9.7, R12, C14): a durable reindex job of one user collection (`collection` its name) or of every user collection (`collection` null). It never empties the index first, and survives a restart. A second start while a job for the same scope is active returns that job. `errorClass` is set only on `FAILED`, an error class, never a value. `$defs/document` answers `POST /api/admin/search-reindexes` (`202`) and `GET /api/admin/search-reindexes/{id}`; `$defs/request` is the `POST` body.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "search-reindexes"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributes"
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/admin/search-reindexes/"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "state": {
+      "enum": [
+        "PENDING",
+        "RUNNING",
+        "DONE",
+        "FAILED"
+      ]
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "state",
+        "indexed",
+        "errorClass",
+        "createdAt",
+        "updatedAt",
+        "finishedAt"
+      ],
+      "properties": {
+        "collection": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The collection's name; null: every user collection."
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "indexed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Records indexed so far by this job."
+        },
+        "errorClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the job failed (`FAILED` only): a class, never a value."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it reached `DONE` or `FAILED`."
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "const": {
+            "version": "1.1"
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "request": {
+      "description": "The `POST` body. Without `collection` (or with null) every user collection is reindexed. An unknown or system collection answers `422` with `source.pointer` `/data/attributes/collection`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "search-reindexes"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object"
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "search-reindexes",
+            "attributes": {
+              "collection": "tickets"
+            }
+          }
+        },
+        {
+          "data": {
+            "type": "search-reindexes"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "search-reindexes",
+      "id": "019a4b2c-3d4e-7f50-8a61-000000000301",
+      "attributes": {
+        "collection": "tickets",
+        "state": "RUNNING",
+        "indexed": 500,
+        "errorClass": null,
+        "createdAt": "2026-11-07T03:00:00Z",
+        "updatedAt": "2026-11-07T03:00:04Z",
+        "finishedAt": null
+      },
+      "links": {
+        "self": "/acme/api/admin/search-reindexes/019a4b2c-3d4e-7f50-8a61-000000000301"
+      }
+    },
+    {
+      "type": "search-reindexes",
+      "id": "019a4b2c-3d4e-7f50-8a61-000000000302",
+      "attributes": {
+        "collection": null,
+        "state": "DONE",
+        "indexed": 4210,
+        "errorClass": null,
+        "createdAt": "2026-11-07T03:00:00Z",
+        "updatedAt": "2026-11-07T03:02:10Z",
+        "finishedAt": "2026-11-07T03:02:10Z"
+      },
+      "links": {
+        "self": "/acme/api/admin/search-reindexes/019a4b2c-3d4e-7f50-8a61-000000000302"
+      }
+    }
+  ]
+}

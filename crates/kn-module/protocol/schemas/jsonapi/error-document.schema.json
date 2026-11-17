@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/error-document.schema.json",
+  "title": "JSON:API error document",
+  "description": "The error document every API route answers, kn-core's, kn-identity's JSON:API routes' and the edge's (kn-dev spec p2/40 → The rule, as checks, rule 7; spec p1/10 C5): `{\"jsonapi\": {\"version\": \"1.1\"}, \"errors\": [E, …]}`, `Content-Type: application/vnd.api+json`. One renderer (`kn-jsonapi` in kn-sdk-rust) builds it. Codes, titles and details are in `errors.yaml`. `document.schema.json`'s `errorDocument` is this schema.",
+  "type": "object",
+  "required": [
+    "jsonapi",
+    "errors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "$ref": "document.schema.json#/$defs/jsonapi"
+    },
+    "errors": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One object per problem: a write with three invalid fields answers three (spec p1/03 R10).",
+      "items": {
+        "$ref": "#/$defs/error"
+      }
+    }
+  },
+  "$defs": {
+    "error": {
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "title",
+        "detail",
+        "meta"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "pattern": "^[45][0-9]{2}$",
+          "description": "The HTTP status as a string."
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Z0-9_]*|[a-z][a-zA-Z]*)$",
+          "description": "A request-level code (`UPPER_SNAKE`, `errors.yaml` `codes`) or a field-error constraint (`lowerCamel`, `errors.yaml` `constraints`)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The HTTP reason phrase, except a field error, whose title is `Validation Error`."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Never empty. The text comes from one table keyed by code (spec p1/08 C26)."
+        },
+        "source": {
+          "type": "object",
+          "description": "What in the request is at fault: exactly one of `pointer` (a JSON Pointer into the request document; body errors only), `parameter` (a query parameter; query errors carry only this, the field they name is `meta.field`) or `header` (`Accept` on a `406`, `Content-Type` on a `415`, `Authorization` on a `401`).",
+          "oneOf": [
+            {
+              "required": [
+                "pointer"
+              ]
+            },
+            {
+              "required": [
+                "parameter"
+              ]
+            },
+            {
+              "required": [
+                "header"
+              ]
+            }
+          ],
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "pointer": {
+              "type": "string",
+              "format": "json-pointer",
+              "description": "A body member, `/data/attributes/<field>` for a field error."
+            },
+            "parameter": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The query parameter as sent: `filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `fromVersion`, or an unknown name (`foo`)."
+            },
+            "header": {
+              "type": "string",
+              "enum": [
+                "Accept",
+                "Content-Type",
+                "Authorization"
+              ],
+              "description": "The request header at fault."
+            }
+          }
+        },
+        "meta": {
+          "type": "object",
+          "required": [
+            "requestId"
+          ],
+          "description": "Always `requestId`. An error without `source` also has `path`. A code may add its own keys (`errors.yaml` `meta`): `fields`, `field`, `value`, `targetCollection`, `counts`, `records`, `setting`, `id`.",
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "description": "The request's id: the edge's `X-Request-Id`, or a UUIDv7 kn-core made. The same value is the `X-Request-Id` response header and the `correlationId` of the request's events (spec p1/08 C4)."
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "The request path as the service received it, without the tenant prefix or the query string (`/api/accounts`)."
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "counts": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "description": "`CASCADE_TOO_LARGE`: per collection name, the records collected before the limit."
+            },
+            "field": {
+              "type": "string",
+              "description": "The field an error is about: a `reference` error, or a query error that names a field (`INVALID_QUERY`, spec p2/40 C15)."
+            }
+          }
+        }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "source"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "meta": {
+            "required": [
+              "requestId",
+              "path"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "404",
+          "code": "NOT_FOUND",
+          "title": "Not Found",
+          "detail": "Collection 'accounts' not found",
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718293",
+            "path": "/api/accounts"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "400",
+          "code": "INVALID_QUERY",
+          "title": "Bad Request",
+          "detail": "Filter field does not exist in collection 'accounts'",
+          "source": {
+            "parameter": "filter[nope][eq]"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718294",
+            "field": "nope"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "400",
+          "code": "nullable",
+          "title": "Validation Error",
+          "detail": "Field is required",
+          "source": {
+            "pointer": "/data/attributes/name"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718295"
+          }
+        },
+        {
+          "status": "400",
+          "code": "maxValue",
+          "title": "Validation Error",
+          "detail": "Value must be <= 100",
+          "source": {
+            "pointer": "/data/attributes/score"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718295"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "409",
+          "code": "CASCADE_TOO_LARGE",
+          "title": "Conflict",
+          "detail": "Deleting record '019340b8-0000-7000-8000-000000000001' would delete more than 10000 records",
+          "meta": {
+            "requestId": "req-42.retry_1",
+            "path": "/api/accounts/019340b8-0000-7000-8000-000000000001",
+            "counts": {
+              "accounts": 1,
+              "orders": 10000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "503",
+          "code": "DATABASE_BUSY",
+          "title": "Service Unavailable",
+          "detail": "The database is busy; retry shortly",
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718296",
+            "path": "/api/accounts"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "415",
+          "code": "UNSUPPORTED_MEDIA_TYPE",
+          "title": "Unsupported Media Type",
+          "detail": "Content-Type must be application/vnd.api+json",
+          "source": {
+            "header": "Content-Type"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718298"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "409",
+          "code": "TYPE_CONFLICT",
+          "title": "Conflict",
+          "detail": "Resource type 'conformance-wrong-type' does not match 'accounts'",
+          "source": {
+            "pointer": "/data/type"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718299"
+          }
+        }
+      ]
+    }
+  ]
+}

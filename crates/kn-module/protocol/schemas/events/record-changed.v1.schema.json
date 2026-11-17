@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/record-changed.v1.schema.json",
+  "title": "RecordChanged v1 (payload of record.created, record.updated, record.deleted)",
+  "description": "The record-change payload, inside a platform-event.v1 envelope on `kelta.record.changed.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). The subject and stream are internal; kn-core's realtime socket (behind kn-edge, spec p2/02) turns these events into `record.changed` invalidations for clients, and those realtime events are contract (`edge.realtime`). Keys in this order: collectionName, recordId, changeType, data, previousData, changedFields, containsMaskedFields, ownerScoped, then flowRun only on a record tool's write, then approvalRequest only on an approval outcome's write, then payloadOmitted only when it is true (spec p1/05 → Record-change payload contract). Golden examples per change type: examples/record-changed.*.json.",
+  "type": "object",
+  "required": ["collectionName", "recordId", "changeType", "changedFields", "containsMaskedFields", "ownerScoped"],
+  "additionalProperties": false,
+  "properties": {
+    "collectionName": {
+      "type": "string",
+      "description": "The collection's `name`; also the last subject token.",
+      "minLength": 1
+    },
+    "recordId": { "type": "string", "format": "uuid" },
+    "changeType": { "enum": ["CREATED", "UPDATED", "DELETED"] },
+    "data": {
+      "description": "CREATED: the created record; UPDATED: the record after the write; DELETED: the record before the delete. Server-only and encrypted fields are never included (spec p2/21 R7). Absent when `payloadOmitted`.",
+      "type": "object"
+    },
+    "previousData": {
+      "description": "UPDATED: the record before the write, without server-only or encrypted fields; `null` on CREATED and DELETED. Absent when `payloadOmitted`.",
+      "type": ["object", "null"]
+    },
+    "changedFields": {
+      "type": "array",
+      "description": "UPDATED: the written fields whose value changed, never `updatedAt`, and every supplied encrypted field, whose value is never compared (spec p2/21 R7); empty on CREATED and DELETED.",
+      "items": { "type": "string" }
+    },
+    "containsMaskedFields": {
+      "type": "boolean",
+      "description": "The collection has a field with masking configured: a consumer without per-user field security omits the data."
+    },
+    "ownerScoped": {
+      "type": "boolean",
+      "description": "The collection is owner-scoped: broadcast consumers filter by owner."
+    },
+    "flowRun": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Present only on a write a record tool made (kn-dev spec p3/06 C11): the `flow-runs` id of the run whose step wrote it. The envelope's `userId` is the run's actor and its `correlationId` the root run's id. Kept when `payloadOmitted`. Slice p3/07's chain guard reads it."
+    },
+    "approvalRequest": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Present only on a write an approval made (kn-dev spec p3/11 C10, C18): the `approval-requests` id whose submit, decision, recall or cancel wrote it, on the record's outcome update and on the request's and assignments' own rows. The envelope's `userId` is the acting user. Kept when `payloadOmitted`. Spec p3/07 C5 reads it: a record flow started by an approval's change acts as the flow's own `runAs`."
+    },
+    "payloadOmitted": {
+      "const": true,
+      "description": "Present only when true: the full event was over `events.max-payload-bytes`, so `data` and `previousData` were removed at enqueue time. Re-read the record by id."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["payloadOmitted"] },
+      "then": { "not": { "anyOf": [{ "required": ["data"] }, { "required": ["previousData"] }] } },
+      "else": { "required": ["data", "previousData"] }
+    },
+    {
+      "if": { "properties": { "changeType": { "enum": ["CREATED", "DELETED"] } } },
+      "then": { "properties": { "previousData": { "type": "null" }, "changedFields": { "maxItems": 0 } } }
+    },
+    {
+      "if": { "properties": { "changeType": { "const": "UPDATED" } } },
+      "then": { "properties": { "previousData": { "type": "object" }, "changedFields": { "not": { "contains": { "const": "updatedAt" } } } } }
+    }
+  ],
+  "examples": [
+    {
+      "collectionName": "orders",
+      "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+      "changeType": "UPDATED",
+      "data": { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101", "status": "shipped" },
+      "previousData": { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101", "status": "open" },
+      "changedFields": ["status"],
+      "containsMaskedFields": false,
+      "ownerScoped": false
+    },
+    {
+      "collectionName": "orders",
+      "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+      "changeType": "UPDATED",
+      "changedFields": ["notes"],
+      "containsMaskedFields": false,
+      "ownerScoped": false,
+      "payloadOmitted": true
+    }
+  ]
+}

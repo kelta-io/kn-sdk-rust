@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/shell-config.v1.schema.json",
+  "title": "Shell config v1",
+  "description": "The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.",
+  "type": "object",
+  "required": [
+    "issuerBase",
+    "clientId",
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "issuerBase": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https?://[^/?#@\\s]+(/[^?#\\s]*[^/?#\\s])?$",
+      "description": "The issuer base (spec p1/09a): absolute, no userinfo, query, fragment or trailing slash. The tenant issuer is `{issuerBase}/{slug}`."
+    },
+    "clientId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,100}$",
+      "description": "The OAuth client of the shell; default `kelta-platform`, the seeded SPA client."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The image's version."
+    }
+  },
+  "examples": [
+    {
+      "issuerBase": "https://example.com/auth",
+      "clientId": "kelta-platform",
+      "version": "1.4.0"
+    },
+    {
+      "issuerBase": "https://auth.example.com",
+      "clientId": "kelta-platform",
+      "version": "0.1.0"
+    },
+    {
+      "issuerBase": "http://localhost:8080/auth",
+      "clientId": "kelta-platform",
+      "version": "dev"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
+  "title": "Flow trigger v1",
+  "description": "What starts a flow (kn-dev spec p3/02 C6): a `trigger-types` key and its `config`, which the server checks against that type's `configSchema` (each problem a `400` field error with its constraint code at `/data/attributes/trigger/config/...`). A `type` that names no trigger type is `400 reference` at `/data/attributes/trigger/type`. A flow's schedule is not a trigger: it is a `scheduled-jobs` row of the `flow.run` job type (spec p3/03).",
+  "type": "object",
+  "required": ["type"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,49}$",
+      "description": "A `trigger-types` key.",
+      "x-kn-ref": { "type": "trigger-types", "by": "key", "scope": "tenant", "onDelete": "restrict" }
+    },
+    "config": {
+      "type": "object",
+      "default": {},
+      "description": "The trigger's settings, checked against the trigger type's `configSchema`. A member that schema marks `x-kn-ref` is a reference like any other (kn-dev spec p3/07 C2): a missing target is `400 reference` at its pointer, and deleting a target a flow's trigger names is `409 IN_USE`.",
+      "x-kn-schema-from": { "ref": "type", "pointer": "/configSchema" }
+    }
+  }
+}

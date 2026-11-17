@@ -1,12 +1,12 @@
 [package]
 name = "kn-nats"
 description = "The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the stale filter and the config broadcast types."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -18,9 +18,11 @@ testing = ["kn-outbox/testing"]
 
 [dependencies]
 async-nats.workspace = true
+async-nats.features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"]
 bytes.workspace = true
 futures.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 kn-config.workspace = true
 kn-db.workspace = true
 kn-outbox.workspace = true
@@ -29,14 +31,16 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tracing.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
-opentelemetry_sdk = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["test-util"] }
+opentelemetry_sdk = { workspace = true, features = ["testing", "trace", "metrics"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 trybuild.workspace = true

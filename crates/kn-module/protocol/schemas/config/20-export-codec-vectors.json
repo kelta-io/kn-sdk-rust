@@ -1,0 +1,351 @@
+{
+  "status": "Draft20 file-representation vectors; no runtime implementation or test pass",
+  "paths": [
+    {
+      "type": "profiles",
+      "key": "abc",
+      "path": "profiles/k~abc.json"
+    },
+    {
+      "type": "profiles",
+      "key": "A/B..%con",
+      "path": "profiles/k~%41%2F%42%2E%2E%25con.json"
+    },
+    {
+      "type": "profiles",
+      "key": "😀",
+      "path": "profiles/k~%F0%9F%98%80.json"
+    },
+    {
+      "type": "profiles",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacon",
+      "path": "profiles/k~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/k~con/item.json"
+    },
+    {
+      "type": "profiles",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA",
+      "path": "profiles/k~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/k~%41/item.json"
+    }
+  ],
+  "overlays": [
+    {
+      "name": "array-element",
+      "logical": {
+        "value": [
+          "stable",
+          "private-origin",
+          null
+        ]
+      },
+      "annotations": [
+        "/value/1"
+      ],
+      "base": {
+        "value": [
+          "stable",
+          {
+            "$knEnv": "/value/1"
+          },
+          null
+        ]
+      },
+      "entries": [
+        {
+          "pointer": "/value/1",
+          "value": "private-origin"
+        }
+      ]
+    },
+    {
+      "name": "marked-null",
+      "logical": {
+        "value": [
+          "stable",
+          null
+        ]
+      },
+      "annotations": [
+        "/value/1"
+      ],
+      "base": {
+        "value": [
+          "stable",
+          {
+            "$knEnv": "/value/1"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "pointer": "/value/1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "outermost-array",
+      "logical": {
+        "value": [
+          "stable",
+          "private-origin",
+          null
+        ]
+      },
+      "annotations": [
+        "/value",
+        "/value/1"
+      ],
+      "base": {
+        "value": {
+          "$knEnv": "/value"
+        }
+      },
+      "entries": [
+        {
+          "pointer": "/value",
+          "value": [
+            "stable",
+            "private-origin",
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "literal-outside-annotation",
+      "logical": {
+        "value": {
+          "$knEnv": "/not-an-annotation"
+        }
+      },
+      "annotations": [],
+      "base": {
+        "value": {
+          "$knEnv": "/not-an-annotation"
+        }
+      },
+      "entries": []
+    },
+    {
+      "name": "root-environment",
+      "logical": {
+        "name": "portable",
+        "value": "private-origin"
+      },
+      "annotations": [
+        ""
+      ],
+      "base": {
+        "$knEnv": ""
+      },
+      "entries": [
+        {
+          "pointer": "",
+          "value": {
+            "name": "portable",
+            "value": "private-origin"
+          }
+        }
+      ]
+    },
+    {
+      "name": "literal-marker-inside-environment",
+      "logical": {
+        "value": {
+          "$knEnv": "/authored-not-an-annotation"
+        }
+      },
+      "annotations": [
+        "/value"
+      ],
+      "base": {
+        "value": {
+          "$knEnv": "/value"
+        }
+      },
+      "entries": [
+        {
+          "pointer": "/value",
+          "value": {
+            "$knEnv": "/authored-not-an-annotation"
+          }
+        }
+      ]
+    },
+    {
+      "name": "escaped-pointer",
+      "logical": {
+        "a/b": {
+          "~name": "environment-value"
+        }
+      },
+      "annotations": [
+        "/a~1b/~0name"
+      ],
+      "base": {
+        "a/b": {
+          "~name": {
+            "$knEnv": "/a~1b/~0name"
+          }
+        }
+      },
+      "entries": [
+        {
+          "pointer": "/a~1b/~0name",
+          "value": "environment-value"
+        }
+      ]
+    },
+    {
+      "name": "logical-branch-differs-from-placeholder-branch",
+      "logicalSchema": {
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "if": {
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        },
+        "then": {
+          "properties": {
+            "value": {
+              "x-kn-env": true
+            }
+          }
+        }
+      },
+      "logical": {
+        "value": "environment-value"
+      },
+      "annotations": [
+        "/value"
+      ],
+      "base": {
+        "value": {
+          "$knEnv": "/value"
+        }
+      },
+      "entries": [
+        {
+          "pointer": "/value",
+          "value": "environment-value"
+        }
+      ],
+      "requirement": "derive plan from logical value, hydrate listed positions once, recompute plan after validation; do not derive plan from placeholder value"
+    }
+  ],
+  "rejections": [
+    "duplicate env pointer",
+    "missing overlay entry",
+    "unknown overlay entry",
+    "array insertion/removal during hydrate",
+    "split percent escape",
+    "noncanonical percent spelling",
+    "malformed UTF8",
+    "unprefixed later key chunk",
+    "casefold path collision"
+  ],
+  "digestFraming": {
+    "status": "Draft hash-primitive vectors only; file sets need not be valid complete config exports. Semantic/manifest/path validation precedes hashing. Not runtime evidence.",
+    "domainHex": "6b6e2d636f6e6669672d7472656500763100",
+    "lengthEncoding": "unsigned 64-bit big-endian",
+    "sort": "ascending unsigned UTF8 path bytes, not locale collation",
+    "vectors": [
+      {
+        "name": "empty-framing-only",
+        "files": [],
+        "framedHex": "6b6e2d636f6e6669672d74726565007631000000000000000000",
+        "sha256": "8ae2faffcf7a3ae3b17b39ab8136e012449b6b929101424cdb4babe18e37acce"
+      },
+      {
+        "name": "zero-byte-content-framing-only",
+        "files": [
+          {
+            "path": "empty.txt",
+            "content": ""
+          }
+        ],
+        "framedHex": "6b6e2d636f6e6669672d747265650076310000000000000000010000000000000009656d7074792e7478740000000000000000",
+        "sha256": "1da4c73861f3282b526ddd8b3ecfffcc7f53810b9391323d118df67f6cbc37b1"
+      },
+      {
+        "name": "manifest-framing-only",
+        "files": [
+          {
+            "path": "config-tree.json",
+            "content": "{}\n"
+          }
+        ],
+        "framedHex": "6b6e2d636f6e6669672d747265650076310000000000000000010000000000000010636f6e6669672d747265652e6a736f6e00000000000000037b7d0a",
+        "sha256": "603cb6ea34d555bf8744d700acc77e255e4e570c7656ef4ee949b8c19216fdbd"
+      },
+      {
+        "name": "unicode-and-crlf-framing-only",
+        "files": [
+          {
+            "path": "notes/body.txt",
+            "content": "first\r\nlast\n"
+          },
+          {
+            "path": "profiles/k~%41.json",
+            "content": "{\"name\":\"😀\"}\n"
+          }
+        ],
+        "framedHex": "6b6e2d636f6e6669672d74726565007631000000000000000002000000000000000e6e6f7465732f626f64792e747874000000000000000c66697273740d0a6c6173740a000000000000001370726f66696c65732f6b7e2534312e6a736f6e00000000000000107b226e616d65223a22f09f9880227d0a",
+        "sha256": "6f1d3b8578b279a52c4761c6c1d90f7a51c28c40d3458f7842a3a7d80682a35e"
+      }
+    ],
+    "rejections": [
+      "duplicate exact path",
+      "count differs from actual files",
+      "length differs from actual UTF8 bytes",
+      "unsigned64 overflow"
+    ],
+    "invariants": [
+      "JSON:API wrapper member order does not enter frame",
+      "semantic empty export includes a manifest and differs from zero-file primitive",
+      "every emitted file appears exactly once"
+    ]
+  },
+  "pathDomainCases": [
+    {
+      "status": "Data-only domain recipe; must expand through actual codec and real filesystem tests",
+      "type": "profiles",
+      "keyRepeat": {
+        "scalar": "😀",
+        "count": 255
+      },
+      "encodedKeyBytes": 3060,
+      "chunks": 17,
+      "relativeItemPathBytes": 3129,
+      "requirements": [
+        "format path bound includes all prefixes/separators/item leaf",
+        "CLI preflights complete destination and private stage paths",
+        "unsupported full-path capability refuses before publication; item key never truncated or hashed"
+      ]
+    }
+  ],
+  "sidecarContentCases": [
+    {
+      "status": "Content-byte vectors only; path binding/annotation protocol still requires review",
+      "pointer": "/html",
+      "extension": "html",
+      "logical": "",
+      "utf8Hex": ""
+    },
+    {
+      "status": "Content-byte vectors only; path binding/annotation protocol still requires review",
+      "pointer": "/text",
+      "extension": "txt",
+      "logical": "first\r\nlast\n",
+      "utf8Hex": "66697273740d0a6c6173740a"
+    }
+  ]
+}

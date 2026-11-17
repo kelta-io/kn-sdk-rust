@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-slot-target.v1.schema.json",
+  "title": "UI slot target v1",
+  "description": "What a `ui-slot-assignments` row renders in its slot (kn-dev spec p2/34 R16). `view`: `ref` is a `ui-views` name, published and active while the row is active. `component`: `ref` is a `components` key with the placement `slot`, rendered with `params` as props. `detail.page` and `form.page` take views only; `detail.actions` and `list.toolbar` take components only. `{\"$route\": \"<parameter>\"}` is the only binding a `params` value may hold; a view target has no `params`. Both refs are restrict edges of the config graph.",
+  "type": "object",
+  "required": ["kind", "ref"],
+  "additionalProperties": false,
+  "properties": {
+    "kind": { "enum": ["view", "component"] },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "description": "A `ui-views` name (`view`) or a `components` key (`component`)."
+    },
+    "params": {
+      "type": "object",
+      "description": "The component's props. Absent on a view target.",
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]*$" },
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    }
+  },
+  "allOf": [
+    {
+      "description": "A view's `ref` names a `ui-views` row, so a view a slot targets cannot be deleted. A view takes no params.",
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "view" } } },
+      "then": {
+        "not": { "required": ["params"] },
+        "properties": {
+          "ref": { "x-kn-ref": { "type": "ui-views", "by": "key", "scope": "tenant", "onDelete": "restrict" } }
+        }
+      }
+    },
+    {
+      "description": "A component's `ref` names a `components` entry by key: an upgrade that drops a component a slot names is refused.",
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "component" } } },
+      "then": {
+        "properties": {
+          "ref": { "x-kn-ref": { "type": "components", "by": "key", "scope": "tenant", "onDelete": "restrict" } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "description": "Binds a path parameter of the matched route.",
+      "required": ["$route"],
+      "additionalProperties": false,
+      "properties": { "$route": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" } }
+    },
+    "value": {
+      "description": "A params value: a binding, or JSON whose objects hold no `$route` member except as a binding.",
+      "anyOf": [
+        { "$ref": "#/$defs/binding" },
+        { "type": ["string", "number", "boolean", "null"] },
+        { "type": "array", "items": { "$ref": "#/$defs/value" } },
+        {
+          "type": "object",
+          "not": { "required": ["$route"] },
+          "additionalProperties": { "$ref": "#/$defs/value" }
+        }
+      ]
+    }
+  },
+  "examples": [
+    { "kind": "view", "ref": "tenant.ticket-page" },
+    {
+      "kind": "component",
+      "ref": "kn.action-button",
+      "params": { "label": "Open home", "route": "core.app.home" }
+    }
+  ]
+}

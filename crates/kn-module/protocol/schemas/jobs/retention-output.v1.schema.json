@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/jobs/retention-output.v1.schema.json",
+  "title": "Retention output v1",
+  "description": "The output of every retention job type (kn-dev spec p3/04 C3), stored on its `job-runs` row. `cutoff` is the run's start less the window; `matched` counts the log's own rows the run selected (runs, versions, entries, tokens, periods, messages), at most `retention.batch-size` x `retention.max-batches` per log table; `deleted` is `0` in a dry run; `remaining` is true when the bound was reached and older rows are left for the next run. A type's `outputSchema` in the `job-types` catalog is this schema, inlined (the catalog's JSON Schema subset has no remote `$ref`).",
+  "type": "object",
+  "required": ["dryRun", "cutoff", "matched", "deleted", "remaining"],
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": { "type": "boolean", "description": "The run deleted nothing: the type's dry-run setting was true at its start." },
+    "cutoff": { "type": "string", "format": "date-time", "description": "Rows that ended (or were created) before this went." },
+    "matched": { "type": "integer", "minimum": 0, "description": "Rows selected, oldest first, at most the bound." },
+    "deleted": { "type": "integer", "minimum": 0, "description": "Rows deleted; 0 in a dry run." },
+    "remaining": { "type": "boolean", "description": "The bound was reached: older rows are left." }
+  },
+  "examples": [
+    { "dryRun": true, "cutoff": "2026-09-09T03:17:00.120000Z", "matched": 412, "deleted": 0, "remaining": false },
+    { "dryRun": false, "cutoff": "2025-11-08T03:41:00Z", "matched": 20000, "deleted": 20000, "remaining": true }
+  ]
+}

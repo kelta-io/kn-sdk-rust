@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/work-reference.v1.schema.json",
+  "title": "Committed identity creation work reference v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "subjectGeneration"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "subjectGeneration": {
+      "type": "string",
+      "minLength": 130,
+      "maxLength": 130,
+      "pattern": "^[A-Za-z0-9_-]{129}[AQgw]$",
+      "description": "Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash."
+    }
+  }
+}

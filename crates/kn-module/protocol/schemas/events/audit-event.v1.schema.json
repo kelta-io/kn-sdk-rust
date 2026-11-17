@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/audit-event.v1.schema.json",
+  "title": "AuditEvent v1 (the payload of every audit event)",
+  "description": "The payload of an `audit: true` entry of event-types.v1.yaml, in a platform-event.v1 envelope on `KN_AUDIT` (spec p2/11 → Audit event). Producers write the keys in this order: actor, user, target, client, details. The envelope's `userId` is the actor's id only when the actor is a user of the envelope's tenant; a platform admin acting in a tenant is `actor.type` `platform-admin` with `userId` and `tenantId` null there (spec p1/06 C26). No member ever holds a password, token, hash, link or secret.",
+  "type": "object",
+  "required": ["actor", "user", "target", "client", "details"],
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "type": "object",
+      "required": ["type", "userId", "tenantId", "login"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": ["user", "platform-admin", "operator", "system", "anonymous"],
+          "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in."
+        },
+        "userId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+        "tenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }], "description": "Set only for a platform admin on a platform event." },
+        "login": {
+          "type": ["string", "null"],
+          "maxLength": 320,
+          "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window."
+        }
+      }
+    },
+    "user": {
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "description": "The account the event is about (spec p2/11 → Terms), or null when unknown."
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "id", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module"] },
+            "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "name": { "type": ["string", "null"], "maxLength": 320 }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "client": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["ip", "userAgent"],
+          "additionalProperties": false,
+          "properties": {
+            "ip": { "type": ["string", "null"], "maxLength": 45, "description": "The edge's resolved client address (one value)." },
+            "userAgent": { "type": ["string", "null"], "maxLength": 512, "description": "At most 512 bytes, cut at a character boundary; null on a closed window event." }
+          }
+        },
+        { "type": "null" }
+      ],
+      "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here."
+    },
+    "details": {
+      "type": "object",
+      "description": "Valid against the event type's `detailsSchema`; `{}` when it has no members. A coalesced entry's details carry `coalescing` `{windowId, phase, windowEndsAt, …}`; a `closed` event also `coalescing.firstEventId` and `repeats` (≥ 0, excluding the first event) (spec p2/11 → Coalescing)."
+    }
+  }
+}

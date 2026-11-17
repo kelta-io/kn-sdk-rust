@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/profile-system-permission.v1.schema.json",
+  "title": "Profile system permission v1",
+  "description": "The attributes of a `profile-system-permissions` record (spec p2/04 → Grants): the profile holds the permission. The row is the grant: revoking deletes it. Natural key (`profileId`, `permissionName`), rendered `<profile>:<permission>` (`Standard User:API_ACCESS`); both are immutable. The permission is a `permissions` entry that is not `platformOnly`. A built-in profile's system grants are core's package's and cannot be written through the API. The record API adds the four audit attributes.",
+  "type": "object",
+  "required": [
+    "profileId",
+    "permissionName"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id."
+    },
+    "permissionName": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "description": "The `permissions` entry's `name`: a reference by key (spec p2/08 x-kn-ref, onDelete restrict), so an entry a grant names cannot be deleted."
+    }
+  },
+  "examples": [
+    {
+      "profileId": "Standard User",
+      "permissionName": "API_ACCESS"
+    },
+    {
+      "profileId": "Read Only",
+      "permissionName": "VIEW_ALL_DATA"
+    },
+    {
+      "profileId": "Field Sales",
+      "permissionName": "MANAGE_LISTVIEWS"
+    }
+  ]
+}

@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/effective-setting.v1.schema.json",
+  "title": "Effective setting v1",
+  "description": "One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "effective-settings"
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "key",
+        "value",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "value": {
+          "description": "The effective value."
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "chain": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chainEntry"
+          }
+        },
+        "definition": {
+          "$ref": "#/$defs/definition"
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "usage": {
+          "$ref": "quota-usage.v1.schema.json"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "values": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "setting-values"
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": [
+        "scope"
+      ],
+      "additionalProperties": false,
+      "description": "Where the effective value came from: a scope and its id, or `default`.",
+      "properties": {
+        "scope": {
+          "enum": [
+            "user",
+            "profile",
+            "tenant",
+            "tier",
+            "platform",
+            "default"
+          ]
+        },
+        "scopeId": {
+          "type": "string",
+          "description": "A user, profile or tenant id, a tier code, or `platform`. Absent for `default`."
+        }
+      }
+    },
+    "chainEntry": {
+      "type": "object",
+      "required": [
+        "scope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "enum": [
+            "user",
+            "profile",
+            "tenant",
+            "tier",
+            "platform",
+            "default"
+          ]
+        },
+        "scopeId": {
+          "type": "string"
+        },
+        "set": {
+          "type": "boolean",
+          "description": "Whether this scope holds a value; absent on the default entry."
+        },
+        "value": {
+          "description": "The stored value when `set`, or the default on the default entry."
+        }
+      }
+    },
+    "definition": {
+      "type": "object",
+      "description": "The setting's definition as served (setting-definition.v1 without `key`, `secret` and `restartRequired`).",
+      "required": [
+        "label",
+        "category",
+        "schema",
+        "default",
+        "allowedScopes",
+        "exposure",
+        "writePermission",
+        "userEditable",
+        "protected",
+        "owner"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "definition-schema.v1.schema.json"
+        },
+        "default": {},
+        "allowedScopes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "platform",
+              "tier",
+              "tenant",
+              "profile",
+              "user"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "exposure": {
+          "enum": [
+            "client",
+            "admin",
+            "platform"
+          ]
+        },
+        "writePermission": {
+          "type": "string"
+        },
+        "userEditable": {
+          "type": "boolean"
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+        },
+        "quota": {
+          "$ref": "setting-definition.v1.schema.json#/$defs/quota"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "effective-settings",
+      "id": "query.page-size.default",
+      "attributes": {
+        "key": "query.page-size.default",
+        "value": 50,
+        "source": {
+          "scope": "tenant",
+          "scopeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"
+        },
+        "chain": [
+          {
+            "scope": "tenant",
+            "scopeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+            "set": true,
+            "value": 50
+          },
+          {
+            "scope": "tier",
+            "scopeId": "PROFESSIONAL",
+            "set": false
+          },
+          {
+            "scope": "platform",
+            "scopeId": "platform",
+            "set": true,
+            "value": 25
+          },
+          {
+            "scope": "default",
+            "value": 20
+          }
+        ],
+        "definition": {
+          "label": "Default page size",
+          "description": "Records per page when a list request names no page size.",
+          "category": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "default": 20,
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "exposure": "client",
+          "writePermission": "CUSTOMIZE_APPLICATION",
+          "userEditable": false,
+          "protected": false,
+          "owner": "core"
+        }
+      },
+      "links": {
+        "self": "/acme/api/admin/settings/query.page-size.default"
+      }
+    },
+    {
+      "type": "effective-settings",
+      "id": "query.page-size.max-http",
+      "attributes": {
+        "key": "query.page-size.max-http",
+        "value": 200,
+        "source": {
+          "scope": "default"
+        }
+      },
+      "links": {
+        "self": "/acme/api/admin/settings/query.page-size.max-http"
+      }
+    },
+    {
+      "type": "effective-settings",
+      "id": "quota.max-users",
+      "attributes": {
+        "key": "quota.max-users",
+        "value": 100,
+        "source": {
+          "scope": "tier",
+          "scopeId": "PROFESSIONAL"
+        }
+      },
+      "meta": {
+        "usage": {
+          "counter": "count",
+          "used": 12
+        }
+      },
+      "links": {
+        "self": "/acme/api/admin/settings/quota.max-users"
+      }
+    }
+  ]
+}

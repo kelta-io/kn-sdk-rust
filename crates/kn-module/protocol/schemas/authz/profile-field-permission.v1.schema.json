@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/profile-field-permission.v1.schema.json",
+  "title": "Profile field permission v1",
+  "description": "The attributes of a `profile-field-permissions` record (spec p2/04 → Grants): one field's visibility for one profile. `VISIBLE` (no row means the same) reads and writes, `READ_ONLY` reads only, `HIDDEN` neither; no system permission overrides it, and kn-dev spec p2/24 enforces it on every read and write path, in the record session of a platform admin too. A grant on a field of a collection with `fieldGrants: false` is refused `400` `fieldGrantsClosed`. Natural key (`profileId`, `fieldId`), rendered `<profile>:<collection>.<field>` (`Standard User:accounts.industry`); both are immutable. The field determines its collection. Deleting the profile, the field or its collection deletes the grant. The record API adds the four audit attributes.",
+  "type": "object",
+  "required": [
+    "profileId",
+    "fieldId",
+    "visibility"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id."
+    },
+    "fieldId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The field (`fields`, `MASTER_DETAIL`); its natural key is `<collection>.<name>`. A package record and a config tree name it by its natural key; the record API serves the record's id."
+    },
+    "visibility": {
+      "enum": [
+        "VISIBLE",
+        "READ_ONLY",
+        "HIDDEN"
+      ],
+      "default": "VISIBLE",
+      "description": "`MASKED` is refused until data masking (`later`)."
+    }
+  },
+  "examples": [
+    {
+      "profileId": "Standard User",
+      "fieldId": "accounts.industry",
+      "visibility": "READ_ONLY"
+    },
+    {
+      "profileId": "Field Sales",
+      "fieldId": "accounts.revenue",
+      "visibility": "HIDDEN"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/packaged-config-item.v1.schema.json",
+  "title": "Packaged config item v1 (the packaged-config-items resource)",
+  "description": "The answer of `GET /{slug}/api/admin/config/types/{type}/items/{key}/packaged` (kn-dev spec p2/41 → Package upgrades): the item form this binary's embedded package holds for one item, so a client can diff the tenant's row against it (`kn.admin-changes`, p2/19's panel) before a reset. `id` is `<type>/<key>`, as `config-items`. Read with `VIEW_SETUP` plus the type's read permission, as the other config reads; field security applies to `item` as to `config-items.content`. An item no package of this binary holds (a tenant row, `ADOPTED`, `bundle:<name>`) is `404 NOT_FOUND`. Admits no query parameter. `Cache-Control: no-store`.",
+  "allOf": [{ "$ref": "#/$defs/document" }],
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "required": ["configType", "key", "item"],
+      "additionalProperties": false,
+      "properties": {
+        "configType": { "$ref": "config-graph.v1.schema.json#/$defs/typeName" },
+        "key": { "$ref": "config-graph.v1.schema.json#/$defs/key" },
+        "item": {
+          "type": "object",
+          "description": "The embedded item form, which validates against the type's schema (`config-types.schema`). Its `type` and `$schema` keys, if any, are data, not resource members (spec p2/40 D7)."
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "packaged-config-items" },
+        "id": { "type": "string", "minLength": 3, "description": "`<type>/<key>`, as `config-items`." },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "links": {
+          "type": "object",
+          "required": ["self"],
+          "properties": { "self": { "type": "string", "pattern": "^/" } }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": ["version"],
+          "properties": { "version": { "const": "1.1" } }
+        },
+        "data": { "$ref": "#/$defs/resource" },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "packaged-config-items",
+        "id": "ui-messages/setup.hub.title:en",
+        "attributes": {
+          "configType": "ui-messages",
+          "key": "setup.hub.title:en",
+          "item": { "key": "setup.hub.title", "locale": "en", "area": "setup", "text": "Setup" }
+        },
+        "links": { "self": "/acme/api/admin/config/types/ui-messages/items/setup.hub.title%3Aen/packaged" }
+      }
+    }
+  ]
+}

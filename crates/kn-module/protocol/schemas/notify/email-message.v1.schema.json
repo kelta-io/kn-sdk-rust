@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/email-message.v1.schema.json",
+  "title": "Email message v1 (the email-messages resource)",
+  "description": "One templated mail to one recipient, as kn-notify's `/api/notify/email-messages` answers it (kn-dev spec p2/07 \u2192 Public API). The resource is created `QUEUED` by a send and moves to `SENDING`, then `SENT` or `FAILED`; the same resources are the email log. Never served: the rendered parts, the variables, the idempotency key, the relay's Message-ID. `subject` is the rendered subject, which no secret variable can reach. `lastError` is a failure code (`RESERVED_RECIPIENT`, `RELAY_NOT_CONFIGURED`, `CREDENTIAL_UNAVAILABLE`, `CREDENTIAL_NEEDS_TLS`, `CREDENTIAL_BINDING_MISMATCH` (kn-dev spec p3/05 C14: the vault refused the relay credential), `RELAY_REJECTED`, `TOO_LARGE`, `ATTEMPTS_EXHAUSTED`, `RELAY_TEMPORARY`, `CONNECTION_FAILED`, `TIMEOUT`, `TLS_FAILED`, `RELAY_PROTOCOL`) followed by `: ` and an allowlisted static explanation/numeric SMTP status; raw SMTP replies and transport error strings are never retained, at most 500 characters, never an address or a secret. `source` is `api` for a public send, `flow` for a flow's email step (kn-dev spec p3/10 C12), `module` for a send through the port `kn-notify.send` by a module that is not a system module (kn-dev spec p4/07 C22), else the calling system module's id (`kn-identity`). `module` is the calling module's id when `source` is `module`, else null. `record` is the linkage the sender gave, unverified; `sentBy` the user of an API send, the actor of the flow run that sent it, or the port call's `caller.sub` when that is a user (a module's `SERVICE` principal), null for a system module; `flowRun` the `flow-runs` row whose email step queued it, null for any other mail. `$defs/create` is the send request, `$defs/document` a one-resource answer and `$defs/list` the log page. GET sparse fieldsets may omit attributes and relationships; without fields, every documented member is returned. $defs/complete and $defs/createdDocument describe the full POST result.",
+  "type": "object",
+  "required": ["type", "id", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "email-messages" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "to": { "type": "string", "maxLength": 254 },
+        "templateKey": { "$ref": "message-template.v1.schema.json#/$defs/key" },
+        "locale": { "$ref": "message-template.v1.schema.json#/$defs/locale" },
+        "subject": { "type": "string", "maxLength": 998 },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"] },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "lastError": { "type": ["string", "null"], "maxLength": 500 },
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+        "module": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The calling module's id when `source` is `module` (kn-dev spec p4/07 C22), else null." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "sentAt": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "record": {
+          "type": "object",
+          "required": ["data"],
+          "additionalProperties": false,
+          "properties": { "data": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/recordIdentifier" }] } }
+        },
+        "flowRun": {
+          "type": "object",
+          "required": ["data"],
+          "additionalProperties": false,
+          "description": "The flow run whose email step queued the mail (kn-dev spec p3/10 C12); null for every other source.",
+          "properties": {
+            "data": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "additionalProperties": false,
+                  "properties": { "type": { "const": "flow-runs" }, "id": { "type": "string", "format": "uuid" } }
+                }
+              ]
+            }
+          }
+        },
+        "sentBy": {
+          "type": "object",
+          "required": ["data"],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "additionalProperties": false,
+                  "properties": { "type": { "const": "users" }, "id": { "type": "string", "format": "uuid" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "additionalProperties": false,
+      "properties": { "self": { "type": "string", "pattern": "^/[^/]+/api/notify/email-messages/[0-9a-f-]{36}$" } }
+    }
+  },
+  "$defs": {
+    "recordIdentifier": {
+      "description": "The record a mail is about: its collection name and id.",
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$" },
+        "id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "create": {
+      "description": "The send request (`POST /api/notify/email-messages`). `to` is one addr-spec without a display name; `locale` picks the variant (else the tenant's `users.locale.default`, then its language, then `notify.templates.default-locale`); `variables` is validated against the variant's `variables` schema and may not hold `tenant` or `recipient`. No `data.id` (`403` `CLIENT_ID_UNSUPPORTED`); another `data.type` is `409` `TYPE_CONFLICT`; another attribute or relationship is `400`.",
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "email-messages" },
+            "attributes": {
+              "type": "object",
+              "required": ["to", "templateKey"],
+              "additionalProperties": false,
+              "properties": {
+                "to": { "type": "string", "minLength": 3, "maxLength": 254 },
+                "templateKey": { "$ref": "message-template.v1.schema.json#/$defs/key" },
+                "locale": { "$ref": "message-template.v1.schema.json#/$defs/locale" },
+                "variables": { "type": "object" }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "record": {
+                  "type": "object",
+                  "required": ["data"],
+                  "additionalProperties": false,
+                  "properties": { "data": { "$ref": "#/$defs/recordIdentifier" } }
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "email-messages",
+            "attributes": { "to": "ada@example.com", "templateKey": "order.shipped", "locale": "de", "variables": { "firstName": "Ada" } },
+            "relationships": { "record": { "data": { "type": "orders", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01" } } }
+          }
+        }
+      ]
+    },
+    "document": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "type": "object", "required": ["version"], "properties": { "version": { "const": "1.1" } } },
+        "data": { "$ref": "#" }
+      }
+    },
+    "list": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
+      "description": "A page of the log, newest first (`createdAt` descending, then `id`), with spec p2/40's paging members.",
+      "type": "object",
+      "required": ["jsonapi", "data", "meta", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "type": "object", "required": ["version"], "properties": { "version": { "const": "1.1" } } },
+        "data": { "type": "array", "items": { "$ref": "#" } },
+        "meta": {
+          "type": "object",
+          "required": ["page"],
+          "properties": {
+            "page": {
+              "type": "object",
+              "required": ["number", "size", "total", "totalPages"],
+              "properties": {
+                "number": { "type": "integer", "minimum": 1 },
+                "size": { "type": "integer", "minimum": 1 },
+                "total": { "type": "integer", "minimum": 0 },
+                "totalPages": { "type": "integer", "minimum": 0 },
+                "requestedSize": { "type": "integer" },
+                "clamped": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": ["self", "first", "last", "prev", "next"],
+          "properties": {
+            "self": { "type": "string" },
+            "first": { "type": "string" },
+            "last": { "type": "string" },
+            "prev": { "type": ["string", "null"] },
+            "next": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "complete": {
+      "description": "Full POST resource. GET may omit members through sparse fieldsets.",
+      "allOf": [
+        {
+          "$ref": "#"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships",
+        "links"
+      ],
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "required": [
+            "to",
+            "templateKey",
+            "locale",
+            "subject",
+            "status",
+            "attempts",
+            "lastError",
+            "source",
+            "module",
+            "createdAt",
+            "sentAt"
+          ]
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "record",
+            "sentBy",
+            "flowRun"
+          ]
+        }
+      }
+    },
+    "createdDocument": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#/$defs/complete"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "email-messages",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
+      "attributes": {
+        "to": "ada@example.com",
+        "templateKey": "user.password_changed",
+        "locale": "en",
+        "subject": "Your Acme password was changed",
+        "status": "SENT",
+        "attempts": 1,
+        "lastError": null,
+        "source": "api",
+        "module": null,
+        "createdAt": "2026-11-03T09:00:00Z",
+        "sentAt": "2026-11-03T09:00:01Z"
+      },
+      "relationships": {
+        "record": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" } },
+        "sentBy": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802" } },
+        "flowRun": { "data": null }
+      },
+      "links": { "self": "/acme/api/notify/email-messages/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01" }
+    },
+    {
+      "type": "email-messages",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02",
+      "attributes": {
+        "to": "svc@module.invalid",
+        "templateKey": "user.invite",
+        "locale": "en",
+        "subject": "You're invited to Acme",
+        "status": "FAILED",
+        "attempts": 1,
+        "lastError": "RESERVED_RECIPIENT: the recipient is under the reserved .invalid domain",
+        "source": "kn-identity",
+        "module": null,
+        "createdAt": "2026-11-03T09:05:00Z",
+        "sentAt": null
+      },
+      "relationships": { "record": { "data": null }, "sentBy": { "data": null }, "flowRun": { "data": null } },
+      "links": { "self": "/acme/api/notify/email-messages/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02" }
+    },
+    {
+      "type": "email-messages",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b03",
+      "attributes": {
+        "to": "ada@example.com",
+        "templateKey": "case.opened",
+        "locale": "en",
+        "subject": "Case C-1001 is open",
+        "status": "SENT",
+        "attempts": 1,
+        "lastError": null,
+        "source": "flow",
+        "module": null,
+        "createdAt": "2026-11-09T09:00:00Z",
+        "sentAt": "2026-11-09T09:00:01Z"
+      },
+      "relationships": {
+        "record": { "data": { "type": "cases", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a03" } },
+        "sentBy": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802" } },
+        "flowRun": { "data": { "type": "flow-runs", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0d03" } }
+      },
+      "links": { "self": "/acme/api/notify/email-messages/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b03" }
+    },
+    {
+      "type": "email-messages",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b04",
+      "attributes": {
+        "to": "ada@example.com",
+        "templateKey": "acc_shop.welcome",
+        "locale": "en",
+        "subject": "Welcome to the shop",
+        "status": "QUEUED",
+        "attempts": 0,
+        "lastError": null,
+        "source": "module",
+        "module": "acc-shop",
+        "createdAt": "2026-11-13T09:00:00Z",
+        "sentAt": null
+      },
+      "relationships": {
+        "record": { "data": null },
+        "sentBy": { "data": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0805" } },
+        "flowRun": { "data": null }
+      },
+      "links": { "self": "/acme/api/notify/email-messages/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b04" }
+    }
+  ]
+}

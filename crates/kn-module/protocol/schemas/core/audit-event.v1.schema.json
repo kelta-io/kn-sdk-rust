@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-event.v1.schema.json",
+  "title": "Audit event resources v1 (audit-events, platform-audit-events)",
+  "description": "The stored audit events (spec p2/11 → Read API). The root is one `audit-events` resource of the tenant log: a log collection of core's package served by the generic record API (`/api/audit-events`, records.yaml), so its list and single documents are the record API's; `readPermission` `MANAGE_USERS`; read-only (`403` `READ_ONLY_COLLECTION`). `actor` and `user` are relationships to `users` (spec p2/40 D6). `category` and `severity` are copied from the event type when the row is stored. `$defs/platformAuditEvent` is one `platform-audit-events` resource of the platform log (`GET /api/admin/audit-events`, openapi/core/audit.yaml): the same attributes plus `actorUserId`, `actorTenantId` and `targetTenantId` (a paired row: the tenant acted in), no relationships. `$defs/platformList` and `$defs/platformDocument` are its answers.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "audit-events" },
+    "id": { "type": "string", "format": "uuid", "description": "The event's `eventId`." },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "relationships": {
+      "type": "object",
+      "required": ["actor", "user"],
+      "additionalProperties": true,
+      "properties": {
+        "actor": { "$ref": "#/$defs/toOneUser" },
+        "user": { "$ref": "#/$defs/toOneUser" }
+      },
+      "description": "Also `createdBy` and `updatedBy` (always null data on a log row), as every record resource has."
+    },
+    "links": { "$ref": "#/$defs/selfLink" }
+  },
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "required": ["eventType", "category", "severity", "occurredAt", "actorType", "actorLogin", "targetType", "targetId", "targetName", "clientIp", "userAgent", "correlationId", "details"],
+      "properties": {
+        "eventType": { "type": "string", "description": "An `audit` entry of the event-types catalog." },
+        "category": { "type": "string" },
+        "severity": { "enum": ["info", "warning"] },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "actorType": { "enum": ["user", "platform-admin", "operator", "system", "anonymous"] },
+        "actorLogin": { "type": ["string", "null"], "maxLength": 320 },
+        "targetType": { "type": ["string", "null"] },
+        "targetId": { "type": ["string", "null"] },
+        "targetName": { "type": ["string", "null"] },
+        "clientIp": { "type": ["string", "null"] },
+        "userAgent": { "type": ["string", "null"] },
+        "correlationId": { "type": ["string", "null"] },
+        "details": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the writer stored it." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "toOneUser": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "users" }, "id": { "type": "string", "format": "uuid" } } },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "selfLink": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string", "pattern": "^/[^/]+/api/" } }
+    },
+    "platformAuditEvent": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "platform-audit-events" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": {
+          "allOf": [
+            { "$ref": "#/$defs/attributes" },
+            {
+              "type": "object",
+              "required": ["actorUserId", "actorTenantId", "targetTenantId"],
+              "properties": {
+                "actorUserId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+                "actorTenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+                "targetTenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+              }
+            }
+          ]
+        },
+        "links": { "$ref": "#/$defs/selfLink" }
+      }
+    },
+    "platformDocument": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "const": { "version": "1.1" } },
+        "data": { "$ref": "#/$defs/platformAuditEvent" }
+      }
+    },
+    "platformList": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
+      "type": "object",
+      "required": ["jsonapi", "data", "meta", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "const": { "version": "1.1" } },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/platformAuditEvent" } },
+        "meta": {
+          "type": "object",
+          "required": ["page"],
+          "properties": {
+            "page": {
+              "type": "object",
+              "required": ["number", "size", "total", "totalPages"],
+              "properties": {
+                "number": { "type": "integer", "minimum": 1 },
+                "size": { "type": "integer", "minimum": 1 },
+                "total": { "type": "integer", "minimum": 0 },
+                "totalPages": { "type": "integer", "minimum": 0 },
+                "requestedSize": { "type": "integer" },
+                "clamped": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": ["self", "first", "last", "prev", "next"],
+          "properties": {
+            "self": { "type": "string" },
+            "first": { "type": "string" },
+            "last": { "type": "string" },
+            "prev": { "type": ["string", "null"] },
+            "next": { "type": ["string", "null"] }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "audit-events",
+      "id": "019a4b2c-3d4e-7f50-8a61-000000000002",
+      "attributes": {
+        "eventType": "sign-in.failed",
+        "category": "sign-in",
+        "severity": "warning",
+        "occurredAt": "2026-11-02T12:00:00.123456Z",
+        "actorType": "anonymous",
+        "actorLogin": "someone@example.com",
+        "targetType": "oauth-client",
+        "targetId": "kelta-platform",
+        "targetName": null,
+        "clientIp": "203.0.113.7",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0",
+        "correlationId": "019a4b2c-3d4e-7f50-9b72-000000000002",
+        "details": { "reason": "unknown-login" },
+        "createdAt": "2026-11-02T12:00:00.4Z",
+        "updatedAt": "2026-11-02T12:00:00.4Z"
+      },
+      "relationships": {
+        "actor": { "data": null },
+        "user": { "data": null },
+        "createdBy": { "data": null },
+        "updatedBy": { "data": null }
+      },
+      "links": { "self": "/acme/api/audit-events/019a4b2c-3d4e-7f50-8a61-000000000002" }
+    }
+  ]
+}

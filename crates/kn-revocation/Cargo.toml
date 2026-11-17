@@ -1,18 +1,19 @@
 [package]
 name = "kn-revocation"
 description = "The revocation markers in the NATS KV bucket KN_REVOCATIONS: key grammar, marker body, the outbox writer and the edge's view."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
 
 [dependencies]
 async-nats.workspace = true
+async-nats.features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"]
 futures.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true
@@ -21,14 +22,18 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v4", "v7"]
 
 [dev-dependencies]
 bytes.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 sqlx.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 kn-nats = { workspace = true, features = ["testing"] }

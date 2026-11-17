@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/cache-invalidated.v1.schema.json",
+  "title": "CacheInvalidated v1 (payload of kn.cache.invalidated)",
+  "description": "A cache entry to drop on every process that holds it, inside a platform-event.v1 envelope with `eventType` `kn.cache.invalidated`, on `kn.inval.<cache>.<key>` (stream `KN_INVAL`, spec p1/05 C21). Enqueued through the outbox in the write's transaction, so it is never lost and never sent for a rolled-back write. A tenant event when the entry belongs to one tenant, else a platform event.",
+  "type": "object",
+  "required": ["cache", "key"],
+  "additionalProperties": false,
+  "properties": {
+    "cache": {
+      "type": "string",
+      "description": "The cache's name; also the subject's third token.",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "key": {
+      "type": "string",
+      "description": "The entry's key, as the cache names it; also the subject's last token(s).",
+      "minLength": 1
+    }
+  },
+  "examples": [{ "cache": "pat-revocations", "key": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401" }]
+}

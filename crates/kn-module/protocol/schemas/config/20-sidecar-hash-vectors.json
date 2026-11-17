@@ -1,0 +1,30 @@
+{
+  "status": "Proposed sidecar-name hash primitive only; not a valid export or runtime codec proof",
+  "domain": "ASCII kn-config-sidecar, NUL, v1, NUL",
+  "vectors": [
+    {
+      "type": "message-templates",
+      "key": "core.notice:en",
+      "pointer": "/html",
+      "sha256": "e1d079d5d4bdfbe438ff8384fb7938b1554c2b673356782a59c437f09a768748"
+    },
+    {
+      "type": "message-templates",
+      "key": "core.notice:en",
+      "pointer": "/text",
+      "sha256": "d309640d0743fa5720ec14d73e95ff08711691dfe9a44b1caa2ea37519e31cdf"
+    },
+    {
+      "type": "fields",
+      "key": "orders.total",
+      "pointer": "/formula/expression",
+      "sha256": "b7b537954e08e2837b1018a5bd7daf81cfbe4a7c40decc0d6e1416bf6f43038d"
+    },
+    {
+      "type": "profiles",
+      "key": "é😀",
+      "pointer": "/a~1b/~0",
+      "sha256": "3e6fffb903126762408ea6fb378d89246caee0149beadcadd0c9ed4f964bc483"
+    }
+  ]
+}

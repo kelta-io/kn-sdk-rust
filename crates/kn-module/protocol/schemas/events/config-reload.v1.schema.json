@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/config-reload.v1.schema.json",
+  "title": "ConfigReload v1 (payload of kn.config.reload)",
+  "description": "An operator's request that every process rebuild one cached config type wholesale (kn-dev spec p2/41 → Direct database updates, R13), inside a platform-event.v1 envelope with `eventType` `kn.config.reload`, on the one subject `kn.config.reload` of stream `KN_CONFIG`. `kn config refresh <tenant-slug> --type <type>` enqueues it through the outbox in one `TenantTx` (`tenantId` the tenant, equal to the envelope's `tenantId` and the `X-Tenant-Id` header); `kn config refresh --platform --type <type>` in one labelled `PlatformTx` (`tenantId` null, envelope `tenantId` null, no header). It is not a `kn.config.changed`: there is no record. kn-sdk-rust's `ConfigDispatcher` hands each handler of `collection` the rebuild delivery it already takes for `change: reloaded` (`is_reloaded()`), so registries still mutate only in their handler (rule 3), and a row deleted by SQL drops out too. Core's realtime hub also takes it: for a `ui-*` type it closes that tenant's view watches and sends `manifest.changed`. A rebuild is whole-registry on every pod, so this is an operator's tool. Ids only, never row data.",
+  "type": "object",
+  "required": ["collection", "tenantId"],
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The config type or platform resource to reload, as `kn.config.changed`'s `collection` names it."
+    },
+    "tenantId": {
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "description": "The tenant whose rows to reload, or null for a platform reload (`--platform`). Equals the envelope's `tenantId`."
+    }
+  },
+  "examples": [
+    { "collection": "setting-values", "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00" },
+    { "collection": "edge-routes", "tenantId": null }
+  ]
+}

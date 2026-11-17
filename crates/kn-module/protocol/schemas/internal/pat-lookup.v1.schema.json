@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/pat-lookup.v1.schema.json",
+  "title": "PAT lookup v1 (GET /internal/pats/{tenantId}/{sha256})",
+  "description": "The edge's view of one personal access token (spec p2/01 → Internal API, Edge). Read in the named tenant's `TenantTx`, so a token of another tenant is not found (C5). Answered for a token whose `revoked_at` is null, expired or not: the edge refuses an expired one with `Token has expired`. `$defs/lastUsed` is the body of `POST /internal/pats/last-used`, the edge's batched last-use report: `at` is the end of the edge's window, and core stores `LEAST(at, now())` and never moves a stamp back.",
+  "type": "object",
+  "required": ["id", "userId", "expiresAt"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "description": "The token's id (log lines name the token by it)." },
+    "userId": { "type": "string", "format": "uuid", "description": "The owner: the principal the edge loads (spec p1/10 → Principal)." },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The lower-case hex SHA-256 of the whole token, `klt_` included."
+    },
+    "lastUsed": {
+      "type": "object",
+      "required": ["at", "tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "type": "string", "format": "date-time" },
+        "tokens": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "type": "object",
+            "required": ["tenantId", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "tenantId": { "type": "string", "format": "uuid" },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "at": "2026-11-03T09:05:00Z",
+          "tokens": [
+            { "tenantId": "019a3d6e-0000-7c3a-9b1e-4d2f8a6c0001", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+          ]
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+      "userId": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+      "expiresAt": "2027-02-01T00:00:00Z"
+    }
+  ]
+}

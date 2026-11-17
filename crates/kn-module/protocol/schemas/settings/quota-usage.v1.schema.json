@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/quota-usage.v1.schema.json",
+  "title": "Quota usage v1",
+  "description": "The usage of one quota for one tenant (kn-dev spec p2/06 → Reads with usage): resource `meta.usage` of an `effective-settings` resource whose definition has `quota`, on the admin settings reads (`/api/admin/settings`, `/api/admin/settings/{key}`, `/api/admin/tenants/{tenantId}/settings[/{key}]`). Never on `/api/me/settings`. A `count` quota is counted live over its collection with its `where` filter in the tenant's transaction; a `period` quota reads the current UTC period's row (0 when none). With `per`, `used` is the count of the parent with the most rows, and `parentId` that parent (absent when no row counts).",
+  "type": "object",
+  "required": [
+    "counter",
+    "used"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "counter": {
+      "enum": [
+        "count",
+        "period"
+      ]
+    },
+    "used": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date-time",
+      "description": "`period` only: the start of the current UTC day or month."
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date-time",
+      "description": "`period` only: the start of the next period (exclusive)."
+    },
+    "per": {
+      "type": "string",
+      "description": "A `per` quota only: the field the limit applies to separately (`collectionId`)."
+    },
+    "parentId": {
+      "type": "string",
+      "description": "A `per` quota only: the parent with the most rows; absent when no row counts."
+    }
+  },
+  "examples": [
+    {
+      "counter": "count",
+      "used": 12
+    },
+    {
+      "counter": "count",
+      "used": 37,
+      "per": "collectionId",
+      "parentId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0501"
+    },
+    {
+      "counter": "period",
+      "used": 4210,
+      "periodStart": "2026-11-02T00:00:00Z",
+      "periodEnd": "2026-11-03T00:00:00Z"
+    }
+  ]
+}

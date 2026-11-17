@@ -1,0 +1,736 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-graph.v1.schema.json",
+  "title": "Config graph v1",
+  "description": "The answers of the config read API (kn-dev spec p2/08 → API, as spec p2/40 S4–S6, S9 corrects it): the document of `GET /api/admin/config/graph` (this schema's root: the `config-graphs` singleton, `id` `current`), and in `$defs` the `config-items` collection documents of `GET /api/admin/config/types/{type}/items/{key}/dependants` and `…/dependencies` (`dependencyDocument`, parameter `maxDepth`), the `config-types` resource (`GET /api/admin/config/types/{type}`, with its JSON Schema in the attribute `schema`), the `config-items` resource (`GET /api/admin/config/types/{type}/items`), and their parts: provenance, node and edge. Items are addressed by (type, natural key), never by UUID. Objects inside attribute values (`nodes`, `edges`, `content`, `schema`) are data: their `type` and `$schema` keys are not resource members (spec p2/40 D7). The example is a tenant with two collections, `accounts` (display field `name`) and `orders` (a lookup `account` to `accounts`).",
+  "$ref": "#/$defs/graphDocument",
+  "$defs": {
+    "typeName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 100
+    },
+    "key": {
+      "description": "A natural key (spec p1/03 R30).",
+      "type": "string",
+      "minLength": 1
+    },
+    "jsonPointer": {
+      "type": "string",
+      "pattern": "^(/([^~/]|~[01])*)*$"
+    },
+    "provenance": {
+      "description": "Who made an item: a package (`core`, `module:<id>`, `bundle:<name>`), the tenant, or the platform (a row the platform owns, such as a user collection's audit field rows; never in a config tree).",
+      "type": "string",
+      "pattern": "^(core|module:[a-z][a-z0-9-]*|bundle:[a-z][a-z0-9-]*|tenant|platform)$"
+    },
+    "itemRef": {
+      "type": "object",
+      "required": [
+        "type",
+        "key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/typeName"
+        },
+        "key": {
+          "$ref": "#/$defs/key"
+        }
+      }
+    },
+    "node": {
+      "description": "One config item. `modified`: a package item whose content differs from what the package last wrote (always false for tenant and platform items). `personal`: one user's item. `inTree` = not personal and (tenant, or a package item that is modified).",
+      "type": "object",
+      "required": [
+        "type",
+        "key",
+        "provenance",
+        "modified",
+        "personal",
+        "inTree"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/typeName"
+        },
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "personal": {
+          "type": "boolean"
+        },
+        "inTree": {
+          "type": "boolean"
+        }
+      }
+    },
+    "edge": {
+      "description": "A reference from `from` (the dependant) to `to` (the dependency). `path`: the JSON pointer of the reference in the dependant's item form. `to.scope` platform: a platform row, never a node. `required`: the reference is required. `missing`: no such target exists.",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "path",
+        "onDelete",
+        "required",
+        "missing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/itemRef"
+        },
+        "to": {
+          "type": "object",
+          "required": [
+            "type",
+            "key",
+            "scope"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/typeName"
+            },
+            "key": {
+              "$ref": "#/$defs/key"
+            },
+            "scope": {
+              "enum": [
+                "tenant",
+                "platform"
+              ]
+            }
+          }
+        },
+        "path": {
+          "$ref": "#/$defs/jsonPointer"
+        },
+        "onDelete": {
+          "enum": [
+            "restrict",
+            "cascade"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "boolean"
+        }
+      }
+    },
+    "graph": {
+      "description": "`order`: every node, the smallest topological order in (type, key) code-point order over the edges minus `deferred`, minus platform and missing targets; nodes that cannot be ordered (a required cycle and what depends on it) end it in (type, key) order. `deferred`: the optional edges inside strongly connected components. `cycles`: components that still hold a required edge.",
+      "type": "object",
+      "required": [
+        "nodes",
+        "edges",
+        "order",
+        "deferred",
+        "cycles",
+        "nodeCount",
+        "edgeCount",
+        "hasCycle"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          }
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/itemRef"
+          }
+        },
+        "deferred": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          }
+        },
+        "cycles": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/itemRef"
+            }
+          }
+        },
+        "nodeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "edgeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasCycle": {
+          "type": "boolean"
+        }
+      }
+    },
+    "graphResource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "config-graphs"
+        },
+        "id": {
+          "const": "current"
+        },
+        "attributes": {
+          "$ref": "#/$defs/graph"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        }
+      }
+    },
+    "graphDocument": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/graphResource"
+            }
+          }
+        }
+      ]
+    },
+    "configTypeAttributes": {
+      "description": "A `config-types` resource's attributes; the resource id is the type name. `schema` (on `GET /api/admin/config/types/{type}` only; the list leaves it out) is the type's JSON Schema as a value (spec p2/40 S4: the `/schema` route is gone); `schemaHash` is SHA-256 of its canonical compact form, which a client recomputes from the value.",
+      "type": "object",
+      "required": [
+        "name",
+        "displayName",
+        "description",
+        "package",
+        "readOnly",
+        "naturalKey",
+        "naturalKeySeparator",
+        "displayField",
+        "personalField",
+        "schemaId",
+        "schemaHash"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/typeName"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package": {
+          "type": "string",
+          "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "naturalKey": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "naturalKeySeparator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displayField": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "personalField": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schemaId": {
+          "type": "string",
+          "pattern": "^https://schemas\\.kelta\\.io/"
+        },
+        "schemaHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "schema": {
+          "type": "object",
+          "description": "The config type schema (`config-type-schema.v1`)."
+        }
+      }
+    },
+    "configTypeResource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "config-types"
+        },
+        "id": {
+          "$ref": "#/$defs/typeName"
+        },
+        "attributes": {
+          "$ref": "#/$defs/configTypeAttributes"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        }
+      }
+    },
+    "configItemAttributes": {
+      "description": "A `config-items` resource's attributes; the resource id is `<type>/<key>`. `configType` is the item's config type (spec p2/08's `type` renamed: a resource may not have an attribute named `type`, spec p2/40 S9). `content` is the item form, which validates against the type's schema. `packageUpdate` (kn-dev spec p2/41) flags an edited package item whose package content moved. `deleted` (kn-dev spec p2/41 → Recovery) marks a package item the tenant deleted: the list keeps it, with its packaged item form as `content`, so a reset can re-create it. `ownership` (kn-dev spec p4/09 C15) says whether a module install created or adopted the row.",
+      "type": "object",
+      "required": [
+        "configType",
+        "key",
+        "provenance",
+        "modified",
+        "personal",
+        "inTree",
+        "packageUpdate",
+        "deleted",
+        "ownership",
+        "recordId",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "configType": {
+          "$ref": "#/$defs/typeName"
+        },
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "personal": {
+          "type": "boolean"
+        },
+        "inTree": {
+          "type": "boolean"
+        },
+        "packageUpdate": {
+          "type": "boolean",
+          "description": "True when the item is a package item that is modified and the embedded package content now differs from the content the row was installed from (kn-dev spec p2/41 → Package upgrades): an upgrade kept the tenant's edit (`KEEP_MODIFIED`), so an update is available. `GET …/items/{key}/packaged` returns the package's item form for a diff, and a reset (`config-item-resets`) takes it. Always false for tenant and platform items and for an unmodified package item."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "True for a package item of the running binary that the tenant deleted (`KEEP_DELETED`, kn-dev spec p2/41 → Recovery): the items list keeps it so the recovery screen can offer a reset (`config-item-resets`), which re-creates it. Such an item's `content` is the packaged item form (package data the caller may read through `GET …/items/{key}/packaged`, without the fields the caller's grants hide), so a client filters it like any item; `modified` is true, and `packageUpdate`, `personal` and `inTree` are false. False for every item that exists."
+        },
+        "ownership": {
+          "enum": [
+            "created",
+            "adopted",
+            null
+          ],
+          "description": "How a package came to hold the row, for a module install (kn-dev spec p4/09 C15; the `package_resource` row's ownership, spec p4/03 C8): `created` when the install's apply wrote it, `adopted` when the row was there and the apply only took it over. The same holds for a row of any package (core's own rows are `created`), and a deleted package item is `created`: only a created row is listed as deleted. `null` for an item no package holds: a tenant or platform item. The uninstall plan decides by it (spec p4/03 C27)."
+        },
+        "recordId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The row's id in its collection (`/api/<type>/<recordId>`), for a client that opens the item's record screen, whose route takes the record id and not the natural key (kn-dev spec p4/09 C12). `null` for a deleted package item, which has no row."
+        },
+        "content": {
+          "type": "object"
+        }
+      }
+    },
+    "configItemResource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "config-items"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 3
+        },
+        "attributes": {
+          "$ref": "#/$defs/configItemAttributes"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "On a dependants or dependencies read only.",
+          "required": [
+            "distance"
+          ],
+          "properties": {
+            "distance": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Edges from the item asked about."
+            },
+            "edges": {
+              "type": "array",
+              "description": "At distance 1 only: the edges between the item asked about and this one (`path`, `onDelete`, `required`, `missing`).",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "onDelete",
+                  "required",
+                  "missing"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/jsonPointer"
+                  },
+                  "onDelete": {
+                    "enum": [
+                      "restrict",
+                      "cascade"
+                    ]
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "missing": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencyDocument": {
+      "description": "`GET /api/admin/config/types/{type}/items/{key}/dependants` (what refers to the item) and `…/dependencies` (what it refers to), within `maxDepth` (≥ 1, default unlimited), the item excluded, ordered by distance, then (type, key). A key no item has: `meta.found` false and `data: []`.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "required": [
+            "meta"
+          ],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/configItemResource"
+              }
+            },
+            "meta": {
+              "type": "object",
+              "required": [
+                "found",
+                "transitiveCount"
+              ],
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                },
+                "transitiveCount": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "data": {
+        "type": "config-graphs",
+        "id": "current",
+        "attributes": {
+          "nodes": [
+            {
+              "type": "collections",
+              "key": "accounts",
+              "provenance": "tenant",
+              "modified": false,
+              "personal": false,
+              "inTree": true
+            },
+            {
+              "type": "collections",
+              "key": "orders",
+              "provenance": "tenant",
+              "modified": false,
+              "personal": false,
+              "inTree": true
+            },
+            {
+              "type": "field-types",
+              "key": "LOOKUP",
+              "provenance": "core",
+              "modified": false,
+              "personal": false,
+              "inTree": false
+            },
+            {
+              "type": "field-types",
+              "key": "STRING",
+              "provenance": "core",
+              "modified": false,
+              "personal": false,
+              "inTree": false
+            },
+            {
+              "type": "fields",
+              "key": "accounts.name",
+              "provenance": "tenant",
+              "modified": false,
+              "personal": false,
+              "inTree": true
+            },
+            {
+              "type": "fields",
+              "key": "orders.account",
+              "provenance": "tenant",
+              "modified": false,
+              "personal": false,
+              "inTree": true
+            }
+          ],
+          "edges": [
+            {
+              "from": {
+                "type": "collections",
+                "key": "accounts"
+              },
+              "to": {
+                "type": "fields",
+                "key": "accounts.name",
+                "scope": "tenant"
+              },
+              "path": "/displayFieldId",
+              "onDelete": "restrict",
+              "required": false,
+              "missing": false
+            },
+            {
+              "from": {
+                "type": "fields",
+                "key": "accounts.name"
+              },
+              "to": {
+                "type": "collections",
+                "key": "accounts",
+                "scope": "tenant"
+              },
+              "path": "/collectionId",
+              "onDelete": "cascade",
+              "required": true,
+              "missing": false
+            },
+            {
+              "from": {
+                "type": "fields",
+                "key": "accounts.name"
+              },
+              "to": {
+                "type": "field-types",
+                "key": "STRING",
+                "scope": "tenant"
+              },
+              "path": "/type",
+              "onDelete": "restrict",
+              "required": true,
+              "missing": false
+            },
+            {
+              "from": {
+                "type": "fields",
+                "key": "orders.account"
+              },
+              "to": {
+                "type": "collections",
+                "key": "orders",
+                "scope": "tenant"
+              },
+              "path": "/collectionId",
+              "onDelete": "cascade",
+              "required": true,
+              "missing": false
+            },
+            {
+              "from": {
+                "type": "fields",
+                "key": "orders.account"
+              },
+              "to": {
+                "type": "collections",
+                "key": "accounts",
+                "scope": "tenant"
+              },
+              "path": "/referenceCollectionId",
+              "onDelete": "restrict",
+              "required": false,
+              "missing": false
+            },
+            {
+              "from": {
+                "type": "fields",
+                "key": "orders.account"
+              },
+              "to": {
+                "type": "field-types",
+                "key": "LOOKUP",
+                "scope": "tenant"
+              },
+              "path": "/type",
+              "onDelete": "restrict",
+              "required": true,
+              "missing": false
+            }
+          ],
+          "order": [
+            {
+              "type": "collections",
+              "key": "accounts"
+            },
+            {
+              "type": "collections",
+              "key": "orders"
+            },
+            {
+              "type": "field-types",
+              "key": "LOOKUP"
+            },
+            {
+              "type": "field-types",
+              "key": "STRING"
+            },
+            {
+              "type": "fields",
+              "key": "accounts.name"
+            },
+            {
+              "type": "fields",
+              "key": "orders.account"
+            }
+          ],
+          "deferred": [
+            {
+              "from": {
+                "type": "collections",
+                "key": "accounts"
+              },
+              "to": {
+                "type": "fields",
+                "key": "accounts.name",
+                "scope": "tenant"
+              },
+              "path": "/displayFieldId",
+              "onDelete": "restrict",
+              "required": false,
+              "missing": false
+            }
+          ],
+          "cycles": [],
+          "nodeCount": 6,
+          "edgeCount": 6,
+          "hasCycle": false
+        },
+        "links": {
+          "self": "/acme/api/admin/config/graph"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,724 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-manifest.v1.schema.json",
+  "title": "UI manifest v1 (the ui-manifests singleton)",
+  "description": "The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode. `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: no-store`.",
+  "type": "object",
+  "required": ["jsonapi", "data", "included"],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "required": ["version"],
+      "properties": { "version": { "const": "1.1" } }
+    },
+    "data": { "$ref": "#/$defs/manifest" },
+    "included": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/route" },
+          { "$ref": "#/$defs/setupCategory" },
+          { "$ref": "#/$defs/menu" },
+          { "$ref": "#/$defs/slotAssignment" },
+          { "$ref": "#/$defs/theme" },
+          { "$ref": "#/$defs/moduleBundle" },
+          { "$ref": "#/$defs/isolatedModule" }
+        ]
+      }
+    },
+    "links": { "$ref": "#/$defs/links" },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "moduleRouteEntry": {
+      "type": "object",
+      "required": [
+        "module",
+        "key",
+        "path",
+        "methods"
+      ],
+      "additionalProperties": false,
+      "description": "One module route of the manifest's `moduleRoutes` (kn-dev spec p4/12 C34).",
+      "properties": {
+        "module": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "description": "The module id."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "description": "The route's `key` in the installed version's `module-routes.json`."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The route's path below `/{slug}/modules/{module}`, as the file declares it (`/` for the prefix itself). A caller posts to `/{slug}/modules/{module}` followed by it (nothing for `/`)."
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          }
+        },
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "hosts"
+          ],
+          "properties": {
+            "kind": {
+              "const": "redirect"
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              }
+            }
+          },
+          "description": "The route's `answer` as `module-routes.v1` declares it. Present when the route declares a redirect answer: the browser navigates to the answered URL only when it is `https` and its host is in `hosts`."
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "properties": { "self": { "type": "string", "minLength": 1 } }
+    },
+    "identifier": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes", "ui-module-bundles", "ui-isolated-modules"] },
+        "id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "relationships", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-manifests" },
+        "id": { "type": "string", "format": "uuid", "description": "The caller's user id." },
+        "attributes": {
+          "type": "object",
+          "required": ["version", "messagesVersion", "safeModeAvailable"],
+          "properties": {
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "The caller's stamp (kn-dev spec p2/33 R25)."
+            },
+            "messagesVersion": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Lowercase hex SHA-256 of the canonical JSON (`schemas/config/README.md` → Canonical serialization) of the `messages` attribute this caller's `GET /api/ui/messages` would answer (kn-dev spec p2/41 → Copy, Liveness). Part of the stamped document, so `version` moves with any change of the caller's copy; a shell that sees it move re-reads the catalog."
+            },
+            "managedByGit": {
+              "enum": ["off", "warn", "block"],
+              "description": "The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). Setup pages show `block` as read-only with a banner naming the repository's job and `warn` as a banner. Presentation only: the write hook is the control. Absent means `off`."
+            },
+            "moduleRoutes": {
+              "type": "array",
+              "maxItems": 512,
+              "description": "(kn-dev spec p4/12 C34) The module routes this caller may call: each `required` route of the tenant's `active` installs whose `permission` the caller holds, ordered by `module`, then `key`. No `public` route and no route of a disabled, pending or failed install. Computed from the routes core serves (kn-dev spec p4/06 C8) and the caller's permissions, cached with the manifest. `kn.module-route-button` finds its route here and hides itself when it is absent. Core always sends the member; a reader takes a document without it as `[]`.",
+              "items": {
+                "$ref": "#/$defs/moduleRouteEntry"
+              }
+            },
+            "safeModeAvailable": {
+              "type": "boolean",
+              "description": "True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the \"Open safe mode\" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme", "moduleBundles", "isolatedModules"],
+          "properties": {
+            "routes": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-routes" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "setupCategories": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-setup-categories" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "menus": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-menus" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "slotAssignments": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-slot-assignments" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "favorites": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "allOf": [
+                        { "$ref": "#/$defs/identifier" },
+                        { "properties": { "type": { "const": "ui-menus" } } }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "moduleBundles": {
+              "type": "object",
+              "required": ["data"],
+              "description": "(kn-dev spec p4/08 C7) The tenant's installs whose UI may run same-origin: a registered version (the platform registry) with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-module-bundles" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "isolatedModules": {
+              "type": "object",
+              "required": ["data"],
+              "description": "(kn-dev spec p4/14 C9) The tenant's installs whose UI runs isolated: a tenant version with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included; empty while isolated UI is off (the platform setting `edge.isolated-ui.origin` empty or refused, or no `isolated-ui` profile in `edge.response-headers`). Separate from `moduleBundles`, and a module id is in at most one of the two. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-isolated-modules" } } }
+                    ]
+                  }
+                }
+              }
+            },
+            "theme": {
+              "type": "object",
+              "required": ["data"],
+              "description": "The ui-themes row the caller's effective `ui.theme.active` names (kn-dev spec p2/23 → Manifest), always included, or null: the built-in theme.",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "allOf": [
+                        { "$ref": "#/$defs/identifier" },
+                        { "properties": { "type": { "const": "ui-themes" } } }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "moduleBundle": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p4/08 C7, Annex C) Where an install's module bundle is and its pin; kn-shell's loader takes it only after its checks L1–L6. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
+      "properties": {
+        "type": { "const": "ui-module-bundles" },
+        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
+        "attributes": {
+          "type": "object",
+          "required": ["moduleId", "version", "manifest", "integrity", "exposes"],
+          "additionalProperties": false,
+          "properties": {
+            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
+            "manifest": { "type": "string", "pattern": "^/ui/modules/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/ui-manifest\\.json$", "description": "`/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`: the file route (C3)." },
+            "integrity": { "type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$", "description": "The SRI form of `uiSha256`." },
+            "exposes": {
+              "type": "object",
+              "description": "Each key of the stored UI manifest's `exposes` (`<moduleId>.<name>`) with its kind and, for a block, the contract compiled from the tenant's `components` row of that key. No contract is read from the bundle.",
+              "additionalProperties": { "$ref": "#/$defs/moduleExpose" }
+            }
+          }
+        }
+      }
+    },
+    "isolatedModule": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p4/14 C9, Annex C) Where an isolated install's frames are; kn-shell renders one sandboxed frame per placed block, after its checks IL1–IL6, and never fetches, preloads or imports a file of it. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
+      "properties": {
+        "type": { "const": "ui-isolated-modules" },
+        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
+        "attributes": {
+          "type": "object",
+          "required": ["moduleId", "version", "name", "frames", "exposes"],
+          "additionalProperties": false,
+          "properties": {
+            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
+            "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The module's display name, shown as text in the attribution line above each frame (C18), always beside the module id." },
+            "frames": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^https?://[a-z0-9.:\\[\\]-]+/[a-z][a-z0-9-]{1,61}[a-z0-9]/module-ui/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/frames/$",
+              "description": "The absolute URL `{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`; a frame's `src` is it followed by `encodeURIComponent(key)` and `.html`. The shell refuses a ref whose origin is its own or the issuer's, or whose path is not exactly this for the current slug (IL2)."
+            },
+            "exposes": {
+              "type": "object",
+              "description": "Each `block` key of the stored UI manifest's `exposes` (`<moduleId>.<name>`), with the contract compiled from the tenant's `components` row of that key, whose `slots` are always `[]` (I3). An isolated version exposes blocks only (I1).",
+              "propertyNames": { "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+              "additionalProperties": { "$ref": "#/$defs/isolatedExpose" }
+            }
+          }
+        }
+      }
+    },
+    "isolatedExpose": {
+      "type": "object",
+      "required": ["kind", "contract"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "block" },
+        "contract": {
+          "allOf": [
+            { "$ref": "#/$defs/componentContract" },
+            { "properties": { "slots": { "maxItems": 0 } } }
+          ]
+        }
+      }
+    },
+    "moduleExpose": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "contract"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "block" }, "contract": { "$ref": "#/$defs/componentContract" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "contract"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "action" }, "contract": { "type": "null" } }
+        }
+      ]
+    },
+    "componentContract": {
+      "type": "object",
+      "required": ["version", "props", "slots", "events"],
+      "additionalProperties": false,
+      "description": "What the view runtime checks a node against (`ViewComponentContract`, kn-dev spec p2/29 R5), compiled from a `components` row: its `version`; its `propsSchema` without the author-only keywords (`title`, `description`, `examples`, and `x-kn-*` except `x-kn-bindable`) as `props`; its slots' `name` and `multiple`; its events' names. `schemas/ui/component-contract-vectors.json` fixes the compilation for kn-core and kn-shell.",
+      "properties": {
+        "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+        "props": { "type": "object" },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "multiple"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "multiple": { "type": "boolean" } }
+          }
+        },
+        "events": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-routes" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": {
+          "allOf": [
+            { "$ref": "generated/ui-routes-attributes.v1.schema.json" },
+            { "not": { "anyOf": [{ "required": ["enabled"] }, { "required": ["id"] }] } }
+          ]
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "setupCategory": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-setup-categories" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": { "$ref": "generated/ui-setup-categories-attributes.v1.schema.json" },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "slotAssignment": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-slot-assignments" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": {
+          "type": "object",
+          "description": "The row without `profile` and `active`: both are decided before it is served.",
+          "required": ["name", "slot", "area", "collection", "target", "title", "sortOrder"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "slot": { "type": "string" },
+            "area": { "enum": ["app", "setup"] },
+            "collection": { "type": ["string", "null"] },
+            "target": { "$ref": "ui-slot-target.v1.schema.json" },
+            "title": { "type": ["string", "null"] },
+            "sortOrder": { "type": "integer" }
+          }
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-themes" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": {
+          "type": "object",
+          "description": "The row's presentation only: what the shell applies.",
+          "required": ["name", "tokens", "logo", "density", "defaultMode"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "tokens": { "$ref": "ui-theme-tokens.v1.schema.json" },
+            "logo": { "oneOf": [{ "type": "null" }, { "$ref": "ui-theme-logo.v1.schema.json" }] },
+            "density": { "enum": ["compact", "normal", "comfortable"] },
+            "defaultMode": { "enum": ["light", "dark", "system"] }
+          }
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "menu": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-menus" },
+        "id": { "type": "string", "format": "uuid" },
+        "attributes": {
+          "type": "object",
+          "required": ["name", "displayName", "description", "icon", "region", "sortOrder", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "description": { "type": ["string", "null"] },
+            "icon": { "type": ["string", "null"] },
+            "region": { "enum": ["app", "setup", "user", null], "description": "Null on the personal menu." },
+            "sortOrder": { "type": "integer" },
+            "items": { "$ref": "ui-menu-items.v1.schema.json" }
+          }
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "ui-manifests",
+        "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+        "attributes": {
+          "version": "0000000000000000000000000000000000000000000000000000000000000001",
+          "messagesVersion": "0000000000000000000000000000000000000000000000000000000000000002",
+          "moduleRoutes": [
+            {
+              "module": "acc-billing",
+              "key": "checkout-sessions",
+              "path": "/checkout-sessions",
+              "methods": [
+                "POST"
+              ],
+              "answer": {
+                "kind": "redirect",
+                "hosts": [
+                  "checkout.example.com"
+                ]
+              }
+            },
+            {
+              "module": "acc-billing",
+              "key": "plans",
+              "path": "/plans",
+              "methods": [
+                "GET"
+              ]
+            }
+          ],
+          "safeModeAvailable": true
+        },
+        "relationships": {
+          "routes": {
+            "data": [
+              { "type": "ui-routes", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101" },
+              { "type": "ui-routes", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0102" }
+            ]
+          },
+          "setupCategories": {
+            "data": [{ "type": "ui-setup-categories", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0201" }]
+          },
+          "slotAssignments": { "data": [] },
+          "theme": { "data": null },
+          "moduleBundles": {
+            "data": [{ "type": "ui-module-bundles", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }]
+          },
+          "isolatedModules": {
+            "data": [{ "type": "ui-isolated-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c" }]
+          },
+          "menus": {
+            "data": [{ "type": "ui-menus", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301" }]
+          },
+          "favorites": {
+            "data": { "type": "ui-menus", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302" }
+          }
+        },
+        "links": { "self": "/acme/api/ui/manifest" }
+      },
+      "included": [
+        {
+          "type": "ui-module-bundles",
+          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+          "attributes": {
+            "moduleId": "acc-example",
+            "version": "1.1.0",
+            "manifest": "/ui/modules/acc-example/f0ec4fdf8c993f4013f2c11d49f58fb6b5527906f5acbd61ddfdcdd192386b9a/ui-manifest.json",
+            "integrity": "sha256-8OxP34yZP0AT8sEdSfWPtrVSeQb1rL1h3f3N0ZI4a5o=",
+            "exposes": {
+              "acc-example.plan-card": {
+                "kind": "block",
+                "contract": {
+                  "version": "1.0.0",
+                  "props": { "type": "object", "additionalProperties": false, "properties": { "plan": { "type": "string", "maxLength": 80 } } },
+                  "slots": [],
+                  "events": []
+                }
+              },
+              "acc-example.resend": { "kind": "action", "contract": null }
+            }
+          }
+        },
+        {
+          "type": "ui-isolated-modules",
+          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c",
+          "attributes": {
+            "moduleId": "acc-charts",
+            "version": "1.0.0",
+            "name": "Example charts",
+            "frames": "https://kelta-modules.example/acme/module-ui/acc-charts/3e22d240f790b59fdd7763b4c9a0e7bdffc346b5ce665693474b4ed8c87b1bc1/frames/",
+            "exposes": {
+              "acc-charts.chart": {
+                "kind": "block",
+                "contract": {
+                  "version": "1.0.0",
+                  "props": { "type": "object", "additionalProperties": false, "properties": { "label": { "type": "string", "maxLength": 80 } } },
+                  "slots": [],
+                  "events": ["selected"]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "ui-routes",
+          "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101",
+          "attributes": {
+            "name": "core.app.home",
+            "path": "/app/home",
+            "area": "app",
+            "chrome": "app",
+            "target": { "kind": "component", "ref": "shell.app-home" },
+            "title": "Home",
+            "description": null,
+            "icon": "home",
+            "permissions": [],
+            "setupCategory": null,
+            "sortOrder": 0
+          },
+          "links": { "self": "/acme/api/ui-routes/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101" }
+        },
+        {
+          "type": "ui-routes",
+          "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0102",
+          "attributes": {
+            "name": "core.collections",
+            "path": "/collections",
+            "area": "setup",
+            "chrome": "setup",
+            "target": { "kind": "component", "ref": "kn.record-list", "params": { "collection": "collections" } },
+            "title": "Collections",
+            "description": null,
+            "icon": "database",
+            "permissions": ["CUSTOMIZE_APPLICATION"],
+            "setupCategory": "dataModel",
+            "sortOrder": 10
+          },
+          "links": { "self": "/acme/api/ui-routes/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0102" }
+        },
+        {
+          "type": "ui-setup-categories",
+          "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0201",
+          "attributes": {
+            "name": "dataModel",
+            "displayName": "Data model",
+            "description": null,
+            "icon": "database",
+            "group": "core",
+            "sortOrder": 10
+          },
+          "links": { "self": "/acme/api/ui-setup-categories/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0201" }
+        },
+        {
+          "type": "ui-menus",
+          "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301",
+          "attributes": {
+            "name": "default",
+            "displayName": "Default",
+            "description": null,
+            "icon": null,
+            "region": "app",
+            "sortOrder": 0,
+            "items": [
+              { "key": "home", "label": "Home", "route": "core.app.home", "icon": "home" },
+              {
+                "key": "collections.accounts",
+                "label": "Accounts",
+                "route": "core.app.records",
+                "params": { "collection": "accounts" }
+              }
+            ]
+          },
+          "links": { "self": "/acme/api/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301" }
+        },
+        {
+          "type": "ui-menus",
+          "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+          "attributes": {
+            "name": "favorites",
+            "displayName": "Favorites",
+            "description": null,
+            "icon": null,
+            "region": null,
+            "sortOrder": 0,
+            "items": [
+              {
+                "key": "accounts",
+                "label": "Accounts",
+                "route": "core.app.records",
+                "params": { "collection": "accounts" }
+              }
+            ]
+          },
+          "links": { "self": "/acme/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302" }
+        }
+      ]
+    },
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "ui-manifests",
+        "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0002",
+        "attributes": {
+          "version": "0000000000000000000000000000000000000000000000000000000000000001",
+          "messagesVersion": "0000000000000000000000000000000000000000000000000000000000000002",
+          "safeModeAvailable": false
+        },
+        "relationships": {
+          "routes": { "data": [] },
+          "setupCategories": { "data": [] },
+          "slotAssignments": { "data": [] },
+          "theme": { "data": null },
+          "moduleBundles": { "data": [] },
+          "isolatedModules": { "data": [] },
+          "menus": { "data": [] },
+          "favorites": { "data": null }
+        },
+        "links": { "self": "/acme/api/ui/manifest" }
+      },
+      "included": []
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+  "title": "Flow run error v1",
+  "description": "The `error` of a failed flow run or step, and the object a catcher writes at its `resultPath` (kn-dev spec p3/03 C5, C6). `name` is what Retry and Catch match: a `fail` state's `error`, a name a tool's catalog entry lists in `errors`, or one of the engine's. The engine's names: `States.Timeout` (a task past its timeout, or a signal wait past its `timeoutSeconds`, kn-dev spec p3/08 C11), `States.WaitInvalid` (a wait value read from the run state that is not an integer of at least 0 or a date-time with an offset, a due time past `flows.wait.max-seconds`, or a key that is not a string or an integer; `cause` says which rule, never the value, spec p3/08 C3), `States.TaskFailed` (a tool failure without a name; for a module tool, kn-dev spec p4/04 C5, a status other than `200`, `502`, `503` and `504`, a malformed answer, an output outside the tool's `outputSchema` or an error name the tool does not list, the status or name in `cause`), `Module.Unavailable` (kn-dev spec p4/04 C5: a module action's call was refused at admission, because the install is not active, its breaker is open or it is not installed; or found no connection, a blocked destination, `502`, `503`, `504` or no principal token; or the install holds too many pending tasks; catchable, `cause` says which), `Module.Forbidden` (spec p4/04 C7: the run's identity does not hold the action's `permission`; the module is not called), `States.ParametersInvalid` (resolved parameters outside the tool's `inputSchema`), `States.PathNotFound` (a query that selects nothing), `States.NoChoiceMatched`, `States.ResultTooLarge` (a run state over `flows.run.max-state-bytes`), `States.BranchFailed` (a parallel branch's uncaught error, its name in `cause`), `States.ItemFailed` (more map items failed than `toleratedFailures`), `Flow.Failed` (a subflow's uncaught error, its name in `cause`), `Flow.DepthExceeded` (`flows.run.max-depth`); and the run-level names no catcher takes, nor `States.ALL`: `States.RunTimeout` (the run's `timeoutSeconds`), `Flow.StepLimitExceeded` (`flows.run.max-steps`, counted over the run and its child runs) and `States.Abandoned` (the step's worker stopped on its last attempt, or a wait's resume job could not run); and the names of a run created `FAILED` without input (kn-dev spec p3/09 C8, C10): `Flow.RunAsInactive` (the flow's run-as user was not active when its event came), `Flow.ChainDepthExceeded` (the run would pass `flows.trigger.max-chain-depth`) and, for a record run (kn-dev spec p3/07 C5), `Flow.RunAsRequired` (the change needed the flow's `runAs`, an approval's or an unattributed one, and the flow has none). A run's timeout counts time spent waiting. A cancelled run has no error; a parent that waited for it fails its task with `Flow.Failed` (a subflow) or `States.BranchFailed` / `States.ItemFailed`. `cause` is text without record values: a validation message names the field, not the value. A record tool's refusal (kn-dev spec p3/06 C6) also has `details`, one entry per error object of the record answer: its `code`, its `pointer` (a write's `source.pointer`, `/data/attributes/<field>`) or `parameter` (a query's `source.parameter`, `filter[<field>][<op>]`), and a validation rule's `rule` name; never a value, so a `choice` can branch on a code.",
+  "type": "object",
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,99}$"
+    },
+    "cause": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "details": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "A record tool's refusal, one entry per error object of the record answer (kn-dev spec p3/06 C6). Absent on every other error.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$",
+            "description": "The error object's `code`: a constraint code (`required`, `systemMaintained`) or an error code (`VALIDATION_RULE_FAILED`, `UNIQUE_VIOLATION`)."
+          },
+          "pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]*)*$",
+            "maxLength": 300,
+            "description": "The error object's `source.pointer`."
+          },
+          "parameter": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The error object's `source.parameter`, as the list API names it."
+          },
+          "rule": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The validation rule's name, for `VALIDATION_RULE_FAILED` and `VALIDATION_RULE_ERROR`."
+          }
+        },
+        "not": {
+          "required": [
+            "pointer",
+            "parameter"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "Flow.Failed",
+      "cause": "Acc.Boom: it failed on purpose"
+    },
+    {
+      "name": "States.PathNotFound",
+      "cause": "$.input.absent selects nothing"
+    },
+    {
+      "name": "Record.Invalid",
+      "cause": "required at /data/attributes/title",
+      "details": [
+        {
+          "code": "required",
+          "pointer": "/data/attributes/title"
+        }
+      ]
+    },
+    {
+      "name": "Record.RuleFailed",
+      "cause": "VALIDATION_RULE_FAILED at /data/attributes/amount (no-big)",
+      "details": [
+        {
+          "code": "VALIDATION_RULE_FAILED",
+          "pointer": "/data/attributes/amount",
+          "rule": "no-big"
+        }
+      ]
+    }
+  ]
+}

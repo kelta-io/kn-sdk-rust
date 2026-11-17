@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-safe-entry.v1.schema.json",
+  "title": "UI safe entry v1 (the ui-safe-entries resource)",
+  "description": "`POST /{slug}/api/ui/safe/entries` (kn-dev spec p2/41 → Recovery, Safe mode): the shell's boot posts one before it enters safe mode in a tab. Core checks eligibility (current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant in this tenant; anyone else gets the uniform `404 NOT_FOUND`) and, in the same transaction, enqueues the tenant audit event `ui.safe-mode.entered` through the outbox, with the caller as actor and `details` `{}`. If the post fails, the shell does not enter. It grants nothing and stores no resource: the answer is `201` with a generated id, no `GET` and no `Location`. The request's `attributes` is empty. `Cache-Control: no-store`.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "ui-safe-entries" },
+            "attributes": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+          }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": ["version"],
+          "properties": { "version": { "const": "1.1" } }
+        },
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "ui-safe-entries" },
+            "id": { "type": "string", "format": "uuid", "description": "Generated: the entry is not stored as a resource." },
+            "attributes": {
+              "type": "object",
+              "required": ["enteredAt"],
+              "additionalProperties": false,
+              "properties": {
+                "enteredAt": { "type": "string", "format": "date-time", "description": "When core recorded the entry." }
+              }
+            },
+            "links": { "type": "object" }
+          }
+        },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    { "data": { "type": "ui-safe-entries", "attributes": {} } },
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": {
+        "type": "ui-safe-entries",
+        "id": "019a4b2c-3d4e-7f50-8a61-000000000041",
+        "attributes": { "enteredAt": "2026-11-07T12:00:00.123456Z" }
+      }
+    }
+  ],
+  "anyOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/document" }]
+}

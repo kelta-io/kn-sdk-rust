@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json",
+  "title": "Flow-tools catalog entry v1",
+  "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `module` (a module's action, run through the module protocol's `POST /actions/{key}`, kn-dev spec p4/04 C1, p4/07 C20) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
+  "type": "object",
+  "required": ["key", "displayName", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 100 },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "category": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 50, "description": "The group the designer shows it under." },
+    "kind": {
+      "enum": ["core", "flow", "module", "api-operation", "script"],
+      "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1); `api-operation` and `script` are reserved for later phases. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused."
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+      "maxLength": 100,
+      "description": "Who runs it (kn-dev spec p3/10 C2), as `job-types` has (spec p3/04 C15): `core` for a `core` entry; `module:<id>` for a `module` entry, whose engine calls that module's action (`POST /actions/{key}`, `schemas/modules/action-call.v1.schema.json`). Required with `core` and `module`; a `flow` row has none (constraint `toolOwnerInvalid`)."
+    },
+    "inputSchema": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+      "description": "The JSON Schema (spec p1/04's subset) of a task's `parameters` after its dynamic values are read. Not on a `flow` row: the flow's `inputSchema` is the tool's."
+    },
+    "outputSchema": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+      "description": "The JSON Schema of the tool's result. Not on a `flow` row: the flow's `outputSchema` is the tool's."
+    },
+    "errors": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,99}$" },
+      "description": "The error names the tool raises, which a task's `catch` and `retry` may name."
+    },
+    "triggerTypes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,49}$",
+        "x-kn-ref": { "type": "trigger-types", "by": "key", "scope": "tenant", "onDelete": "restrict" }
+      },
+      "description": "The trigger types of the flows that may use it; empty or absent: every flow."
+    },
+    "timeoutSeconds": { "type": "integer", "minimum": 1, "description": "A task's timeout when it sets none." },
+    "maxTimeoutSeconds": { "type": "integer", "minimum": 1, "description": "The largest `timeoutSeconds` a task may set." },
+    "retry": {
+      "type": "array",
+      "items": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json#/$defs/retrier" },
+      "description": "The retry policy a task gets when it has none."
+    },
+    "idempotent": { "type": "boolean", "default": false, "description": "Whether a repeated call with the step's idempotency key has no further effect (spec p3/03)." },
+    "configEditor": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "description": "The `components` key of the designer's form for a task's parameters; default the generic JSON Schema form.",
+      "x-kn-ref": { "type": "components", "by": "key", "scope": "tenant", "onDelete": "restrict" }
+    },
+    "flow": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "Kind `flow` only: the flow it runs, which must have an `inputSchema` (constraint `flowInputSchemaMissing`). The flow cannot be deleted while the tool names it (`409 IN_USE`).",
+      "x-kn-ref": { "type": "flows", "by": "key", "scope": "tenant", "onDelete": "restrict" }
+    },
+    "since": { "type": "string", "pattern": "^p[0-9]+/[0-9a-z]+$", "description": "The slice that added it (package entries)." }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
+      "then": { "required": ["flow"], "not": { "anyOf": [{ "required": ["inputSchema"] }, { "required": ["outputSchema"] }] } },
+      "else": { "required": ["inputSchema", "outputSchema"], "not": { "required": ["flow"] } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "core" } } },
+      "then": { "required": ["owner"], "properties": { "owner": { "const": "core" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "module" } } },
+      "then": { "required": ["owner"], "properties": { "owner": { "pattern": "^module:" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
+      "then": { "not": { "required": ["owner"] } }
+    }
+  ]
+}

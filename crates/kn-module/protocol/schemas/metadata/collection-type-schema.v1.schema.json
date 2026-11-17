@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-type-schema.v1.schema.json",
+  "title": "Collection type schema v1 (meta-schema)",
+  "description": "The shape of any collection's JSON Schema (kn-dev spec p2/10 → The collection schema): the `schema` attribute of a `collection-definitions` resource. kn-core writes it with the generator of spec p2/08 (`core_metadata::schema::config_type_schema`) for every collection, user collections included, so a config type's collection schema is byte for byte its config type schema (config-type-schema.v1, which is this document plus the root members only config types carry). It describes a collection's own fields in the item form's terms: no `id`, no audit field (`createdAt`, `createdBy`, `updatedAt`, `updatedBy` are the record envelope of `openapi/core/records.yaml`), no package server-only field (a tenant `secret` field is listed with `writeOnly`, `x-kn-encrypted` and `x-kn-classification`, spec p2/21); a by-id `x-kn-ref` property is a relationship of the record resource and every other property an attribute. `@kn/sdk`'s generator turns it into a record type (spec p2/10 → Generated types). `$id`, `x-kn-package` and the natural key are present when the collection has them: always for a config type, never for a tenant's own collection.",
+  "type": "object",
+  "required": ["$schema", "title", "type", "additionalProperties", "properties", "x-kn-type"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "const": "https://json-schema.org/draft/2020-12/schema" },
+    "$id": {
+      "description": "Only on a schema published in a kn-protocol-style repo: a config type's (config-type-schema.v1 → $id). A tenant's own collection has none; `schemaHash` identifies its version.",
+      "type": "string",
+      "pattern": "^https://schemas\\.kelta\\.io/[a-z][a-z0-9-]*/([a-z0-9-]+/)*[a-z][a-z0-9-]*\\.v[1-9][0-9]*\\.schema\\.json$"
+    },
+    "title": { "description": "The collection's displayName, else its name.", "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "type": { "const": "object" },
+    "additionalProperties": { "const": false },
+    "readOnly": { "description": "Present, and true, only when the record API refuses writes to the collection.", "const": true },
+    "required": {
+      "description": "The fields that are required, have no default and are neither system-maintained nor derived, in field order.",
+      "type": "array",
+      "items": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+      "uniqueItems": true
+    },
+    "properties": {
+      "description": "One per field the record API serves, except the four audit fields. A collection without such a field has none.",
+      "type": "object",
+      "propertyNames": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+      "additionalProperties": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/property" }
+    },
+    "$defs": {
+      "description": "Embedded kn-protocol schemas a property $refs, as in config-type-schema.v1.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*\\.v[1-9][0-9]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["$id"],
+        "properties": { "$id": { "type": "string", "pattern": "^https://schemas\\.kelta\\.io/" } }
+      }
+    },
+    "x-kn-type": {
+      "description": "The collection's name: the record resources' `type`.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/typeName"
+    },
+    "x-kn-package": {
+      "description": "The package that defines the collection (a system collection); absent for a tenant's own collection.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/packageKey"
+    },
+    "x-kn-natural-key": {
+      "description": "Only when the collection has a natural key (every config type).",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+      "uniqueItems": true
+    },
+    "x-kn-natural-key-separator": { "type": "string", "minLength": 1, "maxLength": 3 },
+    "x-kn-display-field": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+    "x-kn-personal": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+    "x-kn-grants": { "const": true }
+  },
+  "dependentRequired": {
+    "x-kn-natural-key": ["x-kn-natural-key-separator"],
+    "x-kn-natural-key-separator": ["x-kn-natural-key"]
+  },
+  "examples": [
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "title": "Account",
+          "type": "string",
+          "x-kn-field-type": "LOOKUP",
+          "x-kn-order": 1,
+          "x-kn-ref": { "by": "id", "onDelete": "restrict", "scope": "tenant", "type": "accounts" }
+        },
+        "amount": {
+          "minimum": 0,
+          "title": "Amount",
+          "type": "number",
+          "x-kn-field-type": "DOUBLE",
+          "x-kn-order": 2
+        },
+        "details": {
+          "title": "Details",
+          "x-kn-field-type": "JSON",
+          "x-kn-order": 5
+        },
+        "dueOn": {
+          "format": "date",
+          "title": "Due on",
+          "type": "string",
+          "x-kn-field-type": "DATE",
+          "x-kn-order": 3
+        },
+        "number": {
+          "maxLength": 20,
+          "title": "Number",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-immutable": true,
+          "x-kn-order": 0,
+          "x-kn-unique": true
+        },
+        "status": {
+          "default": "open",
+          "enum": ["open", "paid", "void"],
+          "title": "Status",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 4
+        }
+      },
+      "required": ["number", "account"],
+      "title": "Invoices",
+      "type": "object",
+      "x-kn-display-field": "number",
+      "x-kn-type": "invoices"
+    },
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "notes",
+      "type": "object",
+      "x-kn-type": "notes"
+    }
+  ]
+}

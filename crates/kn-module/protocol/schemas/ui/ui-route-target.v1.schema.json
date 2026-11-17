@@ -1,0 +1,625 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
+  "title": "UI route target v1",
+  "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{\"$route\": \"<name>\"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external` (kn-dev spec p2/33 R13, C4): no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.",
+  "type": "object",
+  "required": [
+    "kind"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "component",
+        "redirect",
+        "view",
+        "external"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). Required for those kinds; `external` has none."
+    },
+    "params": {
+      "type": "object",
+      "description": "The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page (kn-dev spec p2/34 R19).",
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      }
+    },
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "description": "`external` only: the absolute URL."
+    },
+    "newTab": {
+      "type": "boolean",
+      "default": true,
+      "description": "`external` only: open in a new tab with `noopener`. Default true."
+    }
+  },
+  "allOf": [
+    {
+      "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted.",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "redirect"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "x-kn-ref": {
+              "type": "ui-routes",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A component's `ref` names a `components` catalog entry by key (spec p2/09 → The reference): an edge of the config graph, so the config items API lists a component's routes and a package upgrade that drops a component a route still targets is refused.",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "component"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "x-kn-ref": {
+              "type": "components",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A view's `ref` names a `ui-views` row: a restrict edge of the config graph, so a view a route targets cannot be deleted. Its `params` are literals only (spec p2/41 C3).",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "view"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+            "x-kn-ref": {
+              "type": "ui-views",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "params": {
+            "propertyNames": {
+              "pattern": "^[a-z][a-zA-Z0-9]*$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "`component`, `redirect` and `view` name their target by `ref`, and have no `url` or `newTab`.",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "component",
+              "redirect",
+              "view"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ref"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "url"
+              ]
+            },
+            {
+              "required": [
+                "newTab"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "description": "`external` is a URL, not a key: `url` is required, and `ref` and `params` are absent (kn-dev spec p2/33 C4).",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "external"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "url"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "ref"
+              ]
+            },
+            {
+              "required": [
+                "params"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "description": "Binds a path parameter of the matched route.",
+      "required": [
+        "$route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$route": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]*$"
+        }
+      }
+    },
+    "value": {
+      "description": "A params value: a binding, or JSON whose objects hold no `$route` member except as a binding.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/binding"
+        },
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "object",
+          "not": {
+            "required": [
+              "$route"
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "kind": "redirect",
+      "ref": "core.app.home"
+    },
+    {
+      "kind": "component",
+      "ref": "shell.app-home"
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        },
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "shell.access-denied"
+    },
+    {
+      "kind": "component",
+      "ref": "shell.change-password"
+    },
+    {
+      "kind": "component",
+      "ref": "core.setup-hub",
+      "params": {
+        "stats": [
+          {
+            "label": "Collections",
+            "collection": "collections"
+          },
+          {
+            "label": "Users",
+            "collection": "users"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "collections",
+        "routes": {
+          "list": "core.collections",
+          "detail": "core.collections.detail",
+          "new": "core.collections.new",
+          "edit": "core.collections.edit"
+        },
+        "columns": [
+          "name",
+          "displayName",
+          "active",
+          "createdAt",
+          "updatedAt"
+        ],
+        "filters": [
+          {
+            "field": "name",
+            "control": "text",
+            "op": "icontains",
+            "label": "Name"
+          },
+          {
+            "field": "active",
+            "control": "select",
+            "op": "eq",
+            "label": "Status",
+            "options": [
+              {
+                "value": "all",
+                "label": "All"
+              },
+              {
+                "value": "active",
+                "label": "Active",
+                "filterValue": true
+              },
+              {
+                "value": "inactive",
+                "label": "Inactive",
+                "filterValue": false
+              }
+            ]
+          },
+          {
+            "field": "systemCollection",
+            "control": "toggle",
+            "op": "eq",
+            "label": "Show system collections",
+            "whenOff": false
+          }
+        ],
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.collection-wizard"
+    },
+    {
+      "kind": "component",
+      "ref": "core.collection-detail",
+      "params": {
+        "id": {
+          "$route": "id"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": "collections",
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.collections",
+          "detail": "core.collections.detail"
+        },
+        "fieldControls": {
+          "displayFieldId": {
+            "filter": {
+              "collectionId": {
+                "$route": "id"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.resource-browser"
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        },
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "users",
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail",
+          "new": "core.users.new"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": "users",
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": "users",
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail"
+        },
+        "actions": [
+          "core.users.sign-in-link",
+          "core.users.api-tokens"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "components",
+        "routes": {
+          "list": "core.components",
+          "detail": "core.components.detail"
+        },
+        "columns": [
+          "displayName",
+          "key",
+          "category",
+          "version"
+        ],
+        "filters": [
+          {
+            "field": "category",
+            "control": "text",
+            "op": "eq",
+            "label": "Category"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.component-detail",
+      "params": {
+        "id": {
+          "$route": "id"
+        }
+      }
+    },
+    {
+      "kind": "view",
+      "ref": "core.config-editor",
+      "params": {
+        "configType": "ui-routes"
+      }
+    },
+    {
+      "kind": "external",
+      "url": "https://example.com/help",
+      "newTab": true
+    },
+    {
+      "kind": "external",
+      "url": "mailto:team@example.com"
+    }
+  ]
+}

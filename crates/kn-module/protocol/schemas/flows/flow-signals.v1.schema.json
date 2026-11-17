@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json",
+  "title": "Flow signals v1",
+  "description": "A flow's `signals` (kn-dev spec p3/08 C7): the signals its waits may wait for, by name. Each member name is a signal name; its value has an optional `description` and an optional `payloadSchema` (a JSON Schema of spec p1/04's subset, checked on save as `inputSchema` is) that a signal's `payload` must meet (`400` at `/data/attributes/payload/…`). A signal wait's `signal.name`, in the definition or in any branch or iterator, must name a member (`422 FLOW_SIGNAL_UNDECLARED`), also when a save removes one a wait still names. A run uses the declarations of its pinned version.",
+  "type": "object",
+  "maxProperties": 50,
+  "propertyNames": {
+    "pattern": "^[a-z][a-z0-9-]{0,62}$"
+  },
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "description": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "payloadSchema": {
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
+      }
+    }
+  },
+  "examples": [
+    {
+      "approved": {
+        "description": "The approver's decision",
+        "payloadSchema": {
+          "type": "object",
+          "required": [
+            "approved"
+          ],
+          "properties": {
+            "approved": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "go": {}
+    }
+  ]
+}

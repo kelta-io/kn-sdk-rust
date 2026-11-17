@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-audit.v1.schema.json",
+  "title": "Setup audit entries v1",
+  "description": "kn-dev spec p2/19 R7: one metadata history version of a config item, as the setup audit trail serves it. A projection of record_version, never a second audit record. `$defs/collectionDocument` is the list (`GET /api/admin/config/audit`), `$defs/document` the single read (`GET /api/admin/config/audit/{id}`); every entry has `links.self` (spec p2/40 rule 4).",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "entryId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "<configType>/<recordUUID>/<historyUUID>."
+    },
+    "entry": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "config-audit-entries" },
+        "id": { "$ref": "#/$defs/entryId" },
+        "attributes": {
+          "type": "object",
+          "required": ["configType", "recordId", "version", "operation", "source", "changedAt", "actorId", "changedFields"],
+          "additionalProperties": false,
+          "properties": {
+            "configType": { "$ref": "config-graph.v1.schema.json#/$defs/typeName" },
+            "recordId": { "$ref": "#/$defs/uuid" },
+            "version": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "The record's version number, as decimal text." },
+            "operation": { "enum": ["CREATED", "UPDATED", "DELETED"] },
+            "source": { "enum": ["API", "WORKFLOW", "SYSTEM", "IMPORT"] },
+            "changedAt": { "type": "string", "format": "date-time", "description": "The writing transaction's time (record_version.created_at), UTC with microseconds; not a commit time." },
+            "actorId": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }], "description": "The opaque user id, or null for a system write." },
+            "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Only fields the caller reads now." }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": ["self", "history"],
+          "additionalProperties": false,
+          "properties": {
+            "self": { "type": "string", "description": "This entry, `GET /api/admin/config/audit/<id>` (the id percent-encoded as one path segment, so each `/` is `%2F`)." },
+            "history": { "type": "string", "description": "The record's version, `GET /api/<configType>/<recordId>/_history/<version>`." }
+          }
+        }
+      }
+    },
+    "document": {
+      "description": "`GET /api/admin/config/audit/{id}`: one entry, under the list's authorization.",
+      "type": "object",
+      "required": ["jsonapi", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "const": { "version": "1.1" } },
+        "data": { "$ref": "#/$defs/entry" }
+      }
+    },
+    "collectionDocument": {
+      "type": "object",
+      "required": ["jsonapi", "data", "links", "meta"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "const": { "version": "1.1" } },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/entry" } },
+        "links": {
+          "type": "object",
+          "required": ["self", "first", "last", "prev", "next"],
+          "additionalProperties": false,
+          "properties": {
+            "self": { "type": "string" },
+            "first": { "type": "string", "description": "The newest page of the same filters: Refresh." },
+            "last": { "type": "string", "description": "The oldest page of the same filters and resolved range (`filter[after]` at the range's start)." },
+            "prev": { "type": ["string", "null"], "description": "The page of newer entries (`filter[after]` the first entry served); null when none is newer." },
+            "next": { "type": ["string", "null"], "description": "The page of older entries (`filter[before]` the last entry served); null when none is older." }
+          }
+        },
+        "meta": {
+          "type": "object",
+          "required": ["page", "range"],
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "type": "object",
+              "required": ["size"],
+              "additionalProperties": false,
+              "properties": {
+                "size": { "type": "integer", "minimum": 1 },
+                "requestedSize": { "type": "integer" },
+                "clamped": { "type": "boolean" }
+              }
+            },
+            "range": {
+              "type": "object",
+              "required": ["since", "until"],
+              "additionalProperties": false,
+              "properties": {
+                "since": { "type": "string", "format": "date-time" },
+                "until": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jsonapi": { "version": "1.1" },
+      "data": [
+        {
+          "type": "config-audit-entries",
+          "id": "profiles/0190f0b6-6c1e-7c3a-9a55-2f4b1c2d3e4f/0190f0b6-6c1f-7a00-8b11-111111111111",
+          "attributes": {
+            "configType": "profiles",
+            "recordId": "0190f0b6-6c1e-7c3a-9a55-2f4b1c2d3e4f",
+            "version": "2",
+            "operation": "UPDATED",
+            "source": "API",
+            "changedAt": "2026-11-07T09:15:02.123456Z",
+            "actorId": "0190f0b6-0000-7000-8000-000000000001",
+            "changedFields": ["description"]
+          },
+          "links": {
+            "self": "/acme/api/admin/config/audit/profiles%2F0190f0b6-6c1e-7c3a-9a55-2f4b1c2d3e4f%2F0190f0b6-6c1f-7a00-8b11-111111111111",
+            "history": "/acme/api/profiles/0190f0b6-6c1e-7c3a-9a55-2f4b1c2d3e4f/_history/2"
+          }
+        }
+      ],
+      "links": {
+        "self": "/acme/api/admin/config/audit?filter%5BconfigType%5D%5Beq%5D=profiles",
+        "first": "/acme/api/admin/config/audit?filter%5BconfigType%5D%5Beq%5D=profiles",
+        "last": "/acme/api/admin/config/audit?filter%5BconfigType%5D%5Beq%5D=profiles&filter%5Bsince%5D=2026-11-06T09%3A15%3A03.000000Z&filter%5Buntil%5D=2026-11-07T09%3A15%3A03.000000Z&page%5Bsize%5D=20&filter%5Bafter%5D=1-1793956502999999-ffffffffffffffffffffffffffffffff-0011223344556677",
+        "prev": null,
+        "next": null
+      },
+      "meta": {
+        "page": { "size": 20 },
+        "range": { "since": "2026-11-06T09:15:03.000000Z", "until": "2026-11-07T09:15:03.000000Z" }
+      }
+    }
+  ]
+}

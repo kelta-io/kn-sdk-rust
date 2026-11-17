@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/approval.submit.v1.schema.json",
+  "title": "approval.submit v1",
+  "description": "The core tool `approval.submit` (kn-dev spec p3/11 C15; `kind: core`, `category: approvals`): submits one record for approval as the run's actor, through the same entry as `POST /api/approval-requests` (C3): the record's gate, one pending request, the process that applies, the first step's approvers. Errors: `Approval.NotApplicable` (`APPROVAL_NOT_APPLICABLE`, `APPROVAL_PENDING`, `APPROVER_UNAVAILABLE`), `Approval.OutcomeRefused` (`APPROVAL_OUTCOME_REFUSED`) and the record errors of spec p3/06 C6 for the gate. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "id"],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "The record's collection. A literal is a reference of the flow (`x-kn-ref`): it must name a collection with flow access `write`, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+          "x-kn-ref": {"type": "collections", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The record's id. An id the actor cannot see is `Record.NotFound`."
+        },
+        "process": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "An `approval-processes` row by its natural key `name`; absent takes the collection's first active process that applies. A literal is a reference of the flow (`400 reference` on save, `409 IN_USE` on the process's delete).",
+          "x-kn-ref": {"type": "approval-processes", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "The submit comment (at most `approvals.comment-max-length`)."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "description": "The created request as the actor reads it (`approval-requests.v1` `$defs/attributes`), with its to-one references as resource identifiers.",
+      "properties": {
+        "type": {"const": "approval-requests"},
+        "id": {"type": "string"},
+        "attributes": {"type": "object"},
+        "references": {
+          "type": "object",
+          "description": "`record`, `process`, `submittedBy` and `completedBy`, each the target's resource identifier `{type, id}`, or `null`."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-field-change.v1.schema.json",
+  "title": "Current-authorized configuration field change v1",
+  "description": "P2/19 presence-preserving historical difference. Core must project BOTH values through current schema, field/exposure and history authority before serialization. This shape supplies no authority and cannot recover missing legacy snapshot data. It does not change P2/08 top-level null elision.",
+  "type": "object",
+  "required": [
+    "pointer",
+    "before",
+    "after"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pointer": {
+      "type": "string",
+      "pattern": "^(/([^~/]|~[01])*)*$",
+      "description": "RFC 6901 JSON Pointer into the currently readable logical configuration content, not a physical SQL field."
+    },
+    "before": {
+      "$ref": "#/$defs/presence"
+    },
+    "after": {
+      "$ref": "#/$defs/presence"
+    }
+  },
+  "$defs": {
+    "presence": {
+      "description": "Absent forbids value; present requires value, including explicit null. Objects and arrays are exact logical JSON values. Never infer absent from a stored null or unknown legacy presence.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "present"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "present": {
+              "const": false
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "present",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "present": {
+              "const": true
+            },
+            "value": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          }
+        }
+      ]
+    },
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "pointer": "/options/a~1b",
+      "before": {
+        "present": false
+      },
+      "after": {
+        "present": true,
+        "value": null
+      }
+    },
+    {
+      "pointer": "/rules",
+      "before": {
+        "present": true,
+        "value": [
+          {
+            "enabled": false
+          },
+          null
+        ]
+      },
+      "after": {
+        "present": true,
+        "value": []
+      }
+    }
+  ]
+}

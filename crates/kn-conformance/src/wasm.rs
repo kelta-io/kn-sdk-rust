@@ -6,7 +6,7 @@
 //! all, the static caps and the pool's per-component maxima, validation, the world, the exports,
 //! the imports. The caps are the platform defaults (spec p4/11 → Install checks); a tenant's lower
 //! setting is the platform's to apply at install. The test `wasm::tests::vectors` holds it to
-//! kn-protocol's `wit/vectors/vectors.json` (vendored under `tests/fixtures/wit-vectors/`), which
+//! kn-protocol's `wit/vectors/vectors.json` (read in place through the link `protocol/wit`), which
 //! kn-core's `check::tests::vectors` runs too. A JavaScript bundle gets the static part only: UTF-8
 //! and no `import` declaration; its compile is the engine's.
 //!
@@ -689,7 +689,7 @@ mod tests {
 
     use super::*;
 
-    const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wit-vectors");
+    const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/protocol/wit/vectors");
 
     fn vector(file: &str) -> Vec<u8> {
         std::fs::read(format!("{VECTORS}/{file}")).unwrap()

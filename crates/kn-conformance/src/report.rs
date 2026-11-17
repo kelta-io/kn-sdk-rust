@@ -110,7 +110,7 @@ impl CheckResult {
 pub struct Kit {
     /// kn-sdk-rust's workspace version.
     pub version: String,
-    /// The kn-protocol ref the contracts were vendored from.
+    /// The kn-protocol ref the contracts were read from (`kn-protocol@sdk-rust/v<version>`).
     pub protocol: String,
 }
 

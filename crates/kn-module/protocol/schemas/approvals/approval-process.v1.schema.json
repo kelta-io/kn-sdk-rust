@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json",
+  "title": "approval-processes item v1",
+  "description": "The attributes of an `approval-processes` row (kn-dev spec p3/11 C1, C2, C9, C12): a config type with natural key `name`, saved and versioned as one document, in the config tree with history, diff and revert. Read and written with `MANAGE_APPROVALS`. `steps`, `fieldUpdates`, `submitterField`, `recordEditability` and `allowSelfApproval` are access attributes (`x-kn-access`, spec p2/31 R21, R49): a plan that changes one lists it in its `access` section, and a PAT needs consent. Every write path checks each `fieldUpdates` entry as the current writer (C12): `400 unknownAttribute`, `computed`, `fieldUpdateNotAllowed`, the field's own codes for `value`, `fieldUpdateNotPermitted`; `collection` must be a user collection (`userCollectionRequired`); a `{field}` approver and `submitterField` must be a single-valued `LOOKUP` to `users` (`userFieldRequired`); both formulas compile against the collection (`FORMULA_INVALID` with `meta.diagnostics`). The limits are settings (`approvals.max-steps`, `approvals.max-approvers-per-step`, `approvals.max-field-updates`): past one, `400 maxItems` at its pointer. A package ships no process. `$defs/step`, `$defs/approver` and `$defs/fieldUpdates` are the JSON attributes' own schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "displayName", "collection", "steps"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+      "maxLength": 100,
+      "description": "The natural key, unique per tenant; what a flow's `approval.submit` names. Immutable."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "collection": {
+      "type": "string",
+      "maxLength": 63,
+      "description": "The user collection whose records it routes, by name. Immutable after create (`400 immutable`); the collection cannot be deleted while a process names it (`409 IN_USE`).",
+      "x-kn-ref": {"type": "collections", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "An inactive process never applies. Deactivating changes no pending request (C4)."
+    },
+    "order": {
+      "type": "integer",
+      "default": 0,
+      "description": "Without a named process, submit takes the collection's first active process that applies, by `order`, then `name` (C3)."
+    },
+    "condition": {
+      "type": "string",
+      "maxLength": 4000,
+      "x-kn-widget": "formula.boolean",
+      "description": "A BOOLEAN formula over the collection (spec p2/16): the process applies only to a record for which it is true. Absent: every record."
+    },
+    "recordEditability": {
+      "enum": ["LOCKED", "ADMIN_ONLY"],
+      "default": "LOCKED",
+      "x-kn-access": true,
+      "description": "While a request is pending: `LOCKED`, nobody but a platform writer updates or deletes the record (`409 RECORD_LOCKED`); `ADMIN_ONLY`, a writer whose profile is owner-exempt for the action may (C11, D2)."
+    },
+    "submitterField": {
+      "type": "string",
+      "maxLength": 63,
+      "x-kn-access": true,
+      "description": "A single-valued `LOOKUP` to `users` on the collection: when set, only the user it names may submit (R10).",
+      "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
+    },
+    "allowRecall": {
+      "type": "boolean",
+      "default": true,
+      "description": "The submitter may recall a pending request. An approvals admin may whatever it says (C8)."
+    },
+    "allowSelfApproval": {
+      "type": "boolean",
+      "default": false,
+      "x-kn-access": true,
+      "description": "False: the submitter is never one of their request's approvers (C5, D4)."
+    },
+    "fieldUpdates": {
+      "$ref": "#/$defs/fieldUpdates"
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "x-kn-access": true,
+      "description": "The ordered steps; the position is the step's number. Approving a step starts the next whose condition holds; rejecting any step rejects the request (R4, C7).",
+      "items": {"$ref": "#/$defs/step"}
+    }
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "approvers"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Unique in the process: what `currentStep` and an assignment's `step` name."
+        },
+        "condition": {
+          "type": "string",
+          "maxLength": 4000,
+          "x-kn-widget": "formula.boolean",
+          "description": "A BOOLEAN formula over the collection; a step whose condition is false is skipped. Absent: always."
+        },
+        "approvers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/approver"}
+        },
+        "requireAll": {
+          "type": "boolean",
+          "default": false,
+          "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step (R3, C5, C7)."
+        }
+      }
+    },
+    "approver": {
+      "description": "One approver entry: exactly one of `user`, `field` and `submitterManager` (C2).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["user"],
+          "properties": {
+            "user": {
+              "type": "string",
+              "maxLength": 320,
+              "description": "A user of the tenant by email; the user cannot be deleted while a process names them.",
+              "x-kn-ref": {"type": "users", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["field"],
+          "properties": {
+            "field": {
+              "type": "string",
+              "maxLength": 63,
+              "description": "A single-valued `LOOKUP` to `users` on the collection: the record's value when the step starts (D6).",
+              "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["submitterManager"],
+          "properties": {
+            "submitterManager": {
+              "const": true,
+              "description": "The submitter's `users.managerId` (R15), which only user admins write."
+            }
+          }
+        }
+      ]
+    },
+    "fieldUpdates": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-kn-access": true,
+      "description": "What each outcome writes on the record, through the write pipeline as `PlatformWriter::APPROVALS` with the acting user's attribution (C9, C10).",
+      "properties": {
+        "submit": {"$ref": "#/$defs/updates"},
+        "approve": {"$ref": "#/$defs/updates"},
+        "reject": {"$ref": "#/$defs/updates"},
+        "recall": {"$ref": "#/$defs/updates"}
+      }
+    },
+    "updates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "value"],
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "A field of the collection that the writer could update (C12).",
+            "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
+          },
+          "value": {
+            "description": "A fixed JSON value the field's type accepts, checked on save with the field's own codes; null clears it."
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "expense-review",
+      "displayName": "Expense review",
+      "collection": "expenses",
+      "active": true,
+      "order": 0,
+      "condition": "amount > 100",
+      "recordEditability": "LOCKED",
+      "allowRecall": true,
+      "allowSelfApproval": false,
+      "fieldUpdates": {
+        "submit": [{"field": "stage", "value": "Submitted"}],
+        "approve": [{"field": "stage", "value": "Approved"}],
+        "reject": [{"field": "stage", "value": "Rejected"}],
+        "recall": [{"field": "stage", "value": "Draft"}]
+      },
+      "steps": [
+        {"name": "Manager", "approvers": [{"submitterManager": true}]},
+        {"name": "Finance", "condition": "amount > 1000", "approvers": [{"user": "finance@example.com"}, {"field": "controller"}], "requireAll": true}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/message-template.v1.schema.json",
+  "title": "Message template v1 (a message-templates record)",
+  "description": "The attributes of one `message-templates` record, a core config type from kn-notify's package (kn-dev spec p2/07 \u2192 Templates): natural key `<key>:<locale>`, read with `VIEW_SETUP`, written with `CUSTOMIZE_APPLICATION`. `subject`, `html` and `text` are `kn-template` (minijinja) sources: `html` renders with HTML escaping, `subject` and `text` without, and no name that is not passed renders (strict). `variables` is a JSON Schema in the setting definition subset (`../settings/definition-schema.v1.schema.json`) with `type` `object`; a property with `\"x-kn-secret\": true` is a secret variable (a claim or reset link): never in `subject`, the log or an answer. The names `tenant` (`{name, slug}`) and `recipient` (`{email}`) are reserved: every render has them. Core's validator refuses, as `400` `VALIDATION_FAILED`: a part that does not parse (`templateSyntax`), a part that names an undeclared variable (`undeclaredVariable`), a subject that names a secret variable (`secretVariable`), a declared `tenant` or `recipient` (`reserved`). The package's rows are installed in every tenant with provenance `module:kn-notify`; a tenant's edit is its override and a revert restores the package's text. Packaged keys have an immutable secret-root lower bound derived from compiled package schemas across all locales. Tenant schemas may add secrecy but cannot downgrade or remove those classifications; subject validation always uses the union, including runtime reads of previously stored overrides.",
+  "type": "object",
+  "required": [
+    "key",
+    "locale",
+    "name",
+    "subject",
+    "html",
+    "variables"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "$ref": "#/$defs/key"
+    },
+    "locale": {
+      "$ref": "#/$defs/locale"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2000
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "html": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 524288,
+      "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 524288,
+      "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
+    },
+    "variables": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "properties": {
+          "type": "object"
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      },
+      "description": "At most 256 KiB of UTF-8 template source or compact JSON, enforced by the service."
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+      "description": "The template's key. kn-notify's package uses `user.*`; a tenant's own templates use any other key."
+    },
+    "locale": {
+      "type": "string",
+      "maxLength": 35,
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+      "description": "A BCP 47 language tag, the language subtag lower-case."
+    }
+  },
+  "examples": [
+    {
+      "key": "user.password_changed",
+      "locale": "en",
+      "name": "Password changed",
+      "description": "Sent after a user's password changes.",
+      "subject": "Your {{ tenant.name }} password was changed",
+      "html": "<!doctype html><html><body><h2>Password changed</h2><p>Hi {{ firstName|default('there') }},</p><p>The password for your {{ tenant.name }} account was just changed.</p><p>If this wasn't you, contact your administrator immediately.</p><p>When: {{ changedAt }}</p></body></html>",
+      "text": "Password changed\n\nHi {{ firstName|default('there') }},\n\nThe password for your {{ tenant.name }} account was just changed.\n\nIf this wasn't you, contact your administrator immediately.\n\nWhen: {{ changedAt }}",
+      "variables": {
+        "type": "object",
+        "required": [
+          "changedAt"
+        ],
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "changedAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "key": "user.invite",
+      "locale": "en",
+      "name": "User invite",
+      "subject": "You're invited to {{ tenant.name }}",
+      "html": "<!doctype html><html><body><h2>Welcome to {{ tenant.name }}</h2><p>Hi {{ firstName|default('there') }},</p><p><a href=\"{{ actionUrl }}\">Accept invite</a></p><p>This invitation expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Welcome to {{ tenant.name }}\n\nHi {{ firstName|default('there') }},\n\n{{ actionUrl }}\n\nThis invitation expires at {{ expiresAt }}.",
+      "variables": {
+        "type": "object",
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      }
+    }
+  ]
+}

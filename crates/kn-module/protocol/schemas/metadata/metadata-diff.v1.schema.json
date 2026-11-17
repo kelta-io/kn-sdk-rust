@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metadata-diff.v1.schema.json",
+  "title": "metadata-diffs resource v1",
+  "description": "`GET /api/{collection}/{id}/_diff?fromVersion={version}&toVersion={version|current}` (spec p1/03 → History contract; spec p2/40 A13): the tracked attributes that differ between two versions of a record, in field order. `id` is `<recordId>:<from>:<to>`; `links.self` the request's URL. `$defs/document` is the answer.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "metadata-diffs"
+    },
+    "id": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "recordId",
+        "from",
+        "to",
+        "changes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "to": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "const": "current"
+            }
+          ]
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "from": {},
+              "to": {}
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "metadata-diffs",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201:1:current",
+      "attributes": {
+        "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+        "from": 1,
+        "to": "current",
+        "changes": [
+          {
+            "field": "description",
+            "from": "Read, create, and edit records in all collections",
+            "to": "Read and edit records"
+          }
+        ]
+      },
+      "links": {
+        "self": "/acme/api/profiles/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201/_diff?fromVersion=1&toVersion=current"
+      }
+    }
+  ],
+  "$defs": {
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

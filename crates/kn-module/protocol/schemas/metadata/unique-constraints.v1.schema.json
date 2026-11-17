@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
+  "title": "Unique constraints v1",
+  "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`).",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "fields"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "fields": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": "self"
+          }
+        }
+      }
+    }
+  }
+}

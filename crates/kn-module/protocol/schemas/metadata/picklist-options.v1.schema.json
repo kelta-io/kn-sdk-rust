@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
+  "title": "Field picklist options v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "values": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/option"
+      },
+      "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization."
+    },
+    "restricted": {
+      "type": "boolean",
+      "default": true
+    },
+    "global": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100,
+      "x-kn-ref": {
+        "type": "global-picklists",
+        "by": "key",
+        "scope": "tenant",
+        "onDelete": "restrict"
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "mapping"
+      ],
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "attribute": "collectionId"
+            }
+          }
+        },
+        "mapping": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        }
+      },
+      "description": "Controller is an active scalar PICKLIST of this collection; chains allowed, cycles forbidden. Keys/items exist in their sources, including inactive values. Missing controller or mapping allows no nonempty dependent choice."
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "values"
+      ],
+      "not": {
+        "required": [
+          "global"
+        ]
+      }
+    },
+    {
+      "required": [
+        "global"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "values"
+            ]
+          },
+          {
+            "required": [
+              "restricted"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Defaults to value."
+        },
+        "active": {
+          "type": "boolean",
+          "default": true
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/option"
+      },
+      "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization."
+    }
+  },
+  "examples": [
+    {
+      "values": [
+        {
+          "value": "open",
+          "label": "Open"
+        },
+        {
+          "value": "retired",
+          "active": false
+        }
+      ],
+      "restricted": true
+    },
+    {
+      "global": "ticket_status"
+    },
+    {
+      "values": [],
+      "dependency": {
+        "field": "region",
+        "mapping": {
+          "EU": [
+            "DE",
+            "FR"
+          ]
+        }
+      }
+    }
+  ]
+}

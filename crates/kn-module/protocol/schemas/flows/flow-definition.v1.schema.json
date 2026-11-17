@@ -1,0 +1,1403 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
+  "title": "Flow definition v1",
+  "description": "The flow language of Kelta Next (kn-dev spec p3/02 C1, C2, C8, C15-C17): a state machine in the style of the Amazon States Language, with camelCase members. A definition names its first state (`startAt`) and a map of named states; each state has a lower-case `type`. Every non-terminal state other than `choice` has exactly one of `next` and `end`; `succeed` and `fail` end the run; `choice` leaves through its rules' `next` or `default`. Values read from the run state are dynamic keys: a member of `parameters`, `resultSelector` or `itemContext` whose name ends in `.$` holds one RFC 9535 JSONPath query, and a literal string is never parsed. kn-core checks a flow completely on save: this schema's structure, then every transition, reachability, each task's tool in `flow-tools` and its parameters against the tool's `inputSchema`, every query, and the limits `flows.definition.*` (spec p3/02 C3, C12). The queries a server accepts are a subset of RFC 9535 (no filter selectors); `resultPath`, `variable`, `valuePath`, `secondsPath` and `timestampPath` are singular queries (names and indexes only). A wait (kn-dev spec p3/08) waits for a number of seconds, until a time, or for a signal the flow declares in its `signals`; a signal wait's `signal.name` must name a declared signal (`FLOW_SIGNAL_UNDECLARED`), and a literal `seconds` or a signal wait's `timeoutSeconds` is at most `flows.wait.max-seconds` (`FLOW_LIMIT_EXCEEDED`).",
+  "$ref": "#/$defs/machine",
+  "$defs": {
+    "machine": {
+      "description": "A state machine: the definition itself, a parallel branch, a map iterator.",
+      "type": "object",
+      "required": [
+        "startAt",
+        "states"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "startAt": {
+          "$ref": "#/$defs/stateName"
+        },
+        "states": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/stateName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "comment": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Ignored by the engine."
+    },
+    "stateName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,79}$",
+      "description": "A state's name: unique within its machine, safe in a JSON pointer."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^\\$",
+      "description": "An RFC 9535 JSONPath query on the run state (the server's subset: no filter selectors)."
+    },
+    "singularPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^\\$",
+      "description": "An RFC 9535 singular query: `$` followed by name and index selectors only."
+    },
+    "resultPath": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/singularPath"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where the state's result goes in the run state; `null` discards it (C16)."
+    },
+    "template": {
+      "description": "A payload template: a member whose name ends in `.$` holds a query whose value replaces it under the name without `.$`; every other member is a literal, and an object member is a template too.",
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "patternProperties": {
+        "\\.\\$$": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/templateValue"
+      }
+    },
+    "templateValue": {
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "$ref": "#/$defs/template"
+      },
+      "else": {
+        "if": {
+          "type": "array"
+        },
+        "then": {
+          "items": {
+            "$ref": "#/$defs/templateValue"
+          }
+        }
+      }
+    },
+    "errorNames": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,99}$"
+      },
+      "description": "Error names: a tool's `errors`, `States.Timeout`, `States.TaskFailed`, … `States.ALL` matches any."
+    },
+    "retrier": {
+      "description": "A retry policy (C15). The first retrier whose `errorEquals` matches the error applies.",
+      "type": "object",
+      "required": [
+        "errorEquals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "errorEquals": {
+          "$ref": "#/$defs/errorNames"
+        },
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 3,
+          "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`."
+        },
+        "intervalSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1
+        },
+        "backoffRate": {
+          "type": "number",
+          "minimum": 1,
+          "default": 2
+        },
+        "maxIntervalSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Caps each wait."
+        }
+      }
+    },
+    "catcher": {
+      "description": "Where an error goes when no retrier is left.",
+      "type": "object",
+      "required": [
+        "errorEquals",
+        "next"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "errorEquals": {
+          "$ref": "#/$defs/errorNames"
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath",
+          "default": "$.error",
+          "description": "Where the error object goes; default `$.error` (C16)."
+        }
+      }
+    },
+    "rule": {
+      "description": "A boolean expression of a choice (C8). A comparison with a missing variable is false.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "and"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "and": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/rule"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "or"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "or": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/rule"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/rule"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "variable",
+            "operator"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "variable": {
+              "$ref": "#/$defs/singularPath"
+            },
+            "operator": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "le",
+                "gt",
+                "ge",
+                "matches",
+                "in",
+                "isPresent",
+                "isNull"
+              ]
+            },
+            "value": {
+              "description": "The literal to compare with."
+            },
+            "valuePath": {
+              "$ref": "#/$defs/singularPath"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "isPresent",
+                      "isNull"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "boolean"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "const": "in"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "const": "matches"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "eq",
+                      "ne"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "valuePath"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "lt",
+                      "le",
+                      "gt",
+                      "ge"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "valuePath"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "choiceRule": {
+      "description": "One rule of a choice state, with the state it leads to.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "and",
+            "next"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "and": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/rule"
+              }
+            },
+            "next": {
+              "$ref": "#/$defs/stateName"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "or",
+            "next"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "or": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/rule"
+              }
+            },
+            "next": {
+              "$ref": "#/$defs/stateName"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "not",
+            "next"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/rule"
+            },
+            "next": {
+              "$ref": "#/$defs/stateName"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "variable",
+            "operator",
+            "next"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "variable": {
+              "$ref": "#/$defs/singularPath"
+            },
+            "operator": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "le",
+                "gt",
+                "ge",
+                "matches",
+                "in",
+                "isPresent",
+                "isNull"
+              ]
+            },
+            "value": {
+              "description": "The literal to compare with."
+            },
+            "valuePath": {
+              "$ref": "#/$defs/singularPath"
+            },
+            "next": {
+              "$ref": "#/$defs/stateName"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "isPresent",
+                      "isNull"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "boolean"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "const": "in"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "const": "matches"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "valuePath"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "eq",
+                      "ne"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "valuePath"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "operator"
+                ],
+                "properties": {
+                  "operator": {
+                    "enum": [
+                      "lt",
+                      "le",
+                      "gt",
+                      "ge"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "valuePath"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "state": {
+      "description": "One state, by `type`.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "task",
+            "choice",
+            "pass",
+            "wait",
+            "parallel",
+            "map",
+            "succeed",
+            "fail"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "task"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/task"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/choice"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "pass"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/pass"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "wait"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/wait"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "parallel"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/parallel"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/map"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "succeed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/succeed"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "fail"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/fail"
+          }
+        }
+      ]
+    },
+    "task": {
+      "type": "object",
+      "description": "Calls a tool; a subflow is a task of `flow.invoke` or of a tenant subflow tool (C9).",
+      "required": [
+        "type",
+        "tool"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "task"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "maxLength": 100,
+          "description": "A `flow-tools` key usable from the flow's trigger type.",
+          "x-kn-ref": {
+            "type": "flow-tools",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "parameters": {
+          "$ref": "#/$defs/template",
+          "description": "The tool's input: literal members are checked against the tool's `inputSchema` on save, and a literal it marks `x-kn-ref` is a reference like any other (kn-dev spec p3/02 C3). A `.$` member at any depth is a query, resolved when the run reads it.",
+          "x-kn-schema-from": {
+            "ref": "tool",
+            "pointer": "/inputSchema"
+          }
+        },
+        "resultSelector": {
+          "$ref": "#/$defs/template"
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "At most the tool's `maxTimeoutSeconds`; default the tool's `timeoutSeconds`."
+        },
+        "retry": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrier"
+          },
+          "description": "Without it the tool's default `retry` applies."
+        },
+        "catch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/catcher"
+          }
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "end": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "next"
+          ],
+          "not": {
+            "required": [
+              "end"
+            ]
+          }
+        },
+        {
+          "required": [
+            "end"
+          ],
+          "not": {
+            "required": [
+              "next"
+            ]
+          }
+        }
+      ]
+    },
+    "pass": {
+      "type": "object",
+      "description": "Passes its input, `result` or `parameters` on.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pass"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "result": {
+          "description": "A literal result."
+        },
+        "parameters": {
+          "$ref": "#/$defs/template"
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath"
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "end": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "next"
+          ],
+          "not": {
+            "required": [
+              "end"
+            ]
+          }
+        },
+        {
+          "required": [
+            "end"
+          ],
+          "not": {
+            "required": [
+              "next"
+            ]
+          }
+        }
+      ]
+    },
+    "choice": {
+      "description": "Branches on its rules, in order; `default` when none matches (a run with no match and no default fails `States.NoChoiceMatched`).",
+      "type": "object",
+      "required": [
+        "type",
+        "choices"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "choice"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/choiceRule"
+          }
+        },
+        "default": {
+          "$ref": "#/$defs/stateName"
+        }
+      }
+    },
+    "wait": {
+      "type": "object",
+      "description": "Waits for a duration, a time or a signal (kn-dev spec p3/08): exactly one of `seconds`, `secondsPath`, `timestamp`, `timestampPath` and `signal`. A time wait continues at its due time (its start plus `seconds`, or its `timestamp`); a due time already past continues at once. A signal wait continues when a signal of its name (and key) reaches the run (`POST /api/flow-signals`); `timeoutSeconds` bounds it with `States.Timeout`, and `resultPath` writes the signal's payload into the run state. Without `resultPath` a wait passes its input through. A value read from the run state is checked, never coerced (`States.WaitInvalid`). A wait has no `retry`; `catch` takes its errors.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "wait"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds to wait from the wait's start; at most `flows.wait.max-seconds`."
+        },
+        "secondsPath": {
+          "$ref": "#/$defs/singularPath",
+          "description": "Selects an integer of at least 0 (a JSON number without a fraction; a string is not converted)."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "An RFC 3339 date-time with an offset."
+        },
+        "timestampPath": {
+          "$ref": "#/$defs/singularPath",
+          "description": "Selects an RFC 3339 date-time string with an offset."
+        },
+        "signal": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "description": "The signal this wait waits for: a name the flow declares, and optionally a key that tells apart waits for the same signal in one run tree (a map item's id). At most one of `key` and `keyPath`.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A literal key."
+            },
+            "keyPath": {
+              "$ref": "#/$defs/singularPath",
+              "description": "Selects the key when the wait starts: a string, or an integer taken as its decimal digits."
+            }
+          },
+          "not": {
+            "required": [
+              "key",
+              "keyPath"
+            ]
+          }
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A signal wait's bound: `States.Timeout` when no signal arrives in time; at most `flows.wait.max-seconds`."
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath",
+          "description": "Where a signal wait writes the signal's payload; absent or null passes the input through."
+        },
+        "catch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/catcher"
+          }
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "end": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "next"
+          ],
+          "not": {
+            "required": [
+              "end"
+            ]
+          }
+        },
+        {
+          "required": [
+            "end"
+          ],
+          "not": {
+            "required": [
+              "next"
+            ]
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "seconds"
+              ]
+            },
+            {
+              "required": [
+                "secondsPath"
+              ]
+            },
+            {
+              "required": [
+                "timestamp"
+              ]
+            },
+            {
+              "required": [
+                "timestampPath"
+              ]
+            },
+            {
+              "required": [
+                "signal"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "timeoutSeconds": [
+          "signal"
+        ],
+        "resultPath": [
+          "signal"
+        ]
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "description": "Runs every branch on the same input; the result is the array of their outputs.",
+      "required": [
+        "type",
+        "branches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "parallel"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/machine"
+          }
+        },
+        "parameters": {
+          "$ref": "#/$defs/template"
+        },
+        "resultSelector": {
+          "$ref": "#/$defs/template"
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retry": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrier"
+          }
+        },
+        "catch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/catcher"
+          }
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "end": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "next"
+          ],
+          "not": {
+            "required": [
+              "end"
+            ]
+          }
+        },
+        {
+          "required": [
+            "end"
+          ],
+          "not": {
+            "required": [
+              "next"
+            ]
+          }
+        }
+      ]
+    },
+    "map": {
+      "type": "object",
+      "description": "Runs `iterator` over each item of the array at `itemsPath` (default `$`), each item a child run whose run state is `{\"item\", \"index\", \"context\"}`; the result is the items' outputs in item order (kn-dev spec p3/03 C10).",
+      "required": [
+        "type",
+        "iterator"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "map"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "itemsPath": {
+          "$ref": "#/$defs/path"
+        },
+        "itemContext": {
+          "$ref": "#/$defs/template",
+          "description": "Parameters resolved once from the map's effective input: each item's run state is `{\"item\": …, \"index\": n, \"context\": …}` with this as `context` (kn-dev spec p3/03 C10)."
+        },
+        "iterator": {
+          "$ref": "#/$defs/machine"
+        },
+        "maxConcurrency": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Items that run at once; 0: the platform's `flows.map.max-concurrency`, which also caps a larger value (kn-dev spec p3/03 C9)."
+        },
+        "toleratedFailures": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Items that may fail (their output is `null`) before the map raises `States.ItemFailed` (kn-dev spec p3/03 C10)."
+        },
+        "resultSelector": {
+          "$ref": "#/$defs/template"
+        },
+        "resultPath": {
+          "$ref": "#/$defs/resultPath"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retry": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retrier"
+          }
+        },
+        "catch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/catcher"
+          }
+        },
+        "next": {
+          "$ref": "#/$defs/stateName"
+        },
+        "end": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "next"
+          ],
+          "not": {
+            "required": [
+              "end"
+            ]
+          }
+        },
+        {
+          "required": [
+            "end"
+          ],
+          "not": {
+            "required": [
+              "next"
+            ]
+          }
+        }
+      ]
+    },
+    "succeed": {
+      "type": "object",
+      "description": "Ends the run successfully.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "succeed"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "inputPath": {
+          "$ref": "#/$defs/path"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "fail": {
+      "type": "object",
+      "description": "Ends the run with an error.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "fail"
+        },
+        "comment": {
+          "$ref": "#/$defs/comment"
+        },
+        "error": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,99}$"
+        },
+        "cause": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    }
+  }
+}

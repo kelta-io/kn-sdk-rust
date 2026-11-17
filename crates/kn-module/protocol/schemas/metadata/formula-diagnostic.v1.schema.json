@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json",
+  "title": "Formula diagnostic v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "SYNTAX",
+        "UNKNOWN_FIELD",
+        "UNKNOWN_FUNCTION",
+        "ARITY",
+        "TYPE",
+        "RETURN_TYPE",
+        "CYCLE",
+        "LIMIT",
+        "DIVISION_BY_ZERO",
+        "OVERFLOW",
+        "INVALID_REGEX",
+        "INVALID_DATE",
+        "DEPENDENCY_ERROR"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A safe diagnostic with no record/source values."
+    },
+    "position": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Zero-based UTF-16 code-unit offset, when known."
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "$defs": {
+    "errors": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#"
+      },
+      "description": "Resource meta.formulaErrors, keyed by computed field name. Runtime failure gives typed null; a dependant reports DEPENDENCY_ERROR. Suppress both a formula and its diagnostic when any transitive source is unreadable."
+    }
+  },
+  "examples": [
+    {
+      "code": "DIVISION_BY_ZERO",
+      "message": "Division by zero"
+    },
+    {
+      "code": "SYNTAX",
+      "message": "Expected an expression",
+      "position": 4
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/notify-email-queued.v1.schema.json",
+  "title": "Notify email queued v1",
+  "description": "Private KN_NOTIFY delivery work, atomically enqueued with notify.email_message. The tenant comes from the envelope and header; no recipient, subject, variables or rendered body is transported. This is not an outward notification event.",
+  "type": "object",
+  "required": [
+    "messageId"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

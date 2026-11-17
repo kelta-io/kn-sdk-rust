@@ -1,12 +1,12 @@
 [package]
 name = "kn-settings"
 description = "Settings: the registry, the per-tenant snapshot cache, the resolver and the client of core's internal layers endpoint (spec p1/04)."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -25,13 +25,15 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tracing.workspace = true
 url.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
 axum.workspace = true
+axum.features = ["http1", "http2", "json", "matched-path", "query", "tokio"]
 kn-nats = { workspace = true, features = ["testing"] }
 kn-settings = { path = ".", features = ["testing"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 trybuild.workspace = true

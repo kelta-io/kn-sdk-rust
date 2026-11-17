@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/tenant-edge-route-policies.v1.schema.json",
+  "title": "Tenant edge route policies v1",
+  "description": "Immutable strictly validated tenant policy snapshot (p2/14). generation is the committed transactional tenant authz_revision. Credentials and record values are forbidden. Install atomically only through config handlers, at or above the invalidation watermark, with the current ready follower epoch. Missing, invalid, rebuilding or disconnected snapshots deny; never fall back to platform admission alone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "generation",
+    "inputHash",
+    "schema",
+    "policies",
+    "entities"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "inputHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "schema": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1048576
+    },
+    "policies": {
+      "type": "string",
+      "maxLength": 1048576
+    },
+    "entities": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uid",
+          "attrs",
+          "parents"
+        ],
+        "properties": {
+          "uid": {
+            "$ref": "#/$defs/uid"
+          },
+          "attrs": {
+            "type": "object"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/uid"
+            }
+          }
+        }
+      }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "(spec p2/25) The tenant's guest admission fact. Absent means disabled. `enabled` is true when the built-in Guest profile holds a positive read or create grant on a data collection: a pure function of the compiler input, so no setting reaches it. The edge checks the guest budgets per request. Optional for one release, because the edge deploys first; a later release makes it required.",
+      "required": [
+        "enabled",
+        "profileId"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "profileId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "moduleRoutes": {
+      "type": "array",
+      "maxItems": 16384,
+      "description": "(kn-dev spec p4/06 C8) The tenant's served module routes: the derived route (`edge-route.v1` `$defs/route`, owner `module:<moduleId>`, id `module.<moduleId>.<key>`, path under `/modules/<moduleId>`) of every `module-routes.json` entry of every `active` install, sorted by `id`. Core always sends it, `[]` when the tenant has none, and `inputHash` covers it; the transactions that change the served set (install, upgrade, uninstall, enable, disable, a notice settle that changes `status`) advance `generation`. The edge deploys first, so a document without the member loads as `[]`. The edge runs `kn_routes::module::check_set` on it and decides every request that matches the table's `module-routes` handler route against it. A member the edge refuses is refused on its own: the rest of the document loads, every request under the tenant's module prefix answers `503 SERVICE_UNAVAILABLE`, and each reload checks the member again. The edge follows `kn.config.tenant-modules.changed.<tenantId>` for it.",
+      "items": {
+        "$ref": "edge-route.v1.schema.json#/$defs/route"
+      }
+    }
+  },
+  "$defs": {
+    "uid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "generation": 7,
+      "inputHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "schema": "// The edge's route check (spec p1/10 \u2192 Route check). The edge builds one User entity from the\n// principal core serves (`schemas/internal/principal.v1.schema.json`) and one Route entity from\n// the matched route (`schemas/internal/edge-route.v1.schema.json`), then asks for \"route\".\n// Policies are validated strictly against this schema before they are stored (kn migrate) and\n// again when the edge loads them; an evaluation diagnostic denies.\nentity Tenant;\nentity Profile = { tenant: Tenant, permissions: Set<String> };\n\nentity User = {\n  tenant?: Tenant,\n  profile?: Profile,\n  permissions: Set<String>,\n  userType: String,\n  platformAdmin: Bool,\n};\n\nentity Route = {\n  id: String,\n  permission?: String,\n  tags: Set<String>,\n};\n\n// (spec p2/01) The context carries how the caller's credential was verified: the assertion's\n// `amr`, `oidc` (an OIDC access token) or `pat` (a personal access token).\naction \"route\" appliesTo {\n  principal: [User],\n  resource: [Route],\n  context: { amr: String },\n};\n\n// P2/14: optional bindings preserve the platform schema's Phase 1 compatibility. Tenant\n// policy sets require both attributes, principal.profile.tenant == principal.tenant and\n// the expected tenant identity. permissions is constructed from that current Profile,\n// never from the principal RPC's cached systemPermissions. Group/share grant nothing.\n",
+      "policies": "permit(principal, action == Action::\"route\", resource) when { principal has tenant && principal.tenant == Tenant::\"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701\" && principal has profile && principal.profile.tenant == principal.tenant && principal.profile.permissions.contains(\"API_ACCESS\") && (if resource has permission then principal.profile.permissions.contains(resource.permission) else true) };",
+      "entities": [],
+      "moduleRoutes": [
+        {
+          "id": "module.acc-billing.stripe-webhook",
+          "owner": "module:acc-billing",
+          "base": "root",
+          "tenant": true,
+          "path": "/modules/acc-billing/webhooks/stripe",
+          "methods": [
+            "POST"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "public",
+          "kind": "http",
+          "timeouts": {
+            "readMs": 35000
+          },
+          "maxBodyBytes": 524288,
+          "cors": "edge",
+          "responseHeaders": "module"
+        }
+      ]
+    }
+  ]
+}

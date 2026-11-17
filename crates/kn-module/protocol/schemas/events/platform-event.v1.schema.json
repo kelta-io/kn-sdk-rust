@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/platform-event.v1.schema.json",
+  "title": "PlatformEvent v1 (Kelta Next envelope)",
+  "description": "The envelope of every Kelta Next event that goes through the transactional outbox, except `kv` writes and the flow `PUBLISH_EVENT` body (spec p1/05 → Envelope contract). Producers write the keys in exactly this order: eventId, eventType, tenantId, correlationId, userId, timestamp, payload (golden: examples/record-changed.created.json). Consumers ignore keys they do not know. NATS headers on every outbox message: `Nats-Msg-Id` = `eventId`, `X-Tenant-Id` = `tenantId` on a tenant event (absent on a platform event), `Kelta-Outbox-Seq` (internal), and `traceparent`/`tracestate` when a trace is active (asyncapi/internal.v1.yaml).",
+  "type": "object",
+  "required": ["eventId", "eventType", "tenantId", "correlationId", "userId", "timestamp", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "description": "A UUIDv7 (time-ordered; spec p1/05 C9). Also the `Nats-Msg-Id`, so the stream drops a re-publish inside its duplicate window and consumers de-duplicate by it.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "eventType": {
+      "type": "string",
+      "description": "An entry of the event-types catalog (event-types.v1.yaml).",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+    },
+    "tenantId": {
+      "description": "The tenant whose rows changed, equal to `X-Tenant-Id`. `null` only on a platform event (a change to a platform table), which has no `X-Tenant-Id`; a record event always has one (spec p1/05 C27).",
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+    },
+    "correlationId": {
+      "description": "The writing request's id (the `meta.requestId` its error bodies carry) or the flow execution's correlation id; `null` when neither exists (spec p1/05 C8).",
+      "type": ["string", "null"]
+    },
+    "userId": {
+      "description": "The acting principal's id: the authenticated user or the flow actor. `null` when no principal acts (`migrate`, platform work); never a non-UUID such as `system` (spec p1/05 C7).",
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+    },
+    "timestamp": {
+      "type": "string",
+      "description": "When the event was made: RFC 3339 UTC with `Z` and up to 9 fraction digits.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "payload": {
+      "description": "The event type's payload: record-changed.v1, config-changed.v1 or cache-invalidated.v1 (event-types.v1.yaml)."
+    }
+  },
+  "examples": [
+    {
+      "eventId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0001",
+      "eventType": "kn.cache.invalidated",
+      "tenantId": null,
+      "correlationId": null,
+      "userId": null,
+      "timestamp": "2026-11-01T12:00:00.123456789Z",
+      "payload": { "cache": "routes", "key": "all" }
+    }
+  ]
+}

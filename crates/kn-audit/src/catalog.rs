@@ -1,5 +1,5 @@
 //! The audit entries of the `event-types` catalog, as this crate reads them: an event's scope,
-//! lane and producers. `catalog/event-types.v1.yaml` is kn-protocol's list, vendored; the test
+//! lane and producers. `catalog/event-types.v1.yaml` is kn-protocol's list, read in place (a link); the test
 //! below fails when the two differ, so the list stays data with one source.
 
 use serde::Deserialize;
@@ -628,7 +628,7 @@ pub fn entry(name: &str) -> Option<&'static CatalogEntry> {
     ENTRIES.iter().find(|entry| entry.name == name)
 }
 
-/// kn-protocol's catalog, vendored.
+/// kn-protocol's catalog, read in place.
 pub const CATALOG_YAML: &str = include_str!("../catalog/event-types.v1.yaml");
 
 /// One entry of the vendored catalog file, as far as this crate reads it.

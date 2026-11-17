@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-state.v1.schema.json",
+  "title": "A record's approval state for its caller v1 (`meta.approval`)",
+  "description": "What a single-record read serves as `meta.approval` (kn-dev spec p3/12 C1): `GET /api/{collection}/{id}` for a signed-in user only (never a guest, a platform caller, a list, an `include` or a write's answer), when the collection has an active approval process or the record has a `PENDING` request; absent otherwise. It is computed from the server's own rules (spec p3/11 C3, C6, C8, C11) for this caller, so a page decides what to show without reading processes. Every member is a hint for the page: each write still runs its own checks.",
+  "type": "object",
+  "required": ["submittable", "pending"],
+  "additionalProperties": false,
+  "properties": {
+    "submittable": {
+      "type": "boolean",
+      "description": "The collection has an active process, nothing is pending, and the caller passes the record's update gate (spec p3/11 C3 step 1). No process condition is evaluated, so a submit may still answer `409 APPROVAL_NOT_APPLICABLE`."
+    },
+    "pending": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pending" }]
+    }
+  },
+  "$defs": {
+    "pending": {
+      "type": "object",
+      "required": ["request", "submittedBy", "currentStep", "recallable", "cancellable", "locked"],
+      "additionalProperties": false,
+      "properties": {
+        "request": { "type": "string", "format": "uuid", "description": "The `PENDING` approval request's id." },
+        "submittedBy": { "type": "string", "format": "uuid", "description": "The submitter, a user id." },
+        "currentStep": { "type": "string", "description": "The current step's name." },
+        "assignment": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The caller's own `PENDING` assignment on the current step, only while the caller is still available to decide (spec p3/11 C6). Absent otherwise."
+        },
+        "recallable": {
+          "type": "boolean",
+          "description": "The caller would pass spec p3/11 C8's `RECALLED` check now: the submitter while the pinned process allows recall, or an approvals admin."
+        },
+        "cancellable": { "type": "boolean", "description": "The caller holds `MANAGE_APPROVALS`." },
+        "locked": {
+          "type": "object",
+          "required": ["update", "delete"],
+          "additionalProperties": false,
+          "description": "What the pinned process's record editability would refuse this caller even with the right to make the write (spec p3/11 C11): always under `LOCKED`; under `ADMIN_ONLY` unless the caller's profile is `ownerExemptEdit` (update) or `ownerExemptDelete` (delete). A caller who may not update the record anyway still sees `true`.",
+          "properties": {
+            "update": { "type": "boolean" },
+            "delete": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    { "submittable": true, "pending": null },
+    {
+      "submittable": false,
+      "pending": {
+        "request": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a80",
+        "submittedBy": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a81",
+        "currentStep": "Review",
+        "assignment": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a82",
+        "recallable": false,
+        "cancellable": false,
+        "locked": { "update": true, "delete": true }
+      }
+    }
+  ]
+}

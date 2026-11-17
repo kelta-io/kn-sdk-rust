@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
+  "title": "Auto-number field definition v1",
+  "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "prefix": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "Text before the number."
+    },
+    "padding": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 6,
+      "description": "The number's zero-padded width; a wider number keeps all its digits."
+    },
+    "startValue": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 1,
+      "description": "The first number. Immutable after create."
+    }
+  }
+}

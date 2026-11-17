@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/principal-permissions.v1.schema.json",
+  "title": "Principal permissions v1 (the principal-permissions resource)",
+  "description": "The caller's permissions as `GET /api/me/permissions` answers them, and as `GET /api/me?include=permissions` includes them (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4; spec p2/40 → `/api/me`): a `principal-permissions` resource whose `id` is the caller's user id and whose attributes are this schema's root, exactly three maps. `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Collection names refuse `links` and `relationships` (spec p2/40 D7), so no map key is a reserved member. `$defs/resource` is the resource, `$defs/document` the answer.",
+  "type": "object",
+  "required": [
+    "systemPermissions",
+    "objectPermissions",
+    "fieldPermissions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "systemPermissions": {
+      "type": "object",
+      "description": "Permission name → held.",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "objectPermissions": {
+      "type": "object",
+      "description": "Collection name → the caller's effective record actions on it: every served collection from Phase 2 (spec p2/04 C3). Empty in Phase 1.",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "canCreate",
+          "canRead",
+          "canEdit",
+          "canDelete"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "canCreate": {
+            "type": "boolean"
+          },
+          "canRead": {
+            "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "canDelete": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "fieldPermissions": {
+      "type": "object",
+      "description": "Collection name → field name → visibility: the fields of readable collections whose visibility is not `VISIBLE`, from Phase 2 (spec p2/04 C3). Empty in Phase 1.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "enum": [
+            "VISIBLE",
+            "READ_ONLY",
+            "HIDDEN"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "principal-permissions"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The caller's user id."
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/me/permissions$"
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "systemPermissions": {
+        "API_ACCESS": true,
+        "MANAGE_USERS": true,
+        "VIEW_SETUP": true,
+        "MANAGE_TENANTS": false
+      },
+      "objectPermissions": {},
+      "fieldPermissions": {}
+    },
+    {
+      "systemPermissions": {
+        "API_ACCESS": true,
+        "MANAGE_USERS": false,
+        "MANAGE_TENANTS": true
+      },
+      "objectPermissions": {
+        "accounts": {
+          "canCreate": true,
+          "canRead": true,
+          "canEdit": true,
+          "canDelete": false
+        }
+      },
+      "fieldPermissions": {
+        "accounts": {
+          "revenue": "READ_ONLY"
+        }
+      }
+    },
+    {
+      "systemPermissions": {
+        "MANAGE_TENANTS": false
+      },
+      "objectPermissions": {},
+      "fieldPermissions": {}
+    }
+  ]
+}

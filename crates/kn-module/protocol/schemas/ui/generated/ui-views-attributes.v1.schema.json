@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/generated/ui-views-attributes.v1.schema.json",
+  "title": "UI views record attributes",
+  "description": "Generated from https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json by scripts/generate-protocol-types.mjs; do not edit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "displayName",
+    "definition"
+  ],
+  "properties": {
+    "active": {
+      "anyOf": [
+        {
+          "default": true,
+          "description": "False hides the view without unpublishing it.",
+          "title": "active",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 3
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "area": {
+      "anyOf": [
+        {
+          "default": "app",
+          "description": "Who the view is for. Any stored value but exactly app reads as setup (spec p2/41).",
+          "enum": [
+            "app",
+            "setup"
+          ],
+          "title": "area",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 6
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "definition": {
+      "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+      "title": "definition",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "description": {
+      "anyOf": [
+        {
+          "description": "What the view is for.",
+          "maxLength": 1000,
+          "title": "description",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "displayName": {
+      "description": "The authors' label; never served before admission.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "The natural key a route's target and the generic route name. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "published": {
+      "anyOf": [
+        {
+          "default": false,
+          "description": "False keeps it a draft: only validation runs, and render answers 404.",
+          "title": "published",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 4
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "requiredPermission": {
+      "anyOf": [
+        {
+          "description": "A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted.",
+          "maxLength": 100,
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "title": "requiredPermission",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 5,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "permissions"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

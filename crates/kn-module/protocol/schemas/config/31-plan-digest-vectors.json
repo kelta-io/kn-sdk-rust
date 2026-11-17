@@ -1,0 +1,98 @@
+{
+  "plan": [
+    {
+      "name": "one step",
+      "input": {
+        "baseDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "environment": "default",
+        "mode": "full",
+        "steps": [
+          {
+            "action": "delete",
+            "blocked": false,
+            "cascadeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "ddlHash": "e19fc32b04a8393921ca4c2f9d21aff31da34fe05f95ec693223f54519cf554d",
+            "destructive": true,
+            "itemHash": "",
+            "key": "acc:notes",
+            "sharedLock": false,
+            "type": "fields"
+          }
+        ],
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "touchesAdministrators": false,
+        "treeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "digest": "fde970a2bfc54d05a0e3783edfdd253faab7a867ef982d8437d26cc5dc918ef7"
+    },
+    {
+      "name": "empty",
+      "input": {
+        "baseDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "environment": "default",
+        "mode": "full",
+        "steps": [],
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "touchesAdministrators": false,
+        "treeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "digest": "5f9f74888a557e5127730a07241b07f4295911bdf55cdc1d6fed7ed518fd1195"
+    },
+    {
+      "name": "another tenant",
+      "input": {
+        "baseDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "environment": "default",
+        "mode": "full",
+        "steps": [
+          {
+            "action": "delete",
+            "blocked": false,
+            "cascadeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "ddlHash": "e19fc32b04a8393921ca4c2f9d21aff31da34fe05f95ec693223f54519cf554d",
+            "destructive": true,
+            "itemHash": "",
+            "key": "acc:notes",
+            "sharedLock": false,
+            "type": "fields"
+          }
+        ],
+        "tenantId": "018f0000-0000-7000-8000-000000000002",
+        "touchesAdministrators": false,
+        "treeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "digest": "43061d4eab3223d1c4f0ea8d6fe7c599ab7fcd13f1b32a2d5432f3e84e92ef65"
+    }
+  ],
+  "base": [
+    {
+      "name": "one item",
+      "input": {
+        "items": [
+          {
+            "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "key": "acc",
+            "modified": false,
+            "provenance": "tenant",
+            "type": "collections"
+          }
+        ],
+        "packages": [
+          {
+            "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "key": "core",
+            "version": "1.0.0"
+          }
+        ],
+        "schemas": [
+          {
+            "schemaHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "type": "collections"
+          }
+        ],
+        "sources": []
+      },
+      "digest": "9d473cb723caed4f63c9a3ce8591b88bfc49113c33453ae7b7bc2a90c4c4e36b"
+    }
+  ]
+}

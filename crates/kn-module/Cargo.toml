@@ -1,12 +1,12 @@
 [package]
 name = "kn-module"
 description = "The module SDK (kn-dev spec p4/10): a module service on module protocol v2 that verifies every platform call, serves typed handlers and calls the platform's API with the call's token."
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+version = "0.40.0"
+license = "MIT"
 
 [lints]
 workspace = true
@@ -16,13 +16,14 @@ workspace = true
 testing = []
 
 [dependencies]
-axum = { workspace = true, features = ["ws"] }
+axum = { workspace = true, features = ["ws", "http1", "http2", "json", "matched-path", "query", "tokio"] }
 base64.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http.workspace = true
 http-body.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 jsonschema.workspace = true
 kn-config.workspace = true
 kn-jose.workspace = true
@@ -35,17 +36,20 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tower.workspace = true
 tracing.workspace = true
 url.workspace = true
-uuid = { workspace = true, features = ["serde", "v5"] }
+uuid = { workspace = true, features = ["serde", "v5", "v4", "v7"] }
 
 [dev-dependencies]
 prettyplease.workspace = true
 quote.workspace = true
 schemars08.workspace = true
 syn3.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "json", "default"]
 typify.workspace = true

@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json",
+  "title": "Error catalog v1 (errors.yaml)",
+  "description": "The error codes Kelta Next answers in the JSON:API error envelope (`schemas/jsonapi/error-document.schema.json`: `{\"errors\": [{status, code, title, detail, source?, meta}]}`, spec p1/08 → Error envelope contract). `codes` are request-level codes; `constraints` are field-error codes (status 400, title `Validation Error`, `source.pointer` naming the member); `meta` lists the keys a code may add to an error's `meta` besides `requestId`, the request id that every error carries; `findings` lists the codes of findings that are not errors (a module plan's blockers and warnings, an install's `lastError`); `protocolCodes` (kn-dev spec p4/14) lists codes a non-HTTP protocol carries in its own messages, such as `ui-bridge.v1`'s `reply.error.code`: they are not HTTP errors; `notServed` lists codes of today's Kelta that Kelta Next never answers, so a client can tell a dropped code from a missing entry. Each slice adds the codes it introduces, in the PR that builds them.",
+  "type": "object",
+  "required": [
+    "codes",
+    "constraints",
+    "meta"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "title",
+          "detail",
+          "since"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "The detail text; `<name>` marks a value filled in per error."
+          },
+          "source": {
+            "enum": [
+              "pointer",
+              "parameter",
+              "header"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z]*$"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "meta": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z]*$"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Codes that name a finding, not an error: a module plan's `blockers` and `warnings` (`{code, detail, pointer?, meta?}`; an apply with blockers answers `409 PLAN_BLOCKED`, an enable `409 MODULE_ENABLE_BLOCKED`, each with them in `meta.blockers`) and an install's `lastError` (kn-dev spec p4/03 Annex D). A code is listed once here, and never also in `codes` or `notServed`: a blocker that shares a request code (`QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED`) is described there.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "kinds",
+          "detail",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "blocker",
+                "warning",
+                "notice"
+              ]
+            },
+            "description": "`blocker`: in a plan's `blockers`, so the plan cannot be applied. `warning`: in a plan's `warnings`. `notice`: an install's `lastError`."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The detail text; `<name>` marks a value filled in per finding."
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notServed": {
+      "type": "array",
+      "description": "Codes of today's Kelta that Kelta Next never answers, each with what replaces it. A code is listed here or in `codes`, never both.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599,
+            "description": "The status today's Kelta answers it with."
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$",
+            "description": "The slice that decided not to serve it."
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "protocolCodes": {
+      "type": "array",
+      "description": "Codes of a message protocol that is not HTTP (kn-dev spec p4/14 Annex B: `ui-bridge.v1`'s `reply` `error.code`). They never appear in an HTTP error document. A code is listed once here, and never also in `codes`, `findings` or `notServed`.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "protocol",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "protocol": {
+            "enum": [
+              "ui-bridge.v1"
+            ],
+            "description": "The protocol whose messages carry the code."
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

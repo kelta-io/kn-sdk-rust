@@ -1,0 +1,570 @@
+{
+  "$defs": {
+    "auto-number.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.",
+      "properties": {
+        "padding": {
+          "default": 6,
+          "description": "The number's zero-padded width; a wider number keeps all its digits.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "prefix": {
+          "description": "Text before the number.",
+          "maxLength": 60,
+          "type": "string"
+        },
+        "startValue": {
+          "default": 1,
+          "description": "The first number. Immutable after create.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Auto-number field definition v1",
+      "type": "object"
+    },
+    "formula.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
+      "additionalProperties": false,
+      "properties": {
+        "expression": {
+          "description": "Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges.",
+          "maxLength": 1048576,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string",
+          "x-kn-sidecar": {
+            "extension": "formula"
+          }
+        },
+        "returnType": {
+          "description": "Immutable after create. Results may be null. Formula fields have no stored column, default, required, index, unique key or companions.",
+          "enum": [
+            "TEXT",
+            "NUMBER",
+            "BOOLEAN"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression",
+        "returnType"
+      ],
+      "title": "Formula field definition v1",
+      "type": "object"
+    },
+    "picklist-options.v1": {
+      "$defs": {
+        "option": {
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "default": true,
+              "type": "boolean"
+            },
+            "color": {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            "label": {
+              "description": "Defaults to value.",
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object"
+        },
+        "values": {
+          "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization.",
+          "items": {
+            "$ref": "#/$defs/option"
+          },
+          "type": "array"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "global"
+            ]
+          },
+          "required": [
+            "values"
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "values"
+                ]
+              },
+              {
+                "required": [
+                  "restricted"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "global"
+          ]
+        }
+      ],
+      "properties": {
+        "dependency": {
+          "additionalProperties": false,
+          "description": "Controller is an active scalar PICKLIST of this collection; chains allowed, cycles forbidden. Keys/items exist in their sources, including inactive values. Missing controller or mapping allows no nonempty dependent choice.",
+          "properties": {
+            "field": {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": {
+                  "attribute": "collectionId"
+                }
+              }
+            },
+            "mapping": {
+              "additionalProperties": {
+                "items": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "field",
+            "mapping"
+          ],
+          "type": "object"
+        },
+        "global": {
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "global-picklists"
+          }
+        },
+        "restricted": {
+          "default": true,
+          "type": "boolean"
+        },
+        "values": {
+          "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization.",
+          "items": {
+            "$ref": "#/$defs/option"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Field picklist options v1",
+      "type": "object"
+    },
+    "rollup.v1": {
+      "$defs": {
+        "condition": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "description": "A stored child field, not a rollup or a formula.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "op": {
+              "description": "An operator of the record list grammar that applies to the field.",
+              "enum": [
+                "eq",
+                "neq",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "isnull",
+                "contains",
+                "starts",
+                "ends",
+                "icontains",
+                "istarts",
+                "iends",
+                "ieq",
+                "in"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "description": "Coerced to the field's type on save. A list for in, a boolean for isnull."
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "value"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json",
+      "additionalProperties": false,
+      "description": "An aggregate of a parent's MASTER_DETAIL children, stored on the parent and exact when the child's write commits (kn-dev spec p2/27).",
+      "properties": {
+        "childCollection": {
+          "description": "An active user collection of the tenant. Immutable after create.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "field": {
+          "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "filter": {
+          "description": "Conditions on the child, ANDed.",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "type": "array"
+        },
+        "function": {
+          "description": "ROLLUP_SUMMARY takes all five; ROLLUP_SUMMARY_DATE and ROLLUP_SUMMARY_DATETIME take MIN and MAX.",
+          "enum": [
+            "COUNT",
+            "SUM",
+            "AVG",
+            "MIN",
+            "MAX"
+          ],
+          "type": "string"
+        },
+        "relationshipField": {
+          "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "childCollection",
+        "relationshipField",
+        "function"
+      ],
+      "title": "Rollup field definition v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "Whether the record is active; inactive rows are ignored by the runtime.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 10
+    },
+    "autoNumber": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
+      "description": "The format of an auto-number field's numbers.",
+      "title": "autoNumber",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 14
+    },
+    "cascadeDelete": {
+      "default": false,
+      "description": "Whether deleting the parent deletes referencing records.",
+      "title": "cascadeDelete",
+      "type": "boolean",
+      "x-kn-derived": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 21
+    },
+    "classification": {
+      "description": "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
+      "enum": [
+        "pii",
+        "sensitive",
+        "secret"
+      ],
+      "title": "classification",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 29
+    },
+    "collectionId": {
+      "description": "Collection this row belongs to.",
+      "title": "collectionId",
+      "type": "string",
+      "x-kn-field-type": "MASTER_DETAIL",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "cascade",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "columnName": {
+      "description": "Column that stores the field's values; set when the field is created.",
+      "maxLength": 63,
+      "readOnly": true,
+      "title": "columnName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 27
+    },
+    "constraints": {
+      "description": "JSON validation constraints for the field.",
+      "title": "constraints",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 15
+    },
+    "defaultValue": {
+      "description": "Value applied when none is supplied.",
+      "title": "defaultValue",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "description": {
+      "description": "One-line explanation of the field, surfaced by the schema endpoint.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 16
+    },
+    "displayName": {
+      "description": "Label shown in the UI instead of the raw name.",
+      "maxLength": 100,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "encrypted": {
+      "default": false,
+      "description": "Whether the stored value is ciphertext. Set when the field is created, never changed.",
+      "title": "encrypted",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 28
+    },
+    "fieldOrder": {
+      "description": "Ordinal position of the field within the collection.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "fieldOrder",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-filled": true,
+      "x-kn-order": 9
+    },
+    "fieldType": {
+      "description": "Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA.",
+      "maxLength": 50,
+      "title": "fieldType",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "field-types"
+      },
+      "x-kn-replace-on-change": true
+    },
+    "fieldTypeConfig": {
+      "description": "JSON type-specific settings (currency code, formula, rollup, masking).",
+      "title": "fieldTypeConfig",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 17
+    },
+    "formula": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
+      "description": "Nonblank formula source and immutable logical return type; never a stored output.",
+      "title": "formula",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
+    "immutable": {
+      "default": false,
+      "description": "Whether an update may resend the stored value but never change it.",
+      "title": "immutable",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 26
+    },
+    "indexed": {
+      "default": false,
+      "description": "Whether a database index is maintained on the column.",
+      "title": "indexed",
+      "type": "boolean",
+      "x-kn-derived": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
+    },
+    "inverseName": {
+      "description": "Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record.",
+      "maxLength": 100,
+      "title": "inverseName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 20
+    },
+    "name": {
+      "description": "API name of the field, as it appears in JSON:API attributes.",
+      "maxLength": 100,
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "picklist": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
+      "description": "Field-owned options or a shared global source, with optional dependency.",
+      "title": "picklist",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
+    },
+    "referenceCollectionId": {
+      "description": "Id of the collection a relationship field points at.",
+      "title": "referenceCollectionId",
+      "type": "string",
+      "x-kn-field-type": "LOOKUP",
+      "x-kn-order": 22,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      },
+      "x-kn-replace-on-change": true
+    },
+    "referenceTarget": {
+      "description": "Name of the collection a relationship field points at.",
+      "maxLength": 100,
+      "title": "referenceTarget",
+      "type": "string",
+      "x-kn-derived": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    },
+    "relationshipName": {
+      "description": "Human-readable name of the relationship.",
+      "maxLength": 100,
+      "title": "relationshipName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 19
+    },
+    "relationshipType": {
+      "description": "LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade).",
+      "maxLength": 20,
+      "title": "relationshipType",
+      "type": "string",
+      "x-kn-derived": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 18
+    },
+    "required": {
+      "default": false,
+      "description": "Whether a value must be supplied.",
+      "title": "required",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 4
+    },
+    "rollup": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json",
+      "description": "What a rollup field aggregates over its master-detail children.",
+      "title": "rollup",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 13
+    },
+    "searchable": {
+      "default": false,
+      "description": "Whether the field's values are indexed for full-text search.",
+      "title": "searchable",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 25
+    },
+    "systemMaintained": {
+      "default": false,
+      "description": "Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400.",
+      "title": "systemMaintained",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 24
+    },
+    "trackHistory": {
+      "default": false,
+      "description": "Whether value changes are recorded in field history.",
+      "title": "trackHistory",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 23
+    },
+    "uniqueConstraint": {
+      "default": false,
+      "description": "Whether values must be unique across the collection.",
+      "title": "uniqueConstraint",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 5
+    }
+  },
+  "required": [
+    "collectionId",
+    "name",
+    "fieldType"
+  ],
+  "title": "Fields",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "collectionId",
+    "name"
+  ],
+  "x-kn-natural-key-separator": ".",
+  "x-kn-package": "core",
+  "x-kn-type": "fields"
+}

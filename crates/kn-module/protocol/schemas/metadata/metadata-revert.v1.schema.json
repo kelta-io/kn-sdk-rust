@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metadata-revert.v1.schema.json",
+  "title": "metadata-reverts v1 (request and resource)",
+  "description": "`POST /api/{collection}/{id}/_revert` (spec p1/03 → History contract; spec p2/40 A14): the root is the request document. The snapshot of version `version` is written as an ordinary update through the whole write pipeline, as the caller, leaving out audit, server-only, system-maintained and immutable fields and fields the collection no longer has. The answer (`$defs/document`) is `201` with the `metadata-reverts` resource (`id` the new version's id, attributes `version` and `newVersion`, relationship `record`) and the record in `included`, with the value the `ETag` header used to carry in its `meta.etag`; no `Location` (the resource has no read URL, so it has no `links`). Reverting to the current state writes nothing: `newVersion` is `null` and `id` is the reverted-to version's id. A deleted record answers `404` (no undelete).",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "metadata-reverts"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "type": "metadata-reverts",
+        "attributes": {
+          "version": 1
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "metadata-reverts"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "version",
+            "newVersion"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The version reverted to."
+            },
+            "newVersion": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "The version the revert wrote; `null` when nothing changed."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "record"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "record": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "description": "The answer: the resource, the record included.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "required": [
+            "included"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            },
+            "included": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "meta"
+                ],
+                "properties": {
+                  "meta": {
+                    "type": "object",
+                    "required": [
+                      "etag"
+                    ],
+                    "properties": {
+                      "etag": {
+                        "type": "string",
+                        "pattern": "^\"[A-Za-z0-9_-]+\"$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

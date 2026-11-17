@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
+  "title": "Flow run trigger v1",
+  "description": "How a flow run started: a `flow-runs` resource's `trigger` attribute and the run state's `$.trigger` (kn-dev spec p3/03 C2). `launch` is `POST /api/flow-runs`, `schedule` a `flow.run` scheduled job, `retry` a retry of a final run, `subflow` a task of `flow.invoke` or of a tenant subflow tool; `branch` and `item` are the child runs of a parallel branch and a map item, with their `index` (C10). `webhook` is a signed delivery to `POST /{slug}/hooks/{flow}` (kn-dev spec p3/14 C12): the delivery's verified `webhookId`, `sentAt` (its `webhook-timestamp`) and `receivedAt`; no header and no query string of the delivery reaches the run. The run's `triggerDelivery` attribute holds the same `webhookId`, unique per flow (C10), so a redelivery starts no second run; a retry of a webhook run is a `retry` and does not copy it. `event` is a run an event started (kn-dev spec p3/09 C7): the `event-types` entry's name, the envelope's `eventId` and its `timestamp` as `occurredAt`. `record` is a run a record change started (kn-dev spec p3/07 C6): the `change` (`CREATED`, `UPDATED`, `DELETED`), the `changedFields` the actor can read (empty unless updated), the record event's `eventId` and `timestamp` as `occurredAt`, and `payloadOmitted: true` when the event was slim and the run's `$.record` is the record as re-read. The run state's `$.trigger` of a record run also has `previous`: before an update, the record's `attributes` and `references` as the actor reads them; otherwise (and on a slim event) `null`. The run's `trigger` attribute never has `previous`.",
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "enum": [
+        "launch",
+        "schedule",
+        "retry",
+        "subflow",
+        "branch",
+        "item",
+        "webhook",
+        "event",
+        "record"
+      ]
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The branch's or the item's position, from 0: only on `branch` and `item`."
+    },
+    "webhookId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,256}$",
+      "description": "Only on `webhook`: the delivery's `webhook-id`, as verified (Standard Webhooks)."
+    },
+    "sentAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Only on `webhook`: the delivery's `webhook-timestamp` as RFC 3339 (UTC)."
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Only on `webhook`: when the receiver accepted the delivery (RFC 3339, UTC)."
+    },
+    "event": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "maxLength": 100,
+      "description": "The `event-types` entry: only on `event`."
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The envelope's `eventId`: only on `event` and `record`."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The envelope's `timestamp`: only on `event` and `record`."
+    },
+    "change": {
+      "enum": ["CREATED", "UPDATED", "DELETED"],
+      "description": "Only on `record`: the record event's `changeType`."
+    },
+    "changedFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$", "maxLength": 100 },
+      "description": "Only on `record`: the fields the update changed that the run's actor can read (an encrypted field counts whenever the write supplied it); empty on a create or a delete."
+    },
+    "previous": {
+      "description": "Only on `record`, and only in the run state's `$.trigger`: before an update, the record's values as the actor reads them (`attributes`, and the to-one `references` as resource identifiers, as record tools answer); otherwise `null`.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attributes"],
+          "properties": { "attributes": { "type": "object" }, "references": { "type": "object" } }
+        }
+      ]
+    },
+    "payloadOmitted": {
+      "const": true,
+      "description": "Only on `record`, and only when `true`: the record event was slim (over `events.max-payload-bytes`), so `$.record` is the record re-read when the run started (every field `null` when it was gone) and `previous` is `null`."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "webhook"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "webhookId",
+          "sentAt",
+          "receivedAt"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "webhookId"
+              ]
+            },
+            {
+              "required": [
+                "sentAt"
+              ]
+            },
+            {
+              "required": [
+                "receivedAt"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "event" } } },
+      "then": {
+        "required": ["event", "eventId", "occurredAt"],
+        "not": { "anyOf": [{ "required": ["change"] }, { "required": ["changedFields"] }, { "required": ["previous"] }, { "required": ["payloadOmitted"] }] }
+      },
+      "else": {
+        "if": { "properties": { "type": { "const": "record" } } },
+        "then": { "required": ["change", "changedFields", "eventId", "occurredAt"], "not": { "required": ["event"] } },
+        "else": {
+          "not": {
+            "anyOf": [
+              { "required": ["event"] },
+              { "required": ["eventId"] },
+              { "required": ["occurredAt"] },
+              { "required": ["change"] },
+              { "required": ["changedFields"] },
+              { "required": ["previous"] },
+              { "required": ["payloadOmitted"] }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "type": "launch"
+    },
+    {
+      "type": "item",
+      "index": 2
+    },
+    {
+      "type": "webhook",
+      "webhookId": "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W",
+      "sentAt": "2026-11-09T12:00:00Z",
+      "receivedAt": "2026-11-09T12:00:00.412Z"
+    },
+    {
+      "type": "event",
+      "event": "vault-credential.created",
+      "eventId": "0193a1b2-0000-7000-8000-000000000009",
+      "occurredAt": "2026-11-09T08:00:00.000Z"
+    },
+    {
+      "type": "record",
+      "change": "UPDATED",
+      "changedFields": ["status"],
+      "eventId": "0193a1b2-0000-7000-8000-00000000000a",
+      "occurredAt": "2026-11-09T08:00:00.000Z"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/kn-assertion.v1.schema.json",
+  "title": "Kn-Assertion v1 (the edge-signed caller assertion)",
+  "description": "The claims of the short-lived JWT kn-edge (slice p1/10) signs for every request it forwards to a service, in the request header `Kn-Assertion` (spec p1/06 → Caller identity contract, C22; spec p1/10 → Forwarding, X12). A service learns its caller only from it: core never reads `X-User-*`, `X-Tenant-*` or any similar header, and a request without a verified `sub` is anonymous, never internal. The edge strips any client-supplied `Kn-Assertion` and identity-like header first. JWS compact form; the JOSE header is `$defs/header`: `alg` ES256 (P-256, signed with `aws-lc-rs`), `kid` the RFC 7638 JWK thumbprint (base64url, no padding) of the signing key's public key. Every service verifies with kn-sdk-rust's `kn_service::assertion` against the bootstrap value `KN_ASSERTION_PUBLIC_KEYS` (one or more PEM P-256 public keys; the `kid` picks the key, an unknown `kid` fails). Rotation: every service lists the new public key, then the edge signs with the new private key, then the old public key is removed. The verifier checks the signature, `iss`, `aud` against its own service name, `exp` with 5 s of clock skew, `exp - iat` at most 60 s, `htm` and `htu` against the request it serves (before it strips any prefix), and that `tid` is the tenant of the URL the request addresses. It ignores `cexp` and `cjti` (spec p2/02): only the realtime socket and core's module route streams (kn-dev spec p4/06 C10, C18, C19) read them. Any failure answers `401` `UNAUTHORIZED`. The edge signs `exp` = `iat` + 30 s.",
+  "type": "object",
+  "required": ["iss", "aud", "iat", "exp", "tid", "htm", "htu"],
+  "additionalProperties": false,
+  "properties": {
+    "iss": { "const": "kn-edge" },
+    "aud": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The target service name (the route's `target.service`): `kn-core`, `kn-identity`, …"
+    },
+    "iat": { "type": "integer", "minimum": 0, "description": "Issued at, seconds since the epoch." },
+    "exp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Expiry, seconds since the epoch; at most 60 s after `iat` (the edge uses 30 s)."
+    },
+    "tid": { "type": "string", "format": "uuid", "description": "The tenant the edge resolved from the URL." },
+    "sub": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The signed-in user's id; present only when the request carried a verified credential."
+    },
+    "amr": {
+      "enum": ["oidc", "pat", "service"],
+      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), or a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user). A rule that refuses or limits `pat` refuses or limits `service` too: each is written as `amr != oidc`."
+    },
+    "htm": {
+      "type": "string",
+      "pattern": "^[A-Z]+$",
+      "description": "The request's method, upper case."
+    },
+    "htu": {
+      "type": "string",
+      "pattern": "^/",
+      "description": "The path and query exactly as forwarded to the service, before the service strips any prefix (`/<slug>/api/…?…`). On a `ws` route the edge removes the `token` query parameter first (spec p2/02 E10), so the credential never reaches the service."
+    },
+    "cip": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 45,
+      "description": "(spec p2/11 C16) The client address the edge resolved (spec p1/10 → Forwarding): audit records it and kn-identity's pre-authentication admission keys on it. A service never reads the address from `X-Forwarded-For`, which is outside this signature. Absent when the edge resolved none."
+    },
+    "cexp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "(spec p2/02 E10) The verified access token's `exp`, seconds since the epoch. Only on a request to a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes), with `amr` `oidc`: the service closes the socket with 4001, or ends the event stream, at this time."
+    },
+    "cjti": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp`: the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
+    }
+  },
+  "dependentRequired": {
+    "sub": ["amr"],
+    "amr": ["sub"],
+    "cexp": ["sub", "cjti"],
+    "cjti": ["cexp"]
+  },
+  "$defs": {
+    "header": {
+      "description": "The JOSE header of the assertion.",
+      "type": "object",
+      "required": ["alg", "kid"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "typ": { "const": "JWT" },
+        "kid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "RFC 7638 thumbprint (SHA-256, base64url without padding) of the signing key's public JWK."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "amr": "oidc",
+      "htm": "GET",
+      "htu": "/acme/api/me"
+    },
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "htm": "GET",
+      "htu": "/acme/api/tenants?fields%5Btenants%5D=name,slug"
+    },
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "amr": "oidc",
+      "htm": "GET",
+      "htu": "/acme/ws/realtime",
+      "cexp": 1793500900,
+      "cjti": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901"
+    }
+  ]
+}

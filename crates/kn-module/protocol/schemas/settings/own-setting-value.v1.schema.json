@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/own-setting-value.v1.schema.json",
+  "title": "Own setting value v1",
+  "description": "The attributes of a `setting-values` resource on `/api/me/setting-values` (spec p2/23): the caller's own value of one setting that is `client`, `userEditable` and allows `user`. A personal row (spec p2/22 P1–P8): the server sets the owner and the scope, which are in neither a request nor a response; another user's id answers `404` `NOT_FOUND`. It writes no history and no `ConfigChanged`. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
+  "type": "object",
+  "required": [
+    "key",
+    "value"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Immutable. A key that is anything else than `client`, `userEditable` and allowing `user` answers `404` `NOT_FOUND`, so admin keys cannot be probed."
+    },
+    "value": {
+      "description": "Any JSON value that passes the definition's schema; JSON `null` only when the schema allows it. At most `settings.value-max-bytes` bytes as compact JSON."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "setting-values"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/me/setting-values/[^/]+$"
+            }
+          }
+        }
+      }
+    },
+    "create": {
+      "description": "`POST /api/me/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key is `409` `CONFLICT` with `meta.id`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "key",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "value": {}
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "query.page-size.default",
+              "value": 50
+            }
+          }
+        }
+      ]
+    },
+    "update": {
+      "description": "`PATCH /api/me/setting-values/{id}`: `value` only. `data.type` and `data.id` must equal the URL's (`409` `TYPE_CONFLICT` / `ID_CONFLICT`).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            }
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "Not paged: one value per key at most.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "key": "query.page-size.default",
+      "value": 50,
+      "createdAt": "2026-11-06T12:00:00Z",
+      "updatedAt": "2026-11-06T12:00:00Z"
+    }
+  ]
+}

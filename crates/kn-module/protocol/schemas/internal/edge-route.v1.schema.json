@@ -1,0 +1,679 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json",
+  "title": "Edge route registry v1",
+  "description": "The edge's route registry (spec p1/10 → Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, a `ws` route (spec p2/02) has methods exactly GET, a service target, auth `required` and cors `edge`, `guest` auth (spec p2/25) only on a tenant, non-admin, non-`ws` route of the core package with base other than `issuer`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml, at most one `module-routes` handler route, an `isolated-ui` base route (kn-dev spec p4/14 C3) only of the core package, `tenant: true`, methods `GET` and `HEAD` only, target kn-core, auth `public`, no `forwardCredentials`, cors `upstream`, kind `http` and profile `isolated-ui`, `tenant: true` with a path ending in `/**`, and an owner with a colon only as `module:<moduleId>`). A module route of a tenant install (kn-dev spec p4/06 C3) is `$defs.route` too: `kn_routes::module::compile` derives it from `schemas/module/module-routes.v1.schema.json`, with owner `module:<moduleId>`, id `module.<moduleId>.<key>`, target kn-core and the `module` response-header profile, and it reaches the edge in its tenant's document, never in this table.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "routes"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/route"
+      }
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "ws"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "methods"
+            ],
+            "properties": {
+              "methods": {
+                "const": [
+                  "GET"
+                ]
+              },
+              "target": {
+                "required": [
+                  "service"
+                ]
+              },
+              "auth": {
+                "const": "required"
+              },
+              "cors": {
+                "const": "edge"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "base"
+            ],
+            "properties": {
+              "base": {
+                "const": "isolated-ui"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "methods",
+              "cors",
+              "responseHeaders"
+            ],
+            "properties": {
+              "tenant": {
+                "const": true
+              },
+              "methods": {
+                "minItems": 1,
+                "items": {
+                  "enum": [
+                    "GET",
+                    "HEAD"
+                  ]
+                }
+              },
+              "target": {
+                "const": {
+                  "service": "kn-core"
+                }
+              },
+              "auth": {
+                "const": "public"
+              },
+              "cors": {
+                "const": "upstream"
+              },
+              "forwardCredentials": {
+                "const": false
+              },
+              "responseHeaders": {
+                "const": "isolated-ui"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "base",
+        "tenant",
+        "path",
+        "target",
+        "auth",
+        "owner"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$",
+          "description": "Unique in the table; names the route in logs, traces and metrics."
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^(?:[a-z][a-z0-9-]{0,63}|module:[a-z][a-z0-9-]{0,62})$",
+          "description": "The package that declared it; kn migrate replaces a whole owner's set. `module:<moduleId>` (kn-dev spec p4/06 C3) is the owner of a route derived from a tenant install's `module-routes.json`: such a route is never a row of the platform table, it travels in its tenant's document (`tenant-edge-route-policies.v1` `moduleRoutes`). No other owner holds a colon."
+        },
+        "base": {
+          "enum": [
+            "root",
+            "issuer",
+            "isolated-ui"
+          ],
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. `isolated-ui` (kn-dev spec p4/14 C3): the root of the isolated host, the host and port of the platform setting `edge.isolated-ui.origin`. A route of that base matches only when the request's normalized `Host` is the isolated host, and a route of any other base never matches there: on the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer, every other request is the edge's `404 NOT_FOUND` in the `isolated-ui` profile, and the edge drops `Cookie` and `Authorization` before any step. On every other host an `isolated-ui` route never matches, and a request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`, decided before the route table. While isolated UI is off (the setting empty or refused, or no `isolated-ui` profile in `edge.response-headers`) there is no isolated host. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, methods `GET` and `HEAD`, target `kn-core`, auth `public`, cors `upstream` (core sets `Access-Control-Allow-Origin: *` itself), profile `isolated-ui`, `forwardCredentials: false`; its responses are the only ones whose upstream `Access-Control-Allow-Origin` the edge passes through."
+        },
+        "tenant": {
+          "type": "boolean",
+          "description": "true: the first segment after the base is the tenant slug."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(/|(/([A-Za-z0-9._~!$&'()+,=:@-]+|\\*))*(/\\*\\*)?)$",
+          "description": "The pattern after the base and the slug: literal segments, `*` (one segment), and a final `**` (any rest, none included). `/` alone matches only the empty rest."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Absent: every method listed here."
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "service"
+              ],
+              "properties": {
+                "service": {
+                  "enum": [
+                    "kn-core",
+                    "kn-identity",
+                    "kn-notify",
+                    "kn-shell",
+                    "kn-cli"
+                  ],
+                  "description": "An upstream name. Its address is a deployment fact, never route data."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "handler"
+              ],
+              "properties": {
+                "handler": {
+                  "enum": [
+                    "robots",
+                    "not-found",
+                    "module-routes"
+                  ],
+                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                }
+              }
+            }
+          ]
+        },
+        "auth": {
+          "enum": [
+            "public",
+            "optional",
+            "required",
+            "guest"
+          ]
+        },
+        "permission": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "The system permission a principal needs. Not allowed on a public route."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16,
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "sse",
+            "ws"
+          ],
+          "default": "http",
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1; from Phase 2 (spec p2/02) a ws route tunnels a WebSocket after its handshake passes every edge check."
+        },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connectMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "readMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "writeMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "idleMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            }
+          }
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "forwardCredentials": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: the client's Authorization and Cookie reach the upstream. Only on a public route."
+        },
+        "cors": {
+          "enum": [
+            "edge",
+            "upstream"
+          ],
+          "default": "edge"
+        },
+        "responseHeaders": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "default": "api",
+          "description": "The response-header profile (setting edge.response-headers)."
+        }
+      }
+    },
+    "declaredRoute": {
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "ws"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "methods"
+            ],
+            "properties": {
+              "methods": {
+                "const": [
+                  "GET"
+                ]
+              },
+              "target": {
+                "required": [
+                  "service"
+                ]
+              },
+              "auth": {
+                "const": "required"
+              },
+              "cors": {
+                "const": "edge"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "base"
+            ],
+            "properties": {
+              "base": {
+                "const": "isolated-ui"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "methods",
+              "cors",
+              "responseHeaders"
+            ],
+            "properties": {
+              "tenant": {
+                "const": true
+              },
+              "methods": {
+                "minItems": 1,
+                "items": {
+                  "enum": [
+                    "GET",
+                    "HEAD"
+                  ]
+                }
+              },
+              "target": {
+                "const": {
+                  "service": "kn-core"
+                }
+              },
+              "auth": {
+                "const": "public"
+              },
+              "cors": {
+                "const": "upstream"
+              },
+              "forwardCredentials": {
+                "const": false
+              },
+              "responseHeaders": {
+                "const": "isolated-ui"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "base",
+        "tenant",
+        "path",
+        "target",
+        "auth"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$",
+          "description": "Unique in the table; names the route in logs, traces and metrics."
+        },
+        "base": {
+          "enum": [
+            "root",
+            "issuer",
+            "isolated-ui"
+          ],
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. `isolated-ui` (kn-dev spec p4/14 C3): the root of the isolated host, the host and port of the platform setting `edge.isolated-ui.origin`. A route of that base matches only when the request's normalized `Host` is the isolated host, and a route of any other base never matches there: on the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer, every other request is the edge's `404 NOT_FOUND` in the `isolated-ui` profile, and the edge drops `Cookie` and `Authorization` before any step. On every other host an `isolated-ui` route never matches, and a request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`, decided before the route table. While isolated UI is off (the setting empty or refused, or no `isolated-ui` profile in `edge.response-headers`) there is no isolated host. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, methods `GET` and `HEAD`, target `kn-core`, auth `public`, cors `upstream` (core sets `Access-Control-Allow-Origin: *` itself), profile `isolated-ui`, `forwardCredentials: false`; its responses are the only ones whose upstream `Access-Control-Allow-Origin` the edge passes through."
+        },
+        "tenant": {
+          "type": "boolean",
+          "description": "true: the first segment after the base is the tenant slug."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(/|(/([A-Za-z0-9._~!$&'()+,=:@-]+|\\*))*(/\\*\\*)?)$",
+          "description": "The pattern after the base and the slug: literal segments, `*` (one segment), and a final `**` (any rest, none included). `/` alone matches only the empty rest."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Absent: every method listed here."
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "service"
+              ],
+              "properties": {
+                "service": {
+                  "enum": [
+                    "kn-core",
+                    "kn-identity",
+                    "kn-notify",
+                    "kn-shell",
+                    "kn-cli"
+                  ],
+                  "description": "An upstream name. Its address is a deployment fact, never route data."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "handler"
+              ],
+              "properties": {
+                "handler": {
+                  "enum": [
+                    "robots",
+                    "not-found",
+                    "module-routes"
+                  ],
+                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                }
+              }
+            }
+          ]
+        },
+        "auth": {
+          "enum": [
+            "public",
+            "optional",
+            "required",
+            "guest"
+          ]
+        },
+        "permission": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "The system permission a principal needs. Not allowed on a public route."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16,
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "sse",
+            "ws"
+          ],
+          "default": "http",
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1; from Phase 2 (spec p2/02) a ws route tunnels a WebSocket after its handshake passes every edge check."
+        },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connectMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "readMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "writeMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "idleMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            }
+          }
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "forwardCredentials": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: the client's Authorization and Cookie reach the upstream. Only on a public route."
+        },
+        "cors": {
+          "enum": [
+            "edge",
+            "upstream"
+          ],
+          "default": "edge"
+        },
+        "responseHeaders": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "default": "api",
+          "description": "The response-header profile (setting edge.response-headers)."
+        }
+      }
+    },
+    "routesFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formatVersion",
+        "owner",
+        "routes"
+      ],
+      "properties": {
+        "formatVersion": {
+          "const": 1
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredRoute"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "version": 3,
+      "routes": [
+        {
+          "id": "core.api",
+          "owner": "core",
+          "base": "root",
+          "tenant": true,
+          "path": "/api/**",
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "required",
+          "permission": "API_ACCESS"
+        },
+        {
+          "id": "realtime.socket",
+          "owner": "core",
+          "base": "root",
+          "tenant": true,
+          "path": "/ws/realtime",
+          "methods": [
+            "GET"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "required",
+          "permission": "API_ACCESS",
+          "kind": "ws"
+        },
+        {
+          "id": "flows.webhook",
+          "owner": "core",
+          "base": "root",
+          "tenant": true,
+          "path": "/hooks/*",
+          "methods": [
+            "POST"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "public",
+          "maxBodyBytes": 1048576,
+          "cors": "edge",
+          "responseHeaders": "api"
+        },
+        {
+          "id": "edge.robots",
+          "owner": "kn-edge",
+          "base": "root",
+          "tenant": false,
+          "path": "/robots.txt",
+          "methods": [
+            "GET",
+            "HEAD"
+          ],
+          "target": {
+            "handler": "robots"
+          },
+          "auth": "public"
+        },
+        {
+          "id": "identity.tenant",
+          "owner": "kn-identity",
+          "base": "issuer",
+          "tenant": true,
+          "path": "/**",
+          "target": {
+            "service": "kn-identity"
+          },
+          "auth": "public",
+          "forwardCredentials": true,
+          "cors": "upstream",
+          "responseHeaders": "identity"
+        },
+        {
+          "id": "core.ui.isolated",
+          "owner": "core",
+          "base": "isolated-ui",
+          "tenant": true,
+          "path": "/module-ui/**",
+          "methods": [
+            "GET",
+            "HEAD"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "public",
+          "forwardCredentials": false,
+          "cors": "upstream",
+          "responseHeaders": "isolated-ui"
+        }
+      ]
+    }
+  ]
+}

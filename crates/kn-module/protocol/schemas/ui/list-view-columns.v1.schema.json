@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
+  "title": "List view columns v1 (the columns of a list-views row)",
+  "description": "A list view's columns (kn-dev spec p2/28), in display order: 1 to 50 unique field names of the view's collection. Each name references a field of that collection (`x-kn-ref` within `collectionId`): a shared view's column cannot be deleted (`409 IN_USE`); a personal view's reference does not restrict (spec p2/22 P5), and a missing column is left out when the list renders.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 50,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100,
+    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+    "x-kn-ref": {
+      "type": "fields",
+      "by": "key",
+      "scope": "tenant",
+      "onDelete": "restrict",
+      "within": {
+        "attribute": "collectionId"
+      }
+    }
+  }
+}

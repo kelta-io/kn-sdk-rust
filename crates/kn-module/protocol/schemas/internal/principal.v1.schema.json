@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/principal.v1.schema.json",
+  "title": "Principal v1 (GET /internal/principals/{tenantId}/{userId})",
+  "description": "A user as kn-edge's route check and principal cache (slice p1/10) and kn-identity's status checks (slices p1/09a, p1/09b) see it (spec p1/06 \u2192 Internal tenancy API, Q4, Q5). Core reads the user in the tenant's own `TenantTx`; the answer is `404` when the user is missing or the tenant is missing or not routable. `systemPermissions` lists the names the user's profile grants (`granted` true); it never contains `MANAGE_TENANTS` (spec p1/06 C10, finding 15). `platformAdmin` is true exactly when the user holds an effective platform-admin grant, read from `platform_admin` by (tenant id, user id) in a `PlatformTx` (finding 3). `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank (spec p1/09a X1). `statusChangedAt` is the database's `now()` of the write that last changed `status` (a trigger; spec p1/09b X17). A caller that sees a `status` other than `ACTIVE` refuses the user. P2/14: edge binds profileId only from this authenticated tenant/user result. systemPermissions is not authority for current route grants: use the usable matching tenant snapshot. Invalidation epochs guard in-flight principal replies as well as cache insertion; observed profile/status invalidation requires bounded refresh before authorization. platformAdmin remains a separate trusted fact. (kn-dev spec p4/02 C14) A `SERVICE` row, a module install's service principal, answers with `email: null` and `displayName` its module-given name; `retiredAt` is non-null once its install was uninstalled, and such a principal never becomes `ACTIVE` again. `/internal/users/lookup` never matches a `SERVICE` row. A consumer reads `email` as optional.",
+  "type": "object",
+  "required": [
+    "userId",
+    "tenantId",
+    "email",
+    "userType",
+    "status",
+    "statusChangedAt",
+    "profileId",
+    "profileName",
+    "displayName",
+    "systemPermissions",
+    "platformAdmin"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "email": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 320,
+      "description": "Null exactly for a `SERVICE` user (kn-dev spec p4/02 C14)."
+    },
+    "userType": {
+      "enum": [
+        "INTERNAL",
+        "PORTAL",
+        "SERVICE"
+      ]
+    },
+    "status": {
+      "enum": [
+        "ACTIVE",
+        "INACTIVE",
+        "LOCKED",
+        "PENDING_ACTIVATION",
+        "ANONYMIZED"
+      ]
+    },
+    "statusChangedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "retiredAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "When a `SERVICE` user's install was uninstalled (kn-dev spec p4/02 C16); null for every other user. Optional for readers of earlier answers."
+    },
+    "profileId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "profileName": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "systemPermissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$",
+        "not": {
+          "const": "MANAGE_TENANTS"
+        }
+      }
+    },
+    "platformAdmin": {
+      "type": "boolean"
+    }
+  },
+  "examples": [
+    {
+      "userId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "email": "ada@example.com",
+      "userType": "INTERNAL",
+      "status": "ACTIVE",
+      "statusChangedAt": "2026-11-01T09:30:00.123456Z",
+      "profileId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802",
+      "profileName": "System Administrator",
+      "displayName": "Ada Lovelace",
+      "systemPermissions": [
+        "API_ACCESS",
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "platformAdmin": true
+    },
+    {
+      "userId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0803",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "email": "nobody@example.com",
+      "userType": "PORTAL",
+      "status": "INACTIVE",
+      "statusChangedAt": "2026-11-01T10:00:00Z",
+      "profileId": null,
+      "profileName": null,
+      "displayName": "nobody@example.com",
+      "systemPermissions": [],
+      "platformAdmin": false
+    },
+    {
+      "userId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "email": null,
+      "userType": "SERVICE",
+      "status": "ACTIVE",
+      "statusChangedAt": "2026-11-11T09:00:00Z",
+      "retiredAt": null,
+      "profileId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0805",
+      "profileName": "module-019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+      "displayName": "Example module",
+      "systemPermissions": [
+        "API_ACCESS"
+      ],
+      "platformAdmin": false
+    }
+  ]
+}

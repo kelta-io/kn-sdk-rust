@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route-policies.v1.schema.json",
+  "title": "Edge route policies v1",
+  "description": "The answer of core's `GET /internal/edge-route-policies` (spec p1/10 \u2192 Route check): the platform Cedar policy set as text and its version, which grows with every change. The set validates strictly against `cedar/edge-route.cedarschema` before kn migrate stores it and again when the edge loads it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "policies"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "policies": {
+      "type": "string",
+      "maxLength": 1048576
+    }
+  },
+  "examples": [
+    {
+      "version": 1,
+      "policies": "permit (principal, action == Action::\"route\", resource) when { if resource has permission then principal.permissions.contains(resource.permission) else true };"
+    }
+  ]
+}

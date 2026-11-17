@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/record.query.v1.schema.json",
+  "title": "record.query v1",
+  "description": "The core tool `record.query` (kn-dev spec p3/06 C9): one page of a collection's records as the run's actor reads them, with the list API's filter grammar, sort and sparse fieldset. It reads `pageSize + 1` rows to answer `hasMore` and runs no count. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "filter": {
+          "type": "object",
+          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+          "additionalProperties": {
+            "type": "object"
+          }
+        },
+        "sort": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^-?[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "uniqueItems": true,
+          "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "The sparse fieldset: the attributes and references each record carries."
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API (spec p1/08 R10), and `page.size` names the size served."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The page, from 1."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "records",
+        "page",
+        "hasMore"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "id",
+              "attributes"
+            ],
+            "additionalProperties": false,
+            "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "The collection's name."
+              },
+              "id": {
+                "type": "string"
+              },
+              "attributes": {
+                "type": "object"
+              },
+              "references": {
+                "type": "object",
+                "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`."
+              },
+              "meta": {
+                "type": "object",
+                "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+              }
+            }
+          }
+        },
+        "page": {
+          "type": "object",
+          "required": [
+            "number",
+            "size"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "hasMore": {
+          "type": "boolean",
+          "description": "Whether a later page has records."
+        }
+      }
+    }
+  }
+}

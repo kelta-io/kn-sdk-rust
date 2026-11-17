@@ -1,0 +1,775 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/rate-admission.v1.schema.json",
+  "title": "Rate admission v1 (POST /internal/rate-admission and its context calls)",
+  "description": "The private admission contract of kn-dev spec p2/18 (technical closure). Each body is a closed object with a `kind` discriminator. Bodies are at most 32 KiB, replies 2 KiB. No field carries a rate, an exemption or a ledger key: Core derives every key and rate from its own settings. `policyRevision` is a SHA-256 over the canonical resolved policy and is not an allow token. A `guest` request has a tenant and no user; its decision's phase is `postauth`.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/preauth"
+    },
+    {
+      "$ref": "#/$defs/postauth"
+    },
+    {
+      "$ref": "#/$defs/guest"
+    },
+    {
+      "$ref": "#/$defs/contextCreate"
+    },
+    {
+      "$ref": "#/$defs/contextRenew"
+    },
+    {
+      "$ref": "#/$defs/context"
+    },
+    {
+      "$ref": "#/$defs/closeThrough"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/recoveryEvidence"
+    }
+  ],
+  "$defs": {
+    "preauth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "originPath",
+        "kind",
+        "clientIp",
+        "loginGet",
+        "patLookup"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/",
+          "description": "The path relative to `surface`: after the base and a tenant slug."
+        },
+        "kind": {
+          "const": "preauth"
+        },
+        "clientIp": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 45
+        },
+        "loginGet": {
+          "type": "boolean"
+        },
+        "patLookup": {
+          "type": "boolean"
+        },
+        "originPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/",
+          "description": "The canonical path from the origin, for `global` rules."
+        }
+      }
+    },
+    "postauth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "kind",
+        "tenantId",
+        "userId"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "kind": {
+          "const": "postauth"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "userId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "kind",
+        "tenantId"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "kind": {
+          "const": "guest"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "contextCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "incarnationId"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context-create"
+        },
+        "incarnationId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "contextRenew": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context-renew"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "clockEpoch",
+        "lifetimeMs",
+        "window",
+        "renewAfterMs"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "clockEpoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "lifetimeMs": {
+          "const": 60000
+        },
+        "window": {
+          "const": 4096
+        },
+        "renewAfterMs": {
+          "const": 20000
+        }
+      }
+    },
+    "closeThrough": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "realm",
+        "closedThrough"
+      ],
+      "properties": {
+        "kind": {
+          "const": "close-through"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "realm": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "ip"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tenantId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "tenant"
+                },
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          ]
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "sequence",
+        "policyRevision",
+        "decision",
+        "limitingKey",
+        "burst",
+        "remaining",
+        "retryAfterMs",
+        "phase",
+        "realm"
+      ],
+      "properties": {
+        "kind": {
+          "const": "decision"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "decision": {
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "limitingKey": {
+          "enum": [
+            "none",
+            "generic-ip",
+            "login-ip",
+            "pat-ip",
+            "tenant",
+            "user",
+            "guest-calls",
+            "guest-records"
+          ]
+        },
+        "burst": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "remaining": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retryAfterMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "phase": {
+          "enum": [
+            "preauth",
+            "postauth"
+          ]
+        },
+        "realm": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "ip"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tenantId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "tenant"
+                },
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "allow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "limitingKey": {
+                "const": "none"
+              },
+              "burst": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "remaining": {
+                "type": "integer"
+              },
+              "retryAfterMs": {
+                "const": null
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "limitingKey": {
+                "enum": [
+                  "generic-ip",
+                  "login-ip",
+                  "pat-ip",
+                  "tenant",
+                  "user",
+                  "guest-calls",
+                  "guest-records"
+                ]
+              },
+              "burst": {
+                "type": "integer"
+              },
+              "remaining": {
+                "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "burst": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "decision": {
+                "const": "deny"
+              },
+              "retryAfterMs": {
+                "const": null
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "deny"
+              },
+              "burst": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "retryAfterMs": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "preauth"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "realm": {
+                "properties": {
+                  "kind": {
+                    "const": "ip"
+                  }
+                },
+                "type": "object"
+              },
+              "limitingKey": {
+                "enum": [
+                  "none",
+                  "generic-ip",
+                  "login-ip",
+                  "pat-ip"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "realm": {
+                "properties": {
+                  "kind": {
+                    "const": "tenant"
+                  }
+                },
+                "type": "object"
+              },
+              "limitingKey": {
+                "enum": [
+                  "none",
+                  "tenant",
+                  "user",
+                  "guest-calls",
+                  "guest-records"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "recoveryEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "generation",
+        "stage",
+        "reason",
+        "clockEpoch",
+        "ledgerGeneration",
+        "headsScanned",
+        "scanComplete",
+        "maxDebtNs",
+        "conservativeElapsedNs",
+        "oldDispatchesFenced"
+      ],
+      "properties": {
+        "kind": {
+          "const": "recovery-evidence"
+        },
+        "generation": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "stage": {
+          "enum": [
+            "closed",
+            "fenced",
+            "anchored",
+            "scanned",
+            "draining",
+            "active"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "unknown-clock-continuity"
+          ]
+        },
+        "clockEpoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "ledgerGeneration": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "headsScanned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "scanComplete": {
+          "type": "boolean"
+        },
+        "maxDebtNs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,127})$"
+            },
+            "denominator": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,127}$"
+            }
+          }
+        },
+        "conservativeElapsedNs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,127})$"
+            },
+            "denominator": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,127}$"
+            }
+          }
+        },
+        "oldDispatchesFenced": {
+          "type": "boolean"
+        }
+      }
+    },
+    "unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "no-authority",
+            "recovering",
+            "context",
+            "fenced",
+            "stale",
+            "clock",
+            "window",
+            "capacity",
+            "overflow",
+            "storage"
+          ]
+        }
+      }
+    }
+  }
+}

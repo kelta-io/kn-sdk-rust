@@ -6,13 +6,13 @@ description = "The Rust guest SDK of the WIT world kn:extension/write: a module'
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
 # Not the workspace's lints: wit-bindgen's output needs `unsafe`, so `unsafe_code` is `deny` here,
 # allowed only on the generated bindings module (CLAUDE.md → Guest crates). Everything else is the
 # workspace's list.
+license = "MIT"
 [lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

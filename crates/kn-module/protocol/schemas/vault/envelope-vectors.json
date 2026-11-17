@@ -1,0 +1,314 @@
+{
+  "description": "Vault envelope vectors (kn-dev spec p3/05 C5). `masters` are Base64 of 32 bytes: `current` seals; `previous` only opens. `key` is HKDF-SHA256 of the master, salt `kn-core/vault/v1`, info `aes-256-gcm` 00 tenant UUID (tenant) or `aes-256-gcm` 01 (platform). `kid` is spec p2/21's key id. `aad` and `envelope` are hex. `bindingJcs` is the RFC 8785 form of the normalized binding properties, `bindingDigest` its SHA-256. `plaintext` is the RFC 8785 form of `secret` (codec 1). A positive vector seals `plaintext` under `nonce` to exactly `envelope` and opens it back. A negative vector names the slot it is opened in and the outcome: `malformed` (length, magic or version), `unknown-key` (a kid outside the ring) or `tag` (the AEAD refuses). `normalization` lists binding values before hashing: `hostname` lowercases and drops one trailing dot, `uri` is the WHATWG serialization without a default port or a trailing slash, any other property is compared exactly.",
+  "masters": {
+    "current": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "previous": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+  },
+  "vectors": [
+    {
+      "name": "tenant github-token",
+      "master": "current",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "bindingJcs": "{\"apiBaseUrl\":\"https://api.github.com\",\"repository\":\"example/config\"}",
+      "bindingDigest": "52e2bef2427b357663ac511c6594654e2af5e74c3d5e46b5ec3894fab6699daf",
+      "secret": {
+        "token": "github_pat_11AAAAAAA0exampleexampleexample"
+      },
+      "plaintext": "{\"token\":\"github_pat_11AAAAAAA0exampleexampleexample\"}",
+      "key": "116564bd56e8089e0b83d9c638528f2afebf5121ea29cbec5e0143f7df0ccd99",
+      "kid": "3351b77c05e4f15b",
+      "nonce": "000102030405060708090a0b",
+      "aad": "4b4e2d5641554c5400013351b77c05e4f15b007d3c3a5e1f2b4c6d8e9f0a1b2c3d4e5f019a4b2c3d4e7f508a610000000000c10c6769746875622d746f6b656e52e2bef2427b357663ac511c6594654e2af5e74c3d5e46b5ec3894fab6699daf01",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b"
+    },
+    {
+      "name": "tenant github-token, another tenant",
+      "master": "current",
+      "scope": "tenant",
+      "tenantId": "2b6f1c9e-8a4d-4e3b-9c7a-5d1e0f2a3b4c",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "bindingJcs": "{\"apiBaseUrl\":\"https://api.github.com\",\"repository\":\"example/config\"}",
+      "bindingDigest": "52e2bef2427b357663ac511c6594654e2af5e74c3d5e46b5ec3894fab6699daf",
+      "secret": {
+        "token": "github_pat_11AAAAAAA0exampleexampleexample"
+      },
+      "plaintext": "{\"token\":\"github_pat_11AAAAAAA0exampleexampleexample\"}",
+      "key": "f12dc6d1761b6d17e89bc47766eb03a4d4e1e54ce70551b19ae5e7f1f2a4fde3",
+      "kid": "3351b77c05e4f15b",
+      "nonce": "000102030405060708090a0b",
+      "aad": "4b4e2d5641554c5400013351b77c05e4f15b002b6f1c9e8a4d4e3b9c7a5d1e0f2a3b4c019a4b2c3d4e7f508a610000000000c10c6769746875622d746f6b656e52e2bef2427b357663ac511c6594654e2af5e74c3d5e46b5ec3894fab6699daf01",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0b59f714a031ce7910a45fe9bd0cc7188a2b6ba42e5b2fdabd2c7388719cc3875124631a9eca32332abc704a2ef66dc1534c59b7ce095dcb116ea4db7f75d457c575d14fb8dde7"
+    },
+    {
+      "name": "tenant, non-ASCII secret",
+      "master": "current",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c2",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://ghe.example.com/api/v3",
+        "repository": "Example/config.d"
+      },
+      "bindingJcs": "{\"apiBaseUrl\":\"https://ghe.example.com/api/v3\",\"repository\":\"Example/config.d\"}",
+      "bindingDigest": "73314e2542a3b534d7a3f31736c26ec4a1a6d3ec2f813f280ee3dc0e391f8248",
+      "secret": {
+        "token": "tést-€-🔑"
+      },
+      "plaintext": "{\"token\":\"tést-€-🔑\"}",
+      "key": "116564bd56e8089e0b83d9c638528f2afebf5121ea29cbec5e0143f7df0ccd99",
+      "kid": "3351b77c05e4f15b",
+      "nonce": "ffffffffffffffffffffffff",
+      "aad": "4b4e2d5641554c5400013351b77c05e4f15b007d3c3a5e1f2b4c6d8e9f0a1b2c3d4e5f019a4b2c3d4e7f508a610000000000c20c6769746875622d746f6b656e73314e2542a3b534d7a3f31736c26ec4a1a6d3ec2f813f280ee3dc0e391f824801",
+      "envelope": "4b56013351b77c05e4f15bffffffffffffffffffffffff44f1bfcebcccbaddd258d282c0731b87c3b274c5bf7ae0416f582893133ef5666d0170fc98456c71e56a"
+    },
+    {
+      "name": "platform smtp-login",
+      "master": "current",
+      "scope": "platform",
+      "tenantId": null,
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000a1",
+      "credentialType": "smtp-login",
+      "binding": {
+        "host": "smtp.example.com"
+      },
+      "bindingJcs": "{\"host\":\"smtp.example.com\"}",
+      "bindingDigest": "8d672bb6f71c76709802af2e6426131ba65885d6358a3d22ccbba4bb97f7d70e",
+      "secret": {
+        "password": "correct horse battery staple"
+      },
+      "plaintext": "{\"password\":\"correct horse battery staple\"}",
+      "key": "c9356a4c7c6679b88fee4d57eeb48e3ac49baa745849318b727e534007c7bc58",
+      "kid": "3351b77c05e4f15b",
+      "nonce": "0c0d0e0f1011121314151617",
+      "aad": "4b4e2d5641554c5400013351b77c05e4f15b0100000000000000000000000000000000019a4b2c3d4e7f508a610000000000a10a736d74702d6c6f67696e8d672bb6f71c76709802af2e6426131ba65885d6358a3d22ccbba4bb97f7d70e01",
+      "envelope": "4b56013351b77c05e4f15b0c0d0e0f1011121314151617e384a07a52a6152f70d0a5351c627c02b1295e76b3bfba0643d01490f35df2e3ee75194cbf6fa94226ba71d2ab8900e22e0761a121248e7ed9735a"
+    },
+    {
+      "name": "platform smtp-login under a previous key",
+      "master": "previous",
+      "scope": "platform",
+      "tenantId": null,
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000a1",
+      "credentialType": "smtp-login",
+      "binding": {
+        "host": "smtp.example.com"
+      },
+      "bindingJcs": "{\"host\":\"smtp.example.com\"}",
+      "bindingDigest": "8d672bb6f71c76709802af2e6426131ba65885d6358a3d22ccbba4bb97f7d70e",
+      "secret": {
+        "password": "correct horse battery staple"
+      },
+      "plaintext": "{\"password\":\"correct horse battery staple\"}",
+      "key": "fb9c006661de30395018a62467b2e8cb2ea96ecf62afdf83f21be8ccdec148ef",
+      "kid": "ead8b8074174ce19",
+      "nonce": "0c0d0e0f1011121314151617",
+      "aad": "4b4e2d5641554c540001ead8b8074174ce190100000000000000000000000000000000019a4b2c3d4e7f508a610000000000a10a736d74702d6c6f67696e8d672bb6f71c76709802af2e6426131ba65885d6358a3d22ccbba4bb97f7d70e01",
+      "envelope": "4b5601ead8b8074174ce190c0d0e0f10111213141516177aa40af7a8f732ba6bdcb8108c232c020d5ae62862e580c543e18712bebfb79fc7ce616435d99d6b511fec5294af881e343abae12b8b9901f419dc"
+    }
+  ],
+  "negative": [
+    {
+      "name": "another credential",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c2",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "another tenant",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "2b6f1c9e-8a4d-4e3b-9c7a-5d1e0f2a3b4c",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "as a platform row",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "platform",
+      "tenantId": null,
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "another type",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "smtp-login",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "a changed binding",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/elsewhere"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "an altered ciphertext byte",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf94825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "an altered tag byte",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49a",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "tag"
+    },
+    {
+      "name": "a kid outside the ring",
+      "envelope": "4b56013251b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "unknown-key"
+    },
+    {
+      "name": "the field envelope's magic",
+      "envelope": "4b46013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "malformed"
+    },
+    {
+      "name": "version 2",
+      "envelope": "4b56023351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9fc1db31f032dd6ee46ef8c667bb8b77a24d3e1cf0c4d2fd8fb4ed5b9459b5787db2407dc3fac13245eeb3ea24e39c0e52623af1b1ecb49b",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "malformed"
+    },
+    {
+      "name": "too short",
+      "envelope": "4b56013351b77c05e4f15b000102030405060708090a0bf84825d7db9071ac35cb87add17b9f",
+      "scope": "tenant",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "credentialId": "019a4b2c-3d4e-7f50-8a61-0000000000c1",
+      "credentialType": "github-token",
+      "binding": {
+        "apiBaseUrl": "https://api.github.com",
+        "repository": "example/config"
+      },
+      "outcome": "malformed"
+    }
+  ],
+  "normalization": [
+    {
+      "format": "hostname",
+      "input": "smtp.example.com",
+      "output": "smtp.example.com"
+    },
+    {
+      "format": "hostname",
+      "input": "SMTP.Example.COM",
+      "output": "smtp.example.com"
+    },
+    {
+      "format": "hostname",
+      "input": "smtp.example.com.",
+      "output": "smtp.example.com"
+    },
+    {
+      "format": "uri",
+      "input": "https://api.github.com",
+      "output": "https://api.github.com"
+    },
+    {
+      "format": "uri",
+      "input": "https://API.GitHub.com/",
+      "output": "https://api.github.com"
+    },
+    {
+      "format": "uri",
+      "input": "https://api.github.com:443",
+      "output": "https://api.github.com"
+    },
+    {
+      "format": "uri",
+      "input": "https://ghe.example.com:8443/api/v3/",
+      "output": "https://ghe.example.com:8443/api/v3"
+    },
+    {
+      "format": "uri",
+      "input": "https://ghe.example.com/api/v3",
+      "output": "https://ghe.example.com/api/v3"
+    },
+    {
+      "format": "none",
+      "input": "Example/Config",
+      "output": "Example/Config"
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/record.aggregate.v1.schema.json",
+  "title": "record.aggregate v1",
+  "description": "The core tool `record.aggregate` (kn-dev spec p3/06 C10): counts, sums, averages, minimums and maximums over the whole filtered set as the run's actor reads it, with the API's aggregate parameters (spec p2/03) and limits (`query.aggregate.*`). Its output is the `record-aggregates` resource's attributes. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "filter": {
+          "type": "object",
+          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+          "additionalProperties": {
+            "type": "object"
+          }
+        },
+        "groupBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "The fields to group by (at most `query.aggregate.max-group-by`); none: one group, the whole set."
+        },
+        "sumOf": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Numeric fields to sum."
+        },
+        "avgOf": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Numeric fields to average."
+        },
+        "minOf": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Fields to take the minimum of."
+        },
+        "maxOf": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Fields to take the maximum of."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "total",
+        "groupBy",
+        "groups"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The filtered set's size."
+        },
+        "groupBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "count"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "object",
+                "description": "The group's value of each `groupBy` field."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sum": {
+                "type": "object"
+              },
+              "avg": {
+                "type": "object"
+              },
+              "min": {
+                "type": "object"
+              },
+              "max": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

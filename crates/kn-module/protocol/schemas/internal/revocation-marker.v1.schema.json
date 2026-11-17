@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/revocation-marker.v1.schema.json",
+  "title": "Revocation marker v1",
+  "description": "The value of a `KN_REVOCATIONS` key (spec p1/10 \u2192 Revocation view; spec p1/09b X12). The edge drops the entry locally at `expiresAtMs`, or at `revokedAtMs` plus the bucket's `max_age` when that is earlier; a server delete marker that arrives before `expiresAtMs` keeps the entry until `expiresAtMs`. The key grammar is `$defs/key`: `j.<jti>` for a revoked access token (slice p1/09b), where `<jti>` is the token's `jti` claim as kn-identity issues it, a UUID in lower-case hyphenated form; and `pat.<sha256>` for a revoked personal access token (slice p2/01), where `<sha256>` is the token's SHA-256 in 64 lower-case hex digits and the token's `expiresAt` takes the place of `exp`. A reader ignores a key of any other form. Writers are outbox relays only: kn-identity's own relay for `j.` (its NATS permissions allow `$KV.KN_REVOCATIONS.j.>` and no other key), core's for `pat.`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "revokedAtMs",
+    "expiresAtMs"
+  ],
+  "properties": {
+    "revokedAtMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "When the token was revoked, Unix milliseconds."
+    },
+    "expiresAtMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The token's exp plus 120 s, Unix milliseconds."
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "description": "A `KN_REVOCATIONS` key: `j.<jti>` (an access token, slice p1/09b) or `pat.<sha256>` (a personal access token, slice p2/01).",
+      "pattern": "^(j\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|pat\\.[0-9a-f]{64})$",
+      "examples": [
+        "j.019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+        "pat.9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "revokedAtMs": 1793577600000,
+      "expiresAtMs": 1793581320000
+    }
+  ]
+}

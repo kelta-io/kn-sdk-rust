@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/config-changed.v1.schema.json",
+  "title": "ConfigChanged v1 (payload of kn.config.changed)",
+  "description": "One per committed write to a `config` collection (spec p1/03 \u2192 ConfigChanged contract) or a platform resource, inside a platform-event.v1 envelope with `eventType` `kn.config.changed`. Ids only, never record data: consumers reload from the database. A tenant event is on `kn.config.<collection>.changed.<tenantId>`; a platform event (a change to a platform resource such as `tiers`) is on `kn.config.<resource>.changed`, with envelope `tenantId` null and no `X-Tenant-Id` (spec p1/05 C27). Stream `KN_CONFIG`. The envelope carries eventId, tenantId, userId, correlationId and the timestamp, so this payload does not repeat them (spec p1/05 Q20). For internal authz-generations, version is required, nonnull and equals the committed tenant authz_revision (0..9007199254740991); recordId is tenantId. The transaction bumps once using a locked tenant row and writes the matching outbox notification. No public CRUD. Consumers take max(version), invalidate before rebuilding, and reject obsolete follower epochs. Rollback emits neither revision nor invalidation.",
+  "type": "object",
+  "required": [
+    "collection",
+    "recordId",
+    "change",
+    "version",
+    "changedFields",
+    "parents"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "description": "The collection name, or the platform resource name on a platform event; also the subject's second token.",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "recordId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "change": {
+      "enum": [
+        "created",
+        "updated",
+        "deleted",
+        "reloaded"
+      ],
+      "description": "What the write did. `reloaded` is never published: it is the change of the delivery a broadcast consumer hands its handler after it recreated itself (spec p1/05 C17); the handler then rebuilds from the database."
+    },
+    "version": {
+      "description": "Metadata version, or the durable tenant authorization revision for authz-generations.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "changedFields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The fields whose value changed; empty on created and deleted."
+    },
+    "parents": {
+      "type": "object",
+      "description": "The value of every MASTER_DETAIL field of the record (taken before a delete), keyed by field name, so a consumer can find the parent after the child is gone. `{}` on a platform event.",
+      "additionalProperties": {
+        "type": "string",
+        "format": "uuid"
+      }
+    }
+  },
+  "examples": [
+    {
+      "collection": "fields",
+      "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+      "change": "updated",
+      "version": 3,
+      "changedFields": [
+        "displayName"
+      ],
+      "parents": {
+        "collectionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0200"
+      }
+    },
+    {
+      "collection": "tiers",
+      "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0301",
+      "change": "updated",
+      "version": null,
+      "changedFields": [
+        "name"
+      ],
+      "parents": {}
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "collection": {
+            "const": "authz-generations"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "change": {
+            "enum": [
+              "created",
+              "updated",
+              "reloaded"
+            ]
+          },
+          "parents": {
+            "maxProperties": 0
+          },
+          "changedFields": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "version": {
+            "description": "The metadata version the write added, or null when it added none (a platform resource).",
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
