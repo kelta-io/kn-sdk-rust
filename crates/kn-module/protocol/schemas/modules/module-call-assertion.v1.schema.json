@@ -24,13 +24,23 @@
     },
     "caller": {
       "type": "object",
-      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it, except on an acting route (`route.actsFor`, kn-dev spec p5/01 C10), where it is the caller's delegated token. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
       "required": ["sub", "user_type"],
       "additionalProperties": false,
       "properties": {
         "sub": { "type": "string", "maxLength": 63, "description": "A user id (a UUID) for `INTERNAL`, `PORTAL` and `SERVICE`; the system module's id for `SYSTEM` (kn-dev spec p4/07 C7)." },
         "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE", "SYSTEM"], "description": "`SYSTEM` (kn-dev spec p4/07 C7): a system module's port call, whose `sub` is the module's id." },
-        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." }
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." },
+        "via": {
+          "type": "object",
+          "required": ["type", "userId"],
+          "additionalProperties": false,
+          "description": "(kn-dev spec p5/16 C2) On a direct action call (`POST /api/module-action-calls`) of a delegated request: the install the caller acted through, as spec p5/01 C18's `actorVia` (`{type: \"module\", userId}`, `userId` that install's service principal), so a module can record \"user via module\". Information only, like the rest of `caller`. Absent on every other call.",
+          "properties": {
+            "type": { "const": "module" },
+            "userId": { "type": "string", "format": "uuid" }
+          }
+        }
       },
       "if": { "required": ["user_type"], "properties": { "user_type": { "const": "SYSTEM" } } },
       "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" } } },
@@ -46,14 +56,16 @@
         "url": { "type": "string", "format": "uri", "maxLength": 16384, "description": "The public URL the caller used: `{platform.public-base-url}` followed by the request target (`/{slug}/modules/{moduleId}{rest}` and `?` and the raw query when there is one). For signature schemes that sign the URL." },
         "ui": { "type": "string", "format": "uri", "maxLength": 2048, "pattern": "^https?://[^?#]+$", "description": "(kn-dev spec p4/12 C33) The tenant's shell base: `platform.ui-base-url` (else `platform.public-base-url`) joined with `/{slug}`, with no trailing slash, query or fragment: the base the caller's browser has the shell on, which can differ from the API's origin. A module that sends the caller's browser somewhere and back (a hosted checkout) joins its own return path to it, so the caller never chooses a return URL. On every route call from a core that has it; a module that needs it refuses a call without it." },
         "settings": { "type": "object", "description": "(kn-dev spec p4/12 C8, C9, C14) The install's resolved settings: each key of the installed version's `module-settings.json` with the install's value, else the definition's default, the same object an action's envelope carries (kn-dev spec p4/04 C21). Present exactly when the installed version declares settings. It is signed, so a caller cannot choose it: a route reads its settings here and never from the request." },
-        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." }
+        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." },
+        "deadline": { "type": "integer", "minimum": 0, "description": "(kn-dev spec p5/14 C18) The call's absolute deadline, in Unix epoch milliseconds: the call's start plus the route's `timeoutMs`. A module ends its work there, and its platform client's deadline is the least of its own timeout and the time left to it. Optional: a verifier accepts the claim with and without it." },
+        "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C10, C20) Present exactly when the matched route declares `actsFor: \"caller\"`: the call's `Kn-Access-Token` (bound by `ath`) is then a delegated token for `caller` (`auth_method` `delegated`, `act.sub` the install's principal), not the principal token. A module refuses (`401`) an acting route's call without it and a call with it on a route it does not mark acting." }
       }
     },
     "claims": {
       "type": "object",
       "required": ["iss", "aud", "sub", "kpv", "htm", "htu", "body_sha256", "iat", "exp", "jti"],
       "additionalProperties": false,
-      "description": "`tenant_id` and `tenant_slug` are on every call but one: a native module's platform-scope credential test (kn-dev spec p4/07 C15, C23), which has `scope: \"platform\"` and neither. On a native base (`aud` `kn-native://<id>`) `sub` is the module's id, not an install.",
+      "description": "`tenant_id` and `tenant_slug` are on every call but one: a native module's platform-scope credential test (kn-dev spec p4/07 C15, C23), which has `scope: \"platform\"` and neither. On a native base (`aud` `kn-native://<id>`) `sub` is either the module's id (a native module's own call, kn-dev spec p4/07 C15: no `ath`) or a UUID, the install id of an installed native version's route call (kn-dev spec p5/14 C2, C3: `ath` and the tenant claims required, as on an `http` install's call). A verifier tells them apart by comparing `sub` with the module id of its own native base, so each kind fails the other's check.",
       "allOf": [
         {
           "if": { "required": ["scope"] },
@@ -62,14 +74,19 @@
         },
         {
           "if": { "required": ["aud"], "properties": { "aud": { "pattern": "^kn-native://" } } },
-          "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" }, "htu": { "pattern": "^kn-native://" } }, "not": { "required": ["ath"] } },
+          "then": {
+            "properties": { "htu": { "pattern": "^kn-native://" } },
+            "if": { "required": ["sub"], "properties": { "sub": { "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" } } },
+            "then": { "required": ["ath", "tenant_id", "tenant_slug"], "not": { "required": ["scope"] } },
+            "else": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" } }, "not": { "required": ["ath"] } }
+          },
           "else": { "properties": { "sub": { "format": "uuid" } } }
         }
       ],
       "properties": {
         "iss": { "type": "string", "format": "uri", "description": "`{platform.public-base-url}/api/modules`." },
         "aud": { "type": "string", "format": "uri", "description": "The install's base URL, normalized by C9 (slice p4/01 stores it so): scheme and host lower case, IDNA A-labels, no userinfo, query or fragment, no default port, no trailing slash, the path's percent-encoding as given. For a native module (kn-dev spec p4/07 C15) its native base `kn-native://<module id>`, which is never an `https` URL, so a native assertion never passes an `http` module's check, nor the reverse." },
-        "sub": { "type": "string", "maxLength": 63, "description": "The install id; on a native base, the module's id (kn-dev spec p4/07 C15)." },
+        "sub": { "type": "string", "maxLength": 63, "description": "The install id; on a native base, the module's id (kn-dev spec p4/07 C15), or the install id on an installed native version's call (kn-dev spec p5/14 C2)." },
         "tenant_id": { "type": "string", "format": "uuid" },
         "tenant_slug": { "type": "string", "minLength": 1, "maxLength": 63 },
         "kpv": { "const": 2, "description": "The module protocol version." },
@@ -79,7 +96,7 @@
         "body_sha256": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the body bytes as sent; of the empty string when there is no body (C10)." },
         "hct": { "type": "string", "maxLength": 256, "description": "The `Content-Type` value; present exactly when the call has a body." },
         "idk": { "type": "string", "maxLength": 256, "description": "The `Idempotency-Key` value; present exactly when the call carries one." },
-        "ath": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the `Kn-Access-Token` value (RFC 9449 §4.2's `ath`); present exactly when the call carries one. A native call never does (kn-dev spec p4/07 C15)." },
+        "ath": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the `Kn-Access-Token` value (RFC 9449 §4.2's `ath`); present exactly when the call carries one. A native module's own call never does (kn-dev spec p4/07 C15); an installed native call always does (kn-dev spec p5/14 C3)." },
         "iat": { "type": "integer", "minimum": 0 },
         "exp": { "type": "integer", "minimum": 0, "description": "`iat + modules.assertion.lifetime-seconds` (10–60, default 30)." },
         "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, new for each call." },

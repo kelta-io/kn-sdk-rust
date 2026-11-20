@@ -1019,7 +1019,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "bytes",
  "futures",
@@ -1943,7 +1943,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "kn-conformance"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "bytes",
  "futures",
@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "futures",
  "insta",
@@ -2052,6 +2052,7 @@ dependencies = [
  "kn-db",
  "kn-jobs",
  "kn-outbox",
+ "kn-telemetry",
  "serde_json",
  "sqlx",
  "thiserror",
@@ -2063,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jose"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2078,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "axum",
  "bytes",
@@ -2093,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2106,6 +2107,7 @@ dependencies = [
  "kn-config",
  "kn-jose",
  "kn-routes",
+ "kn-telemetry",
  "percent-encoding",
  "prettyplease 0.3.0",
  "quote",
@@ -2129,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module-stub"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2149,7 +2151,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2173,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2183,6 +2185,7 @@ dependencies = [
  "kn-config",
  "kn-db",
  "kn-nats",
+ "kn-telemetry",
  "opentelemetry",
  "opentelemetry_sdk",
  "serde_json",
@@ -2197,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2208,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2228,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2239,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2249,6 +2252,8 @@ dependencies = [
  "kn-config",
  "kn-jsonapi",
  "kn-telemetry",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "p256",
  "reqwest",
  "serde",
@@ -2260,13 +2265,14 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
 ]
 
 [[package]]
 name = "kn-settings"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "axum",
  "futures",
@@ -2287,22 +2293,26 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
+ "futures",
  "kn-config",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "serde_json",
  "thiserror",
+ "tokio",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
  "url",
+ "uuid",
 ]
 
 [[package]]
 name = "kn-template"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "kn-config",
  "minijinja",
@@ -2588,7 +2598,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3125,7 +3135,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3414,7 +3424,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3472,7 +3482,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4345,10 +4355,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4357,7 +4367,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5167,7 +5177,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5234,15 +5244,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

@@ -35,7 +35,7 @@ pub use message::{EventScope, Headers, OutboxMessage, PartitionKey, Subject};
 pub use metrics::Metrics;
 pub use outbox::{Outbox, OutboxReceipt, PendingReceipt, Queue};
 pub use relay::{
-    AckFuture, MAX_RELAY_TASKS, OLDEST_AGE_LABEL, OutgoingMessage, PublishAck, PublishFailure, Publisher, RELAY_LABEL,
-    Relay, RelaySettings, StartupBarrier,
+    AckFuture, MAX_RELAY_TASKS, OLDEST_AGE_LABEL, OutgoingMessage, PUBLISH_SPAN, PublishAck, PublishFailure, Publisher,
+    RELAY_LABEL, Relay, RelaySettings, StartupBarrier,
 };
 pub use schema::QueueSchema;

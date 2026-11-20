@@ -2,8 +2,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
-use tower_http::trace::{DefaultOnResponse, TraceLayer};
-use tracing::{Level, Span};
+use tower_http::trace::TraceLayer;
+use tracing::Span;
+use tracing::field::Empty;
+
+use crate::assertion::AssertionKeys;
 
 use axum::routing::MethodRouter;
 
@@ -26,6 +29,7 @@ pub(crate) fn listener_router(
     fallback: Option<MethodRouter>,
     limits: Limits,
     health: Arc<HealthState>,
+    trace_keys: Option<Arc<AssertionKeys>>,
 ) -> Router {
     let router = services.into_router();
     let router = match fallback {
@@ -42,27 +46,62 @@ pub(crate) fn listener_router(
         .layer(DefaultBodyLimit::disable())
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(request_span)
-                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+                .make_span_with(move |request: &Request| request_span(request, trace_keys.as_deref()))
+                .on_response(completed),
         )
         .layer(axum::middleware::from_fn(request_id::layer));
     traced.merge(health::routes().with_state(health).into_router())
 }
 
 /// A span named by method and route pattern, with the request id. The raw URI is left out: a
-/// query string can carry a token.
-fn request_span(request: &Request) -> Span {
+/// query string can carry a token. `kn.user.id` and the status are recorded later; the tenant is
+/// recorded through `kn_telemetry::tenant` once the handler's assertion verifies (kn-dev spec
+/// p5/17 C3).
+///
+/// The request's `traceparent` is the span's parent only when `trace_keys` holds a key the edge
+/// signed the request's `Kn-Assertion` with; any other request starts a new trace.
+fn request_span(request: &Request, trace_keys: Option<&AssertionKeys>) -> Span {
     let route = request
         .extensions()
         .get::<MatchedPath>()
         .map_or("unmatched", MatchedPath::as_str);
     let id = request.extensions().get::<RequestId>().map_or("", RequestId::as_str);
-    tracing::info_span!(
+    let span = tracing::info_span!(
         "http.request",
+        otel.kind = "server",
         http.request.method = %request.method(),
         http.route = route,
         request_id = id,
-    )
+        kn.user.id = Empty,
+        http.response.status_code = Empty,
+    );
+    if let Some(keys) = trace_keys
+        && let Some(traceparent) = request.headers().get("traceparent").and_then(|v| v.to_str().ok())
+        && keys.signed_by_edge(request.headers(), now_unix())
+    {
+        let tracestate = request.headers().get("tracestate").and_then(|v| v.to_str().ok());
+        kn_telemetry::set_remote_parent(&span, traceparent, tracestate);
+    }
+    span
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The request's completion line: its tenant may read it (kn-dev spec p5/17 C7), so it holds only
+/// the status and the duration; the method and the route are the span's.
+fn completed<B>(response: &axum::http::Response<B>, latency: std::time::Duration, span: &Span) {
+    let status = response.status().as_u16();
+    span.record("http.response.status_code", status);
+    kn_telemetry::tenant_event!(
+        tracing::Level::INFO,
+        "request completed",
+        http.response.status_code = status,
+        duration_ms = latency,
+    );
 }
 
 #[cfg(test)]
@@ -109,7 +148,7 @@ mod tests {
         let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let state = Arc::new(HealthState::default());
         state.readiness.mark_ready();
-        let router = listener_router(testing::routes(), None, Limits::default(), state);
+        let router = listener_router(testing::routes(), None, Limits::default(), state, None);
 
         let call = |path: &'static str| {
             let router = router.clone();
@@ -125,7 +164,7 @@ mod tests {
         assert_eq!(call("/api/test").await, 200);
         let traced = captured.take();
         assert!(traced.contains(&"span http.request".to_owned()), "{traced:?}");
-        assert!(traced.iter().any(|e| e.starts_with("event tower_http")), "{traced:?}");
+        assert!(traced.iter().any(|e| e == "event kn_service::router"), "{traced:?}");
 
         for path in [health::HEALTH, health::LIVENESS, health::READINESS, health::INFO] {
             assert_eq!(call(path).await, 200, "{path}");
@@ -146,7 +185,7 @@ mod tests {
             .get("/api/echo", |id: RequestId| async move { id.to_string() })
             .method_not_allowed_fallback(|| async { (axum::http::StatusCode::METHOD_NOT_ALLOWED, "custom 405") });
         let fallback = axum::routing::any(|| async { (axum::http::StatusCode::NOT_FOUND, "custom 404") });
-        let router = listener_router(routes, Some(fallback), Limits::default(), state);
+        let router = listener_router(routes, Some(fallback), Limits::default(), state, None);
         let call = |method: Method, path: &'static str, id: Option<&'static str>| {
             let router = router.clone();
             async move {
@@ -186,5 +225,92 @@ mod tests {
         );
         let (status, _, _) = call(Method::GET, health::LIVENESS, None).await;
         assert_eq!(status, 200, "health routes still answer");
+    }
+
+    /// kn-dev spec p5/17 C7: the completion line is a visible event with the status.
+    #[tokio::test]
+    async fn request_completion_line_is_visible() {
+        #[derive(Clone, Default)]
+        struct Fields(Arc<Mutex<Vec<(String, String)>>>);
+        impl tracing::field::Visit for Fields {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((field.name().to_owned(), format!("{value:?}")));
+            }
+        }
+        impl<S: Subscriber> Layer<S> for Fields {
+            fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
+                if event.metadata().target() == "kn_service::router" {
+                    event.record(&mut self.clone());
+                }
+            }
+        }
+        let fields = Fields::default();
+        let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
+        let state = Arc::new(HealthState::default());
+        state.readiness.mark_ready();
+        let router = listener_router(testing::routes(), None, Limits::default(), state, None);
+        let response = router
+            .oneshot(Request::get("/api/test?token=secret").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let fields = fields.0.lock().unwrap().clone();
+        let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "message",
+                kn_telemetry::tenant::VISIBLE_FIELD,
+                "http.response.status_code",
+                "duration_ms"
+            ]
+        );
+        assert!(fields.iter().all(|(_, v)| !v.contains("secret")));
+        assert_eq!(fields[2].1, "200");
+    }
+
+    /// kn-dev spec p5/17 C3: a request the edge signed joins its `traceparent`; an unsigned one,
+    /// or one signed with another key, starts a new trace.
+    #[tokio::test]
+    async fn traceparent_is_extracted_only_after_verification() {
+        use opentelemetry::trace::{TraceContextExt as _, TracerProvider as _};
+        use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let signer = crate::assertion::testing::TestSigner::new();
+        let routes = Routes::new().get("/api/trace", || async {
+            Span::current().context().span().span_context().trace_id().to_string()
+        });
+        let state = Arc::new(HealthState::default());
+        state.readiness.mark_ready();
+        let router = listener_router(routes, None, Limits::default(), state, Some(Arc::new(signer.keys())));
+        const TRACE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let traceparent = format!("00-{TRACE}-00f067aa0ba902b7-01");
+        let call = |assertion: Option<String>| {
+            let router = router.clone();
+            let traceparent = traceparent.clone();
+            async move {
+                let mut request = Request::get("/api/trace").header("traceparent", traceparent);
+                if let Some(assertion) = assertion {
+                    request = request.header("kn-assertion", assertion);
+                }
+                let response = router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+                let body = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+                String::from_utf8(body.to_vec()).unwrap()
+            }
+        };
+        let tenant = uuid::Uuid::now_v7();
+        let signed = signer.for_request("kn-core", tenant, None, "GET", "/api/trace");
+        assert_eq!(call(Some(signed)).await, TRACE);
+        assert_ne!(call(None).await, TRACE, "no assertion: a new trace");
+        let foreign =
+            crate::assertion::testing::TestSigner::new().for_request("kn-core", tenant, None, "GET", "/api/trace");
+        assert_ne!(call(Some(foreign)).await, TRACE, "another key: a new trace");
     }
 }

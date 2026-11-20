@@ -17,6 +17,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::error::{JobError, Result};
+
+/// The span that runs one claimed job in its tenant (kn-dev spec p5/17 C5).
+pub const RUN_SPAN: &str = "kn.job.run";
 use crate::queue::{ClaimedJob, JobPolicy, JobQueue};
 use crate::schema::Statements;
 
@@ -327,11 +330,20 @@ impl Inner {
         self.queue.sql()
     }
 
+    /// Runs one claimed job under its own span, `kn.job.run`, which carries the job's tenant (kn-dev
+    /// spec p5/17 C5): the claim before it is platform work and has none.
     async fn execute(self: Arc<Self>, claimed: ClaimedJob, stop: CancellationToken) {
+        use tracing::Instrument as _;
         let id = claimed.id;
-        if let Err(e) = self.execute_inner(claimed, stop).await {
-            tracing::warn!(job = %id, error = %e, "job run failed");
+        let span = tracing::info_span!(parent: None, RUN_SPAN, job.id = %id, job.queue = self.queue.schema_name());
+        kn_telemetry::tenant::record(&span, claimed.tenant.as_uuid());
+        async move {
+            if let Err(e) = self.execute_inner(claimed, stop).await {
+                tracing::warn!(job = %id, error = %e, "job run failed");
+            }
         }
+        .instrument(span)
+        .await;
     }
 
     async fn execute_inner(&self, claimed: ClaimedJob, stop: CancellationToken) -> Result<()> {
@@ -361,6 +373,23 @@ impl Inner {
             () = heartbeat => Ended::LeaseLost,
             () = stop.cancelled() => Ended::Stopped,
         };
+        // Kn-dev spec p5/17 C7: the run's outcome, visible to its tenant (an id and a code, never
+        // the handler's error text).
+        let status: &'static str = match &ended {
+            Ended::Outcome(Outcome::Done) => "succeeded",
+            Ended::Outcome(Outcome::Retry(_)) if job.is_last_attempt() => "failed",
+            Ended::Outcome(Outcome::Retry(_)) => "retrying",
+            Ended::TimedOut => "timed-out",
+            Ended::LeaseLost => "lease-lost",
+            Ended::Stopped => "stopped",
+        };
+        kn_telemetry::tenant_event!(
+            tracing::Level::INFO,
+            "job run ended",
+            job.id = job.id,
+            job.attempt = job.attempt,
+            status = status
+        );
         match ended {
             Ended::Outcome(Outcome::Done) => self.finish(&job).await,
             Ended::Outcome(Outcome::Retry(error)) if job.is_last_attempt() => {

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json",
+  "title": "OIDC provider scopes v1 (oidc-providers.scopes)",
+  "description": "The scopes kn-identity asks an external OpenID Provider for (kn-dev spec p5/06): 1-20 unique RFC 6749 scope tokens, sorted on write. Core refuses a list without openid (OIDC_PROVIDER_SCOPE_OPENID). Later versions may only relax.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 20,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100,
+    "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$"
+  },
+  "examples": [
+    [
+      "email",
+      "openid",
+      "profile"
+    ]
+  ]
+}

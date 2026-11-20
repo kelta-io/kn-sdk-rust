@@ -1,0 +1,90 @@
+{
+  "exposes": {
+    "kn-observability.endpoint-table": {
+      "export": "endpointTable",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.log-list": {
+      "export": "logList",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-chart": {
+      "export": "metricChart",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-range": {
+      "export": "metricRange",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-summary": {
+      "export": "metricSummary",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.request-detail": {
+      "export": "requestDetail",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.request-list": {
+      "export": "requestList",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    }
+  },
+  "files": {
+    "assets/components-HYXMdLa2.js": "sha256-ELN5B+nVjpDLp9SwL7OAqvExV5Sm5AbcEHB3eMKwFiE="
+  },
+  "name": "kn-observability",
+  "shared": {
+    "@kn/sdk/react": {
+      "imports": [
+        "useApi"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/shell-api": {
+      "imports": [
+        "registerComponent",
+        "useNavigation"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/ui": {
+      "imports": [
+        "useT"
+      ],
+      "range": "^1.0"
+    },
+    "react": {
+      "imports": [
+        "Fragment",
+        "useCallback",
+        "useEffect",
+        "useId",
+        "useState"
+      ],
+      "range": "^1.0"
+    },
+    "react/jsx-runtime": {
+      "imports": [
+        "Fragment",
+        "jsx",
+        "jsxs"
+      ],
+      "range": "^1.0"
+    }
+  },
+  "version": "1.1.0"
+}

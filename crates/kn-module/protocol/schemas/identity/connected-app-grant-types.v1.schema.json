@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
+  "title": "Connected app grant types v1 (connected-apps.grantTypes)",
+  "description": "The OAuth 2.0 grants a connected app may use (kn-dev spec p5/08 C1). Core checks the combinations (C3): `public` forbids `client_credentials`, `refresh_token` needs `authorization_code`.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 3,
+  "uniqueItems": true,
+  "items": { "enum": ["authorization_code", "refresh_token", "client_credentials"] },
+  "examples": [["client_credentials"], ["authorization_code", "refresh_token"]]
+}

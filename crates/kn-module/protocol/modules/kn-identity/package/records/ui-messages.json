@@ -26,6 +26,12 @@
       "text": "Current Password"
     },
     {
+      "key": "module.kn-identity.change-password.expired",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your password has expired. Choose a new one."
+    },
+    {
       "key": "module.kn-identity.change-password.heading",
       "locale": "en",
       "area": "identity",
@@ -66,6 +72,12 @@
       "locale": "en",
       "area": "identity",
       "text": "Change Password — Kelta Platform"
+    },
+    {
+      "key": "module.kn-identity.change-password.too-many",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many attempts. Try again later."
     },
     {
       "key": "module.kn-identity.claim.confirm-password",
@@ -128,10 +140,382 @@
       "text": "Set your password"
     },
     {
+      "key": "module.kn-identity.consent.approve",
+      "locale": "en",
+      "area": "identity",
+      "text": "Approve"
+    },
+    {
+      "key": "module.kn-identity.consent.deny",
+      "locale": "en",
+      "area": "identity",
+      "text": "Deny"
+    },
+    {
+      "key": "module.kn-identity.consent.device",
+      "locale": "en",
+      "area": "identity",
+      "text": "an app on this device"
+    },
+    {
+      "key": "module.kn-identity.consent.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "{app} wants to access your {tenant} account."
+    },
+    {
+      "key": "module.kn-identity.consent.new",
+      "locale": "en",
+      "area": "identity",
+      "text": "New"
+    },
+    {
+      "key": "module.kn-identity.consent.returns-to",
+      "locale": "en",
+      "area": "identity",
+      "text": "After you choose, you go back to"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.api",
+      "locale": "en",
+      "area": "identity",
+      "text": "Read and change your data as you can"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.email",
+      "locale": "en",
+      "area": "identity",
+      "text": "See your email address"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.openid",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign you in with your account"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.profile",
+      "locale": "en",
+      "area": "identity",
+      "text": "See your name and profile"
+    },
+    {
+      "key": "module.kn-identity.consent.scopes",
+      "locale": "en",
+      "area": "identity",
+      "text": "It will be able to:"
+    },
+    {
+      "key": "module.kn-identity.consent.signed-in-as",
+      "locale": "en",
+      "area": "identity",
+      "text": "Signed in as"
+    },
+    {
+      "key": "module.kn-identity.consent.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Approve access"
+    },
+    {
+      "key": "module.kn-identity.error.not-found",
+      "locale": "en",
+      "area": "identity",
+      "text": "Not found"
+    },
+    {
       "key": "module.kn-identity.error.title",
       "locale": "en",
       "area": "identity",
       "text": "Sign-in error"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Incorrect password. Please try again."
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link Your Account"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.password",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link and Sign In"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "To link this sign-in to your account {email}, enter your password."
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link Your Account — Kelta Platform"
+    },
+    {
+      "key": "module.kn-identity.magic-link.confirm.body",
+      "locale": "en",
+      "area": "identity",
+      "text": "This link signs you in to this account in this browser. Continue only if it is yours."
+    },
+    {
+      "key": "module.kn-identity.magic-link.confirm.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue as {email}"
+    },
+    {
+      "key": "module.kn-identity.magic-link.continue.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign in to {tenant}"
+    },
+    {
+      "key": "module.kn-identity.magic-link.continue.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue"
+    },
+    {
+      "key": "module.kn-identity.magic-link.email",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email"
+    },
+    {
+      "key": "module.kn-identity.magic-link.expired",
+      "locale": "en",
+      "area": "identity",
+      "text": "This sign-in link is invalid, expired or was already used."
+    },
+    {
+      "key": "module.kn-identity.magic-link.expired.again",
+      "locale": "en",
+      "area": "identity",
+      "text": "Request a new link"
+    },
+    {
+      "key": "module.kn-identity.magic-link.failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign-in by email link is not available. Use another method."
+    },
+    {
+      "key": "module.kn-identity.magic-link.invalid",
+      "locale": "en",
+      "area": "identity",
+      "text": "Enter an email address."
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.back",
+      "locale": "en",
+      "area": "identity",
+      "text": "Back to sign in"
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.body",
+      "locale": "en",
+      "area": "identity",
+      "text": "If {email} belongs to an account that can sign in by email, a sign-in link is on its way. It works once and expires in {minutes} minutes."
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Check your email"
+    },
+    {
+      "key": "module.kn-identity.magic-link.signed-in",
+      "locale": "en",
+      "area": "identity",
+      "text": "You are signed in. You can close this page."
+    },
+    {
+      "key": "module.kn-identity.magic-link.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email me a sign-in link"
+    },
+    {
+      "key": "module.kn-identity.mfa.cancel",
+      "locale": "en",
+      "area": "identity",
+      "text": "Cancel"
+    },
+    {
+      "key": "module.kn-identity.mfa.challenge.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.challenge.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Enter the 6-digit code from your authenticator app."
+    },
+    {
+      "key": "module.kn-identity.mfa.changed-meanwhile",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your account changed meanwhile. Sign in again."
+    },
+    {
+      "key": "module.kn-identity.mfa.code",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verification code"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.continue",
+      "locale": "en",
+      "area": "identity",
+      "text": "I have saved my codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.download",
+      "locale": "en",
+      "area": "identity",
+      "text": "Download codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Save your recovery codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Each code signs you in once if you lose your authenticator. They will not be shown again."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol-too-many",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many failed attempts. Sign in again."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Set up two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.secret",
+      "locale": "en",
+      "area": "identity",
+      "text": "Or enter this key in the app:"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify and enable"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Scan the QR code with your authenticator app, then enter the 6-digit code it shows."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.uri",
+      "locale": "en",
+      "area": "identity",
+      "text": "Open in an authenticator app"
+    },
+    {
+      "key": "module.kn-identity.mfa.locked",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many failed attempts. Please try again later."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery-none",
+      "locale": "en",
+      "area": "identity",
+      "text": "No recovery codes are left. Ask an administrator to reset two-factor authentication."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery-wrong",
+      "locale": "en",
+      "area": "identity",
+      "text": "Invalid recovery code."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.label",
+      "locale": "en",
+      "area": "identity",
+      "text": "Recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Use recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.toggle",
+      "locale": "en",
+      "area": "identity",
+      "text": "Use a recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.verify",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify"
+    },
+    {
+      "key": "module.kn-identity.mfa.wrong-code",
+      "locale": "en",
+      "area": "identity",
+      "text": "Invalid verification code. Please try again."
+    },
+    {
+      "key": "module.kn-identity.password.needs-digit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one digit"
+    },
+    {
+      "key": "module.kn-identity.password.needs-lowercase",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one lowercase letter"
+    },
+    {
+      "key": "module.kn-identity.password.needs-symbol",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one special character"
+    },
+    {
+      "key": "module.kn-identity.password.needs-uppercase",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one uppercase letter"
     },
     {
       "key": "module.kn-identity.password.personal-data",
@@ -158,6 +542,78 @@
       "text": "Password must be at least {min} characters"
     },
     {
+      "key": "module.kn-identity.reset.again",
+      "locale": "en",
+      "area": "identity",
+      "text": "Request a new link"
+    },
+    {
+      "key": "module.kn-identity.reset.back",
+      "locale": "en",
+      "area": "identity",
+      "text": "Back to sign in"
+    },
+    {
+      "key": "module.kn-identity.reset.done",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your new password is set. Sign in with it."
+    },
+    {
+      "key": "module.kn-identity.reset.email",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email"
+    },
+    {
+      "key": "module.kn-identity.reset.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Reset your password"
+    },
+    {
+      "key": "module.kn-identity.reset.invalid",
+      "locale": "en",
+      "area": "identity",
+      "text": "Enter an email address."
+    },
+    {
+      "key": "module.kn-identity.reset.link",
+      "locale": "en",
+      "area": "identity",
+      "text": "Forgot password?"
+    },
+    {
+      "key": "module.kn-identity.reset.sent.body",
+      "locale": "en",
+      "area": "identity",
+      "text": "If {email} belongs to an account that can reset its password, a reset link is on its way. It works once and expires in {minutes} minutes."
+    },
+    {
+      "key": "module.kn-identity.reset.sent.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Check your email"
+    },
+    {
+      "key": "module.kn-identity.reset.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email me a reset link"
+    },
+    {
+      "key": "module.kn-identity.reset.tokens",
+      "locale": "en",
+      "area": "identity",
+      "text": "API tokens were not revoked. Review them on your tokens page."
+    },
+    {
+      "key": "module.kn-identity.reset.tokens.link",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your tokens"
+    },
+    {
       "key": "module.kn-identity.sign-in.divider",
       "locale": "en",
       "area": "identity",
@@ -176,10 +632,34 @@
       "text": "Invalid email or password. Please try again."
     },
     {
+      "key": "module.kn-identity.sign-in.federation-failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign-in with {method} did not complete. Try again or use another method."
+    },
+    {
+      "key": "module.kn-identity.sign-in.federation-pending",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your account was created. An administrator must activate it before you can sign in."
+    },
+    {
       "key": "module.kn-identity.sign-in.heading",
       "locale": "en",
       "area": "identity",
       "text": "Sign In"
+    },
+    {
+      "key": "module.kn-identity.sign-in.method.magic-link",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email me a sign-in link"
+    },
+    {
+      "key": "module.kn-identity.sign-in.method.oidc",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue with {provider}"
     },
     {
       "key": "module.kn-identity.sign-in.method.password",
@@ -204,6 +684,12 @@
       "locale": "en",
       "area": "identity",
       "text": "Password"
+    },
+    {
+      "key": "module.kn-identity.sign-in.password-reset",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your password was reset. Sign in with your new password."
     },
     {
       "key": "module.kn-identity.sign-in.request-expired",
@@ -336,6 +822,36 @@
       "locale": "en",
       "area": "identity",
       "text": "Sign-in is temporarily unavailable"
+    },
+    {
+      "key": "module.kn-identity.verify.continue",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue"
+    },
+    {
+      "key": "module.kn-identity.verify.done",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your email address is verified."
+    },
+    {
+      "key": "module.kn-identity.verify.expired",
+      "locale": "en",
+      "area": "identity",
+      "text": "This verification link is invalid, expired or was already used."
+    },
+    {
+      "key": "module.kn-identity.verify.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify your email"
+    },
+    {
+      "key": "module.kn-identity.verify.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify my email"
     }
   ]
 }

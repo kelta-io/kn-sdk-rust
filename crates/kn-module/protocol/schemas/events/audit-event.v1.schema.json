@@ -21,7 +21,22 @@
         "login": {
           "type": ["string", "null"],
           "maxLength": 320,
-          "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window."
+          "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window."
+        },
+        "via": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "userId"],
+              "additionalProperties": false,
+              "properties": {
+                "type": { "const": "module" },
+                "userId": { "type": "string", "format": "uuid", "description": "The install's service principal (the delegated token's `act.sub`)." }
+              }
+            },
+            { "type": "null" }
+          ],
+          "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent."
         }
       }
     },
@@ -36,7 +51,7 @@
           "required": ["type", "id", "name"],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module"] },
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action"] },
             "id": { "type": "string", "minLength": 1, "maxLength": 200 },
             "name": { "type": ["string", "null"], "maxLength": 320 }
           }

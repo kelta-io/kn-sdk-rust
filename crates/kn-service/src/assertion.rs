@@ -69,15 +69,25 @@ pub enum Amr {
     /// A module's service principal token (kn-dev spec p4/02 C23): kn-identity's access token
     /// with `auth_method` `service`.
     Service,
+    /// A delegated token (kn-dev spec p5/01 C14): kn-identity's access token with `auth_method`
+    /// `delegated`, minted for a caller and an install's service principal, which the assertion
+    /// names in `act`. Every rule that limits `pat` limits it too.
+    Delegated,
+    /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17):
+    /// kn-identity's access token with `auth_method` `app`. A person acts, but through an app,
+    /// so every rule that limits `pat` limits it too.
+    App,
 }
 
 impl Amr {
-    /// The claim value: `oidc`, `pat` or `service`.
+    /// The claim value: `oidc`, `pat`, `service`, `delegated` or `app`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Oidc => "oidc",
             Self::Pat => "pat",
             Self::Service => "service",
+            Self::Delegated => "delegated",
+            Self::App => "app",
         }
     }
 
@@ -87,6 +97,8 @@ impl Amr {
             "oidc" => Some(Self::Oidc),
             "pat" => Some(Self::Pat),
             "service" => Some(Self::Service),
+            "delegated" => Some(Self::Delegated),
+            "app" => Some(Self::App),
             _ => None,
         }
     }
@@ -101,12 +113,17 @@ pub struct Assertion {
     pub subject: Option<Uuid>,
     /// `amr`: present exactly when `subject` is.
     pub amr: Option<Amr>,
+    /// `act`: the install's service principal a delegated token acts through (kn-dev spec p5/01
+    /// C14); present exactly when `amr` is `delegated`, and never `subject`.
+    pub actor: Option<Uuid>,
     /// `iat`, Unix seconds.
     pub issued_at: i64,
     /// `exp`, Unix seconds.
     pub expires_at: i64,
-    /// `cexp` and `cjti`: the access token behind a `ws` route's handshake (spec p2/02 E10).
-    /// Only with `amr` `oidc`; `None` on every other request.
+    /// The credential the edge authenticated the request with: `cexp` and `cjti` for an access
+    /// token (a `ws` or `sse` route, spec p2/02 E10, and an acting module route), `cexp` and
+    /// `cpid` for a PAT (an acting module route, kn-dev spec p5/01 C13). `None` on every other
+    /// request.
     pub credential: Option<Credential>,
     /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
@@ -114,15 +131,51 @@ pub struct Assertion {
     pub client_ip: Option<IpAddr>,
 }
 
-/// The access token a `ws` handshake was authenticated with, as the edge saw it (spec p2/02
-/// E10): the service ends the socket at `expires_at` and when the revocation view holds
-/// `j.<jti>`. The token itself never reaches a service.
+/// The credential a request was authenticated with, as the edge saw it (spec p2/02 E10, kn-dev
+/// spec p5/01 C13): a service ends a stream at its expiry and when the revocation view holds its
+/// marker (`j.<jti>` or `pid.<id>`). The credential itself never reaches a service.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Credential {
-    /// `cexp`: the access token's `exp`, Unix seconds.
-    pub expires_at: i64,
-    /// `cjti`: the access token's `jti`.
-    pub jti: String,
+pub enum Credential {
+    /// An access token: `cexp` and `cjti`, with `amr` `oidc`.
+    AccessToken {
+        /// `cexp`: the access token's `exp`, Unix seconds.
+        expires_at: i64,
+        /// `cjti`: the access token's `jti`.
+        jti: String,
+    },
+    /// A personal access token: `cexp` and `cpid`, with `amr` `pat`; only on an acting module
+    /// route.
+    Pat {
+        /// `cexp`: the PAT's `expiresAt`, Unix seconds.
+        expires_at: i64,
+        /// `cpid`: the PAT's id.
+        id: Uuid,
+    },
+}
+
+impl Credential {
+    /// `cexp`, Unix seconds.
+    pub fn expires_at(&self) -> i64 {
+        match self {
+            Self::AccessToken { expires_at, .. } | Self::Pat { expires_at, .. } => *expires_at,
+        }
+    }
+
+    /// The access token's `jti`; `None` for a PAT.
+    pub fn jti(&self) -> Option<&str> {
+        match self {
+            Self::AccessToken { jti, .. } => Some(jti),
+            Self::Pat { .. } => None,
+        }
+    }
+
+    /// The PAT's id; `None` for an access token.
+    pub fn pat_id(&self) -> Option<Uuid> {
+        match self {
+            Self::AccessToken { .. } => None,
+            Self::Pat { id, .. } => Some(*id),
+        }
+    }
 }
 
 /// Why an assertion was refused. Every variant answers `401 UNAUTHORIZED`; none prints the token.
@@ -208,6 +261,74 @@ impl AssertionKeys {
     fn get(&self, kid: &str) -> Option<&VerifyingKey> {
         self.keys.iter().find(|(listed, _)| listed == kid).map(|(_, key)| key)
     }
+
+    /// Steps 1–4: the header once, a compact ES256 JWS with a listed `kid`, its signature.
+    fn signed_claims(&self, headers: &HeaderMap) -> Result<Claims, AssertionError> {
+        // 1. Exactly one header value.
+        let mut values = headers.get_all(HEADER).iter();
+        let (Some(value), None) = (values.next(), values.next()) else {
+            return Err(AssertionError::Missing);
+        };
+        let token = value.to_str().map_err(|_| AssertionError::Malformed("not ASCII"))?;
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(AssertionError::Malformed("too long"));
+        }
+
+        // 2. Compact JWS, ES256, with a kid.
+        let mut parts = token.split('.');
+        let (Some(header_b64), Some(payload_b64), Some(signature_b64), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(AssertionError::Malformed("not a compact JWS"));
+        };
+        let header_json = decode_part(header_b64)?;
+        let payload_json = decode_part(payload_b64)?;
+        let signature_bytes = decode_part(signature_b64)?;
+        let header: JoseHeader = serde_json::from_slice(&header_json)
+            .map_err(|_| AssertionError::Malformed("header is not a JOSE header"))?;
+        if header.alg != "ES256" {
+            return Err(AssertionError::Malformed("alg is not ES256"));
+        }
+        if header.crit.is_some() {
+            return Err(AssertionError::Malformed("crit is not supported"));
+        }
+        let kid = header
+            .kid
+            .filter(|kid| !kid.is_empty())
+            .ok_or(AssertionError::Malformed("no kid"))?;
+
+        // 3. A listed key.
+        let key = self.get(&kid).ok_or(AssertionError::UnknownKey)?;
+
+        // 4. The signature over `header.payload`.
+        let signature = Signature::from_slice(&signature_bytes).map_err(|_| AssertionError::BadSignature)?;
+        let signing_input = &token[..header_b64.len() + 1 + payload_b64.len()];
+        key.verify(signing_input.as_bytes(), &signature)
+            .map_err(|_| AssertionError::BadSignature)?;
+
+        let claims: Claims = serde_json::from_slice(&payload_json)
+            .map_err(|_| AssertionError::Malformed("claims are not of the expected types"))?;
+        Ok(claims)
+    }
+
+    /// Whether the request carries an assertion the edge signed with a listed key, issued by the
+    /// edge and inside its lifetime (steps 1–5 and 7–9; the audience, the tenant and the target
+    /// are the handler's [`Verifier::verify`]). The listener asks it before a request's span
+    /// starts, so only an edge-forwarded request's `traceparent` joins the edge's trace (kn-dev
+    /// spec p5/17 C3).
+    pub fn signed_by_edge(&self, headers: &HeaderMap, now_unix: i64) -> bool {
+        let Ok(claims) = self.signed_claims(headers) else {
+            return false;
+        };
+        let (Some(iat), Some(exp)) = (claims.iat, claims.exp) else {
+            return false;
+        };
+        claims.iss.as_deref() == Some(ISSUER)
+            && exp >= iat
+            && exp.saturating_sub(iat) <= MAX_LIFETIME_SECS
+            && now_unix <= exp.saturating_add(CLOCK_SKEW_SECS)
+            && iat <= now_unix.saturating_add(CLOCK_SKEW_SECS)
+    }
 }
 
 impl fmt::Debug for AssertionKeys {
@@ -246,6 +367,12 @@ impl Verifier {
         }
     }
 
+    /// The keys this verifier trusts, for [`crate::Service::trust_trace_context`].
+    #[must_use]
+    pub fn keys(&self) -> AssertionKeys {
+        AssertionKeys::clone(&self.keys)
+    }
+
     /// Verifies the request's assertion against the system clock. `uri` is the URI the client
     /// sent: under a nested axum router, pass `OriginalUri`, not the stripped one.
     pub fn verify(&self, headers: &HeaderMap, method: &Method, uri: &Uri) -> Result<Assertion, AssertionError> {
@@ -263,50 +390,8 @@ impl Verifier {
         uri: &Uri,
         now_unix: i64,
     ) -> Result<Assertion, AssertionError> {
-        // 1. Exactly one header value.
-        let mut values = headers.get_all(HEADER).iter();
-        let (Some(value), None) = (values.next(), values.next()) else {
-            return Err(AssertionError::Missing);
-        };
-        let token = value.to_str().map_err(|_| AssertionError::Malformed("not ASCII"))?;
-        if token.len() > MAX_TOKEN_BYTES {
-            return Err(AssertionError::Malformed("too long"));
-        }
-
-        // 2. Compact JWS, ES256, with a kid.
-        let mut parts = token.split('.');
-        let (Some(header_b64), Some(payload_b64), Some(signature_b64), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(AssertionError::Malformed("not a compact JWS"));
-        };
-        let header_json = decode_part(header_b64)?;
-        let payload_json = decode_part(payload_b64)?;
-        let signature_bytes = decode_part(signature_b64)?;
-        let header: JoseHeader = serde_json::from_slice(&header_json)
-            .map_err(|_| AssertionError::Malformed("header is not a JOSE header"))?;
-        if header.alg != "ES256" {
-            return Err(AssertionError::Malformed("alg is not ES256"));
-        }
-        if header.crit.is_some() {
-            return Err(AssertionError::Malformed("crit is not supported"));
-        }
-        let kid = header
-            .kid
-            .filter(|kid| !kid.is_empty())
-            .ok_or(AssertionError::Malformed("no kid"))?;
-
-        // 3. A listed key.
-        let key = self.keys.get(&kid).ok_or(AssertionError::UnknownKey)?;
-
-        // 4. The signature over `header.payload`.
-        let signature = Signature::from_slice(&signature_bytes).map_err(|_| AssertionError::BadSignature)?;
-        let signing_input = &token[..header_b64.len() + 1 + payload_b64.len()];
-        key.verify(signing_input.as_bytes(), &signature)
-            .map_err(|_| AssertionError::BadSignature)?;
-
-        let claims: Claims = serde_json::from_slice(&payload_json)
-            .map_err(|_| AssertionError::Malformed("claims are not of the expected types"))?;
+        // 1.–4.
+        let claims = self.keys.signed_claims(headers)?;
 
         // 5. Issuer. 6. Audience, as one string.
         if claims.iss.as_deref() != Some(ISSUER) {
@@ -344,10 +429,25 @@ impl Verifier {
             (None, None) => (None, None),
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
-                let amr = Amr::parse(amr).ok_or(AssertionError::Malformed("amr is not oidc, pat or service"))?;
+                let amr = Amr::parse(amr).ok_or(AssertionError::Malformed(
+                    "amr is not oidc, pat, service, delegated or app",
+                ))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
+        };
+        // And `act`, exactly with `amr` `delegated` (kn-dev spec p5/01 C14): a UUID, not `sub`.
+        let actor = match (claims.act.as_deref(), amr) {
+            (None, Some(Amr::Delegated)) => return Err(AssertionError::Malformed("amr delegated needs act")),
+            (None, _) => None,
+            (Some(act), Some(Amr::Delegated)) => {
+                let act = Uuid::try_parse(act).map_err(|_| AssertionError::Malformed("act is not a UUID"))?;
+                if Some(act) == subject {
+                    return Err(AssertionError::Malformed("act is sub"));
+                }
+                Some(act)
+            }
+            (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated")),
         };
 
         // 12. Method. 13. Path and query, exactly.
@@ -359,19 +459,30 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
-        // 14. The credential claims, together and only with amr oidc (spec p2/02 E10).
-        let credential = match (claims.cexp, claims.cjti) {
-            (None, None) => None,
-            (Some(expires_at), Some(jti)) => {
+        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13): `cexp` with `cjti`
+        // and amr `oidc`, or `cexp` with `cpid` and amr `pat`; anything else is malformed.
+        let credential = match (claims.cexp, claims.cjti, claims.cpid) {
+            (None, None, None) => None,
+            (Some(expires_at), Some(jti), None) => {
                 if amr != Some(Amr::Oidc) {
                     return Err(AssertionError::Malformed("cexp and cjti need amr oidc"));
                 }
                 if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
                     return Err(AssertionError::Malformed("cexp or cjti is out of range"));
                 }
-                Some(Credential { expires_at, jti })
+                Some(Credential::AccessToken { expires_at, jti })
             }
-            _ => return Err(AssertionError::Malformed("cexp and cjti go together")),
+            (Some(expires_at), None, Some(id)) => {
+                if amr != Some(Amr::Pat) {
+                    return Err(AssertionError::Malformed("cexp and cpid need amr pat"));
+                }
+                let id = Uuid::try_parse(&id).map_err(|_| AssertionError::Malformed("cpid is not a UUID"))?;
+                if expires_at < 0 {
+                    return Err(AssertionError::Malformed("cexp is out of range"));
+                }
+                Some(Credential::Pat { expires_at, id })
+            }
+            _ => return Err(AssertionError::Malformed("cexp goes with exactly one of cjti and cpid")),
         };
 
         // 15. The client address, when the edge resolved one (spec p2/11 C16).
@@ -381,10 +492,18 @@ impl Verifier {
             Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
         };
 
+        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3).
+        let span = tracing::Span::current();
+        kn_telemetry::tenant::record(&span, tenant);
+        if let Some(subject) = subject {
+            span.record("kn.user.id", tracing::field::display(subject));
+        }
+
         Ok(Assertion {
             tenant,
             subject,
             amr,
+            actor,
             issued_at: iat,
             expires_at: exp,
             credential,
@@ -420,8 +539,10 @@ struct Claims {
     amr: Option<String>,
     htm: Option<String>,
     htu: Option<String>,
+    act: Option<String>,
     cexp: Option<i64>,
     cjti: Option<String>,
+    cpid: Option<String>,
     cip: Option<String>,
 }
 
@@ -562,6 +683,64 @@ pub mod testing {
             }))
         }
 
+        /// [`TestSigner::for_request`] for a delegated token's request (kn-dev spec p5/01 C14):
+        /// `subject` the caller, `amr` `delegated`, `act` the install's service principal.
+        pub fn for_request_delegated(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            actor: Uuid,
+            method: &str,
+            path_and_query: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "delegated",
+                "act": actor.to_string(),
+                "htm": method,
+                "htu": path_and_query,
+            }))
+        }
+
+        /// An acting module route's assertion by a PAT caller (kn-dev spec p5/01 C13): `amr`
+        /// `pat` with `cexp` and `cpid`; `pat` is the token's `(expiresAt, id)`.
+        pub fn for_request_with_pat(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            pat: (i64, Uuid),
+        ) -> String {
+            let (pat_expires_at, pat_id) = pat;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "pat",
+                "htm": method,
+                "htu": path_and_query,
+                "cexp": pat_expires_at,
+                "cpid": pat_id.to_string(),
+            }))
+        }
+
         /// [`TestSigner::for_request`] from the client address `client_ip`, the claim `cip`
         /// (spec p2/11 C16).
         pub fn for_request_from(
@@ -676,6 +855,63 @@ mod tests {
         headers
     }
 
+    /// kn-dev spec p5/17 C3: the verified tenant and user stamp the span the handler runs in.
+    #[test]
+    fn verified_tid_stamps_the_request_span() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let subscriber = tracing_subscriber::registry().with(kn_telemetry::tenant::TenantLayer::for_tests());
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("http.request", kn.user.id = tracing::field::Empty);
+            let _entered = span.enter();
+            let signer = TestSigner::new();
+            let verifier = Verifier::new(signer.keys(), AUD);
+            verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+            assert_eq!(kn_telemetry::tenant::current(&span), Some(tenant()));
+            let child = tracing::info_span!("child");
+            assert_eq!(kn_telemetry::tenant::current(&child), Some(tenant()));
+        });
+    }
+
+    #[test]
+    fn unverified_request_has_no_tenant() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let subscriber = tracing_subscriber::registry().with(kn_telemetry::tenant::TenantLayer::for_tests());
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("http.request");
+            let _entered = span.enter();
+            let signer = TestSigner::new();
+            let verifier = Verifier::new(signer.keys(), "kn-identity");
+            assert!(verify_at(&verifier, &signer.sign_claims(&claims()), NOW).is_err());
+            let other = TestSigner::new();
+            let verifier = Verifier::new(other.keys(), AUD);
+            assert!(verify_at(&verifier, &signer.sign_claims(&claims()), NOW).is_err());
+            assert_eq!(kn_telemetry::tenant::current(&span), None);
+        });
+    }
+
+    #[test]
+    fn signed_by_edge_checks_the_signature_issuer_and_lifetime() {
+        let signer = TestSigner::new();
+        let headers = |token: String| {
+            let mut headers = HeaderMap::new();
+            headers.insert(HEADER, HeaderValue::from_str(&token).unwrap());
+            headers
+        };
+        let keys = signer.keys();
+        assert!(keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW));
+        assert!(
+            !keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW + 120),
+            "expired"
+        );
+        assert!(!keys.signed_by_edge(&headers(signer.sign_claims(&with(claims(), "iss", json!("x")))), NOW));
+        assert!(
+            !TestSigner::new()
+                .keys()
+                .signed_by_edge(&headers(signer.sign_claims(&claims())), NOW)
+        );
+        assert!(!keys.signed_by_edge(&HeaderMap::new(), NOW));
+    }
+
     fn verify_at(verifier: &Verifier, token: &str, now: i64) -> Result<Assertion, AssertionError> {
         verifier.verify_at(&headers(token), &Method::GET, &PATH.parse().unwrap(), now)
     }
@@ -696,6 +932,7 @@ mod tests {
                 tenant: tenant(),
                 subject: Some(user()),
                 amr: Some(Amr::Pat),
+                actor: None,
                 issued_at: NOW,
                 expires_at: NOW + 30,
                 credential: None,
@@ -734,11 +971,149 @@ mod tests {
         let assertion = verify_at(&verifier, &signer.sign_claims(&claims), NOW).unwrap();
         assert_eq!(
             assertion.credential,
-            Some(Credential {
+            Some(Credential::AccessToken {
                 expires_at: NOW + 600,
                 jti: "j-1".to_owned(),
             })
         );
+    }
+
+    #[test]
+    fn cpid_round_trips() {
+        // Kn-dev spec p5/01 C13: a PAT caller on an acting route.
+        let (signer, verifier) = setup();
+        let id = Uuid::parse_str("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b").unwrap();
+        let signed = with(
+            with(with(claims(), "amr", json!("pat")), "cexp", json!(NOW + 600)),
+            "cpid",
+            json!(id.to_string()),
+        );
+        let assertion = verify_at(&verifier, &signer.sign_claims(&signed), NOW).unwrap();
+        assert_eq!(
+            assertion.credential,
+            Some(Credential::Pat {
+                expires_at: NOW + 600,
+                id
+            })
+        );
+        assert_eq!(assertion.credential.as_ref().and_then(Credential::pat_id), Some(id));
+        let token = signer.for_request_with_pat(AUD, tenant(), user(), "GET", PATH, (NOW + 600, id));
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.credential.and_then(|c| c.pat_id()), Some(id));
+        // Not a UUID.
+        let bad = with(
+            with(with(claims(), "amr", json!("pat")), "cexp", json!(NOW + 600)),
+            "cpid",
+            json!("p-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&bad), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn cjti_and_cpid_together_are_refused() {
+        let (signer, verifier) = setup();
+        for amr in ["oidc", "pat"] {
+            let claims = with(
+                with(
+                    with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)),
+                    "cjti",
+                    json!("j-1"),
+                ),
+                "cpid",
+                json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b"),
+            );
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{amr}"
+            );
+        }
+        // `cpid` without `cexp`.
+        let claims = with(
+            with(claims(), "amr", json!("pat")),
+            "cpid",
+            json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn step_14_pairs_cjti_with_oidc_and_cpid_with_pat() {
+        let (signer, verifier) = setup();
+        let pid = json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b");
+        let act = json!("0192f0c4-0000-7000-8000-00000000000a");
+        let cases = [
+            ("oidc", "cjti", json!("j-1"), true),
+            ("pat", "cjti", json!("j-1"), false),
+            ("service", "cjti", json!("j-1"), false),
+            ("delegated", "cjti", json!("j-1"), false),
+            ("pat", "cpid", pid.clone(), true),
+            ("oidc", "cpid", pid.clone(), false),
+            ("service", "cpid", pid.clone(), false),
+            ("delegated", "cpid", pid, false),
+        ];
+        for (amr, member, value, ok) in cases {
+            let mut claims = with(
+                with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)),
+                member,
+                value,
+            );
+            if amr == "delegated" {
+                claims = with(claims, "act", act.clone());
+            }
+            let found = verify_at(&verifier, &signer.sign_claims(&claims), NOW);
+            assert_eq!(found.is_ok(), ok, "{amr} {member}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn amr_delegated_round_trips() {
+        let (signer, verifier) = setup();
+        let actor = Uuid::parse_str("0192f0c4-0000-7000-8000-00000000000a").unwrap();
+        let token = signer.for_request_delegated(AUD, tenant(), user(), actor, "GET", PATH);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::Delegated));
+        assert_eq!(assertion.actor, Some(actor));
+        assert_eq!(assertion.subject, Some(user()));
+        assert_eq!(Amr::parse("delegated"), Some(Amr::Delegated));
+        assert_eq!(Amr::Delegated.as_str(), "delegated");
+    }
+
+    #[test]
+    fn act_exactly_with_amr_delegated() {
+        let (signer, verifier) = setup();
+        let act = json!("0192f0c4-0000-7000-8000-00000000000a");
+        // `delegated` without `act`.
+        let missing = with(claims(), "amr", json!("delegated"));
+        // `act` on every other amr.
+        let mut refused = vec![missing];
+        for amr in ["oidc", "pat", "service"] {
+            refused.push(with(with(claims(), "amr", json!(amr)), "act", act.clone()));
+        }
+        // `act` without a subject.
+        refused.push(with(without(without(claims(), "sub"), "amr"), "act", act.clone()));
+        // `act` that is not a UUID, or is `sub`.
+        refused.push(with(with(claims(), "amr", json!("delegated")), "act", json!("module")));
+        let sub = claims()["sub"].clone();
+        refused.push(with(with(claims(), "amr", json!("delegated")), "act", sub));
+        for claims in refused {
+            let err = verify_at(&verifier, &signer.sign_claims(&claims), NOW).unwrap_err();
+            assert!(matches!(err, AssertionError::Malformed(_)), "{claims}: {err:?}");
+        }
+        let ok = with(with(claims(), "amr", json!("delegated")), "act", act);
+        assert!(verify_at(&verifier, &signer.sign_claims(&ok), NOW).is_ok());
     }
 
     #[test]
@@ -766,7 +1141,7 @@ mod tests {
         let assertion = verifier
             .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse().unwrap())
             .unwrap();
-        assert_eq!(assertion.credential.map(|c| c.jti), Some("j-2".to_owned()));
+        assert_eq!(assertion.credential.as_ref().and_then(Credential::jti), Some("j-2"));
     }
 
     #[test]
@@ -798,6 +1173,43 @@ mod tests {
             .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
             .unwrap();
         assert_eq!(assertion.amr, Some(Amr::Service));
+    }
+
+    /// kn-dev spec p5/08 C17: `app` round-trips, and a value this release does not know fails
+    /// closed.
+    #[test]
+    fn amr_app_round_trips() {
+        let (signer, verifier) = setup();
+        assert_eq!(Amr::parse("app"), Some(Amr::App));
+        assert_eq!(Amr::App.as_str(), "app");
+        let assertion = verify_at(
+            &verifier,
+            &signer.sign_claims(&with(claims(), "amr", json!("app"))),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::App));
+        let with_credential = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&with_credential), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+    }
+
+    /// An `amr` this release does not know is refused, never read as another method.
+    #[test]
+    fn unknown_amr_fails_closed() {
+        let (signer, verifier) = setup();
+        for amr in ["App", "api_key", "device"] {
+            assert!(matches!(
+                verify_at(&verifier, &signer.sign_claims(&with(claims(), "amr", json!(amr))), NOW),
+                Err(AssertionError::Malformed(_))
+            ));
+        }
     }
 
     #[test]

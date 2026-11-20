@@ -30,6 +30,7 @@ pub struct Service {
     pub(crate) fallback: Option<MethodRouter>,
     pub(crate) body_limit: Option<BodyLimit>,
     pub(crate) payload_too_large: Option<TooLargeAnswer>,
+    pub(crate) trace_keys: Option<std::sync::Arc<crate::assertion::AssertionKeys>>,
 }
 
 impl Service {
@@ -49,7 +50,16 @@ impl Service {
             fallback: None,
             body_limit: None,
             payload_too_large: None,
+            trace_keys: None,
         }
+    }
+
+    /// The edge's assertion keys: a request whose `Kn-Assertion` one of them signed joins the
+    /// trace of its `traceparent`; every other request starts a new trace (kn-dev spec p5/17 C3).
+    /// The process takes the first service's; a process with none never joins a caller's trace.
+    pub fn trust_trace_context(mut self, keys: crate::assertion::AssertionKeys) -> Self {
+        self.trace_keys = Some(std::sync::Arc::new(keys));
+        self
     }
 
     /// Hands the process its lifecycle timings, read from this service's settings at each use

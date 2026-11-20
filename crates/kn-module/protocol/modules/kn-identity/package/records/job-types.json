@@ -1,0 +1,56 @@
+{
+  "collection": "job-types",
+  "records": [
+    {
+      "key": "kn-identity.authorization.retention",
+      "displayName": "Authorization retention",
+      "description": "Deletes grants (authorizations) whose expiry is older than identity.grant-retention.max-age-days, revoked or not, with their tokens; a grant that has not expired, such as a live refresh family, stays. Dry-run counts only (identity.grant-retention.dry-run). Runs in kn-identity as its native job `authorization.retention` (kn-dev spec p5/08 C24).",
+      "owner": "module:kn-identity",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p5/08"
+    }
+  ]
+}

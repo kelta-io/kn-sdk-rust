@@ -3,6 +3,31 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "delegatedDirectActions": {
+      "default": false,
+      "description": "On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.",
+      "readOnly": true,
+      "title": "delegatedDirectActions",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
+    },
+    "delegatedUserCollections": {
+      "description": "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",
+      "readOnly": true,
+      "title": "delegatedUserCollections",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "delegation": {
+      "default": false,
+      "description": "Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it.",
+      "readOnly": true,
+      "title": "delegation",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 4
+    },
     "description": {
       "description": "Free-text description of what this record is for.",
       "title": "description",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json",
   "title": "Module routes file v1 (module-routes.json)",
-  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
+  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: \"caller\"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["formatVersion", "routes"],
@@ -52,6 +52,18 @@
           "default": "http",
           "description": "`sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20)."
         },
+        "actsFor": {
+          "const": "caller",
+          "description": "kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent."
+        },
+        "requestHeaders": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$" },
+          "description": "kn-dev spec p5/14 C4: request headers core forwards to the module beside kn-dev spec p4/06 C14's allowlist, each when the request carries it exactly once with a value of at most 256 bytes of visible ASCII and spaces (else that header is dropped). Names compare case-insensitively and must be distinct. Only on a `required` route: on a `public` route the member is `notAllowed`. Beyond this schema, `kn_routes::module::check` (and `scripts/module-routes.mjs`) refuses, `notAllowed` at `/routes/<n>/requestHeaders/<i>`, a name C14 strips from a `public` route, a name of the `required` allowlist, a name matching `Sec-*`, `*-Token`, `*-Key`, `*-Auth*`, `*Session*` or `*Cookie*`, and `Origin`, `Referer`, `Priority`, `Range`, `If-*`, `Accept-Encoding`, `TE`, `Expect` and `Content-Length`. The derived edge route does not carry it: the edge passes end-to-end headers already. The plan lists it in the route's consent capability, and an upgrade that lists a new name widens consent."
+        },
         "timeoutMs": {
           "type": "integer",
           "minimum": 1,
@@ -95,7 +107,7 @@
         },
         {
           "if": { "required": ["auth"], "properties": { "auth": { "const": "public" } } },
-          "then": { "properties": { "permission": false, "kind": { "const": "http" }, "answer": false } }
+          "then": { "properties": { "permission": false, "kind": { "const": "http" }, "answer": false, "actsFor": false, "requestHeaders": false } }
         },
         {
           "if": { "not": { "required": ["methods"], "properties": { "methods": { "const": ["POST"] } } } },
@@ -107,7 +119,7 @@
         },
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "ws" } } },
-          "then": { "properties": { "methods": { "const": ["GET"] } } }
+          "then": { "properties": { "methods": { "const": ["GET"] }, "actsFor": false } }
         },
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "sse" } } },
@@ -124,6 +136,7 @@
         { "key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required", "permission": "ACC_BILLING__CHECKOUT", "timeoutMs": 15000, "maxBodyBytes": 8192, "answer": { "kind": "redirect", "hosts": ["checkout.example.com"] } },
         { "key": "invoice-pdf", "path": "/invoices/*/pdf", "methods": ["GET"], "auth": "required", "permission": "ACC_BILLING__VIEW" },
         { "key": "events", "path": "/events", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "sse" },
+        { "key": "assistant", "path": "/assistant", "methods": ["POST"], "auth": "required", "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller" },
         { "key": "live", "path": "/live", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS", "kind": "ws" },
         { "key": "stripe-webhook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public", "maxBodyBytes": 524288 }
       ]

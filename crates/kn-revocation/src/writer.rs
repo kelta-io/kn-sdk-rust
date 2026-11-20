@@ -131,6 +131,19 @@ pub fn pat_revoked_message(
     marker_message(&key, expires_at_ms, now_ms)
 }
 
+/// The outbox message that marks a PAT revoked by its id, `pid.<id>` (kn-dev spec p5/01 C15).
+/// Every path that writes [`pat_revoked_message`] writes this one too, in the same transaction
+/// and with the same expiry, so a delegated token minted from the PAT ends with it.
+///
+/// # Errors
+///
+/// None in practice: the subject is built from a UUID; the `Result` carries kn-outbox's own
+/// subject and header validation.
+pub fn pat_id_revoked_message(id: Uuid, expires_at_ms: i64, now_ms: i64) -> Result<OutboxMessage, OutboxError> {
+    let key = crate::pat_id_key(&id.to_string());
+    marker_message(&key, expires_at_ms, now_ms)
+}
+
 /// Enqueues the marker of a revoked PAT in `tx`, on `outbox` (see [`pat_revoked_message`]).
 /// Commit with `outbox.commit(tx, pending)`.
 ///

@@ -90,6 +90,25 @@
               "visibility": { "enum": ["READ_ONLY", "HIDDEN"] }
             }
           }
+        },
+        "userCollections": {
+          "type": "object",
+          "required": ["actions"],
+          "additionalProperties": false,
+          "description": "(kn-dev spec p5/14 C5) Only in `delegatedGrants`, and only when the manifest declares `permissions.delegated.userCollections`: its actions in the order read, create, edit, delete, on every user collection of the tenant. Stored as the delegation profile's `delegatedUserCollections`. Never in a principal's own `grants`.",
+          "properties": {
+            "actions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "enum": ["read", "create", "edit", "delete"] }
+            }
+          }
+        },
+        "directActions": {
+          "const": true,
+          "description": "(kn-dev spec p5/16 C6) Only in `delegatedGrants`, and only when the manifest declares `permissions.delegated.directActions: true`: the module may call, for each caller, every direct action of the tenant's installs whose permission is `delegationGrantable` and that the caller may call. Stored as the delegation profile's `delegatedDirectActions`, never in its `permissions`. Never in a principal's own `grants`."
         }
       }
     },
@@ -251,6 +270,7 @@
         "noticeSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice enqueued (C22); 0 for an install with no `baseUrl`." },
         "deliveredSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled." },
         "grants": { "$ref": "#/$defs/grants" },
+        "delegatedGrants": { "oneOf": [{ "$ref": "#/$defs/grants" }, { "type": "null" }], "description": "(kn-dev spec p5/01 C4, C6) What the module may use for a caller on its acting routes, `API_ACCESS` included, stored in the install's delegation profile (held by no user). Null for a version that declares no `permissions.delegated` and has no acting route." },
         "settings": { "type": "object", "description": "The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object." },
         "resolvedSettings": { "type": "object", "description": "Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only." },
         "health": { "$ref": "#/$defs/health" },

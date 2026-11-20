@@ -8,8 +8,11 @@
 //! Spans and metrics go to `OTEL_EXPORTER_OTLP_ENDPOINT` over OTLP/HTTP when that is set: the
 //! global meter provider is installed then, so instruments made with
 //! `opentelemetry::global::meter` export (slice p1/05's outbox and consumer metrics). Without an
-//! endpoint the global meter is the no-op one. OTLP logs join when the first slice that needs
-//! them lands.
+//! endpoint the global meter is the no-op one. Log records join them over OTLP ([`logs`], kn-dev
+//! spec p5/17 C6), beside the stdout lines.
+//!
+//! Every signal of a tenant's work carries its tenant ([`tenant`], kn-dev spec p5/17 C1): spans
+//! and log records as `kn.tenant.id`, stdout JSON lines as a `kn.tenant.id` member.
 //!
 //! The log filter and the trace sample ratio are runtime settings (spec p1/04:
 //! `service.log-filter`, `telemetry.traces.sample-ratio`): [`controls`] hands the settings
@@ -25,12 +28,21 @@ use std::time::Duration;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::WithExportConfig as _;
 use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
-use opentelemetry_sdk::trace::{Sampler, SamplingResult, SdkTracerProvider, ShouldSample};
+use opentelemetry_sdk::trace::{BatchSpanProcessor, Sampler, SamplingResult, SdkTracerProvider, ShouldSample};
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, Registry, reload};
+
+pub mod logs;
+mod stdout;
+pub mod tenant;
+#[cfg(feature = "testing")]
+pub mod testing;
+
+pub use tenant::{Visible, spawn_detached};
 
 /// Timeout of one OTLP export request.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -51,6 +63,7 @@ pub fn controls() -> Option<TelemetryControls> {
 pub struct Telemetry {
     tracer_provider: Option<SdkTracerProvider>,
     meter_provider: Option<SdkMeterProvider>,
+    logger_provider: Option<SdkLoggerProvider>,
     controls: TelemetryControls,
 }
 
@@ -225,16 +238,19 @@ pub fn init_to(
     let ratio = SampleRatio::new(1.0);
 
     let service_name = config.service_name.as_deref().unwrap_or(binary);
-    let (tracer_provider, meter_provider) = match &config.otlp_endpoint {
+    let (tenant_layer, stamps) = tenant::TenantLayer::new();
+    let (tracer_provider, meter_provider, logger_provider) = match &config.otlp_endpoint {
         Some(endpoint) => (
-            Some(tracer_provider(endpoint, service_name, version, ratio.clone())?),
+            Some(tracer_provider(endpoint, service_name, version, ratio.clone(), stamps)?),
             Some(meter_provider(endpoint, service_name, version)?),
+            Some(logger_provider(endpoint, service_name, version)?),
         ),
-        None => (None, None),
+        None => (None, None, None),
     };
     let otel_layer = tracer_provider
         .as_ref()
         .map(|p| tracing_opentelemetry::layer().with_tracer(p.tracer(binary)));
+    let log_layer = logger_provider.as_ref().map(|p| logs::LogLayer::new(p, binary));
 
     let writer = match target {
         LogTarget::Stdout => BoxMakeWriter::new(std::io::stdout),
@@ -255,6 +271,7 @@ pub fn init_to(
                 tracing_subscriber::fmt::layer()
                     .json()
                     .flatten_event(true)
+                    .event_format(stdout::TenantJson::new())
                     .with_writer(writer),
             ),
             None,
@@ -266,6 +283,8 @@ pub fn init_to(
         .with(json)
         .with(text)
         .with(otel_layer)
+        .with(tenant_layer)
+        .with(log_layer)
         .try_init()
         .map_err(|_| TelemetryError::AlreadyInstalled)?;
     if let Some(provider) = &meter_provider {
@@ -280,14 +299,19 @@ pub fn init_to(
     Ok(Telemetry {
         tracer_provider,
         meter_provider,
+        logger_provider,
         controls,
     })
 }
 
+/// The process's resource: its name and version. Every attribute passes the tenant strip
+/// (kn-dev spec p5/18 C21), so no code path can put a tenant or `kn.entry` on a resource.
 fn resource(service_name: &str, version: &'static str) -> Resource {
     Resource::builder_empty()
-        .with_service_name(service_name.to_owned())
-        .with_attribute(opentelemetry::KeyValue::new("service.version", version))
+        .with_attributes(tenant::resource_attributes(vec![
+            opentelemetry::KeyValue::new("service.name", service_name.to_owned()),
+            opentelemetry::KeyValue::new("service.version", version),
+        ]))
         .build()
 }
 
@@ -312,11 +336,30 @@ fn meter_provider(
         .build())
 }
 
+fn logger_provider(
+    endpoint: &url::Url,
+    service_name: &str,
+    version: &'static str,
+) -> Result<SdkLoggerProvider, TelemetryError> {
+    let logs = format!("{}/v1/logs", endpoint.as_str().trim_end_matches('/'));
+    let exporter = opentelemetry_otlp::LogExporter::builder()
+        .with_http()
+        .with_endpoint(logs)
+        .with_timeout(EXPORT_TIMEOUT)
+        .build()
+        .map_err(|e| TelemetryError::Exporter(e.to_string()))?;
+    Ok(SdkLoggerProvider::builder()
+        .with_resource(resource(service_name, version))
+        .with_log_processor(logs::QueueProcessor::start(exporter, logs::QUEUE))
+        .build())
+}
+
 fn tracer_provider(
     endpoint: &url::Url,
     service_name: &str,
     version: &'static str,
     ratio: SampleRatio,
+    stamps: Arc<tenant::Stamps>,
 ) -> Result<SdkTracerProvider, TelemetryError> {
     // A programmatic endpoint is used as given, so add the signal path that the
     // OTEL_EXPORTER_OTLP_ENDPOINT convention implies.
@@ -330,7 +373,10 @@ fn tracer_provider(
     Ok(SdkTracerProvider::builder()
         .with_resource(resource(service_name, version))
         .with_sampler(LiveSampler(ratio))
-        .with_batch_exporter(exporter)
+        .with_span_processor(tenant::TenantSpanProcessor::new(
+            BatchSpanProcessor::builder(exporter).build(),
+            stamps,
+        ))
         .build())
 }
 
@@ -343,6 +389,11 @@ impl Telemetry {
     /// Flushes buffered spans and stops the exporter. Blocks for up to `timeout`; call it from
     /// a blocking context.
     pub fn shutdown(self, timeout: Duration) {
+        if let Some(provider) = self.logger_provider
+            && let Err(e) = provider.shutdown_with_timeout(timeout)
+        {
+            tracing::warn!(error = %e, "log flush did not finish");
+        }
         if let Some(provider) = self.meter_provider
             && let Err(e) = provider.shutdown_with_timeout(timeout)
         {
@@ -354,6 +405,42 @@ impl Telemetry {
             tracing::warn!(error = %e, "telemetry flush did not finish");
         }
     }
+}
+
+/// Makes the W3C trace context `traceparent` (with its `tracestate`) the parent of `span`, which
+/// must not have been entered yet. Returns `false` and changes nothing when `traceparent` is not a
+/// valid version-00 header. Only a caller that trusts the sender calls it: a service for a request
+/// the edge signed (kn-dev spec p5/17 C3), never for a client's header.
+pub fn set_remote_parent(span: &tracing::Span, traceparent: &str, tracestate: Option<&str>) -> bool {
+    use opentelemetry::trace::{SpanContext, SpanId, TraceContextExt as _, TraceFlags, TraceId, TraceState};
+    use std::str::FromStr as _;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+    let mut parts = traceparent.split('-');
+    let (Some(version), Some(trace_id), Some(span_id), Some(flags), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if version != "00" || trace_id.len() != 32 || span_id.len() != 16 || flags.len() != 2 {
+        return false;
+    }
+    let (Ok(trace_id), Ok(span_id), Ok(flags)) = (
+        TraceId::from_hex(trace_id),
+        SpanId::from_hex(span_id),
+        u8::from_str_radix(flags, 16),
+    ) else {
+        return false;
+    };
+    let state = tracestate
+        .and_then(|s| TraceState::from_str(s).ok())
+        .unwrap_or_default();
+    let context = SpanContext::new(trace_id, span_id, TraceFlags::new(flags), true, state);
+    if !context.is_valid() {
+        return false;
+    }
+    span.set_parent(opentelemetry::Context::new().with_remote_span_context(context))
+        .is_ok()
 }
 
 #[cfg(test)]

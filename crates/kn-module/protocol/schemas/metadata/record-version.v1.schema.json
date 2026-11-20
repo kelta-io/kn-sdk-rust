@@ -182,6 +182,19 @@
               "$ref": "#/$defs/identifier"
             }
           }
+        },
+        "changedVia": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "Present only on a version a module wrote acting for `changedBy` with a delegated token (kn-dev spec p5/01 C17), or a run or approval answer a delegated request started (C21): the install's service principal (type `users`). `changedBy` stays the caller. Readable exactly when `changedBy` is (spec p2/30 C10), so absent when `changedBy` is.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
         }
       }
     },

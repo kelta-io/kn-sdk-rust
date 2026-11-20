@@ -8,6 +8,12 @@
 //! ([`native_request_url`]), `sub` the module id, and no `Kn-Access-Token` (so no `ath`). The one
 //! call without a tenant is a native module's platform-scope credential test
 //! ([`CallClaims::bind_platform`]).
+//!
+//! An installed native version's route call (kn-dev spec p5/14 C2) is the other kind of native
+//! call: [`CallClaims::bind`] with the native base, `sub` the install id ([`is_install_id`]), the
+//! tenant claims, and `Kn-Access-Token` bound by `ath`, as an `http` install's route call. A
+//! native verifier tells the two apart by `sub` ([`is_installed_native_call`]), and each fails the
+//! other's check.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +47,28 @@ pub struct Caller {
     /// off a flow and a port call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The module install a delegated request acted through (kn-dev spec p5/16 C2, the shape of
+    /// spec p5/01 C18): present only on a direct action call a delegated token made, so a module
+    /// can record "user via module". Information only, no authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<CallerVia>,
 }
+
+/// The acting install of a delegated request (kn-dev spec p5/01 C18): its service principal's
+/// user id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallerVia {
+    /// Always [`VIA_MODULE`].
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The install's service principal's user id.
+    #[serde(rename = "userId")]
+    pub user_id: String,
+}
+
+/// The `type` of a [`CallerVia`].
+pub const VIA_MODULE: &str = "module";
 
 /// The `user_type` of a system module's port call (kn-dev spec p4/07 C7): `sub` is its module id.
 pub const USER_TYPE_SYSTEM: &str = "SYSTEM";
@@ -67,6 +94,23 @@ pub fn is_module_id(id: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// `true` for an install id: a UUID in its canonical lower-case hyphenated form.
+pub fn is_install_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => *b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(b),
+        })
+}
+
+/// `true` when a call with this `aud` and `sub` is an installed native call (kn-dev spec p5/14 C2,
+/// C3): `aud` a native base and `sub` an install id, not the base's module id. Such a call carries
+/// `Kn-Access-Token` and `ath`; a native module's own call (`sub` its module id) carries neither.
+pub fn is_installed_native_call(aud: &str, sub: &str) -> bool {
+    native_module_id(aud).is_some_and(|module_id| sub != module_id && is_install_id(sub))
 }
 
 /// The native base of `module_id`, `kn-native://<module id>`, or `None` when it is not a module
@@ -133,6 +177,22 @@ pub struct RouteClaim {
     /// settings are signed here, where no caller can set them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Map<String, serde_json::Value>>,
+    /// `caller` on a route that acts for its caller (kn-dev spec p5/01 C10): the call's
+    /// `Kn-Access-Token` is a delegated token of the caller, in place of the principal token.
+    #[serde(rename = "actsFor", default, skip_serializing_if = "Option::is_none")]
+    pub acts_for: Option<ActsFor>,
+    /// The call's absolute deadline, Unix epoch milliseconds (kn-dev spec p5/14 C18): the call's
+    /// start plus the route's `timeoutMs`. A module stops its work and its platform calls there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<i64>,
+}
+
+/// Whom a route call acts for (kn-dev spec p5/01 C1): one value, `caller`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActsFor {
+    /// The signed-in caller.
+    Caller,
 }
 
 /// The path below the base URL of every route call: `/routes`, then the request's rest.
@@ -154,7 +214,8 @@ pub struct CallClaims {
     /// The install's normalized base URL (C9), or a native module's native base (kn-dev spec
     /// p4/07 C15).
     pub aud: String,
-    /// The install id; on a native base, the module id.
+    /// The install id; on a native base, the module id, or the install id on an installed native
+    /// call (kn-dev spec p5/14 C2, [`is_installed_native_call`]).
     pub sub: String,
     /// The install's tenant: on every call but the platform-scope credential test.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -221,7 +282,8 @@ pub struct OutgoingCall<'a> {
     pub content_type: Option<&'a str>,
     /// `Idempotency-Key`.
     pub idempotency_key: Option<&'a str>,
-    /// `Kn-Access-Token`: the principal's token. Never on a native call (C15).
+    /// `Kn-Access-Token`: the principal's token. Never on a native module's own call (C15); always
+    /// on an installed native call (kn-dev spec p5/14 C2).
     pub access_token: Option<&'a str>,
 }
 
@@ -230,7 +292,7 @@ pub struct OutgoingCall<'a> {
 pub struct CallSubject<'a> {
     /// `{platform.public-base-url}/api/modules`.
     pub issuer: &'a str,
-    /// The install id; for a native module, its module id (C15).
+    /// The install id; for a native module's own call, its module id (C15).
     pub install_id: &'a str,
     /// The tenant id.
     pub tenant_id: &'a str,
@@ -497,8 +559,12 @@ mod tests {
             if !vector["expect"]["ok"].as_bool().unwrap() {
                 continue;
             }
-            native += 1;
             let signed = signed_claims(vector);
+            if is_installed_native_call(&signed.aud, &signed.sub) {
+                // An installed native call: `native_sub_kinds`.
+                continue;
+            }
+            native += 1;
             let headers = &vector["request"]["headers"];
             let body = STANDARD.decode(vector["request"]["body"].as_str().unwrap()).unwrap();
             let below = url.strip_prefix(base).unwrap();
@@ -547,6 +613,108 @@ mod tests {
             None
         );
         assert_eq!(native_request_url(base, address, address), None);
+    }
+
+    #[test]
+    fn native_sub_kinds() {
+        // kn-dev spec p5/14 C2, C3: on a native base, `sub` is the module id (a native module's own
+        // call) or an install id (an installed version's route call, which carries the token).
+        assert!(is_install_id("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806"));
+        for bad in [
+            "019A3D6E-5F00-7C3A-9B1E-4D2F8A6C0806",
+            "019a3d6e5f007c3a9b1e4d2f8a6c0806",
+            "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c080",
+            "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806 ",
+            "kn-notify",
+            "",
+        ] {
+            assert!(!is_install_id(bad), "{bad}");
+        }
+        let base = "kn-native://kn-notify";
+        let install = "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806";
+        assert!(is_installed_native_call(base, install));
+        assert!(!is_installed_native_call(base, "kn-notify"));
+        assert!(!is_installed_native_call(base, "kn-identity"));
+        assert!(!is_installed_native_call(
+            "https://modules.example.com/example/api",
+            install
+        ));
+
+        // Core binds the installed vector's request to its claims with `bind`, as an `http`
+        // install's route call, only the base being the native base.
+        let vectors = vectors();
+        let vector = vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "native-installed-route-call")
+            .unwrap();
+        let signed = signed_claims(vector);
+        assert!(is_installed_native_call(&signed.aud, &signed.sub));
+        let headers = &vector["request"]["headers"];
+        let body = STANDARD.decode(vector["request"]["body"].as_str().unwrap()).unwrap();
+        let url = vector["request"]["url"].as_str().unwrap();
+        let call = OutgoingCall {
+            method: vector["request"]["method"].as_str().unwrap(),
+            base_url: base,
+            path: url.strip_prefix(base).unwrap(),
+            query: None,
+            body: &body,
+            content_type: headers["content-type"].as_str(),
+            idempotency_key: None,
+            access_token: headers["kn-access-token"].as_str(),
+        };
+        let subject = CallSubject {
+            issuer: &signed.iss,
+            install_id: install,
+            tenant_id: signed.tenant_id.as_deref().unwrap(),
+            tenant_slug: signed.tenant_slug.as_deref().unwrap(),
+            caller: signed.caller.clone(),
+            route: signed.route.clone(),
+        };
+        let bound = CallClaims::bind(subject, &call, signed.iat, signed.exp - signed.iat, signed.jti.clone());
+        assert_eq!(bound, signed);
+        assert!(bound.ath.is_some() && bound.route_matches_path());
+
+        // The two crossed vectors are refused (the verifier's M10).
+        for (name, installed) in [
+            ("native-installed-call-without-a-token", true),
+            ("native-module-sub-with-ath", false),
+        ] {
+            let vector = vectors["vectors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["name"] == name)
+                .unwrap();
+            assert_eq!(vector["expect"]["check"], "M10", "{name}");
+            let signed = signed_claims(vector);
+            assert_eq!(is_installed_native_call(&signed.aud, &signed.sub), installed, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_route_claim_carries_its_deadline() {
+        // kn-dev spec p5/14 C18: `route.deadline`, epoch milliseconds, optional.
+        let vectors = vectors();
+        let vector = vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "route-with-deadline")
+            .unwrap();
+        let route = signed_claims(vector).route.unwrap();
+        assert_eq!(route.deadline, Some(1_762_851_600_000 + 30_000));
+        let none = RouteClaim {
+            deadline: None,
+            ..route.clone()
+        };
+        assert!(serde_json::to_value(&none).unwrap().get("deadline").is_none());
+        let json = serde_json::to_value(&route).unwrap();
+        assert_eq!(json["deadline"], 1_762_851_630_000_i64);
+        let mut text = json;
+        text["deadline"] = serde_json::json!("soon");
+        assert!(serde_json::from_value::<RouteClaim>(text).is_err());
     }
 
     #[test]
@@ -621,6 +789,8 @@ mod tests {
             client: Some("203.0.113.7".to_owned()),
             ui: None,
             settings: None,
+            acts_for: None,
+            deadline: None,
         };
         let subject = |route: Option<RouteClaim>| CallSubject {
             issuer: "https://platform.example.com/api/modules",
@@ -690,6 +860,18 @@ mod tests {
         let mut ill = json;
         ill["settings"] = serde_json::json!(["a"]);
         assert!(serde_json::from_value::<RouteClaim>(ill).is_err());
+        // Kn-dev spec p5/01 C10: an acting route's claim says so; no other value is read.
+        let acting = RouteClaim {
+            acts_for: Some(ActsFor::Caller),
+            ..required.clone()
+        };
+        let json = serde_json::to_value(&acting).unwrap();
+        assert_eq!(json["actsFor"], "caller");
+        assert_eq!(serde_json::from_value::<RouteClaim>(json.clone()).unwrap(), acting);
+        let mut other = json;
+        other["actsFor"] = serde_json::json!("module");
+        assert!(serde_json::from_value::<RouteClaim>(other).is_err());
+        assert!(serde_json::to_value(&required).unwrap().get("actsFor").is_none());
         // M14 both ways: a route path without the claim, and the claim on another path.
         assert!(!CallClaims::bind(subject(None), &call, 100, 30, "j".to_owned()).route_matches_path());
         let lifecycle = OutgoingCall {

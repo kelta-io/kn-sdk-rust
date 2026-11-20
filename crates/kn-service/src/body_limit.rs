@@ -275,7 +275,7 @@ mod tests {
     fn app(limit: BodyLimit, answer: Option<TooLargeAnswer>, calls: Arc<AtomicU64>) -> Router {
         let health = Arc::new(HealthState::default());
         health.readiness.mark_ready();
-        listener_router(upload_routes(calls), None, Limits { limit, answer }, health)
+        listener_router(upload_routes(calls), None, Limits { limit, answer }, health, None)
     }
 
     async fn send(router: &Router, body: Body, length: Option<usize>) -> (StatusCode, Option<String>, String) {

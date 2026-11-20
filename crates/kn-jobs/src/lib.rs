@@ -35,6 +35,6 @@ pub mod testing;
 pub use error::{JobError, Result};
 pub use queue::{ClaimedJob, JobPolicy, JobQueue, MAX_PAYLOAD_BYTES, NewJob};
 pub use worker::{
-    CLAIM_LABEL, DEAD_LABEL, GiveUp, Handler, Job, Outcome, TenantLimits, TenantScopes, WorkerSettings, Workers,
-    WorkersBuilder,
+    CLAIM_LABEL, DEAD_LABEL, GiveUp, Handler, Job, Outcome, RUN_SPAN, TenantLimits, TenantScopes, WorkerSettings,
+    Workers, WorkersBuilder,
 };

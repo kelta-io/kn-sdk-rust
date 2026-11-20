@@ -91,6 +91,7 @@ where
         timeout: parsed.timeout_ms.map(Duration::from_millis),
         run_id: parsed.run_id,
         visit_id: None,
+        ..CallMeta::default()
     };
     match handler(Call::new(ctx, meta, parameters)).await {
         Ok(output) => crate::actions::output_answer(&output),

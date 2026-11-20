@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
+  "title": "Connected app permissions v1 (connected-apps.permissions)",
+  "description": "The grants a machine app's service principal holds (kn-dev spec p5/08 C13): the shape of a module manifest's `permissions` (spec p4/02 C15a), closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "system": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" }
+    },
+    "objects": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["collection", "actions"],
+        "additionalProperties": false,
+        "properties": {
+          "collection": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9_-]*$" },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "enum": ["read", "create", "edit", "delete"] }
+          }
+        }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["collection", "field", "visibility"],
+        "additionalProperties": false,
+        "properties": {
+          "collection": { "type": "string", "maxLength": 63, "pattern": "^[a-z][a-z0-9_-]*$" },
+          "field": { "type": "string", "maxLength": 63, "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$" },
+          "visibility": { "enum": ["READ_ONLY", "HIDDEN"] }
+        }
+      }
+    }
+  },
+  "examples": [{}, {"system": ["VIEW_SETUP"], "objects": [{"collection": "accounts", "actions": ["read"]}]}]
+}

@@ -3,7 +3,7 @@
     "auth-method-mfa.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json",
       "additionalProperties": false,
-      "description": "When a second factor is required after a sign-in method (kn-dev spec p5/02 C5): never, always, or for users whose profile is in profiles. profiles is present only with required profiles, holds 1-100 unique profile names and is sorted on write. Core refuses a rule no release serves (AUTH_METHOD_NOT_SERVED); p5/02 serves only never, p5/05 the rest. Later versions may only add optional members.",
+      "description": "When a second factor is required after a sign-in method (kn-dev spec p5/02 C5, p5/05 C2-C4): never, always, or for users whose profile is in profiles. profiles is present only with required profiles, holds 1-100 unique profile names (each a profile of the tenant: AUTH_METHOD_PROFILE_UNKNOWN; a named profile cannot be deleted, 409 IN_USE) and is sorted on write. v1.1 (kn-dev spec p5/05 C3): acceptAmr, only on an oidc method (else AUTH_METHOD_NOT_SERVED), 1-8 unique RFC 8176 amr values that name a second factor or more, sorted on write: a user who is not enrolled and whom the rule requires needs no enrolment when the provider's verified ID token's amr holds one of them. An enrolled user is always challenged. Single-factor values (pwd, pin, kba, user, geo, rba, wia) are refused. Absent: the IdP's methods are never accepted. Later versions may only add optional members.",
       "else": {
         "not": {
           "required": [
@@ -19,11 +19,41 @@
         }
       },
       "properties": {
+        "acceptAmr": {
+          "items": {
+            "enum": [
+              "face",
+              "fpt",
+              "hwk",
+              "iris",
+              "mca",
+              "mfa",
+              "otp",
+              "retina",
+              "sc",
+              "sms",
+              "swk",
+              "tel",
+              "vbm"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
         "profiles": {
           "items": {
             "maxLength": 100,
             "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "profiles"
+            }
           },
           "maxItems": 100,
           "minItems": 1,
@@ -47,8 +77,28 @@
           "profiles"
         ]
       },
-      "title": "Auth method MFA rule v1 (auth-methods.mfa)",
+      "title": "Auth method MFA rule v1.1 (auth-methods.mfa)",
       "type": "object"
+    },
+    "auth-method-profiles.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
+      "description": "The profiles a sign-in method is offered to (kn-dev spec p5/06, p5/02 decided Q2): 1-100 unique profile names, sorted on write; absent or null means every profile. Each name must exist (AUTH_METHOD_PROFILE_UNKNOWN), and a profile a method names cannot be deleted (409 IN_USE).",
+      "items": {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "profiles"
+        }
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Auth method profiles v1 (auth-methods.profiles)",
+      "type": "array",
+      "uniqueItems": true
     },
     "auth-method-user-types.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-user-types.v1.schema.json",
@@ -68,7 +118,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.",
+  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
   "properties": {
     "enabled": {
       "default": true,
@@ -80,9 +130,11 @@
       "x-kn-order": 4
     },
     "kind": {
-      "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable.",
+      "description": "What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable.",
       "enum": [
-        "password"
+        "password",
+        "oidc",
+        "magic-link"
       ],
       "title": "kind",
       "type": "string",
@@ -132,14 +184,28 @@
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 3
     },
+    "profiles": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
+      "description": "The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it.",
+      "title": "profiles",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
     "provider": {
-      "description": "The natural key of the provider row a kind that needs one names. Null for every kind that needs none.",
+      "description": "The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted.",
       "maxLength": 100,
       "title": "provider",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 6
+      "x-kn-order": 6,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "oidc-providers"
+      }
     },
     "userTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-user-types.v1.schema.json",

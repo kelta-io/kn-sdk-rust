@@ -1,0 +1,13 @@
+{
+  "collection": "profile-system-permissions",
+  "records": [
+    {
+      "profileId": "System Administrator",
+      "permissionName": "KN_MCP__USE"
+    },
+    {
+      "profileId": "Standard User",
+      "permissionName": "KN_MCP__USE"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/portal-signup.v1.schema.json",
+  "title": "Portal signup v1 (POST /internal/tenants/{tenantId}/portal-signups and its activation and cleanup)",
+  "description": "kn-core's self-signup routes as kn-identity calls them (kn-dev spec p5/11 → Self-signup). The root is the signup's request; `$defs` holds the answers and the other routes' bodies. A signup user is a `PORTAL` user in `PENDING_ACTIVATION` with `signupPendingUntil` set. `subjectGeneration` is spec p2/17's subject generation of the user after the route's write.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["clientId", "email", "expiresAt"],
+  "properties": {
+    "clientId": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The connected app's clientId: active, with selfSignup." },
+    "email": { "type": "string", "minLength": 3, "maxLength": 320, "description": "Trimmed and lower-cased by core." },
+    "firstName": { "type": ["string", "null"], "maxLength": 100 },
+    "lastName": { "type": ["string", "null"], "maxLength": 100 },
+    "expiresAt": { "type": "string", "format": "date-time", "description": "The link's end, after now and at most 24 hours ahead: the user's signupPendingUntil (a repeat's is never later than its createdAt + identity.portal-signup.max-pending-seconds)." }
+  },
+  "$defs": {
+    "signup": {
+      "description": "The signup's answer: `201` for a new signup user, `200` for a signup user reset to this request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "subjectGeneration"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "subjectGeneration": { "type": "string", "minLength": 1 }
+      }
+    },
+    "activationRequest": {
+      "description": "POST /internal/tenants/{tenantId}/portal-signups/{userId}/activation: the redeemed link's email, app and the generation the link was minted against.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email", "clientId", "subjectGeneration"],
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subjectGeneration": { "type": "string", "minLength": 1 }
+      }
+    },
+    "activation": {
+      "description": "The activation's answer: the user's generation after it. `activated` is false on a replay of a completed activation, which writes nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subjectGeneration", "activated"],
+      "properties": {
+        "subjectGeneration": { "type": "string", "minLength": 1 },
+        "activated": { "type": "boolean" }
+      }
+    },
+    "expiredRequest": {
+      "description": "POST /internal/tenants/{tenantId}/portal-signups/expired: no member.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "expired": {
+      "description": "The cleanup's answer: how many expired signups it anonymized (at most identity.portal-signup.cleanup-batch), and whether more are left.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anonymized", "more"],
+      "properties": {
+        "anonymized": { "type": "integer", "minimum": 0 },
+        "more": { "type": "boolean" }
+      }
+    }
+  }
+}

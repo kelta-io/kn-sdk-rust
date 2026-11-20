@@ -118,6 +118,7 @@ impl DeclaredRoute {
             permission: self.permission,
             tags: self.tags,
             kind: self.kind,
+            acts_for: None,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
             forward_credentials: self.forward_credentials,
@@ -125,6 +126,14 @@ impl DeclaredRoute {
             response_headers: self.response_headers,
         }
     }
+}
+
+/// Whom a module route's call acts for (kn-dev spec p5/01 C1): one value, `caller`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActsFor {
+    /// The signed-in caller: the module gets a delegated token for them.
+    Caller,
 }
 
 /// One entry of the route table (spec p1/10 → Entry).
@@ -157,6 +166,11 @@ pub struct Route {
     /// Timeout defaults and streaming.
     #[serde(default)]
     pub kind: Kind,
+    /// `caller`: a module route whose call acts for the signed-in caller (kn-dev spec p5/01 C1):
+    /// the edge signs the source credential into the assertion (C13). Only a module's derived
+    /// `required` `http` or `sse` route carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acts_for: Option<ActsFor>,
     /// Overrides of the `edge.upstream.*` timeouts.
     #[serde(default, skip_serializing_if = "Timeouts::is_empty")]
     pub timeouts: Timeouts,

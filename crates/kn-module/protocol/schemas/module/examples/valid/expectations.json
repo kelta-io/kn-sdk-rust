@@ -28,5 +28,14 @@
   },
   "hyphenated-wasm": {
     "source": "fetched"
+  },
+  "with-delegated": {
+    "source": "fetched"
+  },
+  "with-delegated-user-collections": {
+    "source": "fetched"
+  },
+  "actions-direct": {
+    "source": "fetched"
   }
 }

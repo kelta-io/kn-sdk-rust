@@ -331,6 +331,30 @@ impl PlatformClient<'_> {
         serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))
     }
 
+    /// `method` of `/api/{segments…}` with `query` (pairs appended in order) and an optional
+    /// JSON:API `body`: the answer's document, [`Value::Null`] for an empty `2xx` (kn-dev spec
+    /// p5/14 C13). One request: no page is followed.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn request(
+        &self,
+        method: Method,
+        segments: &[&str],
+        query: &[(String, String)],
+        body: Option<&Value>,
+    ) -> Result<Value, ClientError> {
+        let mut url = self.url(segments)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
+        self.document(method, url, body).await
+    }
+
     /// `GET /api/{collection}/{id}`: the answer's document.
     ///
     /// # Errors

@@ -86,7 +86,8 @@
               "QUEUED",
               "SENDING",
               "SENT",
-              "FAILED"
+              "FAILED",
+              "SUPPRESSED"
             ],
             "description": "The message's status when the step ran."
           },

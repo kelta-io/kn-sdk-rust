@@ -12,6 +12,8 @@
 !kn-identity/
 !kn-edge/
 !kn-notify/
+!kn-observability/
+!kn-mcp/
 !kn-protocol/
 **/target/
 **/node_modules/

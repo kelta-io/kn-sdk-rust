@@ -49,22 +49,54 @@ pub(crate) fn probe_router(state: Arc<State>) -> Router {
 }
 
 /// R10: one line per request, never the query, a header or the body.
+///
+/// Each call has the span `module.call`. It is entered only once the call's checks pass: then the
+/// call's `traceparent` is its parent, the verified tenant is its tenant and, on a route call, the
+/// caller's `sub` is `kn.user.id` (kn-dev spec p5/17 C4). A refused call's span has neither.
 async fn handle(state: Arc<State>, request: Request) -> Response {
     let started = Instant::now();
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
-    let response = pipeline(&state, request).await;
-    tracing::info!(
-        method = %method,
-        path = %path,
-        status = response.status().as_u16(),
-        ms = started.elapsed().as_millis() as u64,
-        "request"
+    let span = tracing::info_span!(
+        "module.call",
+        otel.kind = "server",
+        http.request.method = %method,
+        kn.user.id = tracing::field::Empty,
+        http.response.status_code = tracing::field::Empty,
     );
+    let response = pipeline(&state, request, &span).await;
+    let status = response.status().as_u16();
+    span.record("http.response.status_code", status);
+    span.in_scope(|| {
+        tracing::info!(
+            method = %method,
+            path = %path,
+            status,
+            ms = started.elapsed().as_millis() as u64,
+            "request"
+        );
+    });
     response
 }
 
-async fn pipeline(state: &Arc<State>, request: Request) -> Response {
+/// C4: the span of a call whose checks passed.
+fn stamp(span: &tracing::Span, ctx: &CallContext, target: &Target) {
+    if let Some(traceparent) = ctx.traceparent() {
+        kn_telemetry::set_remote_parent(span, traceparent, None);
+    }
+    if let Some(tenant) = ctx.tenant_id() {
+        kn_telemetry::tenant::record(span, tenant);
+    }
+    if *target == Target::Route
+        && let Some(caller) = ctx.caller()
+        && let Ok(user) = Uuid::parse_str(&caller.sub)
+    {
+        span.record("kn.user.id", tracing::field::display(user));
+    }
+}
+
+async fn pipeline(state: &Arc<State>, request: Request, span: &tracing::Span) -> Response {
+    use tracing::Instrument as _;
     let (parts, body) = request.into_parts();
     // C7: the version files, with no assertion.
     if matches!(parts.method, Method::GET | Method::HEAD)
@@ -103,6 +135,7 @@ async fn pipeline(state: &Arc<State>, request: Request) -> Response {
     {
         return status_answer(status);
     }
+    stamp(span, &ctx, &target);
     let incoming = Incoming {
         state: state.clone(),
         ctx: ctx.clone(),
@@ -118,9 +151,10 @@ async fn pipeline(state: &Arc<State>, request: Request) -> Response {
             incoming,
             endpoint,
         )
+        .instrument(span.clone())
         .await
     } else {
-        endpoint(incoming).await
+        endpoint(incoming).instrument(span.clone()).await
     };
     if answers_capped(target.kind()) {
         crate::answer::capped(response, cap).await
@@ -867,6 +901,78 @@ pub(crate) mod tests {
         ] {
             assert!(!log.contains(secret), "the log has {secret}: {log}");
         }
+    }
+
+    /// Each access line's tenant, as kn-telemetry sees it.
+    #[derive(Clone, Default)]
+    struct Tenants(Arc<std::sync::Mutex<Vec<Option<Uuid>>>>);
+
+    impl<S> tracing_subscriber::Layer<S> for Tenants
+    where
+        S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+    {
+        fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+            if event.metadata().target() == "kn_module::router" {
+                let tenant = ctx
+                    .event_span(event)
+                    .and_then(|span| kn_telemetry::tenant::of_span_ref(&span));
+                self.0.lock().unwrap().push(tenant);
+            }
+        }
+    }
+
+    fn tenant_routes(platform: &TestPlatform) -> Module {
+        let routes = json!({"formatVersion": 1, "routes": [
+            {"key": "who", "path": "/who", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"}
+        ]});
+        Module::builder(platform.module_config(), version(json!({}), Some(routes)))
+            .install_store(EphemeralInstallStore::new())
+            .route("who", |_: crate::routes::RouteCall| async {
+                let tenant = kn_telemetry::tenant::current(&tracing::Span::current());
+                RouteAnswer::json(StatusCode::OK, &json!({"tenant": tenant}))
+            })
+            .build()
+            .unwrap()
+    }
+
+    /// kn-dev spec p5/17 C4: once a route call's checks pass, its span carries the verified tenant.
+    #[tokio::test]
+    async fn route_call_span_carries_the_verified_tenant() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let tenants = Tenants::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::registry()
+                .with(kn_telemetry::tenant::TenantLayer::for_tests())
+                .with(tenants.clone()),
+        );
+        let platform = TestPlatform::start(BASE).await;
+        let router = tenant_routes(&platform).router();
+        platform.install(&router).await.unwrap();
+        let call = platform.route_call("who", Method::GET, "/who", None, &CallOptions::default());
+        let answer = platform.send(&router, &call).await.unwrap();
+        assert_eq!(answer.status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(body["tenant"], json!(platform.tenant_id().to_string()));
+        let lines = tenants.0.lock().unwrap().clone();
+        assert!(lines.contains(&Some(platform.tenant_id())), "{lines:?}");
+    }
+
+    /// kn-dev spec p5/17 C4: a refused call's span carries no tenant.
+    #[tokio::test]
+    async fn failed_check_stamps_nothing() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let tenants = Tenants::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::registry()
+                .with(kn_telemetry::tenant::TenantLayer::for_tests())
+                .with(tenants.clone()),
+        );
+        let platform = TestPlatform::start(BASE).await;
+        let router = tenant_routes(&platform).router();
+        let unsigned_call = unsigned(Method::GET, "/routes/who", Vec::new());
+        assert_eq!(send(&router, unsigned_call).await.0, StatusCode::UNAUTHORIZED);
+        let lines = tenants.0.lock().unwrap().clone();
+        assert!(!lines.is_empty() && lines.iter().all(Option::is_none), "{lines:?}");
     }
 
     /// C20: each endpoint kind's cap, with the defaults: the largest the platform sends.

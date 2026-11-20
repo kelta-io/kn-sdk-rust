@@ -59,6 +59,11 @@
       "default": true,
       "description": "False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"catalog\"`). Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one, and (kn-dev spec p4/03 C4) on `MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, `MANAGE_GROUPS` and `MANAGE_SHARING`, so no module installs modules or writes the access model (collection definitions, groups, sharing), which code gates with no `writePermission`; a module's own rows are grantable unless they say otherwise. Package data, not a list in code."
     },
+    "delegationGrantable": {
+      "type": "boolean",
+      "default": true,
+      "description": "False: a module's manifest may not list it in `permissions.delegated`, what the module may use for a caller on its acting routes (kn-dev spec p5/01 C2); the plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"delegated\"`). Checked instead of `serviceGrantable` for a delegated grant. Core's catalog seeds it false on every `platformOnly` permission and on each that lets its holder create a credential or a standing authority that outlives the token: `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and `MANAGE_MODULES` (a module that installs modules for a caller would widen its own reach). A module's own rows are delegation-grantable unless they say otherwise. Package data, not a list in code."
+    },
     "dataActions": {
       "type": "array",
       "default": [],

@@ -417,5 +417,86 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "acts-for-caller": {
+    "moduleId": "acc-mcp",
+    "derived": [
+      {
+        "id": "module.acc-mcp.mcp",
+        "owner": "module:acc-mcp",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-mcp/mcp",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "sse",
+        "actsFor": "caller",
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-mcp.tools",
+        "owner": "module:acc-mcp",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-mcp/tools",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "actsFor": "caller",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "request-headers": {
+    "moduleId": "acc-mcp",
+    "derived": [
+      {
+        "id": "module.acc-mcp.mcp",
+        "owner": "module:acc-mcp",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-mcp",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC_MCP__USE",
+        "kind": "sse",
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

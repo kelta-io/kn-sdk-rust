@@ -1,0 +1,13 @@
+{
+  "collection": "ui-setup-categories",
+  "records": [
+    {
+      "name": "monitoring",
+      "displayName": "Monitoring",
+      "description": "Metrics dashboards, the request log and logs",
+      "icon": "activity",
+      "group": "core",
+      "sortOrder": 45
+    }
+  ]
+}

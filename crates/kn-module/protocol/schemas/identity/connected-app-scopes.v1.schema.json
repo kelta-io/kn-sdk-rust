@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
+  "title": "Connected app scopes v1 (connected-apps.scopes)",
+  "description": "The scopes a connected app may ask for (kn-dev spec p5/08 C1, C15): a closed set. `api` is the one scope that reaches the API (a token's `aud` is `I/api` exactly when its scope holds it); `openid`, `profile` and `email` are the ID token's and userinfo's, and need `authorization_code`.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 4,
+  "uniqueItems": true,
+  "items": { "enum": ["openid", "profile", "email", "api"] },
+  "examples": [["api"], ["openid", "profile", "api"]]
+}

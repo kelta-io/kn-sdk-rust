@@ -18,7 +18,8 @@ use crate::client::{Api, PlatformClient};
 pub struct CallContext {
     /// The verified claims.
     pub(crate) verified: VerifiedCall,
-    /// `sub` as a UUID: the install (`None` on a native module's call, whose `sub` is its id).
+    /// `sub` as a UUID: the install (`None` on a native module's own call, whose `sub` is its id;
+    /// the install on an installed native call, kn-dev spec p5/14 C3).
     pub(crate) install_id: Option<Uuid>,
     /// `tenant_id` (`None` only on the platform-scope credential test).
     pub(crate) tenant_id: Option<Uuid>,
@@ -37,7 +38,7 @@ pub struct CallContext {
 }
 
 impl CallContext {
-    /// The install id (`sub`), on an `http` module's call.
+    /// The install id (`sub`), on an `http` module's call and an installed native call.
     pub fn install_id(&self) -> Option<Uuid> {
         self.install_id
     }
@@ -89,6 +90,26 @@ pub struct CallMeta {
     pub run_id: Option<Uuid>,
     /// An action's `visitId` (spec p4/07 C20).
     pub visit_id: Option<Uuid>,
+    /// An action's flow step (`runId`, `flowId`, `step`, `attempt`): `None` on a direct call
+    /// (kn-dev spec p5/16 C2) and on every call that is not an action's.
+    pub run: Option<RunRef>,
+    /// `true` on a direct action call: a user called the action outside any flow (kn-dev spec
+    /// p5/16 C2). `false` from a flow and on every call that is not an action's.
+    pub direct: bool,
+}
+
+/// The flow step an action call runs for (kn-protocol `action-call.v1`: `runId`, `flowId`,
+/// `step`, `attempt`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRef {
+    /// The run (`runId`).
+    pub id: Uuid,
+    /// The flow (`flowId`).
+    pub flow_id: Uuid,
+    /// The step's state name (`step`).
+    pub step: String,
+    /// The attempt, from 1.
+    pub attempt: u32,
 }
 
 /// A call to a handler, with its typed body `B`.
@@ -154,6 +175,19 @@ impl<B> Call<B> {
         self.meta.visit_id
     }
 
+    /// An action's flow step; `None` on a direct call (kn-dev spec p5/16 C2).
+    pub fn run(&self) -> Option<&RunRef> {
+        self.meta.run.as_ref()
+    }
+
+    /// `true` on a direct action call (kn-dev spec p5/16 C2): the parameters and the record are
+    /// the caller's choice, and the handler acts as the install's principal, whose reach can
+    /// exceed the caller's. A direct action's handler authorizes every record its parameters name
+    /// for the caller (`caller()`), or returns nothing the caller could not read.
+    pub fn is_direct(&self) -> bool {
+        self.meta.direct
+    }
+
     /// The resolved settings (C25): never read from anywhere else.
     pub fn settings(&self) -> &Map<String, Value> {
         &self.meta.settings
@@ -188,10 +222,20 @@ impl<B> Call<B> {
     }
 
     /// A client of the platform's API as the install's principal, with this call's token (C24):
-    /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native call).
+    /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native
+    /// module's own call). An installed native call carries one (kn-dev spec p5/14 C3).
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
         PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.run_id)
     }
+}
+
+/// The time from `received` until `deadline_ms` (Unix epoch milliseconds, a route call's
+/// `route.deadline`, kn-dev spec p5/14 C18), on this process's monotonic clock: the time already
+/// spent since `received` plus what the wall clock leaves until the deadline (zero once past).
+pub(crate) fn until_epoch_ms(deadline_ms: i64, received: Instant) -> Duration {
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    let left = u64::try_from(deadline_ms.saturating_sub(now_ms)).unwrap_or(0);
+    received.elapsed() + Duration::from_millis(left)
 }
 
 #[cfg(test)]
@@ -202,6 +246,18 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Kn-dev spec p5/14 C18: an epoch deadline is the time left on the monotonic clock, counted
+    /// from when the call arrived; a past one is no time at all.
+    #[test]
+    fn epoch_deadline_from_received() {
+        let received = Instant::now();
+        let now_ms = jiff::Timestamp::now().as_millisecond();
+        let ahead = until_epoch_ms(now_ms + 5_000, received);
+        assert!(ahead <= Duration::from_millis(5_000) + received.elapsed(), "{ahead:?}");
+        assert!(ahead >= Duration::from_millis(4_000), "{ahead:?}");
+        assert!(until_epoch_ms(now_ms - 5_000, received) <= received.elapsed());
+    }
 
     /// C25: the settings deserialize into the author's type; a mismatch is an error.
     #[test]

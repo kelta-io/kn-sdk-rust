@@ -205,7 +205,20 @@ struct Claimed {
     created_us: i64,
 }
 
+/// The name of a row's publish span.
+pub const PUBLISH_SPAN: &str = "kn.outbox.publish";
+
 impl Claimed {
+    /// The row's publish span: a root of its own, with the row's tenant when it has one.
+    fn span(&self) -> tracing::Span {
+        let span =
+            tracing::info_span!(parent: None, PUBLISH_SPAN, outbox.id = %self.id, outbox.queue = self.queue.as_str());
+        if let Some(tenant) = self.tenant {
+            kn_telemetry::tenant::record(&span, tenant);
+        }
+        span
+    }
+
     fn outgoing(&self) -> OutgoingMessage {
         let mut headers: Vec<(String, String)> =
             self.headers.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
@@ -540,7 +553,11 @@ impl Relay {
         let mut acks = Vec::with_capacity(rows.len());
         let mut failure: Option<(usize, PublishFailure)> = None;
         for (i, row) in rows.iter().enumerate() {
-            match tokio::time::timeout(timeout, self.publisher.send(row.outgoing())).await {
+            // One span per row, stamped with the row's tenant: the batch's own work stays
+            // platform work (kn-dev spec p5/17 C5).
+            let span = row.span();
+            let send = tokio::time::timeout(timeout, self.publisher.send(row.outgoing()));
+            match tracing::Instrument::instrument(send, span).await {
                 Ok(Ok(ack)) => acks.push(ack),
                 Ok(Err(e)) => {
                     failure = Some((i, e));
@@ -600,6 +617,15 @@ impl Relay {
                 let row = &rows[i];
                 crate::dead::move_to_dead(&mut tx, self.outbox.schema(), row.queue, partition, row.seq, &reason)
                     .await?;
+                if row.tenant.is_some() {
+                    let _entered = row.span().entered();
+                    kn_telemetry::tenant_event!(
+                        tracing::Level::ERROR,
+                        "outbox event moved to its dead table",
+                        event.id = row.id,
+                        reason = "max-payload-exceeded",
+                    );
+                }
                 tracing::error!(
                     outbox = self.outbox.schema().name(),
                     id = %row.id,

@@ -58,7 +58,10 @@
             "INVITE_FIRST_PASSWORD",
             "ADMIN_RESET",
             "CLAIM_FIRST_PASSWORD",
-            "VIEW_DELIVERY_WORK"
+            "VIEW_DELIVERY_WORK",
+            "ACCOUNT_UNLOCK",
+            "EMAIL_VERIFICATION",
+            "MFA_RESET"
           ]
         },
         "target": {
@@ -262,7 +265,10 @@
             "INVITE_FIRST_PASSWORD",
             "ADMIN_RESET",
             "CLAIM_FIRST_PASSWORD",
-            "VIEW_DELIVERY_WORK"
+            "VIEW_DELIVERY_WORK",
+            "ACCOUNT_UNLOCK",
+            "EMAIL_VERIFICATION",
+            "MFA_RESET"
           ]
         },
         "target": {
@@ -966,13 +972,16 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "schemaVersion",
         "requestId",
         "tenantId"
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "enum": [
+            1,
+            2
+          ],
+          "description": "Absent means 1 (kn-dev spec p5/04 C16). Core answers the version asked for."
         },
         "requestId": {
           "type": "string",
@@ -1004,7 +1013,10 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 1
+          "enum": [
+            1,
+            2
+          ]
         },
         "requestId": {
           "type": "string",
@@ -1071,6 +1083,29 @@
                   "minimum": 1,
                   "maximum": 8
                 }
+              }
+            },
+            "identity.password.history-depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "identity.password.history-refusal-limit": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 20
+            },
+            "identity.password.required-character-classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 4,
+              "items": {
+                "enum": [
+                  "uppercase",
+                  "lowercase",
+                  "digit",
+                  "symbol"
+                ]
               }
             }
           }
@@ -1156,6 +1191,15 @@
                   }
                 }
               ]
+            },
+            "identity.password.history-depth": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.history-refusal-limit": {
+              "$ref": "#/$defs/policySource"
+            },
+            "identity.password.required-character-classes": {
+              "$ref": "#/$defs/policySource"
             }
           }
         },
@@ -1169,7 +1213,83 @@
           "format": "date-time",
           "pattern": "Z$"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "schemaVersion": {
+                "const": 2
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "values": {
+                "required": [
+                  "identity.password.history-depth",
+                  "identity.password.history-refusal-limit",
+                  "identity.password.required-character-classes"
+                ]
+              },
+              "sources": {
+                "required": [
+                  "identity.password.history-depth",
+                  "identity.password.history-refusal-limit",
+                  "identity.password.required-character-classes"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "values": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "identity.password.history-depth"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "identity.password.history-refusal-limit"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "identity.password.required-character-classes"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "sources": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "identity.password.history-depth"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "identity.password.history-refusal-limit"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "identity.password.required-character-classes"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "Version 2 (kn-dev spec p5/04 C16) adds the history depth, the history-refusal limit and the required character classes."
     },
     "creationReceiptRequest": {
       "type": "object",

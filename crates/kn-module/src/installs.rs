@@ -4,9 +4,12 @@
 //! it knows, not removed, of the call's `tenant_id`. The store is the module's own data; the SDK
 //! only decides with it, and the lifecycle endpoint (C22) is the only writer.
 //!
-//! A native module has no installs: `sub` is its module id, the tenant claims are present (except
-//! on a platform-scope credential test, spec p4/07 C15) and the tenant is `ACTIVE` by the module's
-//! own [`TenantCheck`].
+//! A native module has no install store: `sub` is its module id, the tenant claims are present
+//! (except on a platform-scope credential test, spec p4/07 C15) and the tenant is `ACTIVE` by the
+//! module's own [`TenantCheck`]. An installed native call (kn-dev spec p5/14 C3: `sub` an install
+//! id, with its token) is admitted the same way, by the [`TenantCheck`] alone: core's route
+//! admission (an `active` install of the tenant) is its install check, so no store copies core's
+//! row ([`crate::verify`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -407,10 +410,10 @@ pub(crate) async fn admit(trust: &Trust, ctx: &CallContext, target: &Target) -> 
             }
         }
         Trust::Native { module_id, tenants } => {
-            if ctx.verified.install_id() != Some(module_id.as_str()) {
+            let Some(kind) = crate::verify::native_kind(ctx, module_id) else {
                 return Err(StatusCode::UNAUTHORIZED);
-            }
-            if ctx.verified.is_platform_scope() {
+            };
+            if kind == crate::verify::NativeCall::Platform {
                 // Spec p4/07 C15: only a credential test, and with no tenant claims.
                 let credential_test = matches!(target, Target::CredentialTest(_));
                 let no_tenant = ctx.verified.tenant_id().is_none() && ctx.verified.tenant_slug().is_none();

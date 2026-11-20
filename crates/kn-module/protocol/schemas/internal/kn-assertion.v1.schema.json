@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/kn-assertion.v1.schema.json",
   "title": "Kn-Assertion v1 (the edge-signed caller assertion)",
-  "description": "The claims of the short-lived JWT kn-edge (slice p1/10) signs for every request it forwards to a service, in the request header `Kn-Assertion` (spec p1/06 → Caller identity contract, C22; spec p1/10 → Forwarding, X12). A service learns its caller only from it: core never reads `X-User-*`, `X-Tenant-*` or any similar header, and a request without a verified `sub` is anonymous, never internal. The edge strips any client-supplied `Kn-Assertion` and identity-like header first. JWS compact form; the JOSE header is `$defs/header`: `alg` ES256 (P-256, signed with `aws-lc-rs`), `kid` the RFC 7638 JWK thumbprint (base64url, no padding) of the signing key's public key. Every service verifies with kn-sdk-rust's `kn_service::assertion` against the bootstrap value `KN_ASSERTION_PUBLIC_KEYS` (one or more PEM P-256 public keys; the `kid` picks the key, an unknown `kid` fails). Rotation: every service lists the new public key, then the edge signs with the new private key, then the old public key is removed. The verifier checks the signature, `iss`, `aud` against its own service name, `exp` with 5 s of clock skew, `exp - iat` at most 60 s, `htm` and `htu` against the request it serves (before it strips any prefix), and that `tid` is the tenant of the URL the request addresses. It ignores `cexp` and `cjti` (spec p2/02): only the realtime socket and core's module route streams (kn-dev spec p4/06 C10, C18, C19) read them. Any failure answers `401` `UNAUTHORIZED`. The edge signs `exp` = `iat` + 30 s.",
+  "description": "The claims of the short-lived JWT kn-edge (slice p1/10) signs for every request it forwards to a service, in the request header `Kn-Assertion` (spec p1/06 → Caller identity contract, C22; spec p1/10 → Forwarding, X12). A service learns its caller only from it: core never reads `X-User-*`, `X-Tenant-*` or any similar header, and a request without a verified `sub` is anonymous, never internal. The edge strips any client-supplied `Kn-Assertion` and identity-like header first. JWS compact form; the JOSE header is `$defs/header`: `alg` ES256 (P-256, signed with `aws-lc-rs`), `kid` the RFC 7638 JWK thumbprint (base64url, no padding) of the signing key's public key. Every service verifies with kn-sdk-rust's `kn_service::assertion` against the bootstrap value `KN_ASSERTION_PUBLIC_KEYS` (one or more PEM P-256 public keys; the `kid` picks the key, an unknown `kid` fails). Rotation: every service lists the new public key, then the edge signs with the new private key, then the old public key is removed. The verifier checks the signature, `iss`, `aud` against its own service name, `exp` with 5 s of clock skew, `exp - iat` at most 60 s, `htm` and `htu` against the request it serves (before it strips any prefix), and that `tid` is the tenant of the URL the request addresses. It ignores `cexp`, `cjti` and `cpid` (spec p2/02): only the realtime socket and core's module routes (kn-dev spec p4/06 C10, C18, C19; spec p5/01 C13) read them. `cexp` needs exactly one of `cjti` (with `amr` `oidc`) and `cpid` (with `amr` `pat`); `act` is present exactly when `amr` is `delegated`. Any failure answers `401` `UNAUTHORIZED`. The edge signs `exp` = `iat` + 30 s.",
   "type": "object",
   "required": ["iss", "aud", "iat", "exp", "tid", "htm", "htu"],
   "additionalProperties": false,
@@ -26,8 +26,13 @@
       "description": "The signed-in user's id; present only when the request carried a verified credential."
     },
     "amr": {
-      "enum": ["oidc", "pat", "service"],
-      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), or a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user). A rule that refuses or limits `pat` refuses or limits `service` too: each is written as `amr != oidc`."
+      "enum": ["oidc", "pat", "service", "delegated", "app"],
+      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user), or a delegated token (`delegated`, kn-dev spec p5/01 C14: `sub` the caller, `act` the install's principal acting for them), or a connected app's user token (`app`, kn-dev spec p5/08 C17: a person acting through an app). A rule that refuses or limits `pat` refuses or limits `service`, `delegated` and `app` too: each is written as `amr != oidc`."
+    },
+    "act": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p5/01 C14) The service principal acting for `sub`: present exactly when `amr` is `delegated`, and never equal to `sub`. A service decides such a request for both: `sub` as themself and the principal's delegation profile as a grant set."
     },
     "htm": {
       "type": "string",
@@ -48,20 +53,30 @@
     "cexp": {
       "type": "integer",
       "minimum": 0,
-      "description": "(spec p2/02 E10) The verified access token's `exp`, seconds since the epoch. Only on a request to a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes), with `amr` `oidc`: the service closes the socket with 4001, or ends the event stream, at this time."
+      "description": "(spec p2/02 E10) The verified credential's expiry, seconds since the epoch. With `cjti` and `amr` `oidc`: the access token's `exp`, on a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes) or an acting module route (kn-dev spec p5/01 C13). With `cpid` and `amr` `pat`: the PAT's `expiresAt`, only on an acting module route. The service closes the socket with 4001, or ends the event stream, at this time."
     },
     "cjti": {
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp`: the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
+      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp` and `amr` `oidc`: the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
+    },
+    "cpid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p5/01 C13) The verified PAT's id. Only with `cexp` and `amr` `pat`, and only on an acting module route (`actsFor: \"caller\"`): core binds the delegated token to it, and ends an acting `sse` stream when the revocation view holds `pid.<cpid>`."
     }
   },
+  "allOf": [
+    { "if": { "required": ["cexp"] }, "then": { "required": ["sub"], "oneOf": [{ "required": ["cjti"] }, { "required": ["cpid"] }] } },
+    { "if": { "required": ["amr"], "properties": { "amr": { "const": "delegated" } } }, "then": { "required": ["act"] } }
+  ],
   "dependentRequired": {
     "sub": ["amr"],
     "amr": ["sub"],
-    "cexp": ["sub", "cjti"],
-    "cjti": ["cexp"]
+    "act": ["amr"],
+    "cjti": ["cexp"],
+    "cpid": ["cexp"]
   },
   "$defs": {
     "header": {

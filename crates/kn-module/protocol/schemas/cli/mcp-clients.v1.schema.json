@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/cli/mcp-clients.v1.schema.json",
+  "title": "MCP client catalog v1",
+  "description": "kn-protocol `cli/mcp-clients.json` (kn-dev spec p5/22 C11): one entry per MCP client, with how to register `kelta mcp serve` as a stdio server (`kelta mcp install`, C12) and, optionally, how to configure kn-mcp's HTTP endpoint with a bearer token (the created-token dialog's snippet, C16). Platform data, versioned with the release, compiled into kn-cli and kn-shell. A template's placeholders are whole JSON values or whole argv elements, never part of a longer string; the HTTP entry's URL and Authorization are always placeholders, so no template can send a token anywhere but the shell's own kn-mcp endpoint (C17).",
+  "type": "object",
+  "required": [
+    "catalogVersion",
+    "clients"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "catalogVersion": {
+      "const": 1,
+      "description": "This format's version."
+    },
+    "clients": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/client"
+      }
+    }
+  },
+  "$defs": {
+    "client": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "stdio"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "description": "The argument of `kelta mcp install <client>` and the snippet's option value."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^{}<>\\u0000-\\u001f]+$"
+        },
+        "stdio": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/fileStdio"
+            },
+            {
+              "$ref": "#/$defs/commandStdio"
+            },
+            {
+              "$ref": "#/$defs/printStdio"
+            }
+          ]
+        },
+        "http": {
+          "$ref": "#/$defs/http"
+        }
+      }
+    },
+    "literal": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "A literal value of a template: a short lower-case word, so it can be neither a URL nor a placeholder."
+    },
+    "pointer": {
+      "type": "string",
+      "pattern": "^(/[A-Za-z0-9_-]{1,64}){1,4}$",
+      "description": "The JSON pointer of the servers object."
+    },
+    "stdioEntry": {
+      "type": "object",
+      "description": "The stdio entry: `{command}` is the binary's path, `{args}` the argument list `mcp serve --profile <p>`, `{env}` the environment object (omitted from the rendered entry when empty).",
+      "required": [
+        "command",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/literal"
+        },
+        "command": {
+          "const": "{command}"
+        },
+        "args": {
+          "const": "{args}"
+        },
+        "env": {
+          "const": "{env}"
+        }
+      }
+    },
+    "fileStdio": {
+      "type": "object",
+      "required": [
+        "kind",
+        "scope",
+        "paths",
+        "pointer",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "file"
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project"
+          ]
+        },
+        "paths": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "darwin": {
+              "$ref": "#/$defs/path"
+            },
+            "linux": {
+              "$ref": "#/$defs/path"
+            },
+            "win32": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        "pointer": {
+          "$ref": "#/$defs/pointer"
+        },
+        "entry": {
+          "$ref": "#/$defs/stdioEntry"
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?!.*(^|/)\\.\\.(/|$))(~/)?[A-Za-z0-9._][A-Za-z0-9._ /-]*\\.json$",
+      "description": "`~/`-relative (a user scope) or relative to the working directory (a project scope); no `..` segment, no placeholder."
+    },
+    "argvLiteral": {
+      "type": "string",
+      "pattern": "^-{0,2}[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "commandStdio": {
+      "type": "object",
+      "required": [
+        "kind",
+        "add",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "command"
+        },
+        "add": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/argvLiteral"
+              },
+              {
+                "enum": [
+                  "{name}",
+                  "{entry}"
+                ]
+              }
+            ]
+          },
+          "description": "The client's registration command, run without a shell: literal arguments and the whole-element placeholders `{name}` and `{entry}` (the rendered stdio entry as one JSON string). The first element, the program, is a literal (kn-cli's catalog test checks it)."
+        },
+        "remove": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/argvLiteral"
+              },
+              {
+                "const": "{name}"
+              }
+            ]
+          }
+        },
+        "entry": {
+          "$ref": "#/$defs/stdioEntry"
+        }
+      }
+    },
+    "printStdio": {
+      "type": "object",
+      "required": [
+        "kind",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "print"
+        },
+        "entry": {
+          "$ref": "#/$defs/stdioEntry"
+        }
+      }
+    },
+    "http": {
+      "type": "object",
+      "description": "The HTTP form, a JSON document holding `{<name>: entry}` at `pointer`. The URL and the Authorization header are placeholders only.",
+      "required": [
+        "file",
+        "pointer",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/path",
+          "description": "The file the document belongs in, shown as text."
+        },
+        "pointer": {
+          "$ref": "#/$defs/pointer"
+        },
+        "entry": {
+          "type": "object",
+          "required": [
+            "url",
+            "headers"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/literal"
+            },
+            "url": {
+              "const": "{url}"
+            },
+            "headers": {
+              "type": "object",
+              "required": [
+                "Authorization"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "Authorization": {
+                  "const": "{authorization}"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

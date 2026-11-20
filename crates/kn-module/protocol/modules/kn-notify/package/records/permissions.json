@@ -20,7 +20,20 @@
       "setupGrade": true,
       "platformOnly": false,
       "dataActions": [],
-      "copies": ["users.email", "users.firstName"]
+      "copies": [
+        "users.email",
+        "users.firstName"
+      ]
+    },
+    {
+      "name": "MANAGE_EMAIL_RELAY",
+      "displayName": "Manage the email relay",
+      "description": "Point this workspace's mail at its own SMTP relay.",
+      "category": "Email",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": []
     }
   ]
 }

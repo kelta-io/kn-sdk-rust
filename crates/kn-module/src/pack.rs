@@ -22,7 +22,8 @@
 //!   [`check_manifest`] with [`Source::Fetched`] or [`Source::Registered`] gives an author the
 //!   same answer before publishing;
 //! - a `module-routes.json` that `kn_routes::module::check` refuses, or one without a `baseUrl`
-//!   (spec p4/06 C2);
+//!   (spec p4/06 C2) in a version that is not a native one (kn-dev spec p5/17 C20: `platform` tier;
+//!   p5/14 C2: `tenant` tier, its routes written per install);
 //! - a `module-settings.json` that `module-settings.v1` refuses, with two keys alike, or with a
 //!   `default` its `schema` refuses (spec p4/04 C19);
 //! - a UI file whose type is not in spec p4/08 C4's closed table, a `ui-manifest.json` that names
@@ -630,7 +631,7 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
                 detail: p.detail,
             })),
         }
-        if value.get("baseUrl").is_none() {
+        if value.get("baseUrl").is_none() && !native_only(&value) {
             problems.push(Problem {
                 code: Code::Routes,
                 constraint: None,
@@ -826,6 +827,34 @@ fn list<'a>(value: &'a Value, member: &str) -> &'a [Value] {
         .unwrap_or_default()
 }
 
+/// The checks of one grant set (`permissions`, or `permissions.delegated`) at `base`.
+fn grant_set_problems(set: &Value, base: &str, out: &mut Vec<Problem>) {
+    for (i, name) in list(set, "system").iter().enumerate() {
+        if name.as_str() == Some("API_ACCESS") {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("apiAccessImplied"),
+                format!("{base}/system/{i}"),
+                "API_ACCESS is always granted and never listed",
+            ));
+        }
+    }
+    duplicates(list(set, "objects"), "collection", &format!("{base}/objects"), out);
+    let mut fields = Vec::new();
+    for (i, grant) in list(set, "fields").iter().enumerate() {
+        let key = (grant.get("collection"), grant.get("field"));
+        if fields.contains(&key) {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("unique"),
+                format!("{base}/fields/{i}/field"),
+                "one `fields` entry per collection and field",
+            ));
+        }
+        fields.push(key);
+    }
+}
+
 fn duplicates(entries: &[Value], field: &str, base: &str, out: &mut Vec<Problem>) {
     let mut seen = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
@@ -910,36 +939,13 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
             ));
         }
     }
+    // Spec p4/02 C15a, and kn-dev spec p5/01 C2 within `permissions.delegated`.
     let permissions = manifest.get("permissions").unwrap_or(&Value::Null);
-    for (i, name) in list(permissions, "system").iter().enumerate() {
-        if name.as_str() == Some("API_ACCESS") {
-            out.push(Problem::manifest(
-                Code::InvalidManifest,
-                Some("apiAccessImplied"),
-                format!("/permissions/system/{i}"),
-                "API_ACCESS is always granted and never listed",
-            ));
-        }
+    grant_set_problems(permissions, "/permissions", &mut out);
+    if let Some(delegated) = permissions.get("delegated") {
+        grant_set_problems(delegated, "/permissions/delegated", &mut out);
     }
-    duplicates(
-        list(permissions, "objects"),
-        "collection",
-        "/permissions/objects",
-        &mut out,
-    );
-    let mut fields = Vec::new();
-    for (i, grant) in list(permissions, "fields").iter().enumerate() {
-        let key = (grant.get("collection"), grant.get("field"));
-        if fields.contains(&key) {
-            out.push(Problem::manifest(
-                Code::InvalidManifest,
-                Some("unique"),
-                format!("/permissions/fields/{i}/field"),
-                "one `fields` entry per collection and field",
-            ));
-        }
-        fields.push(key);
-    }
+    direct_action_problems(manifest, id, &mut out);
     let components: Vec<&Value> = list(manifest, "wasmComponents")
         .iter()
         .filter_map(|c| c.get("key"))
@@ -989,6 +995,56 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// Kn-dev spec p5/16 C1: a direct action names a permission in the module's own namespace
+/// (`<ID>__…`, the id upper-cased with `-` as `_`) and is not async. Whether its package declares
+/// that permission is kn-core's check at fetch and seed, which reads the package.
+fn direct_action_problems(manifest: &Value, id: &str, out: &mut Vec<Problem>) {
+    let prefix = format!("{}__", id.to_ascii_uppercase().replace('-', "_"));
+    for (i, action) in list(manifest, "actions").iter().enumerate() {
+        if action.get("direct").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        let pointer = format!("/actions/{i}/direct");
+        match action.get("permission").and_then(Value::as_str) {
+            None => out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("directNeedsPermission"),
+                pointer.clone(),
+                "a direct action declares `permission`",
+            )),
+            Some(permission) if !(permission.starts_with(&prefix) && permission.len() > prefix.len()) => {
+                out.push(Problem::manifest(
+                    Code::InvalidManifest,
+                    Some("directNeedsOwnPermission"),
+                    pointer.clone(),
+                    "a direct action's permission is one of the module's own",
+                ));
+            }
+            Some(_) => {}
+        }
+        if action.get("async").is_some() {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("directNotAsync"),
+                pointer,
+                "a direct action is not async",
+            ));
+        }
+    }
+}
+
+/// A `platform`- or `tenant`-tier version whose every capability is `runtime: native` (kn-dev spec
+/// p5/17 C20, p5/14 C2): the distribution's own module, called at its native address, whose
+/// routes need no `baseUrl`. Core's seed decides which such versions it registers.
+fn native_only(manifest: &Value) -> bool {
+    matches!(
+        manifest.get("tier").and_then(Value::as_str),
+        Some("platform" | "tenant")
+    ) && capabilities(manifest)
+        .into_iter()
+        .all(|(_, entry)| entry.get("runtime").and_then(Value::as_str) == Some("native"))
 }
 
 fn source_problems(manifest: &Value, source: Source) -> Vec<Problem> {
@@ -1454,6 +1510,11 @@ mod tests {
             let manifest = std::fs::read(dir.join(MANIFEST)).unwrap();
             let document = std::fs::read(dir.join(PACKAGE_DOCUMENT)).unwrap();
             let mut files = files_below(&dir.join("package"), "package");
+            // A native platform module carries its built UI bundle too (kn-dev spec p5/17 C22).
+            let ui = dir.join("ui");
+            if ui.is_dir() {
+                files.extend(files_below(&ui, "ui"));
+            }
             files.push((SOURCE_MANIFEST.to_owned(), source_of(&manifest)));
             let packed = pack(&VersionFiles::from_files(files), None).unwrap_or_else(|e| panic!("{dir:?}: {e}"));
             assert!(
@@ -1469,6 +1530,9 @@ mod tests {
             let tmp = scratch("vector");
             std::fs::write(tmp.join(SOURCE_MANIFEST), source_of(&manifest)).unwrap();
             copy_dir(&dir.join("package"), &tmp.join("package"));
+            if ui.is_dir() {
+                copy_dir(&ui, &tmp.join("ui"));
+            }
             let again = pack(&VersionFiles::from_dir(&tmp).unwrap(), None).unwrap();
             assert_eq!(again.manifest_bytes(), packed.manifest_bytes());
             seen += 1;
@@ -1586,7 +1650,7 @@ mod tests {
         // Routes need a base URL (spec p4/06 C2).
         let mut no_base = minimal_source(json!({}));
         no_base.as_object_mut().unwrap().remove("baseUrl");
-        let refused = pack(&version(&no_base, vec![routes]), None).unwrap_err();
+        let refused = pack(&version(&no_base, vec![routes.clone()]), None).unwrap_err();
         assert!(
             refused
                 .problems
@@ -1594,6 +1658,21 @@ mod tests {
                 .any(|p| p.code == Code::Routes && p.pointer.is_empty()),
             "{refused}"
         );
+        // Kn-dev spec p5/17 C20, p5/14 C2: a platform or tenant version whose capabilities are all
+        // native is called at its native address, so its routes need no base URL; one with an
+        // `http` capability still does.
+        let mut native = no_base.clone();
+        native["tier"] = json!("platform");
+        native.as_object_mut().unwrap().remove("actions");
+        native.as_object_mut().unwrap().remove("jobs");
+        native.as_object_mut().unwrap().remove("subscriptions");
+        native.as_object_mut().unwrap().remove("hooks");
+        native.as_object_mut().unwrap().remove("validators");
+        pack(&version(&native, vec![routes.clone()]), None).unwrap();
+        native["tier"] = json!("tenant");
+        pack(&version(&native, vec![routes.clone()]), None).unwrap();
+        native["actions"] = json!([{"key": "echo"}]);
+        assert!(pack(&version(&native, vec![routes.clone()]), None).is_err());
 
         // module-settings.json: valid, then against the schema, a repeated key, a bad default.
         let setting = |key: &str, default: Value| json!({"key": key, "displayName": "Region", "schema": {"type": "string", "maxLength": 4}, "default": default});

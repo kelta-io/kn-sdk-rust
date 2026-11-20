@@ -55,6 +55,38 @@
         "service": "kn-notify"
       },
       "auth": "required"
+    },
+    {
+      "id": "notify.unsubscribe",
+      "base": "root",
+      "tenant": true,
+      "path": "/notify/unsubscribe",
+      "methods": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "public",
+      "maxBodyBytes": 4096,
+      "responseHeaders": "notify-page"
+    },
+    {
+      "id": "notify.ses-feedback",
+      "base": "root",
+      "tenant": true,
+      "path": "/notify/ses-feedback",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "public",
+      "maxBodyBytes": 524288,
+      "responseHeaders": "api"
     }
   ]
 }

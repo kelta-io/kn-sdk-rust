@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json",
-  "title": "Auth method MFA rule v1 (auth-methods.mfa)",
-  "description": "When a second factor is required after a sign-in method (kn-dev spec p5/02 C5): never, always, or for users whose profile is in profiles. profiles is present only with required profiles, holds 1-100 unique profile names and is sorted on write. Core refuses a rule no release serves (AUTH_METHOD_NOT_SERVED); p5/02 serves only never, p5/05 the rest. Later versions may only add optional members.",
+  "title": "Auth method MFA rule v1.1 (auth-methods.mfa)",
+  "description": "When a second factor is required after a sign-in method (kn-dev spec p5/02 C5, p5/05 C2-C4): never, always, or for users whose profile is in profiles. profiles is present only with required profiles, holds 1-100 unique profile names (each a profile of the tenant: AUTH_METHOD_PROFILE_UNKNOWN; a named profile cannot be deleted, 409 IN_USE) and is sorted on write. v1.1 (kn-dev spec p5/05 C3): acceptAmr, only on an oidc method (else AUTH_METHOD_NOT_SERVED), 1-8 unique RFC 8176 amr values that name a second factor or more, sorted on write: a user who is not enrolled and whom the rule requires needs no enrolment when the provider's verified ID token's amr holds one of them. An enrolled user is always challenged. Single-factor values (pwd, pin, kba, user, geo, rba, wia) are refused. Absent: the IdP's methods are never accepted. Later versions may only add optional members.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,7 +25,37 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 100
+        "maxLength": 100,
+        "x-kn-ref": {
+          "type": "profiles",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict"
+        }
+      }
+    },
+    "acceptAmr": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "face",
+          "fpt",
+          "hwk",
+          "iris",
+          "mca",
+          "mfa",
+          "otp",
+          "retina",
+          "sc",
+          "sms",
+          "swk",
+          "tel",
+          "vbm"
+        ]
       }
     }
   },
@@ -56,6 +86,13 @@
       "required": "profiles",
       "profiles": [
         "System Administrator"
+      ]
+    },
+    {
+      "required": "always",
+      "acceptAmr": [
+        "hwk",
+        "otp"
       ]
     }
   ]

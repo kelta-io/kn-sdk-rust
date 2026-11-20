@@ -1,0 +1,85 @@
+{
+  "formatVersion": 1,
+  "settings": [
+    {
+      "key": "max-result-bytes",
+      "displayName": "Largest tool result",
+      "description": "The most bytes of one tool result; a larger result is the tool error RESULT_TOO_LARGE.",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 4194304
+      },
+      "default": 1048576
+    },
+    {
+      "key": "max-collections",
+      "displayName": "Most collections in the catalog",
+      "description": "The most collections one tool catalog reads, by name; list_collections says truncated past it.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 500
+    },
+    {
+      "key": "max-flows",
+      "displayName": "Most flows in the catalog",
+      "description": "The most flows run_flow and describe_flow name, by name; their descriptions say the list is cut past it.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 500
+    },
+    {
+      "key": "max-action-tools",
+      "displayName": "Most module-action tools",
+      "description": "The most module-action tools in one catalog, by key; 0 lists none.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 50
+    },
+    {
+      "key": "max-wait-seconds",
+      "displayName": "Longest run_flow wait",
+      "description": "The most seconds run_flow may wait for a run to end.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60
+      },
+      "default": 30
+    },
+    {
+      "key": "instructions",
+      "displayName": "Agent instructions",
+      "description": "What initialize tells the agent; empty uses the packaged instructions.",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "default": null
+    },
+    {
+      "key": "max-seed-records",
+      "displayName": "Most records one seed_records call creates",
+      "description": "The most records one seed_records call may hold; more is the tool error INVALID_ARGUMENT.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200
+    }
+  ]
+}

@@ -25,8 +25,8 @@ again. Each release carries `kn-js-engine.wasm` and its `.sha256` as assets.
 | wasi-sdk | 34.0, `wasi-sdk-34.0-x86_64-linux.tar.gz`, sha256 `b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4` | the script downloads it from the wasi-sdk release and checks the digest; it compiles QuickJS's C (`clang`, `ar`, the sysroot) and reads its header for bindgen (`libclang`, and `clang` for the compiler's own headers), so no clang of the build machine is used |
 | wit-bindgen | 0.57.1 | `Cargo.toml`, exact |
 | The WIT | kn-protocol's `wit/kn-extension/` at the same kn-dev commit | read through the link `../kn-extension/wit` |
-| Pre-initializer | `wasmtime-wizer` 50.0.1, as a library of the build tool `host/` | `Cargo.lock` |
-| Preview1 adapter | the reactor adapter of `wasi-preview1-component-adapter-provider` 50.0.1 (WASI 0.2.12) | `Cargo.lock` |
+| Pre-initializer | `wasmtime-wizer` 50.0.2, as a library of the build tool `host/` | `Cargo.lock` |
+| Preview1 adapter | the reactor adapter of `wasi-preview1-component-adapter-provider` 50.0.2 (WASI 0.2.12) | `Cargo.lock` |
 | Component encoder | `wit-component` 0.261.0 | `Cargo.lock` |
 | Release profile | `opt-level = 3`, `lto = true`, `codegen-units = 1`, `strip = "debuginfo"`, `panic = "abort"` | `Cargo.toml` |
 

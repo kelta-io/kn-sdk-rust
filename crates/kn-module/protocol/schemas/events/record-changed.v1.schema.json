@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/record-changed.v1.schema.json",
   "title": "RecordChanged v1 (payload of record.created, record.updated, record.deleted)",
-  "description": "The record-change payload, inside a platform-event.v1 envelope on `kelta.record.changed.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). The subject and stream are internal; kn-core's realtime socket (behind kn-edge, spec p2/02) turns these events into `record.changed` invalidations for clients, and those realtime events are contract (`edge.realtime`). Keys in this order: collectionName, recordId, changeType, data, previousData, changedFields, containsMaskedFields, ownerScoped, then flowRun only on a record tool's write, then approvalRequest only on an approval outcome's write, then payloadOmitted only when it is true (spec p1/05 → Record-change payload contract). Golden examples per change type: examples/record-changed.*.json.",
+  "description": "The record-change payload, inside a platform-event.v1 envelope on `kelta.record.changed.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). The subject and stream are internal; kn-core's realtime socket (behind kn-edge, spec p2/02) turns these events into `record.changed` invalidations for clients, and those realtime events are contract (`edge.realtime`). Keys in this order: collectionName, recordId, changeType, data, previousData, changedFields, containsMaskedFields, ownerScoped, then flowRun only on a record tool's write, then approvalRequest only on an approval outcome's write, then via only on a delegated write, then payloadOmitted only when it is true (spec p1/05 → Record-change payload contract). Golden examples per change type: examples/record-changed.*.json.",
   "type": "object",
   "required": ["collectionName", "recordId", "changeType", "changedFields", "containsMaskedFields", "ownerScoped"],
   "additionalProperties": false,
@@ -44,6 +44,11 @@
       "type": "string",
       "format": "uuid",
       "description": "Present only on a write an approval made (kn-dev spec p3/11 C10, C18): the `approval-requests` id whose submit, decision, recall or cancel wrote it, on the record's outcome update and on the request's and assignments' own rows. The envelope's `userId` is the acting user. Kept when `payloadOmitted`. Spec p3/07 C5 reads it: a record flow started by an approval's change acts as the flow's own `runAs`."
+    },
+    "via": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Present only on a write a module made acting for the envelope's `userId` with a delegated token (kn-dev spec p5/01 C17), or one a run or approval answer of a delegated request made (C21): the module install's service principal. The envelope's `userId` stays the caller. Kept when `payloadOmitted`."
     },
     "payloadOmitted": {
       "const": true,

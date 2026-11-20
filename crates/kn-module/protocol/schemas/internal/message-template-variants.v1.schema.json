@@ -24,7 +24,8 @@
           "html",
           "text",
           "variables",
-          "version"
+          "version",
+          "transactional"
         ],
         "additionalProperties": false,
         "properties": {
@@ -55,6 +56,10 @@
           "version": {
             "type": "integer",
             "minimum": 1
+          },
+          "transactional": {
+            "type": "boolean",
+            "description": "The variant's `transactional` (kn-dev spec p5/13 C2, default true): false makes the message bulk mail, which a suppressed recipient declines."
           }
         }
       },
@@ -109,7 +114,8 @@
               }
             }
           },
-          "version": 1
+          "version": 1,
+          "transactional": true
         }
       ]
     }

@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mcp",
+      "path": "/",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "KN_MCP__USE",
+      "kind": "sse",
+      "actsFor": "caller",
+      "requestHeaders": [
+        "MCP-Protocol-Version"
+      ],
+      "timeoutMs": 120000,
+      "maxBodyBytes": 1048576
+    }
+  ]
+}

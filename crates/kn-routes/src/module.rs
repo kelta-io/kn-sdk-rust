@@ -130,6 +130,92 @@ pub fn is_answer_host(host: &str) -> bool {
             .is_some_and(|last| last.as_bytes()[0].is_ascii_lowercase())
 }
 
+/// The request headers core forwards on every `required` route (spec p4/06 C14), beside
+/// `Content-Type` and `Idempotency-Key`, which the call client signs. Lower case.
+pub const REQUIRED_FORWARDED: [&str; 4] = ["accept", "accept-language", "if-match", "last-event-id"];
+
+/// The request headers core strips from a `public` route's call (spec p4/06 C14), beside the
+/// prefixes of [`PUBLIC_STRIPPED_PREFIXES`] and the headers `Connection` names. Lower case. A
+/// route's `requestHeaders` may name none of them (kn-dev spec p5/14 C4).
+pub const PUBLIC_STRIPPED: [&str; 24] = [
+    "authorization",
+    "cookie",
+    "host",
+    "forwarded",
+    "x-real-ip",
+    "x-request-id",
+    "traceparent",
+    "tracestate",
+    "content-length",
+    "transfer-encoding",
+    "expect",
+    "accept-encoding",
+    "te",
+    "trailer",
+    "upgrade",
+    "connection",
+    "keep-alive",
+    "range",
+    "if-range",
+    "if-none-match",
+    "if-modified-since",
+    // Signed and sent by the call client.
+    "content-type",
+    "idempotency-key",
+    // Hop-by-hop on an HTTP/1.1 upgrade to HTTP/2: never end-to-end.
+    "http2-settings",
+];
+
+/// The prefixes core strips from a `public` route's call (a caller's `Kn-Access-Token` and
+/// `Kn-Assertion` among them). Lower case.
+pub const PUBLIC_STRIPPED_PREFIXES: [&str; 4] = ["x-forwarded-", "kn-", "proxy-", "sec-websocket-"];
+
+/// The most names a route's `requestHeaders` lists (kn-dev spec p5/14 C4).
+pub const MAX_REQUEST_HEADERS: usize = 8;
+
+/// The longest value of a listed request header core forwards, in bytes (kn-dev spec p5/14 C4).
+pub const MAX_REQUEST_HEADER_VALUE_BYTES: usize = 256;
+
+/// `true` when `name` has the shape of a `requestHeaders` entry: `^[A-Za-z][A-Za-z0-9-]{0,63}$`.
+pub fn is_request_header_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes[0].is_ascii_alphabetic()
+        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
+/// `true` when a route may not list `name` in `requestHeaders` (kn-dev spec p5/14 C4), compared
+/// case-insensitively: a header a `public` route's call strips ([`PUBLIC_STRIPPED`],
+/// [`PUBLIC_STRIPPED_PREFIXES`]), one every `required` route forwards already
+/// ([`REQUIRED_FORWARDED`]), a credential-like name (`Sec-*`, `*-Token`, `*-Key`, `*-Auth*`,
+/// `*Session*`, `*Cookie*`), and the conditional and framing headers `Origin`, `Referer`,
+/// `Priority`, `Range`, `If-*`, `Accept-Encoding`, `TE`, `Expect` and `Content-Length`.
+pub fn is_refused_request_header(name: &str) -> bool {
+    const FRAMING: [&str; 8] = [
+        "origin",
+        "referer",
+        "priority",
+        "range",
+        "accept-encoding",
+        "te",
+        "expect",
+        "content-length",
+    ];
+    let name = name.to_ascii_lowercase();
+    let name = name.as_str();
+    PUBLIC_STRIPPED.contains(&name)
+        || PUBLIC_STRIPPED_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || REQUIRED_FORWARDED.contains(&name)
+        || FRAMING.contains(&name)
+        || name.starts_with("sec-")
+        || name.starts_with("if-")
+        || name.ends_with("-token")
+        || name.ends_with("-key")
+        || name.contains("-auth")
+        || name.contains("session")
+        || name.contains("cookie")
+}
+
 /// One entry of a checked `module-routes.json`, defaults filled in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleRoute {
@@ -143,6 +229,12 @@ pub struct ModuleRoute {
     pub access: Access,
     /// `http`, `sse` or `ws`.
     pub kind: Kind,
+    /// `true`: the call acts for the signed-in caller with a delegated token (kn-dev spec p5/01
+    /// C1); only on a `required` `http` or `sse` route.
+    pub acts_for: bool,
+    /// Request headers core forwards beside spec p4/06 C14's allowlist (kn-dev spec p5/14 C4), as
+    /// declared: at most [`MAX_REQUEST_HEADERS`] distinct names, only on a `required` route.
+    pub request_headers: Vec<String>,
     /// The call's deadline.
     pub timeout_ms: u64,
     /// The request body cap.
@@ -376,13 +468,15 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 9] = [
+const MEMBERS: [&str; 11] = [
     "key",
     "path",
     "methods",
     "auth",
     "permission",
     "kind",
+    "actsFor",
+    "requestHeaders",
     "timeoutMs",
     "maxBodyBytes",
     "answer",
@@ -602,6 +696,34 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         problems.push(problem("enum", format!("{at}/methods/{i}"), "an sse route has no HEAD"));
     }
 
+    // Kn-dev spec p5/01 C1: `actsFor` is `caller`, and only on a required http or sse route: a
+    // public route has no caller, a socket gets no token.
+    let acts_for = match object.get("actsFor") {
+        None => false,
+        Some(Value::String(value)) if value == "caller" => {
+            if auth == Some(Auth::Public) {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/actsFor"),
+                    "a public route has no caller to act for",
+                ));
+            } else if kind == Some(Kind::Ws) {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/actsFor"),
+                    "a ws route cannot act for its caller",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem("enum", format!("{at}/actsFor"), "actsFor must be caller"));
+            false
+        }
+    };
+
+    let request_headers = entry_request_headers(object, &at, auth, problems);
+
     let answer = entry_answer(object, &at, problems);
     if object.contains_key("answer") {
         // Where a redirect answer may be declared.
@@ -644,10 +766,79 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         methods: methods?,
         access,
         kind: kind?,
+        acts_for,
+        request_headers,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
         answer,
     })
+}
+
+/// The entry's `requestHeaders` (kn-dev spec p5/14 C4): 1 to [`MAX_REQUEST_HEADERS`] names of
+/// the shape [`is_request_header_name`], distinct case-insensitively, none
+/// [`is_refused_request_header`], only on a `required` route. Empty when absent.
+fn entry_request_headers(
+    object: &Map<String, Value>,
+    at: &str,
+    auth: Option<Auth>,
+    problems: &mut Vec<FileProblem>,
+) -> Vec<String> {
+    let at = format!("{at}/requestHeaders");
+    let Some(value) = object.get("requestHeaders") else {
+        return Vec::new();
+    };
+    if auth == Some(Auth::Public) {
+        problems.push(problem(
+            "notAllowed",
+            at,
+            "a public route forwards its caller's headers already",
+        ));
+        return Vec::new();
+    }
+    let Value::Array(entries) = value else {
+        problems.push(problem("type", at, "requestHeaders must be an array"));
+        return Vec::new();
+    };
+    if entries.is_empty() {
+        problems.push(problem("minItems", at.clone(), "requestHeaders must not be empty"));
+    }
+    if entries.len() > MAX_REQUEST_HEADERS {
+        problems.push(problem(
+            "maxItems",
+            at.clone(),
+            format!("at most {MAX_REQUEST_HEADERS} request headers"),
+        ));
+    }
+    let mut names = Vec::with_capacity(entries.len());
+    for (i, entry) in entries.iter().enumerate() {
+        match entry.as_str() {
+            Some(name) if !is_request_header_name(name) => problems.push(problem(
+                "pattern",
+                format!("{at}/{i}"),
+                "a request header does not match ^[A-Za-z][A-Za-z0-9-]{0,63}$",
+            )),
+            Some(name) if is_refused_request_header(name) => problems.push(problem(
+                "notAllowed",
+                format!("{at}/{i}"),
+                "a route cannot list a credential, framing or platform header",
+            )),
+            Some(name) => names.push(name.to_owned()),
+            None => problems.push(problem(
+                "type",
+                format!("{at}/{i}"),
+                "a request header must be a string",
+            )),
+        }
+    }
+    let distinct: BTreeSet<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
+    if distinct.len() != names.len() {
+        problems.push(problem(
+            "uniqueItems",
+            at,
+            "requestHeaders must not repeat a name, in any case",
+        ));
+    }
+    names
 }
 
 /// The entry's `answer` member, its own shape checked: `{kind: "redirect", hosts: [...]}`.
@@ -736,6 +927,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         permission: route.permission().map(str::to_owned),
         tags: Vec::new(),
         kind: route.kind,
+        acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1001,6 +1193,199 @@ mod tests {
                 .map(|p| json!({"constraint": p.constraint, "pointer": p.pointer}))
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
+        }
+    }
+
+    /// Kn-dev spec p5/01 C1: `actsFor` is `caller`, only on a required http or sse route, and the
+    /// derived route carries it.
+    #[test]
+    fn acts_for_only_on_required_http_and_sse() {
+        let file = |route: Value| serde_json::to_vec(&json!({"formatVersion": 1, "routes": [route]})).unwrap();
+        for kind in ["http", "sse"] {
+            let methods = if kind == "sse" { json!(["POST"]) } else { json!(["GET"]) };
+            let bytes = file(json!({
+                "key": "a", "path": "/a", "methods": methods, "auth": "required",
+                "permission": "ACC__MEMBER", "kind": kind, "actsFor": "caller"
+            }));
+            let checked = check(&bytes).unwrap_or_else(|p| panic!("{kind}: {p:?}"));
+            assert!(checked.routes[0].acts_for, "{kind}");
+            let derived = compile("acc", &checked);
+            assert_eq!(derived[0].acts_for, Some(crate::ActsFor::Caller), "{kind}");
+            validate(&derived, ApiPrefixes::contract()).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        }
+        let refused = |route: Value| -> Vec<(&'static str, String)> {
+            check(&file(route))
+                .expect_err("refused")
+                .into_iter()
+                .map(|p| (p.constraint, p.pointer))
+                .collect()
+        };
+        assert_eq!(
+            refused(json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "public", "actsFor": "caller"})),
+            [("notAllowed", "/routes/0/actsFor".to_owned())]
+        );
+        assert_eq!(
+            refused(json!({
+                "key": "a", "path": "/a", "methods": ["GET"], "auth": "required",
+                "permission": "ACC__MEMBER", "kind": "ws", "actsFor": "caller"
+            })),
+            [("notAllowed", "/routes/0/actsFor".to_owned())]
+        );
+        assert_eq!(
+            refused(json!({
+                "key": "a", "path": "/a", "methods": ["GET"], "auth": "required",
+                "permission": "ACC__MEMBER", "actsFor": "module"
+            })),
+            [("enum", "/routes/0/actsFor".to_owned())]
+        );
+        // No route but a module's carries it.
+        let plain = compile(
+            "acc",
+            &check(&file(
+                json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "required", "permission": "ACC__MEMBER"}),
+            ))
+            .unwrap(),
+        );
+        assert_eq!(plain[0].acts_for, None);
+        let mut core = plain[0].clone();
+        core.owner = "core".into();
+        core.acts_for = Some(crate::ActsFor::Caller);
+        assert!(validate(&[core], ApiPrefixes::contract()).is_err());
+    }
+
+    /// A required route listing `names` as its `requestHeaders`.
+    fn listing(names: Value) -> Value {
+        json!({
+            "key": "a", "path": "/a", "methods": ["POST"], "auth": "required",
+            "permission": "ACC__MEMBER", "requestHeaders": names
+        })
+    }
+
+    /// Kn-dev spec p5/14 C4: a name spec p4/06 C14 strips from a public route, one the required
+    /// allowlist forwards already, and the conditional and framing headers are refused at their
+    /// own pointer; a listed name is kept as declared, and the derived route does not carry it.
+    #[test]
+    fn request_headers_refuse_denied_names() {
+        let checked = check_value(&file(json!([listing(json!(["MCP-Protocol-Version", "X-Custom"]))]))).unwrap();
+        assert_eq!(checked.routes[0].request_headers, ["MCP-Protocol-Version", "X-Custom"]);
+        let derived = compile("acc", &checked);
+        assert_eq!(serde_json::to_value(&derived[0]).unwrap().get("requestHeaders"), None);
+        let plain = check_value(&file(json!([
+            {"key": "a", "path": "/a", "methods": ["GET"], "auth": "required", "permission": "ACC__MEMBER"}
+        ])))
+        .unwrap();
+        assert!(plain.routes[0].request_headers.is_empty());
+
+        let stripped = PUBLIC_STRIPPED.iter().copied().chain([
+            "X-Forwarded-For",
+            "Kn-Access-Token",
+            "Proxy-Authorization",
+            "Sec-WebSocket-Key",
+        ]);
+        let allowlisted = REQUIRED_FORWARDED.iter().copied();
+        let framing = [
+            "Origin",
+            "Referer",
+            "Priority",
+            "Range",
+            "If-Unmodified-Since",
+            "If-None-Match",
+            "Accept-Encoding",
+            "TE",
+            "Expect",
+            "Content-Length",
+            "ACCEPT",
+            "Last-Event-ID",
+            "Host",
+            "Upgrade",
+        ];
+        for name in stripped.chain(allowlisted).chain(framing) {
+            assert_eq!(
+                one(listing(json!(["X-Fine", name]))),
+                ["notAllowed /routes/0/requestHeaders/1"],
+                "{name}"
+            );
+        }
+        // A public route forwards its caller's headers already: the member itself is refused.
+        assert_eq!(
+            one(json!({"key": "a", "path": "/a", "methods": ["POST"], "auth": "public", "requestHeaders": ["X-Fine"]})),
+            ["notAllowed /routes/0/requestHeaders"]
+        );
+    }
+
+    /// Kn-dev spec p5/14 C4: 1 to 8 names of the declared shape, distinct in any case.
+    #[test]
+    fn request_headers_bounds() {
+        let names = |n: usize| json!((0..n).map(|i| format!("X-H{i}")).collect::<Vec<_>>());
+        assert!(check_value(&file(json!([listing(names(1))]))).is_ok());
+        assert_eq!(
+            check_value(&file(json!([listing(names(MAX_REQUEST_HEADERS))])))
+                .unwrap()
+                .routes[0]
+                .request_headers
+                .len(),
+            MAX_REQUEST_HEADERS
+        );
+        assert_eq!(one(listing(names(0))), ["minItems /routes/0/requestHeaders"]);
+        assert_eq!(one(listing(names(9))), ["maxItems /routes/0/requestHeaders"]);
+        assert_eq!(
+            one(listing(json!(["X-Trace", "x-trace"]))),
+            ["uniqueItems /routes/0/requestHeaders"]
+        );
+        assert_eq!(one(listing(json!("X-Trace"))), ["type /routes/0/requestHeaders"]);
+        assert_eq!(one(listing(json!([7]))), ["type /routes/0/requestHeaders/0"]);
+        let longest = format!("X{}", "a".repeat(63));
+        assert!(check_value(&file(json!([listing(json!([longest]))]))).is_ok());
+        for bad in [
+            format!("X{}", "a".repeat(64)),
+            "1-Leading-Digit".into(),
+            "-X".into(),
+            "X_Under".into(),
+            "X Space".into(),
+            String::new(),
+        ] {
+            assert_eq!(
+                one(listing(json!([bad]))),
+                ["pattern /routes/0/requestHeaders/0"],
+                "{bad}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p5/14 C4: names shaped like a credential are refused, in any case.
+    #[test]
+    fn credential_name_patterns_refused() {
+        for name in [
+            "Sec-Fetch-Site",
+            "sec-ch-ua",
+            "X-CSRF-Token",
+            "X-Api-Key",
+            "x-api-key",
+            "X-Auth",
+            "X-Authorization",
+            "X-Auth-User",
+            "My-Session",
+            "X-SESSION-ID",
+            "Sessionid",
+            "Set-Cookie",
+            "X-Cookie-Jar",
+            "If-Anything",
+        ] {
+            assert_eq!(
+                one(listing(json!([name]))),
+                ["notAllowed /routes/0/requestHeaders/0"],
+                "{name}"
+            );
+        }
+        // Near misses are names a protocol may need.
+        for name in [
+            "MCP-Protocol-Version",
+            "X-Keyboard",
+            "X-Tokens-Used",
+            "Author",
+            "X-Trace",
+        ] {
+            assert!(check_value(&file(json!([listing(json!([name]))]))).is_ok(), "{name}");
         }
     }
 

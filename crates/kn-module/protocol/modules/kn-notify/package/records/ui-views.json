@@ -1,0 +1,101 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "kn-notify.email-relay",
+      "displayName": "Email relay",
+      "description": "The tenant relay settings, the link to its login and a test send.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-notify.email-relay.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "settings",
+            "type": "kn.settings",
+            "componentVersion": "1.0.0",
+            "props": {
+              "category": "email"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "login",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-notify.email-relay.login.title"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "open-credentials",
+                  "type": "kn.action-button",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": "Open credentials (SMTP login)",
+                    "icon": "key",
+                    "route": "core.credentials"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "test",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-notify.email-relay.test.title"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "test-send",
+                  "type": "kn.email-test-send",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "templateKey": "notify.relay_test"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

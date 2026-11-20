@@ -33,7 +33,7 @@ mod writer;
 
 pub use writer::{
     TTL_HEADER, access_marker, access_revoked_message, enqueue_access_revoked, enqueue_pat_revoked, marker_ttl,
-    pat_revoked_message, sha256_hex,
+    pat_id_revoked_message, pat_revoked_message, sha256_hex,
 };
 
 /// The value of a marker.
@@ -56,7 +56,13 @@ pub fn pat_key(sha256_hex: &str) -> String {
     format!("pat.{sha256_hex}")
 }
 
-/// `true` when `id` can follow `j.` or `pat.` in a key: NATS KV key characters without `.`, so
+/// The key of a revoked PAT by its id: `pid.<id>` (kn-dev spec p5/01 C15). A delegated token
+/// names its PAT source by id, so the edge checks this key, written beside `pat.<sha256>`.
+pub fn pat_id_key(id: &str) -> String {
+    format!("pid.{id}")
+}
+
+/// `true` when `id` can follow `j.`, `pat.` or `pid.` in a key: NATS KV key characters without `.`, so
 /// one id is one token.
 pub fn is_key_id(id: &str) -> bool {
     !id.is_empty()
@@ -404,6 +410,15 @@ mod tests {
         assert!(!is_key_id("a.b"));
         assert!(!is_key_id(""));
         assert!(!is_key_id("a b"));
+    }
+
+    #[test]
+    fn pat_id_key() {
+        // Kn-dev spec p5/01 C15: `pid.<id>`, one key token.
+        let id = "0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b";
+        assert_eq!(super::pat_id_key(id), format!("pid.{id}"));
+        assert!(is_key_id(id));
+        assert_ne!(super::pat_id_key(id), pat_key(id));
     }
 
     #[test]

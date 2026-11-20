@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mcp",
+      "path": "/",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "ACC_MCP__USE",
+      "kind": "sse",
+      "requestHeaders": [
+        "X_Trace"
+      ]
+    }
+  ]
+}

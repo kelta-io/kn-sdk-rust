@@ -124,7 +124,7 @@
       "key": "notify.from.name",
       "label": "From name",
       "description": "The display name of the From address; a tenant may set its own. Null: the address alone.",
-      "category": "notify",
+      "category": "email",
       "schema": {
         "type": [
           "string",
@@ -139,6 +139,141 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "notify.relay.host",
+      "label": "Relay host",
+      "description": "This workspace's own SMTP relay. Set, every mail of the workspace is sent through it, or fails with its code, never through the platform relay; null: the platform relay carries the workspace's mail (kn-dev spec p5/12 C3). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "hostname",
+        "maxLength": 253
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.relay.port",
+      "label": "Relay port",
+      "description": "The relay's port. It must be one of the platform's notify.relay.allowed-ports, else every delivery fails with DESTINATION_BLOCKED. A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "default": 587,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.relay.tls",
+      "label": "Relay TLS",
+      "description": "starttls: required STARTTLS on the plain port (a relay that does not offer it fails with TLS_FAILED); tls: TLS from the first byte. The certificate is always verified against the relay host; there is no plaintext transport (kn-dev spec p5/12 C4). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "enum": [
+          "starttls",
+          "tls"
+        ]
+      },
+      "default": "starttls",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.relay.credential",
+      "label": "Relay login",
+      "description": "The name of this workspace's credential (`/api/credentials`, type `smtp-login`) the relay login is kept in; null: no authentication. Never the password itself. It is opened only for the relay notify.relay.host names: a login bound to another host fails with CREDENTIAL_BINDING_MISMATCH (kn-dev spec p5/12 C7). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "credentials",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "smtp-login"
+          ]
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.relay.from-address",
+      "label": "Relay From address",
+      "description": "The From address and envelope sender of mail sent through this workspace's relay. Null with a relay: every delivery fails with RELAY_NOT_CONFIGURED. Never used with the platform relay, which sends from notify.from.address (kn-dev spec p5/12 C10). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "email",
+        "maxLength": 254
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.relay.allowed-ports",
+      "label": "Tenant relay ports",
+      "description": "The ports a workspace's own relay may use (kn-dev spec p5/12 C5); a delivery or a login test to another port fails with DESTINATION_BLOCKED before any connection. The relay host is checked by net.egress.denied-cidrs and net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 16,
+        "uniqueItems": true,
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "default": [
+        465,
+        587,
+        2525
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "notify.api.max-sends-per-hour",
@@ -390,6 +525,146 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "notify.feedback.ses.topic-arns",
+      "label": "SES feedback topics",
+      "description": "The Amazon SNS topics whose bounce and complaint notifications this workspace accepts (kn-dev spec p5/13 C15). Subscribe each topic over HTTPS to {platform.public-base-url}/{workspace}/notify/ses-feedback. Empty: every notification is refused with 403. A guard setting: a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": "array",
+        "maxItems": 20,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^arn:aws(-[a-z]+)*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,256}$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-hosts",
+      "label": "SNS certificate hosts",
+      "description": "The hosts an SNS signing certificate and a subscription confirmation may be fetched from (kn-dev spec p5/13 C16): a literal host[:port] in which {region} stands for one region label such as us-west-2; no other wildcard. A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        }
+      },
+      "default": [
+        "sns.{region}.amazonaws.com",
+        "sns.{region}.amazonaws.com.cn"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-subjects",
+      "label": "SNS certificate names",
+      "description": "The DNS names an SNS signing certificate must carry in a subject alternative name (kn-dev spec p5/13 C17). A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "format": "hostname",
+          "maxLength": 253
+        }
+      },
+      "default": [
+        "sns.amazonaws.com"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.min-signature-version",
+      "label": "SNS minimum signature version",
+      "description": "The lowest SNS SignatureVersion accepted (kn-dev spec p5/13 C17): 1 is RSA with SHA-1, 2 with SHA-256. A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "enum": [
+          1,
+          2
+        ]
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-timeout-ms",
+      "label": "SNS fetch timeout",
+      "description": "The deadline of an SNS signing certificate fetch and of a subscription confirmation (kn-dev spec p5/13 C17, C18).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.feedback.ses.cert-cache-seconds",
+      "label": "SNS certificate cache",
+      "description": "How long each replica keeps a fetched SNS signing certificate (kn-dev spec p5/13 C17).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.feedback.ses.max-age-seconds",
+      "label": "SNS message maximum age",
+      "description": "The oldest SNS message accepted, by its Timestamp (kn-dev spec p5/13 C14, C20); keep the subscription's delivery retries within it.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

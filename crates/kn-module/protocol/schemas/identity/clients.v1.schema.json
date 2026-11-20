@@ -128,6 +128,10 @@
       },
       "refreshTokenCookie": {
         "type": "boolean"
+      },
+      "firstParty": {
+        "type": "boolean",
+        "description": "The platform's own client (kn-dev spec p5/01 C8 (11)): an unnarrowed access token of it (`apiAccess`, and a scope of `openid`, `profile` and `email` only) may be the source of a delegated token. Default false; seeded true for `kelta-platform` and `kelta-cli`. `kn-module-host` is reserved and never a client."
       }
     }
   },
@@ -161,7 +165,8 @@
         ],
         "refreshTokens": true,
         "postLogoutRedirectRule": "redirect-origin",
-        "refreshTokenCookie": true
+        "refreshTokenCookie": true,
+        "firstParty": true
       },
       {
         "clientId": "kelta-cli",
@@ -178,7 +183,9 @@
         "accessTokenTtlSeconds": 900,
         "idTokenTtlSeconds": 1800,
         "apiAccess": true,
-        "idTokenClaims": []
+        "idTokenClaims": [],
+        "refreshTokens": true,
+        "firstParty": true
       }
     ]
   ]

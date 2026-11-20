@@ -35,6 +35,10 @@ kn-conformance version ./out
 - Every route call's signed claim carries `route.ui` (the tenant's shell base) and, when the
   fixtures give `settings`, `route.settings`. `route.ui-claim` fails a module that refuses a route
   claim with members it does not know.
+- An acting route's call (`actsFor: "caller"`, kn-dev spec p5/01 C1) carries `route.actsFor` and
+  a `Kn-Access-Token` its `ath` binds, standing for the caller's delegated token.
+  `route.acts-for` fails a module that serves a required `http` route's call whose claim's
+  `actsFor` differs from the route's declaration, either way, or refuses its own route's call.
 - One terminal line per check. Exit `0` every selected check passed, `1` one failed or erred, `2` a
   usage error. A report's `detail` never holds a body, a header value, a token, a key or a secret.
 

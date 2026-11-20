@@ -1,0 +1,327 @@
+{
+  "resource": "setting-definitions",
+  "records": [
+    {
+      "key": "observability.backends.credential",
+      "label": "Telemetry backend credential",
+      "description": "The name of the platform credential (`/api/admin/platform-credentials`, type `kn-observability-backend`) whose `authorization` value kn-observability sends as the `Authorization` header to the trace, log and metrics stores; null: no header. Never the value itself. A guard setting: a personal access token cannot change it.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "platform-credentials",
+          "by": "key",
+          "scope": "platform",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "kn-observability-backend"
+          ]
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.backends.org-id",
+      "label": "Telemetry backend org id",
+      "description": "When set, every call to the trace and log stores, and to the metrics store unless `observability.metrics.org-id` is set, carries `X-Scope-OrgID` with this value: the one platform org of a multi-tenant Tempo, Loki or Mimir. Kelta workspaces are not backend tenants. Null: no header. A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.logs.exposed-attributes",
+      "label": "Exposed log attributes",
+      "description": "The log record attribute keys a workspace's log viewer shows (0 to 64); every other attribute stays in the log store for the platform operator. `kn.tenant.id` and `kn.user.id` are refused.",
+      "category": "observability",
+      "schema": {
+        "type": "array",
+        "maxItems": 64,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._]{0,127}$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.logs.query-url",
+      "label": "Log store URL",
+      "description": "The base URL of the platform's log store (Loki's HTTP API): absolute `http` or `https`, no userinfo, query or fragment. Null: the log viewer answers 424 TELEMETRY_UNAVAILABLE. Reached directly, not through kn-egress. A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "maxLength": 2048,
+        "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.logs.stream-selector",
+      "label": "Log stream selector",
+      "description": "The LogQL stream selector the log queries start with. It must select only the OTLP streams the platform's services export: a node log scraper shipping the same lines into the store would list each line twice. The tenant matcher is always added after it.",
+      "category": "observability",
+      "schema": {
+        "type": "string",
+        "pattern": "^\\{[^{}]{1,512}\\}$"
+      },
+      "default": "{service_name=~\".+\"}",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.metrics.calls-metric",
+      "label": "Span metrics calls counter",
+      "description": "The name of the span metrics call counter the trace store's metrics generator writes (Tempo's is `traces_spanmetrics_calls_total`). A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$"
+      },
+      "default": "traces_spanmetrics_calls_total",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.metrics.latency-metric",
+      "label": "Span metrics latency histogram",
+      "description": "The base name of the span metrics latency histogram (`_bucket`, `_sum` and `_count` are appended; Tempo's is `traces_spanmetrics_latency`). A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$"
+      },
+      "default": "traces_spanmetrics_latency",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.metrics.max-concurrent-queries",
+      "label": "Concurrent metrics queries per workspace",
+      "description": "How many metrics store queries one replica runs at a time for one workspace; a query past that waits for a slot within the route's deadline, else 424 TELEMETRY_UNAVAILABLE.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.metrics.max-range-hours",
+      "label": "Longest metrics range",
+      "description": "The longest time range (hours) a metrics query may cover; a longer one is 400 RANGE_TOO_LONG.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8784
+      },
+      "default": 720,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.metrics.min-step-seconds",
+      "label": "Smallest metrics step",
+      "description": "The smallest step (seconds) of a metrics series: at least four times the metrics generator's collection interval, so a window always holds samples. A smaller `filter[step]` is 400 STEP_TOO_SMALL.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.metrics.org-id",
+      "label": "Metrics store org id",
+      "description": "When set, every call to the metrics store carries `X-Scope-OrgID` with this value instead of `observability.backends.org-id`. It must be the org the trace store's metrics generator writes the span metrics to, and nothing else may write to it. Null: `observability.backends.org-id` applies. A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.metrics.query-url",
+      "label": "Metrics store URL",
+      "description": "The base URL of the platform's metrics store's Prometheus HTTP API (`/api/v1/…` is appended; Mimir's is `…/prometheus`): absolute `http` or `https`, no userinfo, query or fragment. Null: the metrics routes answer 424 TELEMETRY_UNAVAILABLE. Reached directly, not through kn-egress. A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "maxLength": 2048,
+        "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "observability.query.max-range-hours",
+      "label": "Longest query range",
+      "description": "The longest time range (hours) a request log or log query may cover; a longer one is 400 RANGE_TOO_LONG.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 168,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.query.max-response-bytes",
+      "label": "Largest backend answer",
+      "description": "A trace, log or metrics store answer above this many bytes is cut off and the query answers 424 TELEMETRY_ANSWER_TOO_LARGE.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 67108864
+      },
+      "default": 8388608,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.query.timeout-ms",
+      "label": "Backend call timeout",
+      "description": "The deadline of one call to the trace, log or metrics store, connection included; a call past it answers 424 TELEMETRY_UNAVAILABLE.",
+      "category": "observability",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.traces.exposed-attributes",
+      "label": "Exposed span attributes",
+      "description": "The span attribute keys the request detail shows (0 to 64); free-text attributes such as `otel.status_description` should stay out. `kn.tenant.id` and `kn.user.id` are refused.",
+      "category": "observability",
+      "schema": {
+        "type": "array",
+        "maxItems": 64,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._]{0,127}$"
+        }
+      },
+      "default": [
+        "http.request.method",
+        "http.route",
+        "http.response.status_code",
+        "url.path",
+        "kn.route",
+        "kn.module",
+        "kn.request.id",
+        "error.type"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "observability.traces.query-url",
+      "label": "Trace store URL",
+      "description": "The base URL of the platform's trace store (Tempo's HTTP API): absolute `http` or `https`, no userinfo, query or fragment. Null: the request log answers 424 TELEMETRY_UNAVAILABLE. Reached directly, not through kn-egress. A guard setting.",
+      "category": "observability",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "maxLength": 2048,
+        "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    }
+  ]
+}

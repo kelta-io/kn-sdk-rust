@@ -52,7 +52,7 @@
       "required": ["id", "status", "locale"],
       "properties": {
         "id": { "type": "string", "description": "The `email-messages` resource's id." },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"], "description": "The message's status when the step ran." },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "The message's status when the step ran." },
         "locale": { "type": "string", "description": "The locale of the variant that was sent." }
       }
     }

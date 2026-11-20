@@ -190,5 +190,73 @@
   "answer-unknown-member": {
     "constraint": "additionalProperties",
     "pointer": "/routes/0/answer/status"
+  },
+  "acts-for-on-public": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/actsFor"
+  },
+  "acts-for-on-ws": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/actsFor"
+  },
+  "acts-for-other-value": {
+    "constraint": "enum",
+    "pointer": "/routes/0/actsFor"
+  },
+  "request-headers-on-public": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders"
+  },
+  "request-headers-empty": {
+    "constraint": "minItems",
+    "pointer": "/routes/0/requestHeaders"
+  },
+  "request-headers-too-many": {
+    "constraint": "maxItems",
+    "pointer": "/routes/0/requestHeaders"
+  },
+  "request-headers-bad-name": {
+    "constraint": "pattern",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-duplicate": {
+    "constraint": "uniqueItems",
+    "pointer": "/routes/0/requestHeaders"
+  },
+  "request-headers-duplicate-case": {
+    "constraint": "uniqueItems",
+    "pointer": "/routes/0/requestHeaders"
+  },
+  "request-headers-stripped": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/1"
+  },
+  "request-headers-stripped-prefix": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-allowlisted": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-credential-name": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-session-name": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-sec": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-conditional": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
+  },
+  "request-headers-framing": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/requestHeaders/0"
   }
 }

@@ -1,0 +1,591 @@
+{
+  "collection": "components",
+  "records": [
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens the focused row's requests.",
+            "keys": "Enter"
+          },
+          {
+            "action": "On a column header, sorts by it; again reverses the order.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "Every value is text: no markup, Markdown or auto-linking.",
+        "pattern": "table"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "The tenant's endpoints (edge route and method) over the page's range with their requests, errors, statuses and latency, sortable; a row opens the request log filtered to it.",
+      "displayName": "Endpoint table",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.endpoint-table",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "default": [
+              "route",
+              "method",
+              "requests",
+              "errors",
+              "errorRate",
+              "statuses",
+              "p50",
+              "p95",
+              "p99",
+              "avg"
+            ],
+            "items": {
+              "enum": [
+                "route",
+                "method",
+                "requests",
+                "errors",
+                "errorRate",
+                "statuses",
+                "p50",
+                "p95",
+                "p99",
+                "avg"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 3
+          },
+          "hasErrors": {
+            "default": false,
+            "title": "Failing endpoints only",
+            "type": "boolean",
+            "x-kn-order": 1
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Rows",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "sort": {
+            "default": "-requests",
+            "enum": [
+              "requests",
+              "errors",
+              "errorRate",
+              "p50",
+              "p95",
+              "p99",
+              "avg",
+              "route",
+              "-requests",
+              "-errors",
+              "-errorRate",
+              "-p50",
+              "-p95",
+              "-p99",
+              "-avg",
+              "-route"
+            ],
+            "title": "Sort",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the range has no endpoints.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "One endpoint row; it opens the request log filtered to its route and method.",
+            "id": "kn-observability-endpoint-row"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "Shown when the metrics store is unavailable or refused the query (any 424), distinct from empty.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Expands or collapses the focused line.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Every value is text: no markup, Markdown or auto-linking.",
+        "pattern": "table"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "The tenant's visible log lines over a time range, newest first, filtered by text, level and service.",
+      "displayName": "Log viewer",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.log-list",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the list has no rows in the range.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "One log line; it expands to the record's attributes.",
+            "id": "kn-observability-log-row"
+          },
+          {
+            "description": "The range control: presets and a custom range.",
+            "id": "kn-observability-range"
+          },
+          {
+            "description": "A line's trace id, a link to its request page.",
+            "id": "kn-observability-trace-link"
+          },
+          {
+            "description": "Shown when the telemetry backend is unavailable (424 TELEMETRY_UNAVAILABLE), distinct from empty.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Expands the table of the step's values.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "The SVG is role img with the title as its label; every value is a text node, in the SVG and in the table; no link.",
+        "pattern": "img"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "One metric's time series over the page's range, drawn as inline SVG with a gap for a step without data, and its values as an accessible table.",
+      "displayName": "Metrics chart",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.metric-chart",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "line",
+            "enum": [
+              "line",
+              "area",
+              "bar"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kn-order": 2
+          },
+          "metric": {
+            "default": "requests",
+            "enum": [
+              "requests",
+              "client-errors",
+              "server-errors",
+              "auth-failures",
+              "rate-limited",
+              "latency"
+            ],
+            "title": "Metric",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "quantiles": {
+            "default": [
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "description": "For the latency metric only.",
+            "items": {
+              "enum": [
+                "p50",
+                "p95",
+                "p99"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Latency quantiles",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 1
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the range has no data points.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "The chart's figure; its data-metric attribute names the metric.",
+            "id": "kn-observability-metric-chart"
+          },
+          {
+            "description": "Shown when the metrics store is unavailable or refused the query (any 424), distinct from empty.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Selects the focused range preset (aria-pressed) or refreshes.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "Each preset is a button labelled with its key, aria-pressed when selected. The route options come from the backend and are text.",
+        "pattern": "toolbar"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "The dashboards' time range (presets and a custom range), route and method filters and a Refresh button, kept in the page URL so every dashboard component on the view shares them.",
+      "displayName": "Metrics range",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.metric-range",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultRange": {
+            "default": "24h",
+            "enum": [
+              "1h",
+              "6h",
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "title": "Default range",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "ranges": {
+            "default": [
+              "1h",
+              "6h",
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "items": {
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Range presets",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The message shown when the range is longer than the platform's maximum (400 RANGE_TOO_LONG), with its maximum in hours.",
+            "id": "kn-observability-range-too-long"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "Every value is text: no markup, Markdown or auto-linking.",
+        "pattern": "none"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "The tenant's request count, error rate, errors, auth failures, rate-limited requests and latency over the page's range, as tiles.",
+      "displayName": "Metrics summary",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.metric-summary",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "tiles": {
+            "default": [
+              "requests",
+              "errorRate",
+              "clientErrors",
+              "serverErrors",
+              "authFailures",
+              "rateLimited",
+              "avg",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "items": {
+              "enum": [
+                "requests",
+                "errorRate",
+                "clientErrors",
+                "serverErrors",
+                "authFailures",
+                "rateLimited",
+                "avg",
+                "p50",
+                "p95",
+                "p99"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Tiles",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the range has no requests.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "One tile; its data-metric attribute names the tile (a value of the tiles prop).",
+            "id": "kn-observability-metric-tile"
+          },
+          {
+            "description": "The note shown when the trace sample ratio is below 1.",
+            "id": "kn-observability-sampled"
+          },
+          {
+            "description": "Shown when the metrics store is unavailable or refused the query (any 424), distinct from empty.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Selects a tab or expands a span.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Every value is text: no markup, Markdown or auto-linking.",
+        "pattern": "tabs"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "One request: its header facts, its span waterfall and its trace's log lines.",
+      "displayName": "Request detail",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.request-detail",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "traceId": {
+            "description": "The request's trace id, 32 hexadecimal digits.",
+            "pattern": "^[0-9a-fA-F]{32}$",
+            "title": "Trace id",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the trace has no log lines.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "One log line of the trace.",
+            "id": "kn-observability-log-row"
+          },
+          {
+            "description": "Shown when the request is not in the tenant's telemetry.",
+            "id": "kn-observability-not-found"
+          },
+          {
+            "description": "One span of the waterfall; it expands to its exposed attributes.",
+            "id": "kn-observability-span-row"
+          },
+          {
+            "description": "Shown when the telemetry backend is unavailable.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens the focused row.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Every value is text: no markup, Markdown or auto-linking.",
+        "pattern": "table"
+      },
+      "authorPermission": null,
+      "bundle": null,
+      "category": "monitoring",
+      "codeExport": null,
+      "description": "The tenant's requests over a time range, newest first, with filters (range, route, method, status, path, user, request id) kept in the page URL.",
+      "displayName": "Request log",
+      "events": [],
+      "icon": null,
+      "key": "kn-observability.request-list",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the list has no rows in the range.",
+            "id": "kn-observability-empty"
+          },
+          {
+            "description": "Shown when the query failed for another reason.",
+            "id": "kn-observability-error"
+          },
+          {
+            "description": "The range control: presets and a custom range.",
+            "id": "kn-observability-range"
+          },
+          {
+            "description": "One request row; it opens the request page.",
+            "id": "kn-observability-request-row"
+          },
+          {
+            "description": "The note shown when the trace sample ratio is below 1.",
+            "id": "kn-observability-sampled"
+          },
+          {
+            "description": "Shown when the telemetry backend is unavailable (424 TELEMETRY_UNAVAILABLE), distinct from empty.",
+            "id": "kn-observability-unavailable"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.1.0"
+    }
+  ]
+}

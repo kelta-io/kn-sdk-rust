@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.40.0"
+version = "0.41.0"
 license = "MIT"
 
 [lints]
@@ -28,6 +28,7 @@ jsonschema.workspace = true
 kn-config.workspace = true
 kn-jose.workspace = true
 kn-routes.workspace = true
+kn-telemetry.workspace = true
 percent-encoding.workspace = true
 regress.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls"] }

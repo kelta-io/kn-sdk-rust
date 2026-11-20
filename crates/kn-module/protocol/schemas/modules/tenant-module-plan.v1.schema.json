@@ -120,7 +120,7 @@
       "type": "object",
       "required": ["code", "detail"],
       "additionalProperties": false,
-      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Later slices add their codes.",
+      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`; kn-dev spec p5/01's `delegated` under `/permissions/delegated`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port), and kn-dev spec p5/01's `DELEGATED_UNUSED`. Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Later slices add their codes.",
       "properties": {
         "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 100 },
         "detail": { "type": "string", "maxLength": 2000 },
@@ -137,6 +137,36 @@
         "setupGrade": { "type": "boolean", "description": "The catalog entry's `setupGrade` (spec p2/41)." },
         "dataWide": { "type": "boolean", "description": "The catalog entry's `dataActions` is non-empty: it grants those actions on every data collection." },
         "own": { "type": "boolean", "description": "A permission this install owns: one this plan creates or this install created (`CREATED`, C8), never an adopted one. Exempt from the consent bound (C9)." }
+      }
+    },
+    "userCollectionsGrant": {
+      "type": "object",
+      "required": ["kind", "actions", "dataWide", "disclosure"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p5/14 C5) The manifest's `permissions.delegated.userCollections`: those record actions on every user collection of the tenant, now and later, for each signed-in caller, never beyond what the caller may do. Absent when the manifest has none. Adding it or an action widens (`kind: object`, `pointer` `/permissions/delegated/userCollections/actions`). The consenting admin holds a permission whose `dataActions` has each action, else `CONSENT_EXCEEDS_CALLER` with `meta.grant` `{userCollections: <action>}`.",
+      "properties": {
+        "kind": { "const": "userCollections" },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "enum": ["read", "create", "edit", "delete"] },
+          "description": "In the manifest's order."
+        },
+        "dataWide": { "const": true },
+        "disclosure": { "const": "This module may use these record actions on every collection of this workspace that is not a system collection, including collections created later, for each signed-in caller, never beyond what the caller may do." }
+      }
+    },
+    "directActionsGrant": {
+      "type": "object",
+      "required": ["kind", "dataWide", "disclosure"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p5/16 C6) The manifest's `permissions.delegated.directActions: true`: for each signed-in caller, the module may call every direct action of the tenant's installs (now and later) whose permission is `delegationGrantable`, never one the caller may not call. Absent otherwise. Adding it widens (`kind: system`, `pointer` `/permissions/delegated/directActions`). The consenting admin needs no permission beyond the install's own: it adds no right to any caller.",
+      "properties": {
+        "kind": { "const": "directActions" },
+        "dataWide": { "const": true },
+        "disclosure": { "const": "This module may call, for each signed-in caller, every module action that its module lets users call directly, including actions of modules installed later, never one the caller may not call." }
       }
     },
     "objectGrant": {
@@ -170,7 +200,7 @@
       "type": "object",
       "required": ["kind", "key", "runtime"],
       "additionalProperties": false,
-      "description": "One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.",
+      "description": "One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`; kn-dev spec p5/16 C1: `direct` and its `disclosure` on a direct action) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.",
       "allOf": [
         {
           "if": { "properties": { "kind": { "enum": ["hook", "validator"] } } },
@@ -179,6 +209,10 @@
         {
           "if": { "properties": { "kind": { "const": "action" } } },
           "then": { "required": ["async", "permission", "timeoutMs"], "properties": { "runtime": { "enum": ["http", "native"] } } }
+        },
+        {
+          "if": { "required": ["direct"], "properties": { "kind": { "const": "action" } } },
+          "then": { "required": ["disclosure"], "properties": { "permission": { "type": "string" }, "disclosure": { "type": "string", "pattern": "^Users holding [A-Z][A-Z0-9_]* may call this action directly, outside a flow\\. It runs with this module's own access, and its answer goes to the caller\\.$" } } }
         },
         {
           "if": { "properties": { "kind": { "const": "job" } } },
@@ -194,6 +228,7 @@
         "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" },
         "runtime": { "enum": ["wasm", "http", "native"] },
         "async": { "type": "boolean", "description": "An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10)." },
+        "direct": { "const": true, "description": "(kn-dev spec p5/16 C1) Present on an action whose manifest entry sets `direct: true`: a user holding its `permission` may call it outside any flow (`POST /api/module-action-calls`). Its `disclosure` is \"Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller.\" with the permission's name. Absent on every other action, so their consent and digest are spec p4/04's. Turning `direct` on or changing a direct action's `permission` widens (`kind: capability`, `pointer` `/actions/<n>`); turning it off does not." },
         "permission": { "type": ["string", "null"], "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may." },
         "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "description": "An action's, a job's or a subscription's declared deadline." },
         "eventTypes": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "maxLength": 100 }, "description": "A subscription's `event-types` names, in the manifest's order." },
@@ -209,7 +244,7 @@
         "reads": { "type": "array", "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/collectionName" } },
         "writes": { "type": "array", "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/fieldName" } },
         "guestWritable": { "type": "boolean", "description": "Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11)." },
-        "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise." }
+        "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise. A direct action's (kn-dev spec p5/16 C1): \"Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller.\"" }
       }
     },
     "routeCapability": {
@@ -226,7 +261,9 @@
         "auth": { "enum": ["required", "public"] },
         "permission": { "type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]{0,99}$", "description": "The permission a caller needs; null on a `public` route. One that resolves in neither the tenant's catalog nor the package is the blocker `PERMISSION_UNKNOWN` (`meta.file` `module-routes.json`, `pointer` `/routes/<n>/permission`)." },
         "answer": { "type": "object", "additionalProperties": false, "required": ["kind", "hosts"], "properties": { "kind": { "const": "redirect" }, "hosts": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" } } }, "description": "(kn-dev spec p4/12 C19) Present when the route declares a redirect answer: the hosts the module may send the caller's browser to, which the admin consents to. An upgrade that adds the member or a host widens (`kind: capability`, `file` `module-routes.json`, `pointer` `/routes/<n>/answer`, `before` and `after` the `answer` members, null when absent)." },
-        "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" Absent otherwise." }
+        "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" On an acting route (kn-dev spec p5/01 C3), whatever its permission, in place of either: \"This route acts for each signed-in caller: the module uses the caller's own access, limited to the delegated grants above. It never gets more than the caller has.\" Absent otherwise." },
+        "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`)." },
+        "requestHeaders": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$" }, "description": "(kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent)." }
       }
     },
     "portCapability": {
@@ -381,7 +418,21 @@
         "credentials": { "type": "array", "items": { "$ref": "#/$defs/credential" } },
         "requires": { "type": "array", "items": { "$ref": "#/$defs/requirement" } },
         "ui": { "$ref": "#/$defs/ui" },
-        "widened": { "type": "array", "items": { "$ref": "#/$defs/widening" }, "description": "An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing." }
+        "widened": { "type": "array", "items": { "$ref": "#/$defs/widening" }, "description": "An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing." },
+        "delegated": {
+          "type": "object",
+          "required": ["system", "objects", "fields"],
+          "additionalProperties": false,
+          "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them.",
+          "properties": {
+            "disclosure": { "const": "This module can submit, read and answer approvals as each caller." },
+            "system": { "type": "array", "items": { "$ref": "#/$defs/systemGrant" } },
+            "objects": { "type": "array", "items": { "$ref": "#/$defs/objectGrant" } },
+            "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } },
+            "userCollections": { "$ref": "#/$defs/userCollectionsGrant" },
+            "directActions": { "$ref": "#/$defs/directActionsGrant" }
+          }
+        }
       }
     },
     "itemReference": {
@@ -563,7 +614,8 @@
                 "id": { "type": "string", "format": "uuid" },
                 "version": { "$ref": "../module/manifest.v2.schema.json#/$defs/version" },
                 "enabled": { "type": "boolean" },
-                "grantsDigest": { "$ref": "#/$defs/sha256" }
+                "grantsDigest": { "$ref": "#/$defs/sha256" },
+                "delegatedGrantsDigest": { "$ref": "#/$defs/sha256", "description": "(kn-dev spec p5/01 C4) The SHA-256 of the canonical compact JSON of the install's stored delegated grants, present exactly when it has any." }
               }
             },
             { "type": "null" }

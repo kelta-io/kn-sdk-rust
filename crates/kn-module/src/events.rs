@@ -205,6 +205,7 @@ where
         timeout: parsed.timeout_ms.map(Duration::from_millis),
         run_id: None,
         visit_id: None,
+        ..CallMeta::default()
     };
     match handler(Call::new(ctx, meta, delivery)).await {
         Ok(()) => answer::empty(StatusCode::NO_CONTENT),

@@ -25,7 +25,7 @@
       "description": "The queued message (or, on a replay, the first one).",
       "properties": {
         "id": { "type": "string", "format": "uuid", "description": "The `email-messages` resource's id." },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"], "description": "The message's status when the call answered." },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "The message's status when the call answered." },
         "locale": { "type": "string", "description": "The locale of the variant that was sent." },
         "replayed": { "type": "boolean", "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued." }
       },

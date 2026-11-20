@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-action-calls.v1.schema.json",
+  "title": "Module action calls v1 (POST /api/module-action-calls)",
+  "description": "One direct call of a module action outside any flow (kn-dev spec p5/16 C4, C5; `openapi/core/module-action-calls.yaml`). A user asks with `$defs/create`; core checks the caller, the rate, the body, that the request may call the action, the install, the parameters and the named record, signs the call (`schemas/modules/action-call.v1.schema.json` with `direct: true`) and answers the outcome: `201` of type `module-action-calls` (no `Location`, not stored, `Cache-Control: no-store`). The `id` is the call's `callId`. `parameters`, `output` and `error.cause` are the caller's and the module's data: core never logs them, puts them in a span, a metric or the audit row, or echoes them in an error. Core never repeats a call by itself: the caller retries, with the same `idempotencyKey`.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "module-action-calls" },
+    "id": { "type": "string", "format": "uuid", "description": "The call's `callId`: a UUIDv5 with an `idempotencyKey` (`action-call.v1` → `x-kn-call-id-namespace`), else a UUIDv7." },
+    "attributes": { "$ref": "#/$defs/result" }
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,200}$",
+      "description": "The caller's key for one effect. With it the `callId` is the UUIDv5 of the install, the caller, the action and the key, so a repeated call reaches the module with the same `Idempotency-Key`; without it each call is new."
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 120000,
+      "description": "The caller's deadline. The call's is the least of this and the action's `timeoutMs`."
+    },
+    "requestAttributes": {
+      "type": "object",
+      "required": ["action", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "type": "string", "maxLength": 200, "description": "The action's tool key `<moduleId>.<key>`. An action the request may not call answers as an unknown one: `404 NOT_FOUND`." },
+        "parameters": { "type": "object", "description": "The call's parameters, checked against the action's `inputSchema`, at most `modules.actions.max-response-bytes` (`400 maxBytes`)." },
+        "idempotencyKey": { "$ref": "#/$defs/idempotencyKey" },
+        "timeoutMs": { "$ref": "#/$defs/timeoutMs" }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "description": "The `POST /api/module-action-calls` document (C4).",
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "module-action-calls" },
+            "attributes": { "$ref": "#/$defs/requestAttributes" },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "record": {
+                  "type": "object",
+                  "required": ["data"],
+                  "additionalProperties": false,
+                  "description": "The record the call is about, polymorphic: the caller must be able to read it, else `404 NOT_FOUND` at `/data/relationships/record`. It is the call body's `record`.",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": ["type", "id"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": { "type": "string", "maxLength": 100 },
+                        "id": { "type": "string", "maxLength": 100 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "module-action-calls",
+            "attributes": { "action": "acme-assist.summarize", "parameters": { "text": "A long text." }, "idempotencyKey": "summary-17" },
+            "relationships": { "record": { "data": { "type": "accounts", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" } } }
+          }
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "required": ["action", "module", "outcome", "output", "error", "durationMs"],
+      "additionalProperties": false,
+      "description": "The call's outcome (C5): the module's `200` answer. A timeout, an unavailable module or a malformed answer is an error document instead (`MODULE_TIMEOUT`, `MODULE_UNAVAILABLE`, `MODULE_RESPONSE_INVALID`).",
+      "properties": {
+        "action": { "type": "string", "maxLength": 200, "description": "The action's tool key." },
+        "module": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId" },
+        "outcome": { "enum": ["output", "error"] },
+        "output": { "type": ["object", "null"], "description": "The module's `output`, within the action's `outputSchema`, when `outcome` is `output`, else `null`." },
+        "error": {
+          "oneOf": [
+            { "$ref": "action-call.v1.schema.json#/$defs/error" },
+            { "type": "null" }
+          ],
+          "description": "The module's named error when `outcome` is `error`, else `null`."
+        },
+        "durationMs": { "type": "integer", "minimum": 0, "description": "How long the module took, as core measured it." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "output" } } },
+          "then": { "properties": { "output": { "type": "object" }, "error": { "type": "null" } } },
+          "else": { "properties": { "output": { "type": "null" }, "error": { "type": "object" } } }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "module-action-calls",
+      "id": "2c8dddf1-0694-5467-bb50-1604cf530691",
+      "attributes": { "action": "acme-assist.summarize", "module": "acme-assist", "outcome": "output", "output": { "summary": "Short." }, "error": null, "durationMs": 87 }
+    },
+    {
+      "type": "module-action-calls",
+      "id": "019a7a10-0000-7000-8000-0000000007c1",
+      "attributes": { "action": "acme-assist.summarize", "module": "acme-assist", "outcome": "error", "output": null, "error": { "name": "Assist.TooLong" }, "durationMs": 12 }
+    }
+  ]
+}

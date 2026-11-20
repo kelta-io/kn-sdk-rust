@@ -1,0 +1,16 @@
+{
+  "collection": "scheduled-jobs",
+  "records": [
+    {
+      "name": "authorization-retention",
+      "description": "Bounds kn-identity's grants and grant tokens (kn-dev spec p5/08 C24).",
+      "jobType": "kn-identity.authorization.retention",
+      "parameters": {},
+      "cron": "59 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    }
+  ]
+}

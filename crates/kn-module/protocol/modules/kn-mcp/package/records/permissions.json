@@ -1,0 +1,15 @@
+{
+  "collection": "permissions",
+  "records": [
+    {
+      "name": "KN_MCP__USE",
+      "displayName": "Use the MCP server",
+      "description": "Connect AI agents that act as you through MCP.",
+      "category": "Integration & API",
+      "sortOrder": 10,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    }
+  ]
+}

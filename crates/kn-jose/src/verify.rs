@@ -6,8 +6,10 @@
 //! `ACTIVE`), so that is left to the caller. What a library can check runs after M14 (kn-dev spec
 //! p4/07 C15, C18): `scope` only on a native module's `POST {base}/credential-tests/{type}`, with
 //! no tenant claims; `tenant_id` and `tenant_slug` on every other call; on a native base, `sub` is
-//! the module id. A native module ([`CallVerifier::new`] with its native base `kn-native://<id>`
-//! as the audience) also refuses any `Kn-Access-Token` or `ath` (M10).
+//! the module id, or an install id on an installed native call (kn-dev spec p5/14 C3). A native
+//! module ([`CallVerifier::new`] with its native base `kn-native://<id>` as the audience) refuses
+//! any `Kn-Access-Token` or `ath` on its own call (`sub` the module id), and requires both on an
+//! installed call (`sub` an install id, [`crate::call::is_installed_native_call`]) (M10).
 //!
 //! [`CallVerifier::verify`] looks the key up in a [`JwksCache`] of the configured issuer's JWKS;
 //! [`CallVerifier::verify_with`] takes a fixed [`KeySet`]. Both refuse with the first failing
@@ -24,7 +26,8 @@ use serde_json::{Map, Value};
 use crate::cache::{Intervals, JwksCache, KeyLookup, KeySource};
 use crate::call::{
     CALL_TYP, Caller, MAX_ASSERTION_BYTES, MAX_LIFETIME_SECONDS, MAX_SKEW_SECONDS, PLATFORM_SCOPE, PROTOCOL_VERSION,
-    RouteClaim, is_credential_test_path, is_route_path, native_module_id, normalize_base_url,
+    RouteClaim, is_credential_test_path, is_install_id, is_installed_native_call, is_route_path, native_module_id,
+    normalize_base_url,
 };
 use crate::jwk::{KeySet, PublicKey};
 use crate::jws::{Decoded, check_header, decode};
@@ -269,6 +272,16 @@ impl VerifiedCall {
         self.text("jti")
     }
 
+    /// `true` on an installed native call (kn-dev spec p5/14 C2, C3): `aud` a native base and `sub`
+    /// an install id. The verifier bound its `Kn-Access-Token` (M10); there is no install store
+    /// for it, since core's route admission is the install check.
+    pub fn is_installed_native(&self) -> bool {
+        match (self.text("aud"), self.text("sub")) {
+            (Some(aud), Some(sub)) => is_installed_native_call(aud, sub),
+            _ => false,
+        }
+    }
+
     /// `true` on a native module's platform-scope credential test (`scope: "platform"`, kn-dev
     /// spec p4/07 C15): the call has no tenant and reaches no tenant data.
     pub fn is_platform_scope(&self) -> bool {
@@ -463,9 +476,19 @@ impl CallVerifier {
         if text("htu") != Some(request.url) {
             return Err(refuse(Check::M9, "htu"));
         }
-        // A native module has no install and no principal (C15): no token, so no `ath`.
-        if self.native.is_some() && (request.access_token.is_some() || claims.contains_key("ath")) {
-            return Err(refuse(Check::M10, "access token on a native call"));
+        // A native module's own call has no install and no principal (C15): no token, so no `ath`.
+        // An installed native call (kn-dev spec p5/14 C3, `sub` an install id) carries both, and
+        // the loop below binds them. Each kind therefore fails the other's check.
+        if let Some(module_id) = &self.native {
+            let has_ath = claims.contains_key("ath");
+            let installed = text("sub").is_some_and(|sub| sub != module_id.as_str() && is_install_id(sub));
+            if installed {
+                if request.access_token.is_none() || !has_ath {
+                    return Err(refuse(Check::M10, "installed native call without a token"));
+                }
+            } else if request.access_token.is_some() || has_ath {
+                return Err(refuse(Check::M10, "access token on a native call"));
+            }
         }
         let body = sha256_b64url(request.body);
         if !same_bytes(body.as_bytes(), text("body_sha256").unwrap_or("").as_bytes()) {
@@ -529,10 +552,17 @@ impl CallVerifier {
         {
             return Err(refuse(Check::M13, "tenant claims missing"));
         }
-        if let Some(module_id) = &self.native
-            && text("sub") != Some(module_id.as_str())
-        {
-            return Err(refuse(Check::M13, "sub is not the module id"));
+        if let Some(module_id) = &self.native {
+            match text("sub") {
+                Some(sub) if sub == module_id.as_str() => {}
+                // An installed call (kn-dev spec p5/14 C3) names its tenant, never the platform.
+                Some(sub) if is_install_id(sub) => {
+                    if has("scope") {
+                        return Err(refuse(Check::M13, "platform scope on an installed call"));
+                    }
+                }
+                _ => return Err(refuse(Check::M13, "sub is neither the module id nor an install id")),
+            }
         }
         Ok(VerifiedCall {
             kid,
@@ -652,7 +682,14 @@ mod tests {
             if vector["expect"]["ok"].as_bool().unwrap() {
                 assert!(verdict.is_ok(), "{name}: {verdict:?}");
                 let call = verdict.unwrap();
-                if verifier.is_native() {
+                if call.is_installed_native() {
+                    assert!(verifier.is_native(), "{name}");
+                    assert_eq!(
+                        call.install_id(),
+                        Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806"),
+                        "{name}"
+                    );
+                } else if verifier.is_native() {
                     assert_eq!(call.install_id(), Some("kn-notify"), "{name}");
                 } else {
                     assert_eq!(call.install_id(), Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806"));

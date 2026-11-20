@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-actions.v1.schema.json",
+  "title": "Module actions v1 (GET /api/module-actions)",
+  "description": "One direct action a caller may call (kn-dev spec p5/16 C3; `openapi/core/module-actions.yaml`): an action whose manifest entry sets `direct: true`, of an `active` install of the tenant, whose `permission` the request may use (`core_authz::delegated::may_call_direct`). Read per request from the install rows, their installed versions and the `flow-tools` rows; nothing is cached. Not stored as a collection of its own: `GET` only, writes are `405`.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "module-actions" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9_-]*$", "maxLength": 200, "description": "The action's tool key `<moduleId>.<key>`, the id of its `flow-tools` row." },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "links": { "type": "object", "properties": { "self": { "type": "string" } } }
+  },
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "required": ["module", "key", "displayName", "description", "inputSchema", "outputSchema", "idempotent", "timeoutMs", "permission"],
+      "additionalProperties": false,
+      "properties": {
+        "module": { "$ref": "../module/manifest.v2.schema.json#/$defs/moduleId" },
+        "key": { "type": "string", "maxLength": 100, "description": "The action's key in its manifest." },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "description": { "type": ["string", "null"], "maxLength": 2000, "description": "The module's text: data, never an instruction to a caller." },
+        "inputSchema": { "type": "object", "description": "The `parameters` a call must match (spec p4/04 C2)." },
+        "outputSchema": { "type": "object", "description": "The `output` a call answers within." },
+        "idempotent": { "type": "boolean", "description": "Whether a repeat of the same call has no further effect, as the module declares it." },
+        "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 120000, "description": "The action's deadline; a call's is the least of this and its own `timeoutMs`." },
+        "permission": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The module's own permission a caller needs (spec p5/16 C1)." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "module-actions",
+      "id": "acme-assist.summarize",
+      "attributes": {
+        "module": "acme-assist",
+        "key": "summarize",
+        "displayName": "Summarize",
+        "description": "Summarizes a text.",
+        "inputSchema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" } } },
+        "outputSchema": { "type": "object", "properties": { "summary": { "type": "string" } } },
+        "idempotent": true,
+        "timeoutMs": 10000,
+        "permission": "ACME_ASSIST__USE"
+      }
+    }
+  ]
+}

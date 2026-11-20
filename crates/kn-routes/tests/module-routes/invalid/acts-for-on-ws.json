@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "live",
+      "path": "/live",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "ws",
+      "actsFor": "caller"
+    }
+  ]
+}

@@ -37,7 +37,7 @@ pub use digest::{Digest, digest};
 pub use error::{AuditError, Result};
 pub use event::{
     Actor, ActorType, AuditEnvelope, AuditEvent, AuditEventBuilder, AuditPayload, Client, PlatformActor,
-    PlatformAuditEvent, SCHEMA_VERSION, SecurityLine, Target, check_received, subject_of,
+    PlatformAuditEvent, SCHEMA_VERSION, SecurityLine, Target, Via, ViaType, check_received, subject_of,
 };
 pub use metrics::Metrics;
 pub use queue::{AuditQueue, Intake, enqueue, enqueue_decided, enqueue_for, enqueue_intake, enqueue_platform};

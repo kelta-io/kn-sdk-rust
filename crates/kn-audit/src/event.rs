@@ -64,6 +64,29 @@ pub struct Actor {
     pub tenant_id: Option<Uuid>,
     /// Only on `sign-in.failed`.
     pub login: Option<String>,
+    /// The module a `user` acted through: only on an event caused by a delegated token (kn-dev
+    /// spec p5/01 C18). Absent otherwise, which the schema reads as `null`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+}
+
+/// `actor.via` (kn-dev spec p5/01 C18): the install's service principal that acted for the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Via {
+    /// Always `module`.
+    #[serde(rename = "type")]
+    pub via_type: ViaType,
+    /// The service principal.
+    pub user_id: Uuid,
+}
+
+/// The kind of [`Via`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViaType {
+    /// A module install's service principal.
+    Module,
 }
 
 impl Actor {
@@ -73,6 +96,7 @@ impl Actor {
             user_id: None,
             tenant_id: None,
             login: None,
+            via: None,
         }
     }
 
@@ -81,6 +105,18 @@ impl Actor {
         Self {
             user_id: Some(id),
             ..Self::of(ActorType::User)
+        }
+    }
+
+    /// A user of the event's tenant acting through a module install's service principal
+    /// `principal` (kn-dev spec p5/01 C18).
+    pub fn user_via(id: Uuid, principal: Uuid) -> Self {
+        Self {
+            via: Some(Via {
+                via_type: ViaType::Module,
+                user_id: principal,
+            }),
+            ..Self::user(id)
         }
     }
 
@@ -580,8 +616,15 @@ fn check_payload(
     if has_platform_actor && (platform_scope || actor.actor_type != ActorType::PlatformAdmin) {
         return Err("only a tenant event with a platform-admin actor has the platform actor header");
     }
-    if actor.login.is_some() && entry.name != "sign-in.failed" {
-        return Err("actor.login is only on sign-in.failed");
+    // kn-dev spec p5/03, p5/11: a forgot-password or signup refusal names the typed address, as a
+    // failed sign-in does.
+    if actor.login.is_some()
+        && !matches!(
+            entry.name,
+            "sign-in.failed" | "password-reset.refused" | "portal-signup.refused"
+        )
+    {
+        return Err("actor.login is only on sign-in.failed, password-reset.refused and portal-signup.refused");
     }
     if actor
         .login
@@ -795,7 +838,14 @@ mod tests {
         let details = SignInSucceeded {
             method: "api-activity".into(),
             auth_method: None,
+            provider: None,
+            provisioned: None,
+            purpose: None,
+            client_id: None,
+            headless: None,
             forced_change: false,
+            second_factor: None,
+            recovery_codes_left: None,
         };
         // The catalog's enum refuses this at the writer; the builder has no catalog schema.
         let event = AuditEvent::builder("sign-in.succeeded")

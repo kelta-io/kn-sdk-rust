@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.40.0"
+version = "0.41.0"
 license = "MIT"
 
 [lints]
@@ -42,6 +42,9 @@ uuid.workspace = true
 uuid.features = ["v4", "v7"]
 
 [dev-dependencies]
+opentelemetry.workspace = true
+opentelemetry_sdk = { workspace = true, features = ["trace"] }
+tracing-opentelemetry.workspace = true
 p256 = { workspace = true, features = ["getrandom"] }
 reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

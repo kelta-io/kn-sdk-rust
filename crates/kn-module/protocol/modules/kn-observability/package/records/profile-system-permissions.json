@@ -1,0 +1,9 @@
+{
+  "collection": "profile-system-permissions",
+  "records": [
+    {
+      "profileId": "System Administrator",
+      "permissionName": "KN_OBSERVABILITY__READ"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/access-token-claims.v1.schema.json",
   "title": "Access token claims v1",
-  "description": "The payload of a kn-identity access token (spec p1/09a → Tokens, Claims; kn-dev spec p4/02 C21): a compact JWS signed RS256 with header `typ` `at+jwt` (RFC 9068), issued by the tenant issuer `I = {issuer base}/{slug}`. `auth_method` says how it was issued: `internal` for a user's sign-in at kn-identity (the code flow, direct login, a refresh), `service` for a module install's service principal through the internal JWT bearer grant (`POST /internal/oauth2/token`). A `service` token has `user_type` `SERVICE`, `client_id` `kn-module-host`, `scope` `[]`, `aud` `[I/api]`, and no `email`, `preferred_username` or `sid`; no ID token or refresh token is issued with it. The edge refuses a `service` token unless its principal is a `SERVICE` user, and an `internal` token unless it is `INTERNAL` or `PORTAL`. It signs `Kn-Assertion` with `amr` `oidc` for `internal` and `service` for `service`.",
+  "description": "The payload of a kn-identity access token (spec p1/09a → Tokens, Claims; kn-dev spec p4/02 C21): a compact JWS signed RS256 with header `typ` `at+jwt` (RFC 9068), issued by the tenant issuer `I = {issuer base}/{slug}`. `auth_method` says how it was issued: `internal` for a user's sign-in at kn-identity (the code flow, direct login, a refresh), `service` for a module install's service principal through the internal JWT bearer grant (`POST /internal/oauth2/token`). A `service` token has `user_type` `SERVICE`, `client_id` `kn-module-host`, `scope` `[]`, `aud` `[I/api]`, and no `email`, `preferred_username` or `sid`; no ID token or refresh token is issued with it. The edge refuses a `service` token unless its principal is a `SERVICE` user, and an `internal` token unless it is `INTERNAL` or `PORTAL`. It signs `Kn-Assertion` with `amr` `oidc` for `internal` and `service` for `service`. `delegated` (kn-dev spec p5/01 C9) is a token kn-identity mints on core's delegation grant request for a caller and an install's principal together: `sub` the caller (`user_type` `INTERNAL` or `PORTAL`, their `profile_id` and `profile_name`), `act.sub` the principal, `source` the caller's credential it was minted from, `client_id` `kn-module-host`, `scope` `[]`, `aud` `[I/api]`, no `email`, `preferred_username` or `sid`, no ID or refresh token, and an `exp` never after the source's. The edge admits it only while both users are active and the source's marker is absent, and signs `Kn-Assertion` with `amr` `delegated` and `act`.",
   "type": "object",
   "required": ["iss", "sub", "aud", "client_id", "scope", "tenant_id", "user_type", "auth_method", "iat", "nbf", "exp", "jti"],
   "properties": {
@@ -15,7 +15,21 @@
     "profile_id": { "type": "string", "format": "uuid" },
     "profile_name": { "type": "string" },
     "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
-    "auth_method": { "enum": ["internal", "service"] },
+    "auth_method": { "enum": ["internal", "service", "delegated", "app"] },
+    "act": {
+      "type": "object",
+      "required": ["sub"],
+      "additionalProperties": false,
+      "properties": { "sub": { "type": "string", "format": "uuid" } },
+      "description": "RFC 8693 §4.1, only on a `delegated` token: the install's service principal acting for `sub`."
+    },
+    "source": {
+      "oneOf": [
+        { "type": "object", "required": ["type", "jti"], "additionalProperties": false, "properties": { "type": { "const": "access-token" }, "jti": { "type": "string", "format": "uuid" } } },
+        { "type": "object", "required": ["type", "id"], "additionalProperties": false, "properties": { "type": { "const": "pat" }, "id": { "type": "string", "format": "uuid" } } }
+      ],
+      "description": "Only on a `delegated` token: the caller's credential it was minted from (kn-dev spec p5/01 C9). The edge refuses the token while that credential's revocation marker is held (`j.<jti>` or `pid.<id>`)."
+    },
     "email": { "type": "string" },
     "preferred_username": { "type": "string" },
     "sid": { "type": "string", "format": "uuid" },
@@ -25,6 +39,19 @@
     "jti": { "type": "string", "format": "uuid" }
   },
   "allOf": [
+    {
+      "if": { "properties": { "auth_method": { "const": "delegated" } }, "required": ["auth_method"] },
+      "then": {
+        "required": ["act", "source"],
+        "properties": {
+          "user_type": { "enum": ["INTERNAL", "PORTAL"] },
+          "client_id": { "const": "kn-module-host" },
+          "scope": { "maxItems": 0 }
+        },
+        "not": { "anyOf": [{ "required": ["email"] }, { "required": ["preferred_username"] }, { "required": ["sid"] }] }
+      },
+      "else": { "not": { "anyOf": [{ "required": ["act"] }, { "required": ["source"] }] } }
+    },
     {
       "if": { "properties": { "auth_method": { "const": "service" } }, "required": ["auth_method"] },
       "then": {
@@ -54,6 +81,24 @@
       "nbf": 1762851600,
       "exp": 1762852500,
       "jti": "019a7a10-0000-7000-8000-0000000002a1"
+    },
+    {
+      "iss": "https://auth.example.com/acme",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "aud": ["https://auth.example.com/acme/api"],
+      "client_id": "kn-module-host",
+      "scope": [],
+      "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "profile_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802",
+      "profile_name": "System Administrator",
+      "user_type": "INTERNAL",
+      "auth_method": "delegated",
+      "act": { "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804" },
+      "source": { "type": "access-token", "jti": "019a7a10-0000-7000-8000-0000000002b0" },
+      "iat": 1762851600,
+      "nbf": 1762851600,
+      "exp": 1762851900,
+      "jti": "019a7a10-0000-7000-8000-0000000002b1"
     }
   ]
 }

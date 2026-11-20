@@ -30,10 +30,11 @@
       "anyOf": [
         {
           "default": "app",
-          "description": "Who the view is for. Any stored value but exactly app reads as setup (spec p2/41).",
+          "description": "Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10).",
           "enum": [
             "app",
-            "setup"
+            "setup",
+            "portal"
           ],
           "title": "area",
           "type": "string",

@@ -40,6 +40,14 @@
     "platformAdmin": {
       "type": "boolean",
       "description": "The caller holds an effective platform-admin grant (the `MANAGE_TENANTS` entry of its permissions)."
+    },
+    "emailVerifiedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "(kn-dev spec p5/03 C9) When the caller's current email address was verified (`users.emailVerifiedAt`); null while it is not. Core always sends it; optional for readers of earlier answers."
     }
   },
   "$defs": {

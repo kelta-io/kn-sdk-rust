@@ -48,6 +48,15 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// `details.source` of `delegated-token.issued` (kn-dev spec p5/01 C18): the kind of the caller's
+/// credential the token was minted from, never its `jti` or id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct DelegationSource {
+    /// `access-token` or `pat`.
+    #[serde(rename = "type")]
+    pub source_type: String,
+}
+
 impl Coalescing {
     /// The first event of a window.
     pub fn first(window_id: Uuid, window_ends_at: String, aggregate: bool) -> Self {
@@ -97,36 +106,140 @@ details! {
         /// The `auth-methods` row the sign-in used (kn-dev spec p5/02 C11); `None` from a producer
         /// older than that slice.
         #[serde(skip_serializing_if = "Option::is_none")] auth_method: Option<String>,
+        /// On a federated sign-in (`method` `federation`): the `oidc-providers` row's name (kn-dev
+        /// spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] provider: Option<String>,
+        /// On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): `created` or
+        /// `updated`.
+        #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
+        /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+        /// `true` on a link-code redeemed at the token endpoint (kn-dev spec p5/11); absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")] headless: Option<bool>,
         forced_change: bool,
+        /// The second factor of the sign-in (kn-dev spec p5/05 C15): `totp`, `recovery-code`,
+        /// `enrolled` or `idp`; absent when the rule asked for none.
+        #[serde(skip_serializing_if = "Option::is_none")] second_factor: Option<String>,
+        /// With `second_factor` `recovery-code`: the user's unused codes left.
+        #[serde(skip_serializing_if = "Option::is_none")] recovery_codes_left: Option<u32>,
     }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
     "sign-in.failed" => SignInFailed {
         reason: String,
+        /// A federated sign-in's `oidc-providers` row (kn-dev spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] provider: Option<String>,
+        /// The `auth-methods` row, when known (kn-dev spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] auth_method: Option<String>,
+        /// On `idp-error`: the provider's RFC 6749 §4.1.2.1 code, else `other`.
+        #[serde(skip_serializing_if = "Option::is_none")] idp_error: Option<String>,
+        /// On `id-token-invalid`: the first failed ID token check (kn-dev spec p5/06 C9).
+        #[serde(skip_serializing_if = "Option::is_none")] check: Option<String>,
+        /// On a provisioning refusal: core's error code (kn-dev spec p5/07 → Refusals).
+        #[serde(skip_serializing_if = "Option::is_none")] code: Option<String>,
+        /// On `PROVISIONING_CONDITION`: the failed condition's claim pointer, never its value.
+        #[serde(skip_serializing_if = "Option::is_none")] claim: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
     /// `account.locked`.
     "account.locked" => AccountLocked { failed_attempts: u32, locked_until: String }
+    /// `mfa.enrolled` (kn-dev spec p5/05 C15): the factor's kind, the recovery codes made, the
+    /// `auth-methods` row whose rule asked for it.
+    "mfa.enrolled" => MfaEnrolled { kind: String, recovery_codes: u32, auth_method: String }
+    /// `mfa.locked` (kn-dev spec p5/05 C7, C15): the failures that locked it, the locks in a row,
+    /// the end (RFC 3339), and whether the lock notice was staged.
+    "mfa.locked" => MfaLocked { failed_attempts: u32, lock_count: u32, locked_until: String, notice_staged: bool }
+    /// `mfa.reset` (kn-dev spec p5/05 C11, C15): the user's live sessions it ended.
+    "mfa.reset" => MfaReset { sessions_ended: u32 }
+    /// `account.unlocked` (kn-dev spec p5/04 C10, C14): whether the account was locked.
+    "account.unlocked" => AccountUnlocked {
+        was_locked: bool,
+        /// `PASSWORD_RESET` when a self-service reset cleared the lock (kn-dev spec p5/03 C7).
+        #[serde(skip_serializing_if = "Option::is_none")] via: Option<String>,
+    }
+    /// `password.expired` (kn-dev spec p5/04 C8, C14): when the expired password was set (RFC 3339).
+    "password.expired" => PasswordExpired { password_set_at: String }
     /// `session.ended`.
     "session.ended" => SessionEnded { sessions: u32, grants_revoked: u32 }
     /// `token.reuse-detected`.
     "token.reuse-detected" => TokenReuseDetected { client_id: String, grants_revoked: u32 }
     /// `password.changed`.
-    "password.changed" => PasswordChanged { forced: bool, initial: bool, sessions_ended: u32 }
+    "password.changed" => PasswordChanged {
+        forced: bool,
+        initial: bool,
+        sessions_ended: u32,
+        /// `PASSWORD_RESET` when a mailed reset link set it (kn-dev spec p5/03 C15).
+        #[serde(skip_serializing_if = "Option::is_none")] via: Option<String>,
+    }
     /// `password.change-failed`.
     "password.change-failed" => PasswordChangeFailed { reason: String }
     /// `claim-link.created`.
-    "claim-link.created" => ClaimLinkCreated { expires_at: String }
+    "claim-link.created" => ClaimLinkCreated {
+        expires_at: String,
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+    }
     /// `claim-link.redeemed`.
-    "claim-link.redeemed" => ClaimLinkRedeemed {}
+    "claim-link.redeemed" => ClaimLinkRedeemed {
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+    }
     /// `claim-link.revoked`.
-    "claim-link.revoked" => ClaimLinkRevoked { reason: String }
+    "claim-link.revoked" => ClaimLinkRevoked {
+        reason: String,
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+    }
     /// `claim-link.redeem-failed`.
     "claim-link.redeem-failed" => ClaimLinkRedeemFailed {
         reason: String,
+        /// The link's purpose, when the link is known (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `password-reset.refused` (kn-dev spec p5/03): a forgot-password request that sent nothing;
+    /// coalesced like `sign-in.failed`.
+    "password-reset.refused" => PasswordResetRefused {
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `portal-signup.refused` (kn-dev spec p5/11 C11): a signup request that sent nothing;
+    /// coalesced like `sign-in.failed`.
+    "portal-signup.refused" => PortalSignupRefused {
+        reason: String,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `portal-signup.completed` (kn-dev spec p5/11 C11): the app the user signed up through.
+    "portal-signup.completed" => PortalSignupCompleted { client_id: String }
+    /// `bot-challenge.failed` (kn-dev spec p5/11 → Bot challenge): the reason and the headless
+    /// route; coalesced like `sign-in.failed`. Never the solution.
+    "bot-challenge.failed" => BotChallengeFailed {
+        reason: String,
+        route: String,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `email.verification-requested` (kn-dev spec p5/03 C11).
+    "email.verification-requested" => EmailVerificationRequested {}
+    /// `email.verified` (kn-dev spec p5/03 C9): the purpose of the redeemed mailed link.
+    "email.verified" => EmailVerified { via: String }
     /// `credential.reset`.
     "credential.reset" => CredentialReset {}
     /// `pat.created`.
@@ -241,10 +354,23 @@ details! {
     "module-principal.resumed" => ModulePrincipalResumed { install_id: Uuid }
     /// `module-principal.retired`.
     "module-principal.retired" => ModulePrincipalRetired { install_id: Uuid }
+    /// `module-record.written` (kn-dev spec p5/13 C24): a native module's record write through
+    /// core's internal module-record routes; `provenance` is `module:<id>`.
+    "module-record.written" => ModuleRecordWritten { provenance: String, collection: String, record_id: Uuid, outcome: String }
     /// `service-token.issued` (kn-dev spec p4/02 C25), coalesced per principal.
     "service-token.issued" => ServiceTokenIssued {
         jti: Uuid,
         expires_at: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `delegated-token.issued` (kn-dev spec p5/01 C18), coalesced per caller, principal and
+    /// source type: the install, the kind of source, the last token's `jti` and `exp`.
+    "delegated-token.issued" => DelegatedTokenIssued {
+        tenant_module: Uuid,
+        source: DelegationSource,
+        jti: Uuid,
+        exp: String,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -258,6 +384,15 @@ details! {
         retired_kid: Option<String>,
         discarded_kids: Vec<String>,
         next_kid: String,
+    }
+    /// `module-action.called` (kn-dev spec p5/16 C5): a direct call that reached the module: the
+    /// install, the outcome, the error's name and the call's duration; never the parameters, the
+    /// output or a cause.
+    "module-action.called" => ModuleActionCalled {
+        tenant_module: Uuid,
+        outcome: String,
+        error_name: Option<String>,
+        duration_ms: u64,
     }
     /// `tenant-module.installed` (kn-dev spec p4/03 C14, C31): what the admin consented to; the
     /// target is the install.
@@ -342,6 +477,91 @@ details! {
         plan_digest: Option<String>,
         code: String,
     }
+    /// `connected-app-principal.created` (kn-dev spec p5/08 C14): the app's service principal, its
+    /// service profile and its grants (`permissions` plus `API_ACCESS`), named as
+    /// `module-principal.created`'s.
+    "connected-app-principal.created" => ConnectedAppPrincipalCreated { app_id: Uuid, name: String, profile_id: Uuid, grants: Vec<String> }
+    /// `connected-app-principal.grants-changed`: the grants a `permissions` change added and removed.
+    "connected-app-principal.grants-changed" => ConnectedAppPrincipalGrantsChanged { app_id: Uuid, added: Vec<String>, removed: Vec<String> }
+    /// `connected-app-principal.suspended`.
+    "connected-app-principal.suspended" => ConnectedAppPrincipalSuspended { app_id: Uuid }
+    /// `connected-app-principal.resumed`.
+    "connected-app-principal.resumed" => ConnectedAppPrincipalResumed { app_id: Uuid }
+    /// `connected-app-principal.retired`.
+    "connected-app-principal.retired" => ConnectedAppPrincipalRetired { app_id: Uuid }
+    /// `connected-app.secret-created` (kn-dev spec p5/08 C22): the secret's id, last 4 characters
+    /// and expiry, never the secret or its verifier.
+    "connected-app.secret-created" => ConnectedAppSecretCreated { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
+    /// `connected-app.secret-deleted`: the same members as `connected-app.secret-created`.
+    "connected-app.secret-deleted" => ConnectedAppSecretDeleted { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
+    /// `federated-identity.linked` (kn-dev spec p5/06 C17): the link, its provider and the proof.
+    /// Never the subject.
+    "federated-identity.linked" => FederatedIdentityLinked { federated_identity_id: Uuid, provider: String, via: String }
+    /// `federated-identity.unlinked` (kn-dev spec p5/06 C14, C17): `reason` `self` or `admin`.
+    "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
+    /// `federated-user.provisioned` (kn-dev spec p5/07 C14): the provider, the created user's
+    /// status and profile name, the skipped attributes. Never a claim value, email or subject.
+    "federated-user.provisioned" => FederatedUserProvisioned { provider: String, status: String, profile: Option<String>, skipped: Vec<String> }
+    /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
+    /// when the profile changed, the skipped attributes.
+    "federated-user.remapped" => FederatedUserRemapped {
+        provider: String,
+        changed: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from_profile: Option<Option<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")] to_profile: Option<String>,
+        skipped: Vec<String>,
+    }
+    /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
+    /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
+    "connected-app.token-issued" => ConnectedAppTokenIssued {
+        app_id: Uuid,
+        client_id: String,
+        grant_id: Uuid,
+        jti: Uuid,
+        grant_type: String,
+        scope: Vec<String>,
+        exp: String,
+        subject_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `connected-app.token-refused` (kn-dev spec p5/08 C22), coalesced per app and reason: the
+    /// OAuth error code and the reason.
+    "connected-app.token-refused" => ConnectedAppTokenRefused {
+        app_id: Uuid,
+        client_id: String,
+        error: String,
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `connected-app.grant-revoked` (kn-dev spec p5/08 C21): one grant, its user and the reason.
+    "connected-app.grant-revoked" => ConnectedAppGrantRevoked { app_id: Uuid, grant_id: Uuid, user_id: Uuid, reason: String }
+    /// `connected-app.grants-revoked` (kn-dev spec p5/08 C10, C12): one sweep's reason and count.
+    "connected-app.grants-revoked" => ConnectedAppGrantsRevoked { app_id: Uuid, reason: String, count: u64 }
+    /// `consent.granted` (kn-dev spec p5/09 C13): the stored scopes, the scopes this approval
+    /// added and whether `prompt=consent` asked. An approval that adds nothing is coalesced per
+    /// app and user, with `repeats`.
+    "consent.granted" => ConsentGranted {
+        app_id: Uuid,
+        client_id: String,
+        scope: Vec<String>,
+        added: Vec<String>,
+        prompted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `consent.denied` (kn-dev spec p5/09 C13): the requested scopes; coalesced per app and user.
+    "consent.denied" => ConsentDenied {
+        app_id: Uuid,
+        client_id: String,
+        scope: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `consent.withdrawn` (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the grants it
+    /// revoked.
+    "consent.withdrawn" => ConsentWithdrawn { app_id: Uuid, client_id: String, scope: Vec<String>, grants_revoked: u64 }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {
@@ -405,7 +625,14 @@ mod tests {
         let with = SignInSucceeded {
             method: "password".into(),
             auth_method: Some("password".into()),
+            provider: None,
+            provisioned: None,
+            purpose: None,
+            client_id: None,
+            headless: None,
             forced_change: false,
+            second_factor: None,
+            recovery_codes_left: None,
         };
         assert_eq!(
             serde_json::to_string(&with).unwrap(),
@@ -439,6 +666,134 @@ mod tests {
             .unwrap();
         let reasons = &entry.details_schema.unwrap()["properties"]["reason"]["enum"];
         assert!(reasons.as_array().unwrap().iter().any(|r| r == "method-not-offered"));
+    }
+
+    /// Kn-dev spec p5/07 C14: the provisioning reasons and details, the `jit` link, and core's
+    /// two entries; none names a claim value, an email or a subject.
+    #[test]
+    fn provisioning_entries_follow_the_catalog() {
+        let entries = file_entries().unwrap();
+        let schema = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.event_type == name)
+                .unwrap()
+                .details_schema
+                .clone()
+                .unwrap()
+        };
+        let failed = schema("sign-in.failed");
+        let reasons = failed["properties"]["reason"]["enum"].as_array().unwrap().clone();
+        for reason in [
+            "pending-activation",
+            "provisioning-not-allowed",
+            "provisioning-conflict",
+            "profile-unmapped",
+            "provisioning-refused",
+        ] {
+            assert!(reasons.iter().any(|r| r == reason), "{reason}");
+        }
+        let linked = schema("federated-identity.linked");
+        assert!(
+            linked["properties"]["via"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "jit")
+        );
+        let remapped = FederatedUserRemapped {
+            provider: "acme".into(),
+            changed: vec!["profileId".into()],
+            from_profile: Some(None),
+            to_profile: Some("Standard User".into()),
+            skipped: vec![],
+        };
+        assert_eq!(
+            serde_json::to_string(&remapped).unwrap(),
+            r#"{"provider":"acme","changed":["profileId"],"fromProfile":null,"toProfile":"Standard User","skipped":[]}"#
+        );
+        for name in ["federated-user.provisioned", "federated-user.remapped"] {
+            let found = crate::catalog::entry(name).unwrap();
+            assert_eq!(found.producers, ["kn-core"]);
+            let text = schema(name).to_string();
+            for word in ["email", "subject", "sub\"", "claimValue"] {
+                assert!(!text.contains(word), "{name}: {word}");
+            }
+        }
+    }
+
+    /// Kn-dev spec p5/06 C17: the federation reasons and details, and the link events.
+    #[test]
+    fn federation_entries_follow_the_catalog() {
+        let failed = SignInFailed {
+            reason: "id-token-invalid".into(),
+            provider: Some("acme".into()),
+            auth_method: Some("acme-sso".into()),
+            idp_error: None,
+            check: Some("aud".into()),
+            code: None,
+            claim: None,
+            coalescing: None,
+            repeats: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&failed).unwrap(),
+            r#"{"reason":"id-token-invalid","provider":"acme","authMethod":"acme-sso","check":"aud"}"#
+        );
+        let entries = file_entries().unwrap();
+        let schema = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.event_type == name)
+                .unwrap()
+                .details_schema
+                .clone()
+                .unwrap()
+        };
+        let failed = schema("sign-in.failed");
+        for reason in [
+            "federation-state-invalid",
+            "idp-error",
+            "id-token-invalid",
+            "grant-holder",
+            "link-confirm-failed",
+        ] {
+            assert!(
+                failed["properties"]["reason"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r == reason),
+                "{reason}"
+            );
+        }
+        for member in ["provider", "authMethod", "idpError", "check"] {
+            assert!(failed["properties"].get(member).is_some(), "{member}");
+        }
+        let succeeded = schema("sign-in.succeeded");
+        assert!(
+            succeeded["properties"]["method"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m == "federation")
+        );
+        let linked = FederatedIdentityLinked {
+            federated_identity_id: Uuid::nil(),
+            provider: "acme".into(),
+            via: "verified-email".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&linked).unwrap(),
+            r#"{"federatedIdentityId":"00000000-0000-0000-0000-000000000000","provider":"acme","via":"verified-email"}"#
+        );
+        assert!(
+            schema("federated-identity.unlinked")["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r == "sessionsEnded")
+        );
     }
 
     #[test]

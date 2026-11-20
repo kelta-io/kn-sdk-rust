@@ -399,6 +399,7 @@ mod tests {
                 methods: vec!["POST".to_owned()],
                 public: true,
                 kind: kn_routes::Kind::Http,
+                acts_for: false,
             }],
             credentials: vec![("hook-secret".to_owned(), "acme-hmac".to_owned())],
             requires: Vec::new(),

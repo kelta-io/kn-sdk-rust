@@ -373,6 +373,11 @@ const SHARED_ACCOUNTS: usize = 128;
 const SHARED_PASSWORD: &str = "kn-nats-shared-test";
 const SHARED_LABEL: &str = "io.kelta.testing.nats-shared";
 const SHARED_LEASE_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a caller waits for the shared server, from its first look. Longer than
+/// [`READY_TIMEOUT`]: this window also covers `network inspect`, `create` and `start`, and on a
+/// CI node whose Docker daemon serves every job's containers each of those can take seconds.
+/// A 30 s window ended with the container still being created ("last state: absent").
+const SHARED_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The server config: one JetStream account per slot, each with the user of the same name.
 fn shared_config() -> String {
@@ -421,8 +426,10 @@ fn published(name: &str, container_port: u16) -> Result<(String, u16), String> {
 
 /// How long the shared container may stay in one state other than `running` before a caller
 /// removes it: a creator that died between `docker create` and `docker start`, or an exited
-/// container Docker's `--rm` did not take away. Docker moves a healthy one on well within it.
-const SHARED_STUCK_AFTER: Duration = Duration::from_secs(10);
+/// container Docker's `--rm` did not take away. Docker moves a healthy one on well within it,
+/// even when a busy daemon takes seconds per `docker start`: a shorter limit removed instances
+/// their creator was still starting.
+const SHARED_STUCK_AFTER: Duration = Duration::from_secs(30);
 
 /// One instance of the shared container, as `docker inspect` describes it. The id tells two
 /// instances of the same name apart: a caller removes only the instance it looked at.
@@ -460,18 +467,21 @@ fn shared_endpoint() -> Result<(String, u16, u16), String> {
 }
 
 /// Concurrent callers (one per nextest process) race on the container name: Docker lets one
-/// create it, and the others wait for it to run. Every path loops until [`READY_TIMEOUT`],
+/// create it, and the others wait for it to run. Every path loops until [`SHARED_READY_TIMEOUT`],
 /// never a count of attempts, and the error names the last Docker failure and the last state
 /// seen. A caller removes a container only by the id it inspected, and only once that instance
 /// stayed in one non-running state for [`SHARED_STUCK_AFTER`]: never one another caller is
 /// still starting, nor a newer instance of the same name.
 fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
-    let deadline = Instant::now() + READY_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + SHARED_READY_TIMEOUT;
     let mut last_error = String::from("none");
     let mut last_state = String::from("not looked at");
+    let mut looks = 0_u32;
     // The instance in a non-running state and since when it has been in it.
     let mut waiting: Option<(SharedInstance, Instant)> = None;
     while Instant::now() < deadline {
+        looks += 1;
         match shared_state(name)? {
             Some(instance) if instance.status == "running" => {
                 last_state = format!("running ({})", short_id(&instance.id));
@@ -520,7 +530,8 @@ fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
     }
     let logs = docker(&["logs", name]).unwrap_or_default();
     Err(format!(
-        "{name} did not become ready within {READY_TIMEOUT:?}; last state: {last_state}; last error: {last_error}; logs: {logs}"
+        "{name} did not become ready within {SHARED_READY_TIMEOUT:?} ({looks} looks in {:?}); last state: {last_state}; last error: {last_error}; logs: {logs}",
+        started.elapsed()
     ))
 }
 

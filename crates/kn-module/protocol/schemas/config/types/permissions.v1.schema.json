@@ -26,6 +26,14 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
+    "delegationGrantable": {
+      "default": true,
+      "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.",
+      "title": "delegationGrantable",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 10
+    },
     "description": {
       "description": "The editor's help text.",
       "maxLength": 500,

@@ -81,6 +81,29 @@ pub struct AllowedHeaders {
     pub idempotency_key: Option<String>,
     /// `Last-Event-ID`.
     pub last_event_id: Option<String>,
+    /// The route's declared `requestHeaders` the caller sent (kn-dev spec p5/14 C4), lower-case
+    /// name and value: core forwards one only when it occurs once, within its bounds.
+    pub declared: Vec<(String, String)>,
+}
+
+/// The headers [`AllowedHeaders`] names in a field of its own.
+const NAMED_HEADERS: [&str; 6] = [
+    "content-type",
+    "accept",
+    "accept-language",
+    "if-match",
+    "idempotency-key",
+    "last-event-id",
+];
+
+impl AllowedHeaders {
+    /// The value of the declared request header `name` (any case), when the caller sent it.
+    pub fn declared(&self, name: &str) -> Option<&str> {
+        self.declared
+            .iter()
+            .find(|(declared, _)| declared.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 /// A `public` route's headers: anyone's input (kn-dev spec p4/10 C17, R3). Its `Debug` prints the
@@ -179,10 +202,31 @@ impl RouteCall {
                 if_match: text("if-match"),
                 idempotency_key: text("idempotency-key"),
                 last_event_id: text("last-event-id"),
+                declared: parts
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| !platform_or_hop_header(name) && !NAMED_HEADERS.contains(&name.as_str()))
+                    .filter_map(|(name, value)| {
+                        value
+                            .to_str()
+                            .ok()
+                            .map(|value| (name.as_str().to_owned(), value.to_owned()))
+                    })
+                    .collect(),
             })
         };
+        // Kn-dev spec p5/14 C18: a claim's `route.deadline` (the call's start in core plus the
+        // route's `timeoutMs`) bounds the call, and so its platform client, with the route's own.
+        let signed = input
+            .route
+            .deadline
+            .map(|deadline| crate::call::until_epoch_ms(deadline, input.ctx.received));
+        let timeout = match (input.timeout, signed) {
+            (Some(declared), Some(signed)) => Some(declared.min(signed)),
+            (declared, signed) => declared.or(signed),
+        };
         let meta = CallMeta {
-            timeout: input.timeout,
+            timeout,
             // A route call's settings are the signed claim's, never the body's (the caller's).
             settings: input.route.settings.clone().unwrap_or_default(),
             ..CallMeta::default()
@@ -226,6 +270,14 @@ impl RouteCall {
     /// The body's bytes as the caller sent them, never decoded.
     pub fn body(&self) -> &Bytes {
         &self.body
+    }
+
+    /// `true` when the signed `route` claim says `actsFor: "caller"` (kn-dev spec p5/01 C20): the
+    /// call's token, and so [`RouteCall::platform`], is the caller's delegated token, bounded by
+    /// the caller's own access and the install's delegated grants, never the principal's. The
+    /// router refuses (`401`) a call whose claim disagrees with the route's declaration.
+    pub fn acts_for(&self) -> bool {
+        self.route.acts_for.is_some()
     }
 
     /// The signed `route` claim: `{key, url, client, ui}`.
@@ -288,8 +340,17 @@ impl RouteCall {
         self.call.tenant_slug()
     }
 
+    /// When this call's time is up (kn-dev spec p5/14 C18): the signed `route.deadline` when the
+    /// claim carries one, else the route's `timeoutMs` from when the call arrived, whichever is
+    /// sooner. A module stops its work there; [`RouteCall::platform`]'s requests already end by it.
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.call.deadline()
+    }
+
     /// A client of the platform's API with this call's token (C24): `Some` on `http` and `sse`
-    /// calls, `None` on `ws` (a socket carries no token, spec p4/06 C19).
+    /// calls, `None` on `ws` (a socket carries no token, spec p4/06 C19). On an acting route
+    /// ([`RouteCall::acts_for`]) the token is the caller's delegated token, for its own lifetime,
+    /// never the stream's.
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
         if self.kind == RouteKind::Ws {
             None
@@ -613,18 +674,23 @@ impl RouteInput {
 }
 
 /// C17: the route endpoint the signed `route.key` claim names, after its own `maxBodyBytes`.
-/// No claim, a key with no handler or no declaration is `404`; a larger body is `413`.
+/// No claim, a key with no handler or no declaration is `404`; a claim whose `actsFor` differs
+/// from the declaration's is `401` (kn-dev spec p5/01 C20: the module never mistakes which token
+/// it holds); a larger body is `413`.
 fn pick<T: Clone>(
     routes: &BTreeMap<String, (RouteKind, T)>,
     caps: Option<&ModuleRoutesFile>,
-    key: Option<&str>,
+    claim: Option<(&str, bool)>,
     body_len: usize,
 ) -> Result<T, StatusCode> {
-    let key = key.ok_or(StatusCode::NOT_FOUND)?;
+    let (key, acts_for) = claim.ok_or(StatusCode::NOT_FOUND)?;
     let (_, endpoint) = routes.get(key).ok_or(StatusCode::NOT_FOUND)?;
     let declared = caps
         .and_then(|file| file.routes.iter().find(|route| route.key == key))
         .ok_or(StatusCode::NOT_FOUND)?;
+    if declared.acts_for != acts_for {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     if u64::try_from(body_len).unwrap_or(u64::MAX) > declared.max_body_bytes {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
@@ -635,11 +701,15 @@ fn pick<T: Clone>(
 pub(crate) fn dispatcher() -> Endpoint {
     Arc::new(|incoming: Incoming| {
         Box::pin(async move {
-            let key = incoming.ctx.verified.route().map(|route| route.key);
+            let claim = incoming
+                .ctx
+                .verified
+                .route()
+                .map(|route| (route.key, route.acts_for.is_some()));
             let picked = pick(
                 &incoming.state.registry.routes,
                 incoming.state.route_caps.as_ref(),
-                key.as_deref(),
+                claim.as_ref().map(|(key, acts_for)| (key.as_str(), *acts_for)),
                 incoming.body.len(),
             );
             match picked {
@@ -680,11 +750,28 @@ where
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
             response
         }
-        Err(answer) => match (*answer).into_response(false) {
+        Err(answer) => match plain_sse_answer(*answer) {
             Ok(response) => response,
             Err(reason) => answer::author_bug("route answer", &reason),
         },
     }
+}
+
+/// An `sse` handler's plain answer (kn-dev spec p5/14 C8, amending spec p4/10 C17–C18): a
+/// non-`2xx` with any body, or `202 Accepted` with an empty body and `Content-Type:
+/// text/event-stream` (spec p4/06 C16: an `sse` route's `2xx` is an event stream). Any other
+/// `2xx` must be the stream itself.
+fn plain_sse_answer(answer: RouteAnswer) -> Result<Response, &'static str> {
+    if answer.status.is_success() {
+        let accepted = answer.status == StatusCode::ACCEPTED
+            && answer.body.is_empty()
+            && answer.content_type.as_deref().map(essence).as_deref() == Some(EVENT_STREAM);
+        if !accepted {
+            return Err("a 2xx plain answer of an sse route other than an empty 202 text/event-stream");
+        }
+        return answer.into_response(true);
+    }
+    answer.into_response(false)
 }
 
 async fn ws_call<F, Fut>(input: RouteInput, protocols: &[String], handler: Arc<F>) -> Response
@@ -726,6 +813,8 @@ mod tests {
             methods: Vec::new(),
             access,
             kind,
+            acts_for: false,
+            request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,
             answer: None,
@@ -781,15 +870,27 @@ mod tests {
                 declared("large", kn_routes::Kind::Http, Access::Public, 1024),
             ],
         };
-        assert_eq!(pick(&routes, Some(&caps), Some("large"), 10), Ok("large endpoint"));
-        assert_eq!(pick(&routes, Some(&caps), Some("small"), 4), Ok("small endpoint"));
         assert_eq!(
-            pick(&routes, Some(&caps), Some("small"), 5),
+            pick(&routes, Some(&caps), Some(("large", false)), 10),
+            Ok("large endpoint")
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("small", false)), 4),
+            Ok("small endpoint")
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("small", false)), 5),
             Err(StatusCode::PAYLOAD_TOO_LARGE)
         );
-        assert_eq!(pick(&routes, Some(&caps), Some("other"), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("other", false)), 0),
+            Err(StatusCode::NOT_FOUND)
+        );
         assert_eq!(pick(&routes, Some(&caps), None, 0), Err(StatusCode::NOT_FOUND));
-        assert_eq!(pick(&routes, None, Some("large"), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            pick(&routes, None, Some(("large", false)), 0),
+            Err(StatusCode::NOT_FOUND)
+        );
     }
 
     /// C17, R3: a public route's headers are untrusted and their `Debug` names only; a required
@@ -830,6 +931,54 @@ mod tests {
         };
         assert_eq!(allowed.accept.as_deref(), Some("text/csv"));
         assert_eq!(call.last_event_id(), Some("7"));
+    }
+
+    async fn sse_plain_status(answer: RouteAnswer) -> (StatusCode, Option<HeaderValue>, Bytes) {
+        let parts = request(Method::POST, "/routes/x", &[]);
+        let answer = Arc::new(std::sync::Mutex::new(Some(answer)));
+        let response = sse_call(input(parts, b"", false, Some("token")), &move |_call| {
+            let answer = answer.lock().unwrap().take().unwrap();
+            async move { Err::<futures::stream::Empty<SseEvent>, _>(Box::new(answer)) }
+        })
+        .await;
+        let status = response.status();
+        let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, content_type, body)
+    }
+
+    /// Kn-dev spec p5/14 C8: an `sse` handler may answer plainly with a non-`2xx` and any body.
+    #[tokio::test]
+    async fn sse_handler_may_answer_plain() {
+        let (status, content_type, body) =
+            sse_plain_status(RouteAnswer::new(StatusCode::BAD_REQUEST, "application/json", "{}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(content_type.unwrap(), "application/json");
+        assert_eq!(&body[..], b"{}");
+        let (status, ..) = sse_plain_status(RouteAnswer::empty(StatusCode::METHOD_NOT_ALLOWED)).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    /// Kn-dev spec p5/14 C8: a plain `2xx` of an `sse` handler is only `202` with an empty body
+    /// and `text/event-stream`.
+    #[tokio::test]
+    async fn plain_2xx_from_sse_needs_202_and_empty_body() {
+        let accepted = RouteAnswer {
+            content_type: Some("text/event-stream".to_owned()),
+            ..RouteAnswer::empty(StatusCode::ACCEPTED)
+        };
+        let (status, content_type, body) = sse_plain_status(accepted).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(content_type.unwrap(), "text/event-stream");
+        assert!(body.is_empty());
+        for refused in [
+            RouteAnswer::empty(StatusCode::ACCEPTED),
+            RouteAnswer::new(StatusCode::ACCEPTED, "text/event-stream", "data: x\n\n"),
+            RouteAnswer::new(StatusCode::OK, "text/event-stream", ""),
+            RouteAnswer::new(StatusCode::OK, "application/json", "{}"),
+        ] {
+            assert_eq!(sse_plain_status(refused).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+        }
     }
 
     /// C17: `1xx`, `3xx`, refused media types and any `Content-Encoding` are the author's bug.
@@ -1002,6 +1151,83 @@ mod tests {
             call(Some(json!({"successPath": 7})), b"")
                 .settings_as::<Settings>()
                 .is_err()
+        );
+    }
+
+    /// Kn-dev spec p5/01 C20: an acting route's call says so, and its platform client is the
+    /// call's token, which the platform made the caller's delegated token.
+    #[test]
+    fn acts_for_gives_the_delegated_platform_client() {
+        let parts = || request(Method::POST, "/routes/mcp", &[]);
+        let acting = |acts: bool, kind| {
+            let mut claims = route_claims("hook", false);
+            if acts {
+                claims["route"]["actsFor"] = json!("caller");
+            }
+            let ctx = context(claims, Some("delegated-token"));
+            let route = ctx.verified.route().unwrap();
+            RouteCall::new(
+                &RouteInput {
+                    ctx,
+                    parts: parts(),
+                    body: Bytes::new(),
+                    route,
+                    public: false,
+                    timeout: Some(Duration::from_secs(10)),
+                    keepalive: Duration::from_secs(30),
+                },
+                kind,
+            )
+        };
+        for kind in [RouteKind::Http, RouteKind::Sse] {
+            let call = acting(true, kind);
+            assert!(call.acts_for(), "{kind}");
+            assert!(call.platform().is_some(), "{kind}");
+            assert!(!acting(false, kind).acts_for(), "{kind}");
+        }
+    }
+
+    /// Kn-dev spec p5/01 C20: a claim whose `actsFor` differs from the declaration is `401`,
+    /// both ways.
+    #[test]
+    fn acts_for_claim_must_match_the_declaration() {
+        let mut routes = BTreeMap::new();
+        routes.insert("acting".to_owned(), (RouteKind::Http, "acting endpoint"));
+        routes.insert("own".to_owned(), (RouteKind::Http, "own endpoint"));
+        let mut acting = declared(
+            "acting",
+            kn_routes::Kind::Http,
+            Access::Required {
+                permission: "ACC__USE".into(),
+            },
+            1024,
+        );
+        acting.acts_for = true;
+        let caps = ModuleRoutesFile {
+            routes: vec![
+                acting,
+                declared(
+                    "own",
+                    kn_routes::Kind::Http,
+                    Access::Required {
+                        permission: "ACC__USE".into(),
+                    },
+                    1024,
+                ),
+            ],
+        };
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("acting", true)), 0),
+            Ok("acting endpoint")
+        );
+        assert_eq!(pick(&routes, Some(&caps), Some(("own", false)), 0), Ok("own endpoint"));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("acting", false)), 0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("own", true)), 0),
+            Err(StatusCode::UNAUTHORIZED)
         );
     }
 

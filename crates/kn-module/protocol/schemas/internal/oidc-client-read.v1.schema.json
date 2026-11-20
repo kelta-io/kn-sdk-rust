@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/oidc-client-read.v1.schema.json",
+  "title": "identity.oidc-client capability read v1",
+  "description": "`POST /internal/vault/capabilities/identity.oidc-client/reads` (kn-dev spec p5/06 C3): kn-identity opens the client secret of one tenant's OpenID Provider, once per federated callback, right before the token request. The request names the tenant and the provider's `name`, nothing else: core reads the credential's name from the provider row, never from the caller. In one `TenantTx` core refuses a tenant that is unknown or not `ACTIVE`, a provider that is missing or not ready (no `discoveredAt`), a provider no enabled `oidc` method names, and a credential that does not exist, is inactive, is not of type `oidc-client` or has no secret whose envelope opens (all `CREDENTIAL_UNAVAILABLE`); then it checks the credential's normalized `issuer` and `clientId` equal the row's (`CREDENTIAL_BINDING_MISMATCH`). The answer is `vault-capability-read.v1`'s, `Cache-Control: no-store`, logged by no layer; the read sets `lastUsedAt` (at most once a minute) and audits `vault-credential.read` in the tenant through the read window (`capability: identity.oidc-client`, consumer `kn-identity`, principal `system`).",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tenantId", "provider"],
+      "properties": {
+        "tenantId": { "type": "string", "format": "uuid" },
+        "provider": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "minLength": 1, "maxLength": 63 }
+      }
+    },
+    "answer": { "$ref": "vault-capability-read.v1.schema.json#/$defs/answer" },
+    "refusal": {
+      "enum": ["CREDENTIAL_UNAVAILABLE", "CREDENTIAL_BINDING_MISMATCH"]
+    }
+  },
+  "type": "object",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/answer" }],
+  "examples": [
+    { "tenantId": "0190f7a4-3c1e-7b2a-9d4e-5f6a7b8c9d0e", "provider": "acme" }
+  ]
+}

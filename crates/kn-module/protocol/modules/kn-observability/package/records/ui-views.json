@@ -1,0 +1,514 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "kn-observability.errors",
+      "displayName": "Errors",
+      "description": "The tenant's error rate, errors by class and failing endpoints with their status codes over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.errors.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn-observability.metric-range",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "summary",
+            "type": "kn-observability.metric-summary",
+            "componentVersion": "1.0.0",
+            "props": {
+              "tiles": [
+                "errorRate",
+                "serverErrors",
+                "clientErrors",
+                "authFailures",
+                "rateLimited"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-server-errors",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "server-errors",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.server-errors"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-client-errors",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "client-errors",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.client-errors"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "endpoints",
+            "type": "kn-observability.endpoint-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "hasErrors": true,
+              "sort": "-errors",
+              "limit": 100
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.logs",
+      "displayName": "Logs",
+      "description": "The tenant's log lines over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.logs.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.log-list",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.overview",
+      "displayName": "Overview",
+      "description": "The tenant's request volume, errors and latency over a time range, with the top errors and the slowest endpoints.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.overview.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn-observability.metric-range",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "summary",
+            "type": "kn-observability.metric-summary",
+            "componentVersion": "1.0.0",
+            "props": {
+              "tiles": [
+                "requests",
+                "errorRate",
+                "p95",
+                "authFailures",
+                "rateLimited"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-requests",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "requests",
+              "kind": "area",
+              "title": {
+                "$message": "module.kn-observability.chart.requests"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-latency",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "latency",
+              "kind": "line",
+              "title": {
+                "$message": "module.kn-observability.chart.latency"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-server-errors",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "server-errors",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.server-errors"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-client-errors",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "client-errors",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.client-errors"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-auth-failures",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "auth-failures",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.auth-failures"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-rate-limited",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "rate-limited",
+              "kind": "bar",
+              "title": {
+                "$message": "module.kn-observability.chart.rate-limited"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "top-errors",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.overview.top-errors"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "top-errors-table",
+                  "type": "kn-observability.endpoint-table",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "hasErrors": true,
+                    "sort": "-errors",
+                    "limit": 5
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "open-errors",
+                  "type": "kn.action-button",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": "Error dashboard",
+                    "icon": "triangle-alert",
+                    "route": "kn-observability.errors"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "slowest",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.overview.slowest"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "slowest-table",
+                  "type": "kn-observability.endpoint-table",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "sort": "-p95",
+                    "limit": 5
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "open-performance",
+                  "type": "kn.action-button",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": "Endpoint performance",
+                    "icon": "clock",
+                    "route": "kn-observability.performance"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.performance",
+      "displayName": "Endpoint performance",
+      "description": "The tenant's endpoints with their request counts and latency percentiles over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.performance.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn-observability.metric-range",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-latency",
+            "type": "kn-observability.metric-chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "metric": "latency",
+              "kind": "line",
+              "title": {
+                "$message": "module.kn-observability.chart.latency"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "endpoints",
+            "type": "kn-observability.endpoint-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "sort": "-p95",
+              "limit": 100
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.request",
+      "displayName": "Request",
+      "description": "One request: its spans and its log lines.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.request.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.request-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "traceId": {
+                "$route": "traceId"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.requests",
+      "displayName": "Request log",
+      "description": "The tenant's HTTP requests over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.requests.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.request-list",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

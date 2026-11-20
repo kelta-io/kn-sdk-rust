@@ -1,0 +1,125 @@
+{
+  "collection": "ui-routes",
+  "records": [
+    {
+      "name": "kn-observability.errors",
+      "path": "/m/kn-observability/errors",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.errors"
+      },
+      "title": "Errors",
+      "description": "Failing endpoints and their status codes",
+      "icon": "triangle-alert",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 4,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.logs",
+      "path": "/m/kn-observability/logs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.logs"
+      },
+      "title": "Logs",
+      "description": "The tenant's log lines",
+      "icon": "scroll-text",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 20,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.overview",
+      "path": "/m/kn-observability/overview",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.overview"
+      },
+      "title": "Overview",
+      "description": "The tenant's request volume, errors and latency",
+      "icon": "monitor",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 0,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.performance",
+      "path": "/m/kn-observability/performance",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.performance"
+      },
+      "title": "Endpoint performance",
+      "description": "Latency and volume by endpoint",
+      "icon": "clock",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 2,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.request",
+      "path": "/m/kn-observability/requests/:traceId",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.request"
+      },
+      "title": "Request",
+      "description": "One request's spans and log lines",
+      "icon": "activity",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 15,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.requests",
+      "path": "/m/kn-observability/requests",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.requests"
+      },
+      "title": "Request log",
+      "description": "The tenant's HTTP requests",
+      "icon": "activity",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 10,
+      "enabled": true
+    }
+  ]
+}

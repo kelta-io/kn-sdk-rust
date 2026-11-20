@@ -27,6 +27,9 @@ pub struct Families {
     pub sort: bool,
     /// `page[number]`, `page[size]`.
     pub page: bool,
+    /// Cursor pages: `page[after]`, `page[size]` (the JSON:API cursor pagination profile's
+    /// names). A route admits number pages or cursor pages, never both.
+    pub cursor: bool,
     /// `filter[…]`.
     pub filter: bool,
 }
@@ -62,6 +65,7 @@ impl Policy {
                 fields: false,
                 sort: false,
                 page: false,
+                cursor: false,
                 filter: false,
             },
             params: &[],
@@ -94,6 +98,14 @@ impl Policy {
     #[must_use]
     pub const fn page(mut self) -> Self {
         self.families.page = true;
+        self
+    }
+
+    /// Admits `page[after]` and `page[size]`: cursor pages, for a collection whose order is a
+    /// stable key (`page[number]` is then refused).
+    #[must_use]
+    pub const fn cursor(mut self) -> Self {
+        self.families.cursor = true;
         self
     }
 
@@ -530,5 +542,20 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
         let bad = Request::get("/t/api/x?foo=1").body(Body::empty()).unwrap();
         assert_eq!(service.oneshot(bad).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    }
+
+    /// Cursor pages admit `page[after]` and `page[size]` only; number pages refuse `page[after]`.
+    #[test]
+    fn cursor_pages_admit_after_and_size_only() {
+        const CURSOR: Policy = Policy::NONE.filter().cursor();
+        let params = admit(Some("filter[x]=1&page[after]=abc&page[size]=2"), &CURSOR).unwrap();
+        assert_eq!(params.page_after(), Some("abc"));
+        assert_eq!(params.page_size(), Some("2"));
+        let e = admit(Some("page[number]=2"), &CURSOR).unwrap_err();
+        assert_eq!(e.source(), Some(&Source::Parameter("page[number]".into())));
+        let e = admit(Some("page[after]=abc"), &Policy::NONE.page()).unwrap_err();
+        assert_eq!(e.source(), Some(&Source::Parameter("page[after]".into())));
+        assert!(admit(Some("page[size]=2"), &Policy::NONE.page()).is_ok());
+        assert!(admit(Some("page[size]=2"), &Policy::NONE).is_err());
     }
 }

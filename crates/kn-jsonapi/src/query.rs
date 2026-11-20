@@ -21,6 +21,10 @@ enum Name<'a> {
     Sort,
     Fields,
     Page,
+    /// `page[after]`.
+    Cursor,
+    /// `page[size]`, of number pages and cursor pages alike.
+    Size,
     Filter,
     /// A name with a character outside `a-z` that is not a family.
     Implementation(&'a str),
@@ -32,7 +36,9 @@ fn classify(name: &str) -> Name<'_> {
     match name {
         "include" => return Name::Include,
         "sort" => return Name::Sort,
-        "page[number]" | "page[size]" => return Name::Page,
+        "page[number]" => return Name::Page,
+        "page[after]" => return Name::Cursor,
+        "page[size]" => return Name::Size,
         _ => {}
     }
     if let Some(kind) = name.strip_prefix("fields[").and_then(|r| r.strip_suffix(']')) {
@@ -89,6 +95,8 @@ pub fn admit(query: Option<&str>, policy: &Policy) -> Result<QueryParams, ErrorO
             Name::Sort => policy.families.sort,
             Name::Fields => policy.families.fields,
             Name::Page => policy.families.page,
+            Name::Cursor => policy.families.cursor,
+            Name::Size => policy.families.page || policy.families.cursor,
             Name::Filter => policy.families.filter,
             Name::Implementation(n) => policy.params.contains(&n),
             Name::Reserved => return Err(refused(&name, format!("Unknown query parameter '{name}'"))),
@@ -144,6 +152,11 @@ impl QueryParams {
     /// `page[number]`, as sent.
     pub fn page_number(&self) -> Option<&str> {
         self.get("page[number]")
+    }
+
+    /// `page[after]`, as sent: the cursor a previous page's `links.next` carried.
+    pub fn page_after(&self) -> Option<&str> {
+        self.get("page[after]")
     }
 
     /// `page[size]`, as sent.

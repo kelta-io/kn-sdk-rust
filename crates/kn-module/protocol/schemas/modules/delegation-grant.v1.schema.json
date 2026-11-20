@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/delegation-grant.v1.schema.json",
+  "title": "Delegation grant request v1 (header and claims)",
+  "description": "Core's RFC 7523 grant request for a delegated token (kn-dev spec p5/01 C7): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `principal-grant` ring's `current` key and sent as `assertion` to kn-identity's `POST /internal/oauth2/token`, exactly as a principal grant request (`principal-grant.v1`). kn-identity dispatches on `typ`: `kn-principal-grant+jwt` is a principal grant, `kn-delegation-grant+jwt` this one, any other `invalid_grant` (RFC 8725 §3.11). The token it asks for acts for `sub` (the caller) with `act.sub` (the install's service principal) as the actor (RFC 8693 §4.1), bound to `source`, the caller's credential the edge verified. kn-identity refuses a nested `act`, an `act.sub` equal to `sub`, a principal that is not the install's, a subject that is not an active `INTERNAL` or `PORTAL` user, and an access-token source that is not a live, unnarrowed token of a first-party client of `sub`.",
+  "type": "object",
+  "required": ["header", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "header": { "$ref": "#/$defs/header" },
+    "claims": { "$ref": "#/$defs/claims" }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "required": ["alg", "kid", "typ"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "typ": { "const": "kn-delegation-grant+jwt" }
+      }
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "jti", "exp"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "access-token" },
+            "jti": { "type": "string", "format": "uuid", "description": "The caller's access token's `jti` (the assertion's `cjti`)." },
+            "exp": { "type": "integer", "minimum": 0, "description": "Its `exp` (the assertion's `cexp`); kn-identity requires it equal to the stored token's." }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "id", "exp"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "pat" },
+            "id": { "type": "string", "format": "uuid", "description": "The caller's PAT's id (the assertion's `cpid`); core checked it live and the caller's." },
+            "exp": { "type": "integer", "minimum": 0, "description": "Its `expiresAt` (the assertion's `cexp`)." }
+          }
+        }
+      ]
+    },
+    "claims": {
+      "type": "object",
+      "required": ["iss", "sub", "act", "aud", "tenant_id", "tenant_module_id", "source", "min_lifetime", "iat", "exp", "jti"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": { "const": "kn-core" },
+        "sub": { "type": "string", "format": "uuid", "description": "The caller's user id." },
+        "act": {
+          "type": "object",
+          "required": ["sub"],
+          "additionalProperties": false,
+          "properties": { "sub": { "type": "string", "format": "uuid", "description": "The install's service principal." } },
+          "description": "RFC 8693 §4.1. Only `sub`: a nested `act` is refused."
+        },
+        "aud": { "type": "string", "format": "uri", "description": "`{issuer base}/{slug}` of the caller's tenant." },
+        "tenant_id": { "type": "string", "format": "uuid", "description": "Must name the tenant of `aud`." },
+        "tenant_module_id": { "type": "string", "format": "uuid", "description": "The install; `act.sub` must be its principal." },
+        "source": { "$ref": "#/$defs/source" },
+        "min_lifetime": { "type": "integer", "minimum": 1, "maximum": 900, "description": "The route's `timeoutMs`, rounded up to seconds: a source whose remaining life is shorter is refused." },
+        "iat": { "type": "integer", "minimum": 0 },
+        "exp": { "type": "integer", "minimum": 0, "description": "`iat + 30`; kn-identity refuses `exp − iat` above 60." },
+        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, stored as the minted token's `assertion_jti` (unique), so a replay is refused." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-delegation-grant+jwt" },
+      "claims": {
+        "iss": "kn-core",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+        "act": { "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804" },
+        "aud": "https://auth.example.com/acme",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "tenant_module_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+        "source": { "type": "pat", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901", "exp": 1765443600 },
+        "min_lifetime": 120,
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e7"
+      }
+    }
+  ]
+}

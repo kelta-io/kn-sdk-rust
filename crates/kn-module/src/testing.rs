@@ -189,6 +189,7 @@ pub struct SignedCall {
     fault: Fault,
     install: Option<Install>,
     platform_scope: bool,
+    installed_native: bool,
     headers: Vec<(HeaderName, HeaderValue)>,
 }
 
@@ -211,6 +212,7 @@ impl SignedCall {
             fault: Fault::None,
             install: None,
             platform_scope: false,
+            installed_native: false,
             headers: Vec::new(),
         }
     }
@@ -317,6 +319,17 @@ impl SignedCall {
     #[must_use]
     pub fn platform_scope(mut self) -> Self {
         self.platform_scope = true;
+        self
+    }
+
+    /// On a native platform ([`TestPlatform::start_native`]): an installed native version's call
+    /// (kn-dev spec p5/14 C2, C3), whose `sub` is the install id instead of the module id. Give it
+    /// a token ([`SignedCall::token`], [`SignedCall::access_token`]), as core does; without one a
+    /// native module refuses it (M10). No effect on an `http` platform, whose `sub` is always the
+    /// install id.
+    #[must_use]
+    pub fn installed_native(mut self) -> Self {
+        self.installed_native = true;
         self
     }
 
@@ -487,6 +500,17 @@ pub struct CallOptions {
     pub route_ui: Option<String>,
     /// `true`: a route call's claim has no `ui` (a platform older than spec p4/12).
     pub omit_route_ui: bool,
+    /// `true`: a route call's claim says `actsFor: "caller"` (kn-dev spec p5/01 C10), and its
+    /// token stands for the caller's delegated token.
+    pub acts_for: bool,
+    /// A route call's `route.deadline` (kn-dev spec p5/14 C18): the absolute deadline in Unix
+    /// epoch milliseconds. `None` sends no member.
+    pub route_deadline: Option<i64>,
+    /// On a native platform: an installed native version's call (kn-dev spec p5/14 C2, C3,
+    /// [`SignedCall::installed_native`]), `sub` the install id and carrying a fresh token by the
+    /// kind's default, as an `http` install's call does. Without it a native platform's call is
+    /// the module's own: `sub` the module id and never a token.
+    pub installed_native: bool,
     /// More headers, unsigned.
     pub headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -673,7 +697,9 @@ impl TestPlatform {
     }
 
     /// A platform for the native module `module_id` (spec p4/07 C15): calls signed for
-    /// `kn-native://<id>`, never with a token.
+    /// `kn-native://<id>`, with `sub` the module id and never a token, except an installed native
+    /// version's call ([`SignedCall::installed_native`], [`CallOptions::installed_native`], kn-dev
+    /// spec p5/14 C3): `sub` the install id, with a token.
     ///
     /// # Panics
     /// As [`TestPlatform::start`].
@@ -1066,8 +1092,8 @@ impl TestPlatform {
             let install_id = install.install_id.to_string();
             let tenant_id = install.tenant_id.to_string();
             let sub = match &self.audience {
-                Audience::Base(_) => install_id.as_str(),
-                Audience::Native(module_id) => module_id.as_str(),
+                Audience::Native(module_id) if !call.installed_native => module_id.as_str(),
+                _ => install_id.as_str(),
             };
             let subject = CallSubject {
                 issuer: &self.issuer,
@@ -1091,6 +1117,8 @@ impl TestPlatform {
                     client: None,
                     ui: None,
                     settings: None,
+                    acts_for: None,
+                    deadline: None,
                 });
             }
             Fault::TamperMethod => {
@@ -1284,10 +1312,15 @@ impl TestPlatform {
     // ---- calls of each kind -----------------------------------------------------------------
 
     fn with_options(&self, call: SignedCall, options: &CallOptions, token_default: bool) -> SignedCall {
-        let native = matches!(self.audience, Audience::Native(_));
+        // A native module's own call never carries a token; an installed native call does, as an
+        // `http` install's call (kn-dev spec p5/14 C3).
+        let native = matches!(self.audience, Audience::Native(_)) && !options.installed_native;
         let mut call = call
             .fault(options.fault)
             .token(!native && options.token.unwrap_or(token_default));
+        if options.installed_native {
+            call = call.installed_native();
+        }
         if let Some(key) = &options.idempotency_key {
             call = call.idempotency_key(key.clone());
         }
@@ -1553,6 +1586,8 @@ impl TestPlatform {
                     .unwrap_or_else(|| format!("{}/{}", self.api_base(), self.install.tenant_slug))
             }),
             settings: (!options.settings.is_empty()).then(|| options.settings.clone()),
+            acts_for: options.acts_for.then_some(kn_jose::call::ActsFor::Caller),
+            deadline: options.route_deadline,
         };
         let mut call = SignedCall::new(method, format!("/routes{path}")).route(route);
         if let Some(query) = query {
@@ -2149,6 +2184,7 @@ mod tests {
             sub: Uuid::new_v4().to_string(),
             user_type: "INTERNAL".to_owned(),
             source: None,
+            via: None,
         };
         let call = SignedCall::new(Method::POST, "/actions/echo")
             .query("b=2&a=1")

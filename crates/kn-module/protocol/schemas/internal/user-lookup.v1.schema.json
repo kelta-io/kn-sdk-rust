@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/user-lookup.v1.schema.json",
-  "title": "User lookup v1 (POST /internal/users/lookup, /internal/users/{userId}/logins)",
-  "description": "Sign-in's view of a user (spec p1/06 → Internal tenancy API, R19, C14, C20; spec p1/09a X1; spec p1/09b X17). The answer: the one user of `tenantId` whose email equals the normalized login (trimmed, lower-cased) or, failing that, whose username equals it ignoring case. Only an `ACTIVE`, non-`SERVICE` user of a routable tenant matches; anything else is `404`. `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank. `profileName` is null when the user has no profile. `firstName` and `lastName` are null when blank; `updatedAt` is the user's last change. Userinfo's `given_name`, `family_name` and `updated_at` come from them (spec p1/09a → Claims). `$defs/request` is the lookup body; `$defs/login` the body of `POST /internal/users/{userId}/logins`.",
+  "title": "User lookup v1 (POST /internal/users/lookup, /internal/users/{userId}/logins, /internal/users/{userId}/email-verifications)",
+  "description": "Sign-in's view of a user (spec p1/06 → Internal tenancy API, R19, C14, C20; spec p1/09a X1; spec p1/09b X17). The answer: the one user of `tenantId` whose email equals the normalized login (trimmed, lower-cased) or, failing that, whose username equals it ignoring case. Only an `ACTIVE`, non-`SERVICE` user of a routable tenant matches; anything else is `404`. `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank. `profileName` is null when the user has no profile. `firstName` and `lastName` are null when blank; `updatedAt` is the user's last change. Userinfo's `given_name`, `family_name` and `updated_at` come from them (spec p1/09a → Claims). `$defs/request` is the lookup body; `$defs/login` the body of `POST /internal/users/{userId}/logins`; `$defs/emailVerification` the body of `POST /internal/users/{userId}/email-verifications` (kn-dev spec p5/03 C9).",
   "type": "object",
   "required": ["userId", "email", "profileId", "profileName", "userType", "displayName", "firstName", "lastName", "updatedAt", "statusChangedAt"],
   "additionalProperties": false,
@@ -15,8 +15,10 @@
     "displayName": { "type": "string", "minLength": 1 },
     "firstName": { "type": ["string", "null"], "minLength": 1 },
     "lastName": { "type": ["string", "null"], "minLength": 1 },
+    "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION", "ANONYMIZED"], "description": "(kn-dev spec p5/03) Only in the answer of a lookup with `anyStatus: true`." },
     "updatedAt": { "type": "string", "format": "date-time" },
-    "statusChangedAt": { "type": "string", "format": "date-time" }
+    "statusChangedAt": { "type": "string", "format": "date-time" },
+    "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set, as the principal's `emailVerified`. Optional for readers of earlier answers." }
   },
   "$defs": {
     "request": {
@@ -25,7 +27,8 @@
       "additionalProperties": false,
       "properties": {
         "tenantId": { "type": "string", "format": "uuid" },
-        "login": { "type": "string", "minLength": 1, "maxLength": 320, "description": "An email or a username, as typed." }
+        "login": { "type": "string", "minLength": 1, "maxLength": 320, "description": "An email or a username, as typed." },
+        "anyStatus": { "type": "boolean", "description": "(kn-dev spec p5/03) `true`: match only the user whose email equals the normalized login (never a username), in any status, `SERVICE` excluded; the answer adds `status`. Absent or `false`: the sign-in lookup." }
       }
     },
     "login": {
@@ -34,6 +37,15 @@
       "additionalProperties": false,
       "properties": {
         "tenantId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "emailVerification": {
+      "type": "object",
+      "required": ["tenantId", "email"],
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": { "type": "string", "format": "uuid", "description": "The system call's `tenant_id`, equal." },
+        "email": { "type": "string", "minLength": 3, "maxLength": 320, "description": "The address the redeemed link was mailed to (its `login`); compared, trimmed and lower-cased, with the stored email." }
       }
     }
   },

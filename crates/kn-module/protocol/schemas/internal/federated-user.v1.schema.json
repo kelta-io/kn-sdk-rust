@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/federated-user.v1.schema.json",
+  "title": "Federated user v1 (POST /internal/tenants/{tenantId}/federated-users)",
+  "description": "Just-in-time provisioning of a federated sign-in's user (kn-dev spec p5/07): kn-identity sends the verified identity and the claim values the provider's provisioning names; core evaluates the rules from its own provider row and creates or updates the user in one tenant transaction. The answer: what core did and the user (the user-lookup.v1 object plus status). `$defs/request` is the body.",
+  "type": "object",
+  "required": [
+    "outcome",
+    "user"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": [
+        "created",
+        "existing",
+        "updated",
+        "unchanged"
+      ],
+      "description": "created and existing answer mode create (existing: the receipt of this identity names a user, nothing was written); updated and unchanged answer mode reapply."
+    },
+    "user": {
+      "type": "object",
+      "required": [
+        "userId",
+        "email",
+        "profileId",
+        "profileName",
+        "userType",
+        "displayName",
+        "firstName",
+        "lastName",
+        "updatedAt",
+        "statusChangedAt",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "email": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "profileId": { "type": ["string", "null"], "format": "uuid" },
+        "profileName": { "type": ["string", "null"] },
+        "userType": { "enum": ["INTERNAL", "PORTAL"] },
+        "displayName": { "type": "string", "minLength": 1 },
+        "firstName": { "type": ["string", "null"], "minLength": 1 },
+        "lastName": { "type": ["string", "null"], "minLength": 1 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "statusChangedAt": { "type": "string", "format": "date-time" },
+        "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION"] },
+        "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set." }
+      }
+    }
+  },
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": [
+        "mode",
+        "provider",
+        "issuer",
+        "subjectSha256",
+        "claims"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["create", "reapply"] },
+        "provider": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 63 },
+        "issuer": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "subjectSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The lower-case hex SHA-256 of the ID token's sub (UTF-8). Core never receives sub."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 320,
+          "description": "Mode create only: the verified email (kn-dev spec p5/06 C11)."
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Mode reapply only: the linked user."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Mode create only (kn-dev spec p5/03 C9): the ID token's `email_verified`. Only `true` creates the user with `emailVerifiedAt` set; absent is `false`, so an `emailTrust: asserted` provider's user starts unverified. A reapply carrying it is refused."
+        },
+        "claims": {
+          "type": "object",
+          "maxProperties": 70,
+          "description": "The claim value of each pointer the provider's provisioning names (require, profile.rules, attributes), and no other; an absent claim is left out. A pointer the current row names and the body lacks is absent; a member the row does not name is ignored.",
+          "propertyNames": {
+            "maxLength": 255,
+            "pattern": "^(/([^/~]|~[01])*)+$"
+          },
+          "additionalProperties": {
+            "description": "A string of 1–1024 characters, or an array of 1–500 such strings: kn-identity sends only those. Core treats any other value as absent (it holds no condition and maps no attribute), so an over-long claim never refuses the body."
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "outcome": "created",
+      "user": {
+        "userId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+        "email": "ada@example.com",
+        "profileId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802",
+        "profileName": "Standard User",
+        "userType": "INTERNAL",
+        "displayName": "Ada Lovelace",
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "updatedAt": "2026-11-17T09:30:00.123456Z",
+        "statusChangedAt": "2026-11-17T09:30:00.123456Z",
+        "status": "ACTIVE"
+      }
+    }
+  ]
+}

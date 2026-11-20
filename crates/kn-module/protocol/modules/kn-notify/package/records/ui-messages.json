@@ -1,0 +1,23 @@
+{
+  "collection": "ui-messages",
+  "records": [
+    {
+      "key": "module.kn-notify.email-relay.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Email relay"
+    },
+    {
+      "key": "module.kn-notify.email-relay.login.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Relay login"
+    },
+    {
+      "key": "module.kn-notify.email-relay.test.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Test send"
+    }
+  ]
+}

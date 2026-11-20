@@ -2,12 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/action-call.v1.schema.json",
   "title": "Action call v1 (POST {baseUrl}/actions/{key})",
-  "description": "The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
+  "description": "The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. **A direct call** (kn-dev spec p5/16 C2, C4: `POST /api/module-action-calls`, a caller's call of an action its manifest marks `direct`, outside any flow) has the same shape: `direct` is `true`, `runId`, `flowId` and `step` are `null`, `attempt` is `1`, `visitId` is the `callId` (a direct call is its own visit), `task` is absent, and `record` is the call's record or `null`. Its `parameters` and `record` are the caller's choice and the module acts as its own principal, so the handler authorizes every record its parameters name for the caller (the assertion's `caller`, with `via` on a delegated request). `x-kn-call-id-namespace` is the UUIDv5 namespace of a direct call's `callId` made from an `idempotencyKey`: the name is the install id, the caller's user id, the action's tool key `<moduleId>.<key>` and the key, each followed by `\\n`; `schemas/modules/action-call-vectors.json` carries vectors. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
+  "x-kn-call-id-namespace": "a72e0767-7d34-40e1-86df-b41e711ca2c1",
   "type": "object",
   "required": [
     "callId",
     "visitId",
     "action",
+    "direct",
     "runId",
     "flowId",
     "step",
@@ -22,32 +24,45 @@
     "callId": {
       "type": "string",
       "format": "uuid",
-      "description": "The tool call's id; also the `Idempotency-Key`."
+      "description": "The tool call's id; also the `Idempotency-Key`. On a direct call a UUIDv5 in `x-kn-call-id-namespace` when the caller gave an `idempotencyKey`, else a new UUIDv7."
     },
     "visitId": {
       "type": "string",
       "format": "uuid",
-      "description": "The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt."
+      "description": "The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt. On a direct call, the `callId`."
     },
     "action": {
       "$ref": "../module/manifest.v2.schema.json#/$defs/key",
       "description": "The manifest's `actions[].key`; also the path's `{key}`."
     },
+    "direct": {
+      "type": "boolean",
+      "description": "(kn-dev spec p5/16 C2) `true` on a direct call (`POST /api/module-action-calls`), `false` on a flow's call. A direct call has no run: `runId`, `flowId` and `step` are `null` and `attempt` is `1`."
+    },
     "runId": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "uuid",
-      "description": "The flow run (`flow-runs` id)."
+      "description": "The flow run (`flow-runs` id); `null` on a direct call."
     },
     "flowId": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "uuid",
-      "description": "The run's flow."
+      "description": "The run's flow; `null` on a direct call."
     },
     "step": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1,
       "maxLength": 200,
-      "description": "The task state's name."
+      "description": "The task state's name; `null` on a direct call."
     },
     "attempt": {
       "type": "integer",
@@ -78,11 +93,11 @@
           "type": "null"
         }
       ],
-      "description": "The record the run is about (a record-triggered run), else null."
+      "description": "The record the run is about (a record-triggered run), or the record a direct call names, else null."
     },
     "parameters": {
       "type": "object",
-      "description": "The task's resolved parameters."
+      "description": "The task's resolved parameters; on a direct call the caller's `parameters`, checked against the row's `inputSchema`."
     },
     "settings": {
       "type": "object",
@@ -92,7 +107,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 120000,
-      "description": "The call's deadline: the least of the action's `timeoutMs` and the task's remaining timeout. The platform stops waiting at it."
+      "description": "The call's deadline: the least of the action's `timeoutMs` and the task's remaining timeout (on a direct call, the caller's `timeoutMs`). The platform stops waiting at it."
     },
     "task": {
       "type": "object",
@@ -115,6 +130,54 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "direct"
+        ],
+        "properties": {
+          "direct": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runId": {
+            "type": "null"
+          },
+          "flowId": {
+            "type": "null"
+          },
+          "step": {
+            "type": "null"
+          },
+          "attempt": {
+            "const": 1
+          }
+        },
+        "not": {
+          "required": [
+            "task"
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "flowId": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "error": {
       "type": "object",
@@ -172,6 +235,7 @@
       "callId": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
       "visitId": "0193f5a2-7c1d-7000-8000-000000000001",
       "action": "sync-order",
+      "direct": false,
       "runId": "0193f5a2-7000-7000-8000-000000000001",
       "flowId": "0193f5a1-7000-7000-8000-000000000001",
       "step": "Sync",
@@ -192,6 +256,27 @@
         "id": "0193f5a2-9d00-7000-8000-000000000001",
         "expiresAt": "2026-11-12T18:00:00Z"
       }
+    },
+    {
+      "callId": "2c8dddf1-0694-5467-bb50-1604cf530691",
+      "visitId": "2c8dddf1-0694-5467-bb50-1604cf530691",
+      "action": "sync-order",
+      "direct": true,
+      "runId": null,
+      "flowId": null,
+      "step": null,
+      "attempt": 1,
+      "record": {
+        "type": "orders",
+        "id": "0193f59f-7000-7000-8000-000000000001"
+      },
+      "parameters": {
+        "orderId": "A-17"
+      },
+      "settings": {
+        "region": "eu"
+      },
+      "timeoutMs": 30000
     }
   ]
 }

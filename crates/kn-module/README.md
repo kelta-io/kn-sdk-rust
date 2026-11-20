@@ -90,7 +90,7 @@ value is refused, naming the variable and never its value; exit `78`.
 | `KN_MODULE_BASE_URL` | The module's base URL, the calls' audience (`https`). Required for an `http` module |
 | `KN_MODULE_NATIVE_ID` | A native module's id instead: audience `kn-native://<id>`, no token (spec p4/07 C15) |
 | `KN_MODULE_JWKS_URL`, `KN_MODULE_JWKS_TOKEN_FILE` | Another route to the issuer's JWKS (`iss` is still checked); a native module's internal JWKS and its token |
-| `KN_MODULE_API_BASE` | The platform's API base, when it differs from the issuer's origin |
+| `KN_MODULE_API_BASE` | The platform's API base, when it differs from the issuer's origin (`https`; a native module may use `http` on `localhost`, a loopback or a private IP literal) |
 | `KN_MODULE_LISTEN`, `KN_MODULE_PROBE_LISTEN` | The call listener and the probe listener (`/livez`, `/readyz`) |
 | `KN_MODULE_SKEW_SECONDS` | Clock skew allowed on `iat`/`exp` |
 | `KN_MODULE_MAX_CALL_BYTES`, `_NOTICE_BYTES`, `_DELIVERY_BYTES`, `_PORT_BYTES` | Body caps per kind (C20); a larger body is `413` before verification |
@@ -110,7 +110,11 @@ value is refused, naming the variable and never its value; exit `78`.
    `debug` only. An unknown `kid` refetches the JWKS at most once per 10 s; a fetch failure with no
    matching key is `503` with `Retry-After: 1`, so the platform retries.
 4. The install must be one the module was told about (M13): your `InstallStore` keeps the installs
-   the lifecycle notices introduced; after `uninstalled` a call is `401`.
+   the lifecycle notices introduced; after `uninstalled` a call is `401`. A native module has no
+   store: its own calls carry its id as `sub` and no token, and an installed native call (a
+   `tier: tenant` native version's route call, kn-dev spec p5/14 C3) carries the install id, a
+   `Kn-Access-Token` bound by `ath` and the tenant claims. Each kind fails the other's check; core's
+   route admission is the install check, and the `TenantCheck` still runs.
 5. A repeated `Idempotency-Key` gets the first answer again, without running the handler (C23).
 6. Your handler runs; its answer is mapped to the protocol and capped.
 7. One access log line: method, path, status, duration. Never the query, a header or a body.
@@ -122,7 +126,9 @@ identity from them.
 ## Handlers
 
 Each takes a `Call<B>` (claims, `settings()` / `settings_as::<S>()` from the call's resolved
-settings, `deadline()`, `run_id()`) and returns a `Result`:
+settings, `deadline()`, `run_id()`) and returns a `Result`. A route call's `deadline()` is the
+earlier of its declared timeout and the signed `route.deadline` (epoch milliseconds, kn-dev spec
+p5/14 C18), counted from when the call arrived; `call.platform()` never waits past it:
 
 - **Lifecycle** `on_lifecycle`: `installed`, `upgraded`, `enabled`, `disabled`, `uninstalled`.
   Repeats and stale `sequence`s are absorbed by the store before your handler sees them.
@@ -152,7 +158,8 @@ settings, `deadline()`, `run_id()`) and returns a `Result`:
 `create`, `update`, `delete` records (JSON:API), `read_credential` / `read_credential_as`,
 `publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
-token (health, `ws`, `disabled`, `uninstalled`, a native module's call).
+token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
+call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_MS` and the call's.
 
 ## Testing your module
 
@@ -162,7 +169,9 @@ property) and records what the module sent. It is the code the conformance kit u
 API filters by an attribute or a lookup's id (`filter[field]`, `filter[field][eq]`), merges an
 update's attributes and relationships, and answers `409 UNIQUE_VIOLATION` for a field a test
 declares with `set_unique(collection, field)`. A route call carries `route.ui` and
-`CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base).
+`CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base). For a native module,
+`SignedCall::installed_native()` or `CallOptions.installed_native` signs an installed native call
+(`sub` the install id, with a token); `CallOptions.route_deadline` sets `route.deadline`.
 
 ## Conformance (C26–C32)
 

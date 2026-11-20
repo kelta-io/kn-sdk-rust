@@ -1,0 +1,51 @@
+{
+  "description": "Direct action call ids (kn-dev spec p5/16 C4): `callId` = UUIDv5 (RFC 9562, SHA-1) in `namespace` of `name`, which is the install id, the caller's user id, the action's tool key `<moduleId>.<key>` and the idempotency key, each followed by `\\n` (UTF-8). Every vector's `callId` differs from every other's. scripts/action-call-vectors.test.mjs checks the file; `node scripts/action-call.mjs --write` regenerates it.",
+  "namespace": "a72e0767-7d34-40e1-86df-b41e711ca2c1",
+  "vectors": [
+    {
+      "description": "a caller",
+      "install": "0193f5a2-7000-7000-8000-000000000a01",
+      "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
+      "action": "acc-crm.sync-order",
+      "key": "order-17",
+      "name": "0193f5a2-7000-7000-8000-000000000a01\n019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01\nacc-crm.sync-order\norder-17\n",
+      "callId": "2c8dddf1-0694-5467-bb50-1604cf530691"
+    },
+    {
+      "description": "another caller, the same key",
+      "install": "0193f5a2-7000-7000-8000-000000000a01",
+      "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02",
+      "action": "acc-crm.sync-order",
+      "key": "order-17",
+      "name": "0193f5a2-7000-7000-8000-000000000a01\n019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02\nacc-crm.sync-order\norder-17\n",
+      "callId": "c5c4c260-14cb-591a-83ac-11800ce16a7d"
+    },
+    {
+      "description": "another install, the same caller and key",
+      "install": "0193f5a2-7000-7000-8000-000000000a02",
+      "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
+      "action": "acc-crm.sync-order",
+      "key": "order-17",
+      "name": "0193f5a2-7000-7000-8000-000000000a02\n019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01\nacc-crm.sync-order\norder-17\n",
+      "callId": "e430f1d4-b9ce-5e1e-a24b-78ffa59a75be"
+    },
+    {
+      "description": "another action, the same key",
+      "install": "0193f5a2-7000-7000-8000-000000000a01",
+      "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
+      "action": "acc-crm.export",
+      "key": "order-17",
+      "name": "0193f5a2-7000-7000-8000-000000000a01\n019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01\nacc-crm.export\norder-17\n",
+      "callId": "50deade5-c104-5511-8753-b2747f67b68a"
+    },
+    {
+      "description": "a key with every allowed character",
+      "install": "0193f5a2-7000-7000-8000-000000000a01",
+      "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
+      "action": "acc-crm.sync-order",
+      "key": "A-z_0.9:x",
+      "name": "0193f5a2-7000-7000-8000-000000000a01\n019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01\nacc-crm.sync-order\nA-z_0.9:x\n",
+      "callId": "b73f5f09-362c-500d-964c-a3a6dedc42c0"
+    }
+  ]
+}

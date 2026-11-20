@@ -181,6 +181,11 @@
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
           "description": "`count` only: a `LOOKUP` or `MASTER_DETAIL` field of `collection`; the limit applies to each of its values separately."
         },
+        "expires": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "description": "`count` only: a `DATETIME` field of `collection`; a row whose value is set and past does not count (kn-dev spec p5/11: an expired self-signup holds no seat)."
+        },
         "period": {
           "enum": [
             "day",
@@ -224,7 +229,8 @@
             "properties": {
               "collection": false,
               "where": false,
-              "per": false
+              "per": false,
+              "expires": false
             }
           }
         }

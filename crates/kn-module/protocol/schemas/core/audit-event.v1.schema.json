@@ -16,7 +16,8 @@
       "additionalProperties": true,
       "properties": {
         "actor": { "$ref": "#/$defs/toOneUser" },
-        "user": { "$ref": "#/$defs/toOneUser" }
+        "user": { "$ref": "#/$defs/toOneUser" },
+        "actorVia": { "$ref": "#/$defs/toOneUser", "description": "kn-dev spec p5/01 C18: the service principal of the module install the actor acted through (the event's `actor.via`, stored as `audit_event.actor_via_id`); null data otherwise." }
       },
       "description": "Also `createdBy` and `updatedBy` (always null data on a log row), as every record resource has."
     },

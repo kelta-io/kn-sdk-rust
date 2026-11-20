@@ -1,0 +1,50 @@
+{
+  "protocolVersion": 2,
+  "id": "kn-mcp",
+  "version": "1.2.0",
+  "name": "Kelta MCP",
+  "description": "An MCP server for AI agents that act as the signed-in user: record, flow, approval, search and module-action tools and collection resources generated from the caller's view of the tenant, and configuration tools (list, describe, plan, apply, export, seed) for a caller who may customize setup. Its delegated setup grants open, at most, these config types for writing: CUSTOMIZE_APPLICATION: collections, fields, field-types (tenant CUSTOM_ field types), global-picklists, validation-rules, list-views, member-quotas, message-templates, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive; a person activates them); VIEW_SETUP: reading setup, and setting-values, which an agent can never write. A destructive change needs the person's own approval.",
+  "tier": "tenant",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "cdd97db0ba25ea22141b4114a4369543c958d952587b1a6f7be9a974942480fc"
+  },
+  "permissions": {
+    "delegated": {
+      "system": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "MANAGE_WORKFLOWS"
+      ],
+      "objects": [
+        {
+          "collection": "collections",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "fields",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "users",
+          "actions": [
+            "read"
+          ]
+        }
+      ],
+      "userCollections": {
+        "actions": [
+          "read",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      "directActions": true
+    }
+  }
+}

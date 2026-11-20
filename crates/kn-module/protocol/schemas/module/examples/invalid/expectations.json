@@ -203,5 +203,41 @@
     "code": "INVALID_MANIFEST",
     "constraint": "pattern",
     "pointer": "/permissions/objects/0/collection"
+  },
+  "delegated-api-access": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "apiAccessImplied",
+    "pointer": "/permissions/delegated/system/1"
+  },
+  "user-collections-not-delegated": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "additionalProperties",
+    "pointer": "/permissions/userCollections"
+  },
+  "actions-direct-no-permission": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "directNeedsPermission",
+    "pointer": "/actions/0/direct"
+  },
+  "actions-direct-core-permission": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "directNeedsOwnPermission",
+    "pointer": "/actions/0/direct"
+  },
+  "actions-direct-async": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "directNotAsync",
+    "pointer": "/actions/0/direct"
+  },
+  "actions-direct-grant-not-delegated": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "additionalProperties",
+    "pointer": "/permissions/directActions"
   }
 }

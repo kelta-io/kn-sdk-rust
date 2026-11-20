@@ -1,0 +1,396 @@
+{
+  "$defs": {
+    "oidc-provider-provisioning.v1": {
+      "$defs": {
+        "condition": {
+          "additionalProperties": false,
+          "properties": {
+            "claim": {
+              "$ref": "#/$defs/pointer"
+            },
+            "oneOf": {
+              "$ref": "#/$defs/values"
+            }
+          },
+          "required": [
+            "claim",
+            "oneOf"
+          ],
+          "type": "object"
+        },
+        "pointer": {
+          "description": "An RFC 6901 JSON Pointer into the verified ID token's payload, such as /groups or /realm_access/roles.",
+          "maxLength": 255,
+          "minLength": 2,
+          "pattern": "^(/([^/~]|~[01])*)+$",
+          "type": "string"
+        },
+        "profile": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "profiles"
+          }
+        },
+        "values": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
+      "additionalProperties": false,
+      "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE).",
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "default": {
+            "firstName": "/given_name",
+            "lastName": "/family_name"
+          },
+          "description": "The users fields an ID token claim maps to, each a claim pointer. An absent or invalid claim leaves the field as it is.",
+          "properties": {
+            "firstName": {
+              "$ref": "#/$defs/pointer"
+            },
+            "lastName": {
+              "$ref": "#/$defs/pointer"
+            },
+            "locale": {
+              "$ref": "#/$defs/pointer"
+            },
+            "timezone": {
+              "$ref": "#/$defs/pointer"
+            }
+          },
+          "type": "object"
+        },
+        "create": {
+          "description": "Whether a verified first sign-in that matches no user creates one.",
+          "type": "boolean"
+        },
+        "emailDomains": {
+          "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true.",
+          "items": {
+            "maxLength": 253,
+            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "profile": {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "description": "The profile when no rule holds, or null: then a created user is PENDING_ACTIVATION without a profile, and a reapply is refused.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/profile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rules": {
+              "description": "In order: the first rule whose condition holds names the profile.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "claim": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "oneOf": {
+                    "$ref": "#/$defs/values"
+                  },
+                  "profile": {
+                    "$ref": "#/$defs/profile"
+                  }
+                },
+                "required": [
+                  "claim",
+                  "oneOf",
+                  "profile"
+                ],
+                "type": "object"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          "required": [
+            "default"
+          ],
+          "type": "object"
+        },
+        "reapply": {
+          "description": "Whether the profile and attribute rules run again at each sign-in of a user linked through this provider.",
+          "type": "boolean"
+        },
+        "require": {
+          "description": "Conditions every create and reapply must meet.",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "status": {
+          "default": "ACTIVE",
+          "description": "The status of a created user. A user created without a profile is PENDING_ACTIVATION whatever this says.",
+          "enum": [
+            "ACTIVE",
+            "PENDING_ACTIVATION"
+          ]
+        }
+      },
+      "required": [
+        "create",
+        "profile",
+        "reapply"
+      ],
+      "title": "OIDC provider provisioning v1 (oidc-providers.provisioning)",
+      "type": "object"
+    },
+    "oidc-provider-scopes.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json",
+      "description": "The scopes kn-identity asks an external OpenID Provider for (kn-dev spec p5/06): 1-20 unique RFC 6749 scope tokens, sorted on write. Core refuses a list without openid (OIDC_PROVIDER_SCOPE_OPENID). Later versions may only relax.",
+      "items": {
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
+        "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "OIDC provider scopes v1 (oidc-providers.scopes)",
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
+  "properties": {
+    "authorizationEndpoint": {
+      "description": "From the discovery document of the current issuer; null while not ready.",
+      "maxLength": 500,
+      "readOnly": true,
+      "title": "authorizationEndpoint",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 12
+    },
+    "clientId": {
+      "description": "This tenant's client_id at the provider, without control characters.",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "clientId",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "credential": {
+      "description": "The name of the tenant credential of type oidc-client that holds the client secret, bound to this issuer and clientId. A credential a provider names cannot be deleted.",
+      "maxLength": 100,
+      "title": "credential",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "credentials"
+      }
+    },
+    "discoveredAt": {
+      "description": "When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready.",
+      "format": "date-time",
+      "readOnly": true,
+      "title": "discoveredAt",
+      "type": "string",
+      "x-kn-field-type": "DATETIME",
+      "x-kn-order": 11
+    },
+    "discoveryError": {
+      "description": "The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null.",
+      "maxLength": 63,
+      "readOnly": true,
+      "title": "discoveryError",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 10
+    },
+    "discoveryStatus": {
+      "default": "pending",
+      "description": "The last discovery attempt's outcome. Written by discovery only.",
+      "enum": [
+        "pending",
+        "discovered",
+        "error"
+      ],
+      "readOnly": true,
+      "title": "discoveryStatus",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9
+    },
+    "displayName": {
+      "description": "The admin's name for the provider, plain text; the sign-in button's default label says Continue with it.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "emailTrust": {
+      "default": "claim",
+      "description": "claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified.",
+      "enum": [
+        "claim",
+        "asserted"
+      ],
+      "title": "emailTrust",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7
+    },
+    "idTokenSigningAlgs": {
+      "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order.",
+      "readOnly": true,
+      "title": "idTokenSigningAlgs",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 16
+    },
+    "issParameterSupported": {
+      "default": false,
+      "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss.",
+      "readOnly": true,
+      "title": "issParameterSupported",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 17
+    },
+    "issuer": {
+      "description": "The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds.",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "issuer",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "jwksUri": {
+      "description": "From the discovery document of the current issuer; null while not ready.",
+      "maxLength": 500,
+      "readOnly": true,
+      "title": "jwksUri",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 14
+    },
+    "linkRule": {
+      "default": "confirm-password",
+      "description": "Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never.",
+      "enum": [
+        "verified-email",
+        "confirm-password",
+        "never"
+      ],
+      "title": "linkRule",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "name": {
+      "description": "The natural key: an auth-methods row's provider names it, and the redirect URI ends with it. Immutable.",
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "provisioning": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
+      "description": "Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.",
+      "title": "provisioning",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "scopes": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json",
+      "default": [
+        "email",
+        "openid",
+        "profile"
+      ],
+      "description": "The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write.",
+      "title": "scopes",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "tokenEndpoint": {
+      "description": "From the discovery document of the current issuer; null while not ready.",
+      "maxLength": 500,
+      "readOnly": true,
+      "title": "tokenEndpoint",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 13
+    },
+    "tokenEndpointAuthMethod": {
+      "description": "How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first).",
+      "enum": [
+        "client_secret_basic",
+        "client_secret_post"
+      ],
+      "readOnly": true,
+      "title": "tokenEndpointAuthMethod",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 15
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "issuer",
+    "clientId",
+    "credential"
+  ],
+  "title": "OIDC providers",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "oidc-providers"
+}

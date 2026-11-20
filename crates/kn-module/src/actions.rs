@@ -3,6 +3,15 @@
 //! A sync action answers `200 {"output": …}` or `200 {"error": {name, cause}}`. An async action
 //! may answer `202` and finish its task later through a [`TaskHandle`] (C12), or answer at once like
 //! a sync one, which settles the task.
+//!
+//! **Direct calls** (kn-dev spec p5/16 C1, C2). An action whose manifest entry sets `direct: true`
+//! can also be called by a user outside any flow (`POST /api/module-action-calls`). Its handler is
+//! the same; [`Call::is_direct`] is `true`, [`Call::run`] is `None`, and the `caller` claim is the
+//! calling user, with `via` when a module made the call for the user with a delegated token. The
+//! parameters and the record are the caller's choice, and the handler acts as the install's
+//! principal, whose reach can exceed the caller's: a direct action's handler authorizes every
+//! record its parameters name for the caller, or returns nothing the caller could not read. Core
+//! checks only the caller's permission for the action and the call's named `record`.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -16,7 +25,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::answer;
-use crate::call::{Call, CallContext, CallMeta};
+use crate::call::{Call, CallContext, CallMeta, RunRef};
 use crate::endpoint::{BoxFuture, Endpoint, Incoming};
 use crate::task::{TaskHandle, TaskRef};
 
@@ -145,6 +154,14 @@ struct ActionBody {
     #[serde(default)]
     run_id: Option<Uuid>,
     #[serde(default)]
+    flow_id: Option<Uuid>,
+    #[serde(default)]
+    step: Option<String>,
+    #[serde(default)]
+    attempt: Option<u32>,
+    #[serde(default)]
+    direct: bool,
+    #[serde(default)]
     visit_id: Option<Uuid>,
     #[serde(default)]
     task: Option<TaskBody>,
@@ -164,7 +181,22 @@ impl ActionBody {
             timeout: self.timeout_ms.map(Duration::from_millis),
             run_id: self.run_id,
             visit_id: self.visit_id,
+            run: self.run(),
+            direct: self.direct,
         }
+    }
+
+    /// The flow step, when the body names one; a direct call names none (spec p5/16 C2).
+    fn run(&self) -> Option<RunRef> {
+        if self.direct {
+            return None;
+        }
+        Some(RunRef {
+            id: self.run_id?,
+            flow_id: self.flow_id?,
+            step: self.step.clone()?,
+            attempt: self.attempt.unwrap_or(1),
+        })
     }
 
     fn parameters<P: DeserializeOwned>(&mut self) -> Option<P> {
@@ -517,6 +549,78 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// kn-dev spec p5/16 C2: a direct call has no run, says it is direct and gives the caller's
+    /// `via`; a flow's call has its run and is not direct.
+    #[tokio::test]
+    async fn direct_call_has_no_run() {
+        let direct = body(json!({
+            "callId": "2c8dddf1-0694-5467-bb50-1604cf530691",
+            "visitId": "2c8dddf1-0694-5467-bb50-1604cf530691",
+            "action": "summarize",
+            "direct": true,
+            "runId": null,
+            "flowId": null,
+            "step": null,
+            "attempt": 1,
+            "record": null,
+            "parameters": {"order": "A-17"},
+            "settings": {},
+            "timeoutMs": 10000,
+        }));
+        let seen = std::sync::Mutex::new(None);
+        let handler = |call: Call<Params>| {
+            *seen.lock().unwrap() = Some((call.is_direct(), call.run().cloned(), call.run_id()));
+            async { Ok::<_, ActionError>(json!({})) }
+        };
+        assert_eq!(
+            sync_call(install_context(), &direct, &handler).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(seen.lock().unwrap().take(), Some((true, None, None)));
+
+        let run = uuid::Uuid::parse_str("0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a80").unwrap();
+        let flow = uuid::Uuid::parse_str("0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a81").unwrap();
+        let from_flow = body(json!({
+            "direct": false,
+            "runId": run,
+            "flowId": flow,
+            "step": "Summarize",
+            "attempt": 2,
+            "parameters": {"order": "A-17"},
+        }));
+        assert_eq!(
+            sync_call(install_context(), &from_flow, &handler).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            seen.lock().unwrap().take(),
+            Some((
+                false,
+                Some(RunRef {
+                    id: run,
+                    flow_id: flow,
+                    step: "Summarize".into(),
+                    attempt: 2
+                }),
+                Some(run)
+            ))
+        );
+
+        let caller: kn_jose::call::Caller = serde_json::from_value(json!({
+            "sub": "019a7a10-0000-7000-8000-0000000004a1",
+            "user_type": "INTERNAL",
+            "via": {"type": "module", "userId": "019a7a10-0000-7000-8000-0000000003a1"},
+        }))
+        .unwrap();
+        assert_eq!(
+            caller.via,
+            Some(kn_jose::call::CallerVia {
+                kind: kn_jose::call::VIA_MODULE.into(),
+                user_id: "019a7a10-0000-7000-8000-0000000003a1".into()
+            })
+        );
     }
 
     /// C11: parameters `P` does not describe, or a body that is not JSON, are `400`.

@@ -215,6 +215,9 @@ pub(crate) async fn run_with_platform(
                 declared,
                 fixtures,
                 native: options.native.is_some(),
+                // Kn-dev spec p5/14 C3: a `tenant`-tier native version's routes are installed
+                // calls, `sub` the install id with a recording platform token.
+                installed_native: options.native.is_some() && version.tier().as_deref() == Some("tenant"),
                 calls: Mutex::new(Vec::new()),
             };
             runner.run(&options.selection, &mut results, out).await;
@@ -371,6 +374,9 @@ struct Runner {
     declared: Declared,
     fixtures: Fixtures,
     native: bool,
+    /// A `tenant`-tier native version (kn-dev spec p5/14 C3): its route calls are installed
+    /// native calls, each with a token the kit issued.
+    installed_native: bool,
     calls: Mutex<Vec<CallRecord>>,
 }
 
@@ -452,6 +458,7 @@ impl Runner {
             "health.ok" => self.health_ok().await,
             "route.raw-body" => self.route_raw_body().await,
             "route.ui-claim" => self.route_ui_claim().await,
+            "route.acts-for" => self.route_acts_for().await,
             "route.answer-media" => self.route_answer_media().await,
             "route.sse-stream" => self.route_sse().await,
             "route.ws-handshake" => self.route_ws().await,
@@ -626,6 +633,10 @@ impl Runner {
             // A socket's call carries no token (spec p4/06 C14, p4/10 C17).
             options.token = Some(false);
         }
+        // Kn-dev spec p5/01 C10: an acting route's claim says so; `route.acts-for` flips it.
+        options.acts_for = route.acts_for;
+        // Kn-dev spec p5/14 C3: an installed native version's route call, `sub` the install id.
+        options.installed_native = self.installed_native;
         let content_type = content_type.unwrap_or_else(|| "application/octet-stream".to_owned());
         let body = body.map(|bytes| (bytes, content_type.as_str()));
         Ok(self.platform.route_call(&route.key, method, &rest, body, &options))
@@ -696,7 +707,39 @@ impl Runner {
         if kinds.is_empty() {
             return skipped("the module serves no route");
         }
-        self.expect_401(&kinds, fault).await
+        let verdict = self.expect_401(&kinds, fault).await;
+        if fault == Fault::TamperAccessToken && self.installed_native && verdict.0 == Outcome::Passed {
+            return self.installed_without_token().await;
+        }
+        verdict
+    }
+
+    /// Kn-dev spec p5/14 C3, M10: an installed native call (`sub` the install id) without its
+    /// `Kn-Access-Token` and `ath` is `401`, so a native module's own call never passes as one.
+    async fn installed_without_token(&self) -> Verdict {
+        let Some(route) = self.auth_route() else {
+            return passed();
+        };
+        let options = CallOptions {
+            token: Some(false),
+            ..self.options()
+        };
+        let call = match self.route_call(&route, &options, None) {
+            Ok(call) => call.token(false),
+            Err(reason) => return errored(reason),
+        };
+        let (answer, _) = self.send(&call).await;
+        if status_of(&answer) == Some(StatusCode::UNAUTHORIZED) {
+            (
+                Outcome::Passed,
+                "401 on every kind, and on an installed call without a token".to_owned(),
+            )
+        } else {
+            failed(format!(
+                "an installed native call without a token answered {}",
+                said(&answer)
+            ))
+        }
     }
 
     async fn expect_401(&self, kinds: &[Kind], fault: Fault) -> Verdict {
@@ -1388,6 +1431,71 @@ impl Runner {
         }
     }
 
+    /// Kn-dev spec p5/01 C20: an acting route's call carries `route.actsFor` and a
+    /// `Kn-Access-Token` its `ath` binds; a module refuses (`401`) a required http route's call
+    /// whose claim says otherwise than the route's declaration, either way.
+    async fn route_acts_for(&self) -> Verdict {
+        let routes: Vec<Route> = self
+            .routes(kn_routes::Kind::Http)
+            .into_iter()
+            .filter(|route| !route.public)
+            .collect();
+        if routes.is_empty() {
+            return skipped("the version has no required http route");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            let call = match self.route_call(&route, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let Ok(prepared) = self.platform.prepare(&call) else {
+                return errored("the kit could not prepare a route call");
+            };
+            let says = prepared
+                .claims
+                .route
+                .as_ref()
+                .is_some_and(|claim| claim.acts_for.is_some());
+            let bound = prepared.claims.ath.is_some() && prepared.headers.contains_key("kn-access-token");
+            if says != route.acts_for || (route.acts_for && !bound) {
+                return errored("the kit's route call does not carry the route's actsFor and token");
+            }
+            // The control: the route's own claim is served.
+            let (answer, _) = self.send(&call).await;
+            if matches!(&answer, Ok(answer) if answer.status == StatusCode::UNAUTHORIZED) {
+                wrong.push(format!(
+                    "{} refused a claim that matches its declaration: 401",
+                    route.key
+                ));
+                continue;
+            }
+            let flipped = Route {
+                acts_for: !route.acts_for,
+                ..route.clone()
+            };
+            let call = match self.route_call(&flipped, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let (answer, _) = self.send(&call).await;
+            match &answer {
+                Ok(answer) if answer.status == StatusCode::UNAUTHORIZED => {}
+                Ok(answer) => wrong.push(format!(
+                    "{} served a claim whose actsFor differs from its declaration: {}",
+                    route.key,
+                    answer.status.as_u16()
+                )),
+                Err(_) => wrong.push(format!("{}: {}", route.key, said(&answer))),
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(wrong.join("; "))
+        }
+    }
+
     async fn route_answer_media(&self) -> Verdict {
         let routes = self.routes(kn_routes::Kind::Http);
         if routes.is_empty() {
@@ -1596,7 +1704,7 @@ impl Runner {
     // ---- Token use ------------------------------------------------------------------------
 
     async fn token_only_to_the_api(&self) -> Verdict {
-        if self.native {
+        if self.native && !self.installed_native {
             return skipped("a native module's calls carry no token");
         }
         // Late requests are the ones this check is about: give them a moment to arrive.

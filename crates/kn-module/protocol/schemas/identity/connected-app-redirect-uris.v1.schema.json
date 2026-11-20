@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
+  "title": "Connected app redirect URIs v1 (connected-apps.redirectUris)",
+  "description": "The exact redirect URIs of a connected app's code flow (kn-dev spec p5/08 C3, C9): 0-10, unique, each at most 2000 characters. Core also checks each URI's form (no fragment, no userinfo; `https`, `http` on a literal loopback IP, or a reverse-domain private-use scheme for a `public` app) against `connected-app-redirect-uri-vectors.json`, which kn-identity's client rules share.",
+  "type": "array",
+  "maxItems": 10,
+  "uniqueItems": true,
+  "items": { "type": "string", "minLength": 1, "maxLength": 2000 },
+  "examples": [["https://app.example.com/callback"], []]
+}

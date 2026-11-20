@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/cli/command-manifest.v1.schema.json",
+  "title": "CLI command manifest v1",
+  "description": "What `kelta manifest` prints (kn-dev spec p5/22 C1): every command of the binary, generated from its command definitions at run time, offline, the same for every tenant and caller. Additive within v1: a reader ignores a member it does not know. Not the served build's `/cli/manifest.json` (manifest.v1.schema.json).",
+  "type": "object",
+  "required": ["manifestVersion", "cli", "globalOptions", "exitCodes", "errorShape", "environment", "commands"],
+  "additionalProperties": false,
+  "properties": {
+    "manifestVersion": { "const": 1 },
+    "cli": {
+      "type": "object",
+      "required": ["version", "commit", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 }
+      }
+    },
+    "globalOptions": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+    "exitCodes": {
+      "type": "object",
+      "description": "The exit codes by name (kn-dev spec p5/19 R12).",
+      "minProperties": 1,
+      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 255 }
+    },
+    "errorShape": {
+      "type": "object",
+      "required": ["description", "codes"],
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string" },
+        "codes": {
+          "type": "object",
+          "description": "Every code the CLI raises itself, with its exit code.",
+          "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 255 }
+        }
+      }
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "description": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "commands": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/command" } }
+  },
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": ["flags", "name", "takesValue", "repeat", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "flags": { "type": "string", "minLength": 2 },
+        "name": { "type": "string", "pattern": "^--[a-z][a-z0-9-]*$", "description": "The long flag." },
+        "takesValue": { "type": "boolean" },
+        "repeat": { "type": "boolean" },
+        "description": { "type": "string" }
+      }
+    },
+    "argument": {
+      "type": "object",
+      "required": ["name", "description", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "required": { "type": "boolean" }
+      }
+    },
+    "example": {
+      "type": "object",
+      "required": ["command", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "pattern": "^kelta [^\\n\\r]+$" },
+        "description": { "type": "string", "minLength": 1 }
+      }
+    },
+    "verb": {
+      "type": "object",
+      "required": ["command", "verb", "summary", "arguments", "options", "examples", "flagsFrom"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "pattern": "^kelta " },
+        "verb": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string" },
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "examples": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/example" } },
+        "flagsFrom": {
+          "type": ["string", "null"],
+          "description": "Where the tenant-specific flags of this verb are listed, or null when it has none."
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "command",
+        "group",
+        "name",
+        "summary",
+        "arguments",
+        "options",
+        "dangerous",
+        "requiresSession",
+        "passthrough",
+        "examples"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "pattern": "^kelta [a-z]" },
+        "group": { "type": ["string", "null"] },
+        "name": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string" },
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "dangerous": { "type": "boolean" },
+        "requiresSession": { "type": "boolean" },
+        "passthrough": { "type": "boolean" },
+        "examples": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/example" } },
+        "verbs": { "type": "array", "items": { "$ref": "#/$defs/verb" } }
+      }
+    }
+  }
+}

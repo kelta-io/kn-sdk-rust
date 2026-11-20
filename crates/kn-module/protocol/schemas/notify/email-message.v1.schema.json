@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/email-message.v1.schema.json",
   "title": "Email message v1 (the email-messages resource)",
-  "description": "One templated mail to one recipient, as kn-notify's `/api/notify/email-messages` answers it (kn-dev spec p2/07 \u2192 Public API). The resource is created `QUEUED` by a send and moves to `SENDING`, then `SENT` or `FAILED`; the same resources are the email log. Never served: the rendered parts, the variables, the idempotency key, the relay's Message-ID. `subject` is the rendered subject, which no secret variable can reach. `lastError` is a failure code (`RESERVED_RECIPIENT`, `RELAY_NOT_CONFIGURED`, `CREDENTIAL_UNAVAILABLE`, `CREDENTIAL_NEEDS_TLS`, `CREDENTIAL_BINDING_MISMATCH` (kn-dev spec p3/05 C14: the vault refused the relay credential), `RELAY_REJECTED`, `TOO_LARGE`, `ATTEMPTS_EXHAUSTED`, `RELAY_TEMPORARY`, `CONNECTION_FAILED`, `TIMEOUT`, `TLS_FAILED`, `RELAY_PROTOCOL`) followed by `: ` and an allowlisted static explanation/numeric SMTP status; raw SMTP replies and transport error strings are never retained, at most 500 characters, never an address or a secret. `source` is `api` for a public send, `flow` for a flow's email step (kn-dev spec p3/10 C12), `module` for a send through the port `kn-notify.send` by a module that is not a system module (kn-dev spec p4/07 C22), else the calling system module's id (`kn-identity`). `module` is the calling module's id when `source` is `module`, else null. `record` is the linkage the sender gave, unverified; `sentBy` the user of an API send, the actor of the flow run that sent it, or the port call's `caller.sub` when that is a user (a module's `SERVICE` principal), null for a system module; `flowRun` the `flow-runs` row whose email step queued it, null for any other mail. `$defs/create` is the send request, `$defs/document` a one-resource answer and `$defs/list` the log page. GET sparse fieldsets may omit attributes and relationships; without fields, every documented member is returned. $defs/complete and $defs/createdDocument describe the full POST result.",
+  "description": "One templated mail to one recipient, as kn-notify's `/api/notify/email-messages` answers it (kn-dev spec p2/07 \u2192 Public API). The resource is created `QUEUED` by a send and moves to `SENDING`, then `SENT` or `FAILED`; a send to a suppressed recipient is created `SUPPRESSED` and ends there (kn-dev spec p5/13 C3); the same resources are the email log. Never served: the rendered parts, the variables, the idempotency key, the relay's Message-ID. `subject` is the rendered subject, which no secret variable can reach. `lastError` is a failure code (`RESERVED_RECIPIENT`, `RELAY_NOT_CONFIGURED`, `CREDENTIAL_UNAVAILABLE`, `CREDENTIAL_NEEDS_TLS`, `CREDENTIAL_BINDING_MISMATCH` (kn-dev spec p3/05 C14: the vault refused the relay credential), `DESTINATION_BLOCKED` (kn-dev spec p5/12 C5: the tenant relay's port or address is not allowed), `RELAY_AUTH_REJECTED` (kn-dev spec p5/12 C8: the tenant relay refused the login, or offers no AUTH), `RELAY_REJECTED`, `TOO_LARGE`, `ATTEMPTS_EXHAUSTED`, `RELAY_TEMPORARY`, `CONNECTION_FAILED`, `TIMEOUT`, `TLS_FAILED`, `RELAY_PROTOCOL`, `UNSUBSCRIBE_NOT_CONFIGURED` (kn-dev spec p5/13 C6: bulk mail while `platform.public-base-url` is blank), `TENANT_UNAVAILABLE` (kn-dev spec p5/13: core did not answer the tenant read the unsubscribe link needs; retried)) followed by `: ` and an allowlisted static explanation/numeric SMTP status; raw SMTP replies and transport error strings are never retained, at most 500 characters, never an address or a secret. `source` is `api` for a public send, `flow` for a flow's email step (kn-dev spec p3/10 C12), `module` for a send through the port `kn-notify.send` by a module that is not a system module (kn-dev spec p4/07 C22), else the calling system module's id (`kn-identity`). `module` is the calling module's id when `source` is `module`, else null. `record` is the linkage the sender gave, unverified; `sentBy` the user of an API send, the actor of the flow run that sent it, or the port call's `caller.sub` when that is a user (a module's `SERVICE` principal), null for a system module; `flowRun` the `flow-runs` row whose email step queued it, null for any other mail. `$defs/create` is the send request, `$defs/document` a one-resource answer and `$defs/list` the log page. GET sparse fieldsets may omit attributes and relationships; without fields, every documented member is returned. $defs/complete and $defs/createdDocument describe the full POST result.",
   "type": "object",
   "required": ["type", "id", "links"],
   "additionalProperties": false,
@@ -17,11 +17,13 @@
         "templateKey": { "$ref": "message-template.v1.schema.json#/$defs/key" },
         "locale": { "$ref": "message-template.v1.schema.json#/$defs/locale" },
         "subject": { "type": "string", "maxLength": 998 },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"] },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "`SUPPRESSED` (kn-dev spec p5/13 C4): the recipient is on the tenant's `email-suppressions` list for this mail; terminal, never sent, `attempts` 0." },
         "attempts": { "type": "integer", "minimum": 0 },
         "lastError": { "type": ["string", "null"], "maxLength": 500 },
         "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
         "module": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The calling module's id when `source` is `module` (kn-dev spec p4/07 C22), else null." },
+        "relay": { "enum": ["platform", "tenant", null], "description": "Which relay carried the last attempt (kn-dev spec p5/12 C9): `platform` (`notify.smtp.*`) or `tenant` (the tenant's own `notify.relay.*`); null before the first attempt. The relay's host is never stored or served." },
+        "suppressionReason": { "enum": ["UNSUBSCRIBE", "BOUNCE", "COMPLAINT", "MANUAL", null], "description": "The reason of the suppression that stopped a `SUPPRESSED` message (kn-dev spec p5/13 C4); null on every other status." },
         "createdAt": { "type": "string", "format": "date-time" },
         "sentAt": { "type": ["string", "null"], "format": "date-time" }
       }
@@ -219,6 +221,7 @@
             "lastError",
             "source",
             "module",
+            "relay",
             "createdAt",
             "sentAt"
           ]
@@ -277,6 +280,7 @@
         "lastError": null,
         "source": "api",
         "module": null,
+        "relay": "platform",
         "createdAt": "2026-11-03T09:00:00Z",
         "sentAt": "2026-11-03T09:00:01Z"
       },
@@ -300,6 +304,7 @@
         "lastError": "RESERVED_RECIPIENT: the recipient is under the reserved .invalid domain",
         "source": "kn-identity",
         "module": null,
+        "relay": null,
         "createdAt": "2026-11-03T09:05:00Z",
         "sentAt": null
       },
@@ -319,6 +324,7 @@
         "lastError": null,
         "source": "flow",
         "module": null,
+        "relay": "tenant",
         "createdAt": "2026-11-09T09:00:00Z",
         "sentAt": "2026-11-09T09:00:01Z"
       },

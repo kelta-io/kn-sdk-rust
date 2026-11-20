@@ -1,0 +1,31 @@
+{
+  "description": "The redirect URI rule of a connected app (kn-dev spec p5/08 C3): kn-core's validator and kn-identity's app registry both pass each vector. `valid` is the answer for an app of `type`.",
+  "vectors": [
+    {"uri": "https://app.example.com/callback", "type": "confidential", "valid": true},
+    {"uri": "https://app.example.com/callback", "type": "public", "valid": true},
+    {"uri": "https://app.example.com:8443/cb?x=1", "type": "confidential", "valid": true},
+    {"uri": "http://127.0.0.1:53682/callback", "type": "confidential", "valid": true},
+    {"uri": "http://127.0.0.1/callback", "type": "public", "valid": true},
+    {"uri": "http://[::1]:8080/callback", "type": "public", "valid": true},
+    {"uri": "http://localhost:8080/callback", "type": "public", "valid": false},
+    {"uri": "http://app.localhost/callback", "type": "confidential", "valid": false},
+    {"uri": "http://app.example.com/callback", "type": "confidential", "valid": false},
+    {"uri": "http://127.0.0.2/callback", "type": "public", "valid": false},
+    {"uri": "com.example.app:/callback", "type": "public", "valid": true},
+    {"uri": "com.example.app:/callback", "type": "confidential", "valid": false},
+    {"uri": "myapp:/callback", "type": "public", "valid": false},
+    {"uri": "https://app.example.com/cb#frag", "type": "confidential", "valid": false},
+    {"uri": "https://user@app.example.com/cb", "type": "confidential", "valid": false},
+    {"uri": "https://*.example.com/cb", "type": "confidential", "valid": false},
+    {"uri": "/relative/callback", "type": "confidential", "valid": false},
+    {"uri": "HTTPS://app.example.com/cb", "type": "confidential", "valid": false},
+    {"uri": "https://App.example.com/cb", "type": "confidential", "valid": false},
+    {"uri": "https://app.example.com:443/cb", "type": "confidential", "valid": false},
+    {"uri": "https://app.example.com./cb", "type": "confidential", "valid": false},
+    {"uri": "https://app.example.com/a/../cb", "type": "confidential", "valid": false},
+    {"uri": "https://app.example.com/a%2Fb", "type": "confidential", "valid": false},
+    {"uri": "https://app.example.com\\cb", "type": "confidential", "valid": false},
+    {"uri": "javascript:alert(1)", "type": "public", "valid": false},
+    {"uri": "data:text/html,x", "type": "public", "valid": false}
+  ]
+}

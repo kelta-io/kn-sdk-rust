@@ -161,6 +161,11 @@
           "additionalProperties": false,
           "properties": { "maxDurationSeconds": { "type": "integer", "minimum": 1, "maximum": 604800 } },
           "description": "A long-running action (slice p4/04)."
+        },
+        "direct": {
+          "type": "boolean",
+          "default": false,
+          "description": "(kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`)."
         }
       }
     },
@@ -303,7 +308,52 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.",
+      "description": "The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`), each also within `delegated`. Slice p4/03 resolves each name and bounds consent.",
+      "properties": {
+        "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
+        "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
+        "delegated": {
+          "$ref": "#/$defs/delegatedGrantSet",
+          "description": "kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: \"caller\"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"delegated\"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`."
+        }
+      }
+    },
+    "delegatedGrantSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
+      "properties": {
+        "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
+        "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
+        "userCollections": {
+          "type": "object",
+          "required": ["actions"],
+          "additionalProperties": false,
+          "description": "kn-dev spec p5/14 C5: the record actions the module may use for a caller on every user collection of the tenant (`collections.system = false`), now and later, every field `VISIBLE` on the delegation side; the caller's side still decides rows, owner scope, sharing and each field's visibility. Never a system collection, which keeps needing its `objects` entry. Allowed only in `permissions.delegated`, never in `permissions`. The consenting admin must hold a permission whose catalog `dataActions` has each action (`VIEW_ALL_DATA` for `read`, `MODIFY_ALL_DATA` for the writes, else `CONSENT_EXCEEDS_CALLER`); field bounds (c) and (d) of spec p4/03 C9 do not apply.",
+          "properties": {
+            "actions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "enum": ["read", "create", "edit", "delete"] }
+            }
+          }
+        },
+        "directActions": {
+          "type": "boolean",
+          "description": "kn-dev spec p5/16 C6: `true` lets the module call, for each signed-in caller, every module action of the tenant that its module marks `direct` (`POST /api/module-action-calls`), now and later, while that action's permission is `delegationGrantable`; the caller's side still needs the action's permission, so a delegated call reaches an action only where the caller may call it. It passes no other permission check: no route, setting, flow module task or non-direct action. The other module acts as its own principal, never as the user. Allowed only in `permissions.delegated`, never in `permissions`. The consent lists it data-wide (`{kind: \"directActions\", dataWide: true}`); adding it widens."
+        }
+      }
+    },
+    "grantSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "A set of grants: system permissions, object actions and field visibilities. The shape of `permissions` (the principal's own) and of `permissions.delegated` (kn-dev spec p5/01 C2).",
       "properties": {
         "system": {
           "type": "array",

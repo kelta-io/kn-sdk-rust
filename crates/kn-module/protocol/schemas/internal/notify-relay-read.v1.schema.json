@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/notify-relay-read.v1.schema.json",
+  "title": "notify.relay capability read v1",
+  "description": "`POST /internal/vault/capabilities/notify.relay/reads` (kn-dev spec p5/12 C7): kn-notify opens the login of one tenant's own SMTP relay, once per delivery attempt through it. The request names the tenant and nothing else: core reads the credential's name (`notify.relay.credential`) and the relay host (`notify.relay.host`) from that tenant's effective settings, never from the caller. In one `TenantTx` core refuses a tenant that is not `ACTIVE` or that names no host or no credential, opens the named credential only if it exists, is active, has a secret and is of type `smtp-login` (all `CREDENTIAL_UNAVAILABLE`), and checks its normalized `host` equals the normalized `notify.relay.host` (`CREDENTIAL_BINDING_MISMATCH`). The answer is `vault-capability-read.v1`'s, `Cache-Control: no-store`, logged by no layer; the read sets `lastUsedAt` and audits `vault-credential.read` in the tenant (`capability: notify.relay`, consumer `kn-notify`).",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tenantId"],
+      "properties": {
+        "tenantId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "answer": { "$ref": "vault-capability-read.v1.schema.json#/$defs/answer" },
+    "refusal": {
+      "enum": ["CREDENTIAL_UNAVAILABLE", "CREDENTIAL_BINDING_MISMATCH"]
+    }
+  },
+  "type": "object",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/answer" }],
+  "examples": [
+    { "tenantId": "0190f7a4-3c1e-7b2a-9d4e-5f6a7b8c9d0e" }
+  ]
+}

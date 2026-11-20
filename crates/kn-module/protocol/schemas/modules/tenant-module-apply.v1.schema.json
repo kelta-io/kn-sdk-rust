@@ -57,6 +57,7 @@
         "removeData": { "type": "boolean", "description": "An uninstall's `removeData`; false otherwise." },
         "allowDestructive": { "type": "boolean" },
         "grants": { "$ref": "tenant-module.v1.schema.json#/$defs/grants", "description": "The consented grants, `API_ACCESS` included; all empty on an uninstall (the principal is retired with none)." },
+        "delegatedGrants": { "oneOf": [{ "$ref": "tenant-module.v1.schema.json#/$defs/grants" }, { "type": "null" }], "description": "(kn-dev spec p5/01 C4) The consented delegated grants, `API_ACCESS` included; null when the version declares none and has no acting route, and on an uninstall." },
         "egress": { "type": "array", "uniqueItems": true, "items": { "type": "string", "maxLength": 260 }, "description": "The consented egress hosts (`host:port`), the base URL's host first. Slice p4/04 enforces them." },
         "credentials": {
           "type": "array",

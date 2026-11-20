@@ -189,6 +189,11 @@ impl Egress {
         self
     }
 
+    /// The resolver, for the TCP connector.
+    pub(crate) fn resolver(&self) -> &dyn Lookup {
+        self.lookup.as_ref()
+    }
+
     /// Sends `request` if `policy` allows its destination, within `limits`.
     pub async fn send(&self, policy: &Policy, request: Request, limits: Limits) -> Result<Response, EgressError> {
         tokio::time::timeout(limits.total, self.send_checked(policy, request, limits))
@@ -445,6 +450,21 @@ impl AsyncWrite for UpgradedIo {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         Pin::new(&mut self.0).poll_shutdown(cx)
     }
+}
+
+/// The head of `answer` and its body under `limits` (`idle`, `total` from `started`, `max_body`),
+/// as [`Egress::send_streaming`] answers it, for a caller that sent the request on its own
+/// client: a native module's route call (kn-dev spec p5/14 C2), whose address is the operator's
+/// and never a tenant's. A `Content-Length` over the cap is [`EgressError::TooLarge`].
+///
+/// # Errors
+/// [`EgressError::TooLarge`].
+pub fn streamed_answer(
+    answer: reqwest::Response,
+    limits: StreamLimits,
+    started: tokio::time::Instant,
+) -> Result<Streamed, EgressError> {
+    streamed(answer, limits, started)
 }
 
 /// The head of `answer` and its body under `limits`, for a call that began at `started`.

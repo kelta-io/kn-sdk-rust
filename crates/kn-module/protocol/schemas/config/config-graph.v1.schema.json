@@ -247,6 +247,8 @@
         "description",
         "package",
         "readOnly",
+        "readable",
+        "writable",
         "naturalKey",
         "naturalKeySeparator",
         "displayField",
@@ -274,6 +276,14 @@
         },
         "readOnly": {
           "type": "boolean"
+        },
+        "readable": {
+          "type": "boolean",
+          "description": "Caller-dependent, outside any hash (kn-dev spec p5/15 C6): whether this caller may read the type's items. A delegated caller needs the type's read permission on the meet; any other caller keeps the `VIEW_SETUP` rule, so it is true."
+        },
+        "writable": {
+          "type": "boolean",
+          "description": "Caller-dependent, outside any hash (kn-dev spec p5/15 C6): `readOnly` is false, the caller (a delegated caller's meet) holds the type's write permission, and the type is not one refused to a delegated caller (C7)."
         },
         "naturalKey": {
           "type": "array",

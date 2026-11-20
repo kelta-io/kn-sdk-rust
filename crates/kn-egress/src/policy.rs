@@ -170,12 +170,17 @@ impl Policy {
         }
         let host = url.host().ok_or(Blocked::Host)?.to_owned();
         let port = url.port_or_known_default().ok_or(Blocked::Port)?;
-        let key = host_key(&host);
-        let listed = self.allowed_hosts.iter().any(|(h, p)| *h == key && *p == port);
+        let listed = self.listed(&host, port);
         if !listed && !self.allowed_ports.contains(&port) {
             return Err(Blocked::Port);
         }
         Ok(Target { host, port, listed })
+    }
+
+    /// Whether `host:port` is an exact entry of `net.egress.allowed-hosts`.
+    pub(crate) fn listed(&self, host: &Host<String>, port: u16) -> bool {
+        let key = host_key(host);
+        self.allowed_hosts.iter().any(|(h, p)| *h == key && *p == port)
     }
 
     /// Whether one resolved address may be reached: not in a denied range, nor (IPv6) the IPv4 it

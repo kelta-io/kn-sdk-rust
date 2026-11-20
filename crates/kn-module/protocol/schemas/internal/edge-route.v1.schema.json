@@ -239,6 +239,10 @@
           "default": "http",
           "description": "Timeout defaults and streaming. ws is refused in Phase 1; from Phase 2 (spec p2/02) a ws route tunnels a WebSocket after its handshake passes every edge check."
         },
+        "actsFor": {
+          "const": "caller",
+          "description": "kn-dev spec p5/01 C1, C13: only on a route derived from a module's `module-routes.json` (owner `module:<moduleId>`, auth `required`, kind `http` or `sse`). The edge signs the source credential into `Kn-Assertion` (`cexp` with `cjti` for an access token, `cexp` with `cpid` for a PAT), and an acting `sse` route admits a PAT. No other route carries it (kn-routes `validate`)."
+        },
         "timeouts": {
           "type": "object",
           "additionalProperties": false,

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "title": "Sign-in data v1.3 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,7 +25,7 @@
     "methods": {
       "type": "array",
       "maxItems": 100,
-      "description": "The enabled auth-methods rows, ordered by position, then name. A disabled row is never sent.",
+      "description": "The enabled auth-methods rows, ordered by position, then name. A disabled row is never sent, nor an oidc row whose provider is not ready (no discoveredAt; kn-dev spec p5/06 C5).",
       "items": {
         "$ref": "#/$defs/method"
       }
@@ -68,6 +68,7 @@
         "label",
         "position",
         "userTypes",
+        "profiles",
         "provider",
         "mfa"
       ],
@@ -80,7 +81,7 @@
         "kind": {
           "type": "string",
           "maxLength": 63,
-          "description": "A served kind; a kn-identity that does not know it renders no section for it."
+          "description": "A served kind (password, oidc, magic-link: kn-dev spec p5/02, p5/06, p5/10); a kn-identity that does not know it renders no section for it."
         },
         "label": {
           "type": [
@@ -97,6 +98,17 @@
         "userTypes": {
           "$ref": "../identity/auth-method-user-types.v1.schema.json"
         },
+        "profiles": {
+          "description": "The profiles the method is offered to, sorted; null offers it to every profile (kn-dev spec p5/06 C15).",
+          "anyOf": [
+            {
+              "$ref": "../identity/auth-method-profiles.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "provider": {
           "type": [
             "string",
@@ -106,8 +118,37 @@
         },
         "mfa": {
           "$ref": "../identity/auth-method-mfa.v1.schema.json"
+        },
+        "oidc": {
+          "$ref": "#/$defs/oidc"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "oidc"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "oidc"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "oidc"
+              ]
+            }
+          }
+        }
+      ]
     },
     "theme": {
       "type": "object",
@@ -157,6 +198,106 @@
           ]
         }
       }
+    },
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The provider an oidc method names, ready (kn-dev spec p5/06 → Sign-in data): the row's settings and its discovered endpoints. No secret: kn-identity opens the client secret through the capability identity.oidc-client.",
+      "required": [
+        "displayName",
+        "issuer",
+        "clientId",
+        "scopes",
+        "linkRule",
+        "emailTrust",
+        "authorizationEndpoint",
+        "tokenEndpoint",
+        "jwksUri",
+        "tokenEndpointAuthMethod",
+        "idTokenSigningAlgs",
+        "issParameterSupported"
+      ],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "scopes": {
+          "$ref": "../identity/oidc-provider-scopes.v1.schema.json"
+        },
+        "linkRule": {
+          "enum": [
+            "verified-email",
+            "confirm-password",
+            "never"
+          ]
+        },
+        "emailTrust": {
+          "enum": [
+            "claim",
+            "asserted"
+          ]
+        },
+        "authorizationEndpoint": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "tokenEndpoint": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "jwksUri": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "tokenEndpointAuthMethod": {
+          "enum": [
+            "client_secret_basic",
+            "client_secret_post"
+          ]
+        },
+        "idTokenSigningAlgs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "RS256",
+              "PS256",
+              "ES256"
+            ]
+          }
+        },
+        "issParameterSupported": {
+          "type": "boolean"
+        },
+        "provisioning": {
+          "description": "The provider's just-in-time provisioning, or null (v1.2, kn-dev spec p5/07). kn-identity reads only which call to make and which claim pointers to send; core evaluates the rules.",
+          "oneOf": [
+            {
+              "$ref": "../identity/oidc-provider-provisioning.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
     }
   },
   "examples": [
@@ -165,6 +306,44 @@
       "seeded": true,
       "methods": [
         {
+          "name": "acme-sso",
+          "kind": "oidc",
+          "label": null,
+          "position": 50,
+          "userTypes": [
+            "INTERNAL"
+          ],
+          "profiles": null,
+          "provider": "acme",
+          "mfa": {
+            "required": "always",
+            "acceptAmr": [
+              "mfa"
+            ]
+          },
+          "oidc": {
+            "displayName": "Acme SSO",
+            "issuer": "https://login.example.com/acme",
+            "clientId": "kelta",
+            "scopes": [
+              "email",
+              "openid",
+              "profile"
+            ],
+            "linkRule": "confirm-password",
+            "emailTrust": "claim",
+            "authorizationEndpoint": "https://login.example.com/acme/authorize",
+            "tokenEndpoint": "https://login.example.com/acme/token",
+            "jwksUri": "https://login.example.com/acme/jwks",
+            "tokenEndpointAuthMethod": "client_secret_basic",
+            "idTokenSigningAlgs": [
+              "RS256"
+            ],
+            "issParameterSupported": true,
+            "provisioning": null
+          }
+        },
+        {
           "name": "password",
           "kind": "password",
           "label": null,
@@ -172,6 +351,21 @@
           "userTypes": [
             "INTERNAL"
           ],
+          "profiles": null,
+          "provider": null,
+          "mfa": {
+            "required": "never"
+          }
+        },
+        {
+          "name": "magic-link",
+          "kind": "magic-link",
+          "label": "Customers: email me a link",
+          "position": 200,
+          "userTypes": [
+            "PORTAL"
+          ],
+          "profiles": null,
           "provider": null,
           "mfa": {
             "required": "never"

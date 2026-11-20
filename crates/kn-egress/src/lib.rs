@@ -14,15 +14,17 @@
 //! and yields the body as it arrives, under an idle timeout, an optional whole-call deadline and a
 //! byte cap counted while streaming. [`Egress::upgrade`] sends an HTTP/1.1 upgrade request (a
 //! WebSocket handshake) and hands back the `101`'s headers and the connection (kn-dev spec p4/06
-//! C14). All three run the same guard on their one connection.
+//! C14). All three run the same guard on their one connection. [`Egress::connect_tcp`] runs the
+//! address guard on a raw TCP stream (kn-dev spec p5/12 C6), with the caller's own allowed ports.
 
 mod client;
 mod policy;
 mod roots;
+mod tcp;
 
 pub use client::{
     BodyStream, Egress, EgressError, Limits, Lookup, Request, Response, StreamLimits, Streamed, SystemLookup, Upgrade,
-    Upgraded, UpgradedIo,
+    Upgraded, UpgradedIo, streamed_answer,
 };
 pub use policy::{Blocked, Cidr, Policy, PolicyError};
 pub use roots::{EXTRA_CA_VAR, Roots, RootsError};

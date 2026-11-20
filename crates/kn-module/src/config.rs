@@ -120,7 +120,9 @@ pub struct ModuleConfig {
     /// [`Jwks::Internal`]). Default [`Jwks::Public`].
     pub jwks: Jwks,
     /// `KN_MODULE_API_BASE`: where the platform client sends the token, as
-    /// `{api_base}/{tenant_slug}/api/…` (C24). Default: `issuer` without `/api/modules`.
+    /// `{api_base}/{tenant_slug}/api/…` (C24). Default: `issuer` without `/api/modules`. `https`
+    /// unless the issuer is `http`; a native module's may also be `http` on `localhost` or a
+    /// loopback or private IP literal (kn-dev spec p5/14 C3).
     pub api_base: String,
     /// `KN_MODULE_SKEW_SECONDS`: 0–30, default 30.
     pub skew_seconds: i64,
@@ -286,6 +288,11 @@ impl ModuleConfig {
         };
 
         let api_base = match get(API_BASE_VAR) {
+            // Kn-dev spec p5/14 C3: a native module's platform calls cross the operator's own
+            // network, so its API base may be `http` on a loopback or private address.
+            Some(base) if matches!(audience, Audience::Native(_)) && private_http(base) => {
+                base.trim_end_matches('/').to_owned()
+            }
             Some(base) => override_url(API_BASE_VAR, base, issuer_https)?,
             None => derive_api_base(issuer).ok_or_else(|| {
                 ConfigError::new(
@@ -372,6 +379,25 @@ fn override_url(name: &str, text: &str, issuer_https: bool) -> Result<String, Co
     }
     let text = text.trim_end_matches('/');
     Ok(text.to_owned())
+}
+
+/// `true` for an `http` URL (no userinfo, query or fragment) whose host is `localhost`, a
+/// single-label name (a compose or cluster service name such as `kn-edge`, which public DNS never
+/// answers), or a loopback or private IP literal: `127.0.0.0/8`, RFC 1918, `::1` or RFC 4193
+/// `fc00::/7` (kn-dev spec p5/14 C3). A dotted name is not: its address is not known here.
+fn private_http(text: &str) -> bool {
+    let Ok(url) = parse_url(API_BASE_VAR, text) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(name)) => !name.is_empty() && !name.contains('.'),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        None => false,
+    }
 }
 
 /// A module id (kn-protocol `manifest.v2` `$defs/moduleId`): `^[a-z][a-z0-9-]{1,62}$`.
@@ -577,6 +603,52 @@ mod tests {
         assert_eq!(config.audience, Audience::Base("https://module.example".to_owned()));
         let error = ModuleConfig::from_vars(vars(&[(ISSUER_VAR, ISSUER), (NATIVE_ID_VAR, "Not An Id")])).unwrap_err();
         assert_eq!(error.variable, NATIVE_ID_VAR);
+    }
+
+    /// Kn-dev spec p5/14 C3: a native module's `KN_MODULE_API_BASE` may be `http` on a loopback or
+    /// private address; any other `http` value, and an `http` module's, still refuses to start.
+    #[test]
+    fn native_api_base_may_be_http_on_a_private_address() {
+        let native = |base: &str| {
+            ModuleConfig::from_vars(vars(&[
+                (ISSUER_VAR, ISSUER),
+                (NATIVE_ID_VAR, "kn-mcp"),
+                (API_BASE_VAR, base),
+            ]))
+        };
+        for (base, stored) in [
+            ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
+            ("http://127.9.9.9/", "http://127.9.9.9"),
+            ("http://10.1.2.3:8080/", "http://10.1.2.3:8080"),
+            ("http://172.16.0.5", "http://172.16.0.5"),
+            ("http://172.31.255.1", "http://172.31.255.1"),
+            ("http://192.168.0.29:8080", "http://192.168.0.29:8080"),
+            ("http://[::1]:8080", "http://[::1]:8080"),
+            ("http://[fd12:3456::1]:8080", "http://[fd12:3456::1]:8080"),
+            ("http://[fc00::1]", "http://[fc00::1]"),
+            ("http://localhost:8080", "http://localhost:8080"),
+            ("http://kn-edge:8080", "http://kn-edge:8080"),
+            ("https://kelta.internal", "https://kelta.internal"),
+        ] {
+            assert_eq!(native(base).unwrap().api_base, stored, "{base}");
+        }
+        for base in [
+            "http://kelta.internal:8080",
+            "http://kn-edge.kelta.svc",
+            "http://kn-edge.",
+            "http://172.32.0.1",
+            "http://8.8.8.8",
+            "http://169.254.169.254",
+            "http://[fe80::1]",
+            "http://[2001:db8::1]",
+            "http://user@127.0.0.1",
+            "http://127.0.0.1/?q=1",
+        ] {
+            assert_eq!(native(base).unwrap_err().variable, API_BASE_VAR, "{base}");
+        }
+        // An `http` module's API base is never `http` under an `https` issuer.
+        let error = ModuleConfig::from_vars(minimal(&[(API_BASE_VAR, "http://127.0.0.1:8080")])).unwrap_err();
+        assert_eq!(error.variable, API_BASE_VAR);
     }
 
     /// C4: an override never lowers the transport the issuer has.

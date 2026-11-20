@@ -98,6 +98,7 @@
               "items": {
                 "enum": [
                   "email",
+                  "email_verified",
                   "name",
                   "preferred_username",
                   "tenant_id",
@@ -127,6 +128,9 @@
               }
             },
             "refreshTokenCookie": {
+              "type": "boolean"
+            },
+            "firstParty": {
               "type": "boolean"
             }
           }
@@ -162,7 +166,8 @@
           ],
           "refreshTokens": true,
           "postLogoutRedirectRule": "redirect-origin",
-          "refreshTokenCookie": true
+          "refreshTokenCookie": true,
+          "firstParty": true
         },
         {
           "clientId": "kelta-cli",
@@ -180,7 +185,8 @@
           "idTokenTtlSeconds": 1800,
           "apiAccess": true,
           "idTokenClaims": [],
-          "refreshTokens": true
+          "refreshTokens": true,
+          "firstParty": true
         }
       ],
       "allowedScopes": [
@@ -355,6 +361,22 @@
       "exposure": "platform"
     },
     {
+      "key": "identity.stream.kn-identity-challenges.max-bytes",
+      "label": "Bot-challenge bucket size",
+      "description": "max_bytes of the KN_IDENTITY_CHALLENGES bucket, the solved bot challenges claimed once (kn-dev spec p5/11 → Bot challenge).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "identity.kv.timeout-ms",
       "label": "KV call timeout",
       "description": "The timeout of every NATS KV call kn-identity makes.",
@@ -490,7 +512,7 @@
       "key": "identity.password.lockout-threshold",
       "label": "Lockout threshold",
       "description": "Failed sign-ins that lock an account.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 3,
@@ -510,7 +532,7 @@
       "key": "identity.password.lockout-duration-seconds",
       "label": "Lockout duration",
       "description": "How long a locked account stays locked.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 600,
@@ -527,10 +549,99 @@
       "guard": true
     },
     {
+      "key": "identity.password.history-depth",
+      "label": "Password history",
+      "description": "Passwords a user may not reuse, the current one included.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.history-refusal-limit",
+      "label": "History refusal limit",
+      "description": "Reused-password refusals per hour before changes wait.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.max-age-days",
+      "label": "Maximum password age",
+      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3650
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.required-character-classes",
+      "label": "Required character classes",
+      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase.",
+      "category": "password-policy",
+      "schema": {
+        "type": "array",
+        "uniqueItems": true,
+        "maxItems": 4,
+        "items": {
+          "type": "string",
+          "enum": [
+            "uppercase",
+            "lowercase",
+            "digit",
+            "symbol"
+          ]
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
       "key": "identity.password.min-length",
       "label": "Password minimum length",
       "description": "The shortest new password, in characters.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 12,
@@ -550,7 +661,7 @@
       "key": "identity.password.max-length",
       "label": "Password maximum length",
       "description": "The longest new password, in characters.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 64,
@@ -570,7 +681,7 @@
       "key": "identity.password.dictionary-check",
       "label": "Common-password check",
       "description": "Refuse a new password that is a common password.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "boolean"
       },
@@ -588,7 +699,7 @@
       "key": "identity.password.personal-data-check",
       "label": "Personal-data check",
       "description": "Refuse a new password that contains part of the email or name.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "boolean"
       },
@@ -689,6 +800,278 @@
       "allowedScopes": [
         "platform",
         "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.magic-link.ttl-seconds",
+      "label": "Magic-link lifetime",
+      "description": "How long a sign-in link a portal user asked for stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.magic-link.max-links",
+      "label": "Magic links per window",
+      "description": "The most sign-in links one user can ask for in one window; a request past it sends nothing.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.magic-link.window-seconds",
+      "label": "Magic-link window",
+      "description": "The window over which a user's requested sign-in links are counted.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.portal-invite.ttl-seconds",
+      "label": "Portal invite lifetime",
+      "description": "How long a portal user's invite link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 1209600
+      },
+      "default": 604800,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.sign-in-link.retention-days",
+      "label": "Spent sign-in link retention",
+      "description": "Days a redeemed, revoked or expired sign-in link (magic link or portal invite) is kept before the cleanup task deletes it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.password-reset.enabled",
+      "label": "Self-service password reset",
+      "description": "Show \"Forgot password?\" on the sign-in page and accept reset requests (kn-dev spec p5/03). Off: the link is absent, the page answers 404 and open reset links stop working.",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.ttl-seconds",
+      "label": "Reset link lifetime",
+      "description": "How long a mailed password reset link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.recovery-link.retention-days",
+      "label": "Ended recovery link retention",
+      "description": "Days an ended password reset or email verification link, with its final mail intent, is kept before the hourly cleanup deletes it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.password-reset.max-requests",
+      "label": "Reset links per user per window",
+      "description": "At most this many reset links are mailed to one user per window; later requests send nothing.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.window-seconds",
+      "label": "Reset link window",
+      "description": "The window of identity.password-reset.max-requests, in seconds.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.tenant-max-per-hour",
+      "label": "Reset links per tenant per hour",
+      "description": "At most this many reset links are mailed per tenant per hour, whatever the addresses.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.lock-wait-ms",
+      "label": "Reset request lock wait",
+      "description": "How long a reset request waits for the user's lock before it sends nothing; well inside the failure floor.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 500
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.ttl-seconds",
+      "label": "Verification link lifetime",
+      "description": "How long a mailed email verification link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 604800
+      },
+      "default": 172800,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.max-requests",
+      "label": "Verification links per user per window",
+      "description": "At most this many verification links per user per window; later requests answer 429.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.window-seconds",
+      "label": "Verification link window",
+      "description": "The window of identity.email-verification.max-requests, in seconds.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS"
@@ -1164,6 +1547,57 @@
       "guard": true
     },
     {
+      "key": "identity.delegated-tokens.ttl-seconds",
+      "label": "Delegated token lifetime",
+      "description": "The longest lifetime of a delegated token: an access token kn-identity mints for a signed-in caller and a module install's service principal together, on core's delegation grant request (kn-dev spec p5/01 C9). A token never outlives its source credential. The minimum covers the longest module route timeout (module-routes.v1 `timeoutMs`, 120 s), so a route call never outlives its token. Read at each mint.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 120,
+        "maximum": 900
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.delegated-tokens.audit-window-seconds",
+      "label": "Delegated token audit window",
+      "description": "The window over which kn-identity coalesces the audit entry `delegated-token.issued` per caller, principal and source type, with `repeats` (kn-dev spec p5/01 C18).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.delegated-tokens.retention-hours",
+      "label": "Delegated token row retention",
+      "description": "How long after a delegated token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p5/01 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "identity.core-keys.refresh-interval-seconds",
       "label": "Core grant key refresh",
       "description": "The backstop interval at which kn-identity re-reads core's `principal-grant` keys; a `ConfigChanged` for `module-signing-keys` refetches at once (kn-dev spec p4/02 C20).",
@@ -1196,6 +1630,602 @@
       ],
       "exposure": "platform",
       "guard": true
+    },
+    {
+      "key": "identity.connected-apps.secret-default-days",
+      "label": "Connected app secret lifetime",
+      "description": "How long a connected app's new client secret lasts when the request names no expiresAt (kn-dev spec p5/08 C6).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.secret-max-days",
+      "label": "Connected app secret longest lifetime",
+      "description": "The latest expiresAt a connected app's new client secret may have, in days from now (kn-dev spec p5/08 C6). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 730,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.max-live-machine-grants",
+      "label": "Connected app live machine grants",
+      "description": "The most live client_credentials grants one connected app may hold; an issue past it revokes the app's oldest live one (grant-limit, kn-dev spec p5/08 C12). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.audit-window-seconds",
+      "label": "Connected app audit window",
+      "description": "The window over which kn-identity coalesces connected-app.token-issued per (app, subject) and connected-app.token-refused and connected-app.grants-revoked per (app, reason), with repeats (kn-dev spec p5/08 C22).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.grant-retention.max-age-days",
+      "label": "Authorization retention",
+      "description": "Grants whose expiry is longer ago than this are deleted by kn-identity.authorization.retention, revoked or not, with their tokens; a grant that has not expired is never deleted (kn-dev spec p5/08 C24).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.grant-retention.dry-run",
+      "label": "Authorization retention dry run",
+      "description": "kn-identity.authorization.retention counts what it would delete and deletes nothing (kn-dev spec p5/08 C24).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.federation.state-ttl-seconds",
+      "label": "Federated sign-in lifetime",
+      "description": "How long a federated sign-in started at an external identity provider may take to come back; never past the sign-in request's own expiry (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 1800
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.federation.link-confirm-ttl-seconds",
+      "label": "Account link confirmation lifetime",
+      "description": "How long the password confirmation that links an external identity to an existing account stays open (kn-dev spec p5/06 C12).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 900
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.federation.token-timeout-ms",
+      "label": "Identity provider call timeout",
+      "description": "The timeout of the token request and the JWKS fetch to an external identity provider (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.max-response-bytes",
+      "label": "Identity provider answer cap",
+      "description": "The largest token or JWKS answer read from an external identity provider, in bytes (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.jwks-max-age-seconds",
+      "label": "Identity provider key cache lifetime",
+      "description": "How long an external identity provider's JWKS is kept per tenant and JWKS URL (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.jwks-min-refetch-seconds",
+      "label": "Identity provider key refetch interval",
+      "description": "The shortest time between two fetches of one JWKS for a key id it lacks (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 3600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.clock-skew-seconds",
+      "label": "ID token clock skew",
+      "description": "The clock difference allowed when checking an external ID token's exp, iat and auth_time (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.max-id-token-age-seconds",
+      "label": "ID token maximum age",
+      "description": "The oldest iat an external ID token may have (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.mfa.totp.skew-steps",
+      "label": "TOTP clock skew",
+      "description": "30-second steps accepted either side of now for an authenticator code. Platform only: a wider window helps guessing.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.max-failures",
+      "label": "Second-factor failures before a lock",
+      "description": "Wrong second-factor codes in a row that lock the factor. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 10
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-seconds",
+      "label": "First second-factor lock",
+      "description": "Seconds the first lock lasts; each lock in a row doubles it, up to the longest lock. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-max-seconds",
+      "label": "Longest second-factor lock",
+      "description": "The longest lock, seconds; at least a day, so guessing stays bounded. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 86400,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-notice-interval-seconds",
+      "label": "Second-factor lock mail interval",
+      "description": "At most one lock mail per user in this many seconds.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.mfa.recovery-codes",
+      "label": "Recovery codes",
+      "description": "Recovery codes made at an enrolment; each signs in once.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 20
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.mfa.reset-max-auth-age-seconds",
+      "label": "Sign-in age for a second-factor reset",
+      "description": "How recently an administrator must have signed in to reset a user's second factor.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.ttl-seconds",
+      "label": "Portal signup link lifetime",
+      "description": "How long a self-signup's confirmation link, and the pending account it holds, lasts (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 900,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.tenant-max-per-hour",
+      "label": "Portal signups per hour",
+      "description": "The most self-signup links a tenant mints in one hour; a signup past it mails nothing (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.max-pending",
+      "label": "Pending portal signups",
+      "description": "The most unexpired self-signups a tenant may hold; core also caps it at the portal seat quota (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.max-pending-seconds",
+      "label": "Longest pending signup",
+      "description": "No repeat signup keeps a pending account past its creation plus this many seconds (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 900,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.cleanup-batch",
+      "label": "Expired signup cleanup batch",
+      "description": "Expired self-signups core anonymizes per call of the hourly cleanup (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.work-timeout-ms",
+      "label": "Signup work deadline",
+      "description": "The deadline of a self-signup's detached work, after its answer has gone (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.max-concurrent",
+      "label": "Concurrent signup work",
+      "description": "Self-signups one replica works on at once; a signup past it is dropped (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.sign-in-links.ttl-seconds",
+      "label": "Headless sign-in link lifetime",
+      "description": "How long a sign-in link mailed for a tenant's own frontend lasts (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 120,
+        "maximum": 900
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.bot-challenge.max-number",
+      "label": "Bot challenge difficulty",
+      "description": "The largest secret number of a proof-of-work challenge; a solve tries up to this many hashes (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.bot-challenge.ttl-seconds",
+      "label": "Bot challenge lifetime",
+      "description": "How long an issued proof-of-work challenge may be solved and used (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.bot-challenge.sign-in-links",
+      "label": "Bot challenge on sign-in links",
+      "description": "Whether a headless sign-in link request must carry a solved proof-of-work challenge; self-signup always must (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal.landing-app",
+      "label": "Portal landing app",
+      "description": "The connected app (by name) whose initiate-login URI a portal user lands on after redeeming an invite; unset lands on the shell (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
     }
   ]
 }

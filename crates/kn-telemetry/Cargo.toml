@@ -1,25 +1,40 @@
 [package]
 name = "kn-telemetry"
-description = "Logging and OTLP trace export for kn binaries."
+description = "Logging, the tenant context, and OTLP trace, metric and log export for kn binaries."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.40.0"
+version = "0.41.0"
 license = "MIT"
 
 [lints]
 workspace = true
 
+[features]
+# Test support: `testing::Traced`. Never enabled outside tests.
+testing = ["opentelemetry_sdk/testing"]
+
 [dependencies]
+futures.workspace = true
 kn-config.workspace = true
 opentelemetry.workspace = true
+opentelemetry.features = ["logs"]
 opentelemetry-otlp.workspace = true
+opentelemetry-otlp.features = ["logs"]
 opentelemetry_sdk.workspace = true
-opentelemetry_sdk.features = ["trace", "metrics"]
+opentelemetry_sdk.features = ["trace", "metrics", "logs"]
 thiserror.workspace = true
+tokio.workspace = true
+tokio.features = ["rt"]
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 tracing-subscriber.features = ["env-filter", "fmt", "json", "default"]
 url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

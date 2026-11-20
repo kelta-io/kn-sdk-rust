@@ -1,0 +1,25 @@
+{
+  "collection": "ui-routes",
+  "records": [
+    {
+      "name": "kn-notify.email-relay",
+      "path": "/m/kn-notify/email-relay",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-notify.email-relay"
+      },
+      "title": "Email relay",
+      "description": "This workspace's own SMTP relay, its login and a test send",
+      "icon": "mail",
+      "permissions": [
+        "MANAGE_EMAIL_RELAY",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "administration",
+      "sortOrder": 60,
+      "enabled": true
+    }
+  ]
+}

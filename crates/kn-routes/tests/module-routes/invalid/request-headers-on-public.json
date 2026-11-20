@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mcp",
+      "path": "/",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "public",
+      "requestHeaders": [
+        "X-Trace"
+      ]
+    }
+  ]
+}

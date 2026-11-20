@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mcp",
+      "path": "/mcp",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "sse",
+      "actsFor": "caller"
+    },
+    {
+      "key": "tools",
+      "path": "/tools",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "actsFor": "caller"
+    }
+  ]
+}

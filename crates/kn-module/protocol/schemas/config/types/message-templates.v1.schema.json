@@ -240,6 +240,14 @@
         "extension": "txt"
       }
     },
+    "transactional": {
+      "default": true,
+      "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).",
+      "title": "transactional",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
+    },
     "variables": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.",

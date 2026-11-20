@@ -114,6 +114,333 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "key": "user.account_unlocked",
+      "locale": "en",
+      "name": "Account unlocked",
+      "subject": "Your {{ tenant.name }} account was unlocked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.</p><p>If you did not expect this, contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.\n\nIf you did not expect this, contact your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "unlockedAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "unlockedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.password_recovery",
+      "locale": "en",
+      "name": "Password recovery",
+      "subject": "Reset your {{ tenant.name }} password",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Someone asked to reset the password of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail. Your password has not changed.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nSomeone asked to reset the password of your {{ tenant.name }} account. Reset it here:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail. Your password has not changed.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.email_verification",
+      "locale": "en",
+      "name": "Email verification",
+      "subject": "Verify your email for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Confirm that {{ email }} is the email address of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Verify my email</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nConfirm that {{ email }} is the email address of your {{ tenant.name }} account:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "email",
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.magic_link",
+      "locale": "en",
+      "name": "Sign-in link",
+      "subject": "Your sign-in link for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.portal_invite",
+      "locale": "en",
+      "name": "Portal invite",
+      "subject": "You have been invited to {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You have been invited to {{ tenant.name }}. Use this link to sign in for the first time.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYou have been invited to {{ tenant.name }}. Use this link to sign in for the first time.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.portal_signup",
+      "locale": "en",
+      "name": "Signup confirmation",
+      "subject": "Confirm your email for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Confirm your email to finish signing up for {{ tenant.name }}. The link works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Confirm and sign in</a></p><p>This link expires at {{ expiresAt }}.</p><p>If you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.</p></body></html>",
+      "text": "Confirm your email to finish signing up for {{ tenant.name }}. The link works once.\n\nConfirm and sign in: {{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.\n\nIf you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.mfa_enrolled",
+      "locale": "en",
+      "name": "Two-factor authentication set up",
+      "subject": "Two-factor authentication was set up on your {{ tenant.name }} account",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Two-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nTwo-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.\n\nIf this was not you, change your password and contact your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "changedAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "changedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.mfa_reset",
+      "locale": "en",
+      "name": "Two-factor authentication reset",
+      "subject": "Two-factor authentication was reset on your {{ tenant.name }} account",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.\n\nIf this was not you, change your password and contact your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "changedAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "changedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.mfa_locked",
+      "locale": "en",
+      "name": "Two-factor authentication locked",
+      "subject": "Your {{ tenant.name }} sign-in is locked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.</p><p>Someone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.\n\nSomeone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "changedAt": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "lockedUntil": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "changedAt",
+          "lockedUntil"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.relay_test",
+      "locale": "en",
+      "name": "Mail settings test",
+      "subject": "Test message from {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<h2>Your mail settings work</h2><p>This test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.</p></body></html>",
+      "text": "Your mail settings work\n\nThis test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.confirm",
+      "locale": "en",
+      "name": "Unsubscribe page: confirm",
+      "subject": "Unsubscribe",
+      "html": "<p>Confirm that you no longer want {{ tenant.name }}'s newsletters and other optional mail. Account and security mail still reaches you.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.done",
+      "locale": "en",
+      "name": "Unsubscribe page: done",
+      "subject": "You are unsubscribed",
+      "html": "<p>You will no longer receive {{ tenant.name }}'s optional mail.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.invalid",
+      "locale": "en",
+      "name": "Unsubscribe page: invalid link",
+      "subject": "This link does not work",
+      "html": "<p>The unsubscribe link is not valid. Use the link of a recent message from {{ tenant.name }}.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.unavailable",
+      "locale": "en",
+      "name": "Unsubscribe page: unavailable",
+      "subject": "Try again later",
+      "html": "<p>We could not unsubscribe you just now. Please try the link again in a few minutes.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ]
 }

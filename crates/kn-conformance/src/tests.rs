@@ -326,6 +326,7 @@ fn breaks() -> Vec<(Break, Vec<&'static str>)> {
                 "port.answer-shape",
                 "port.idempotent",
                 "route.raw-body",
+                "route.acts-for",
                 "route.answer-media",
             ],
         ),
@@ -618,4 +619,134 @@ async fn native_mode_signs_kn_native_and_sends_no_token() {
     assert!(sent.iter().all(|call| call.token.is_none()));
     assert!(platform.issued_tokens().is_empty());
     assert!(platform.jwks_fetches() > 0, "the module read the internal JWKS");
+}
+
+/// A small native `tenant`-tier module (kn-dev spec p5/14 C2): one native action and one route,
+/// no `baseUrl`.
+fn native_tenant_version() -> VersionFiles {
+    VersionFiles::from_files([
+        (
+            "kn-module.src.json",
+            br#"{"protocolVersion":2,"id":"conformance-native","version":"1.0.0","name":"Conformance native","tier":"tenant","actions":[{"key":"echo","runtime":"native"}]}"#.as_slice(),
+        ),
+        (
+            "package/package.json",
+            br#"{"formatVersion":1,"id":"conformance-native","settingNamespaces":[]}"#.as_slice(),
+        ),
+        (
+            "package/module-routes.json",
+            br#"{"formatVersion":1,"routes":[{"key":"who","path":"/who","methods":["GET"],"auth":"required","permission":"API_ACCESS"}]}"#.as_slice(),
+        ),
+    ])
+}
+
+/// Kn-dev spec p5/14 C3: `--native` on a `tenant`-tier version signs its route calls as installed
+/// calls (`sub` the install id, a token the kit issued, bound by `ath`) and checks M10 on them;
+/// its own calls (the action) still carry no token.
+#[tokio::test]
+async fn native_tenant_mode_signs_installed_route_calls() {
+    let (listener, issuer) = kit_listener().await;
+    let dir = scratch("native-tenant");
+    std::fs::create_dir_all(&dir).unwrap();
+    let token_file = dir.join("internal-token");
+    std::fs::write(
+        &token_file,
+        format!("kn-test-internal.{}\n", uuid::Uuid::new_v4().simple()),
+    )
+    .unwrap();
+    let version = dir.join("version");
+    kn_module::pack::pack(&native_tenant_version(), None)
+        .unwrap()
+        .write_to(&version)
+        .unwrap();
+    let api = issuer.trim_end_matches("/api/modules").to_owned();
+    let config = ModuleConfig::from_vars([
+        (kn_module::config::ISSUER_VAR.to_owned(), issuer.clone()),
+        (
+            kn_module::config::NATIVE_ID_VAR.to_owned(),
+            "conformance-native".to_owned(),
+        ),
+        (
+            kn_module::config::JWKS_URL_VAR.to_owned(),
+            format!("{api}/internal/modules/module-call-jwks"),
+        ),
+        (
+            kn_module::config::JWKS_TOKEN_FILE_VAR.to_owned(),
+            token_file.display().to_string(),
+        ),
+    ])
+    .unwrap();
+    let (_keys, refresh) = KeyRefresh::channel();
+    let module = Module::builder(config, native_tenant_version())
+        .action("echo", native_echo)
+        .route("who", |call: kn_module::routes::RouteCall| async move {
+            // The installed call's token reaches the platform API, and only there.
+            let listed = match call.platform() {
+                Some(client) => client.list("notes", &kn_module::client::Query::new()).await.is_ok(),
+                None => false,
+            };
+            kn_module::routes::RouteAnswer::json(
+                StatusCode::OK,
+                &json!({"install": call.context().install_id(), "listed": listed}),
+            )
+        })
+        .tenant_check(Active)
+        .key_refresh(refresh)
+        .build()
+        .unwrap();
+    let target = serve(module.router()).await;
+    let options = RunOptions {
+        manifest: version.display().to_string(),
+        target: Some(target),
+        native: Some("conformance-native".to_owned()),
+        issuer,
+        listen: Listen::Bound(listener),
+        internal_token_file: Some(token_file.clone()),
+        fixtures: None,
+        selection: Selection::new(
+            vec![
+                "auth.valid".to_owned(),
+                "auth.tampered-access-token".to_owned(),
+                "auth.route-claim-missing".to_owned(),
+                "action.answer-shape".to_owned(),
+                "token.only-to-the-api".to_owned(),
+            ],
+            Vec::new(),
+        )
+        .unwrap(),
+        report: None,
+        wait: Duration::from_secs(5),
+    };
+    let mut out = Vec::new();
+    let (report, platform) = run_with_platform(options, &mut out).await.unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let platform = platform.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(report.module.native);
+    let got = outcomes(&report);
+    for id in [
+        "auth.valid",
+        "auth.tampered-access-token",
+        "auth.route-claim-missing",
+        "action.answer-shape",
+        "token.only-to-the-api",
+    ] {
+        assert_eq!(got.get(id), Some(&Outcome::Passed), "{id}\n{out}");
+    }
+    // Route calls carried a token the kit issued; the action's own calls carried none.
+    let sent = platform.sent();
+    assert!(
+        sent.iter()
+            .any(|call| call.path.starts_with("/routes/") && call.token.is_some())
+    );
+    assert!(
+        sent.iter()
+            .filter(|call| call.path.starts_with("/actions/"))
+            .all(|call| call.token.is_none())
+    );
+    assert!(!platform.issued_tokens().is_empty());
+    assert!(
+        platform.requests().iter().any(|request| request.token.is_some()),
+        "the route's platform call carried the installed call's token"
+    );
 }
