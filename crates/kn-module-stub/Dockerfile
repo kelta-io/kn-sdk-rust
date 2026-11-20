@@ -20,8 +20,8 @@ COPY . .
 # The target cache is locked for the whole build-and-copy step, and every input is touched first,
 # so a cache another branch wrote can never supply a stale binary (CLAUDE.md → Image cache
 # integrity).
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
+RUN --mount=type=cache,id=kn-module-stub-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=kn-module-stub-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=kn-module-stub-target,target=/src/target,sharing=locked \
     set -eu; \
     find . -path './target' -prune -o -type f -exec touch {} +; \

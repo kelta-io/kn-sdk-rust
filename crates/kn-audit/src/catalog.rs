@@ -877,6 +877,38 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    CatalogEntry {
+        name: "sandbox.created",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "sandbox.failed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "sandbox.refreshed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "sandbox.archived",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
 ];
 
 /// The audit entry `name`.
@@ -940,7 +972,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 98);
+        assert_eq!(file.len(), 102);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

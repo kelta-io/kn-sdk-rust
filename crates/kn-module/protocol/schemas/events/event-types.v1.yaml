@@ -825,6 +825,66 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["cutoff", "deleted"], "properties": {"cutoff": {"type": "string", "format": "date-time"}, "deleted": {"type": "integer", "minimum": 1}}}
     since: p3/04
     examples: [examples/audit.audit.retention-applied.json]
+  - eventType: sandbox.created
+    displayName: "Sandbox created"
+    description: "A sandbox's provisioning and its first copy committed (kn-dev spec p6/03 → Create, step 5). The target is the sandbox tenant; the actor is the requester."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sandbox.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["sandboxId"], "properties": {"sandboxId": {"type": "string", "format": "uuid"}}}
+    since: p6/03
+    examples: [examples/audit.sandbox.created.json]
+  - eventType: sandbox.failed
+    displayName: "Sandbox failed"
+    description: "A sandbox's provision run failed after its retries (kn-dev spec p6/03 R12): the row is `FAILED` with this code. The target is the sandbox tenant."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sandbox.failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["sandboxId", "failureCode"], "properties": {"sandboxId": {"type": "string", "format": "uuid"}, "failureCode": {"type": "string", "maxLength": 100}}}
+    since: p6/03
+    examples: [examples/audit.sandbox.failed.json]
+  - eventType: sandbox.refreshed
+    displayName: "Sandbox refreshed"
+    description: "The owner applied a refresh of the parent's tree onto a sandbox (kn-dev spec p6/03 → Refresh, step 4). The target is the sandbox tenant; `applyId` is the sandbox's `config-applies` row."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sandbox.refreshed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["sandboxId", "applyId"], "properties": {"sandboxId": {"type": "string", "format": "uuid"}, "applyId": {"type": "string", "format": "uuid"}}}
+    since: p6/03
+    examples: [examples/audit.sandbox.refreshed.json]
+  - eventType: sandbox.archived
+    displayName: "Sandbox archived"
+    description: "A sandbox was archived: its tenant is decommissioned and its slug stays taken (kn-dev spec p6/03 → Archive). The target is the sandbox tenant; the actor is the admin who archived it."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.sandbox.archived
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["sandboxId"], "properties": {"sandboxId": {"type": "string", "format": "uuid"}}}
+    since: p6/03
+    examples: [examples/audit.sandbox.archived.json]
   - eventType: tenant.created
     displayName: "Tenant created"
     description: "A tenant was provisioned."
@@ -836,9 +896,9 @@ eventTypes:
     producers: ["kn-core"]
     audit: true
     severity: info
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": [], "properties": {"parentTenantId": {"type": "string", "format": "uuid", "description": "A sandbox's parent (kn-dev spec p6/03 N4); absent for every other tenant. The actor of a sandbox's is the platform writer `sandbox-provision`, rendered `system`."}}}
     since: p2/11
-    examples: [examples/audit.tenant.created.json]
+    examples: [examples/audit.tenant.created.json, examples/audit.tenant.created.sandbox.json]
   - eventType: tenant.status-changed
     displayName: "Tenant status changed"
     description: "A tenant's status changed."

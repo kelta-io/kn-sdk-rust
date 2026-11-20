@@ -491,6 +491,10 @@
           "description": "A hook fills this attribute: omitted from a file, a plan keeps the stored value (kn-dev spec p2/31 R12).",
           "const": true
         },
+        "x-kn-principal-email": {
+          "description": "The string is a user's email (kn-dev spec p6/03 C11): a sandbox's copy rebinds one that names no active user of the sandbox to the owner's sandbox user, and the plan lists it in `rebound`.",
+          "const": true
+        },
         "x-kn-access": {
           "description": "A change of this attribute changes access: it is an access step of a plan (kn-dev spec p2/31 R21). `true`: every change. `{\"when\": {\"pointer\", \"in\"}}`: only a change where the old or the new value has, at the RFC 6901 `pointer` into the attribute's value, one of the `in` values (a flow's `trigger` whose `/type` is `webhook`, kn-dev spec p3/14 C1); a create compares with no old value, a delete with no new one.",
           "oneOf": [

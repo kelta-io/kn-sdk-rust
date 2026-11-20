@@ -92,6 +92,22 @@
       ]
     },
     {
+      "id": "identity.email-verifications",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/email-verifications",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
       "id": "identity.user-delivery-work",
       "base": "issuer",
       "tenant": true,

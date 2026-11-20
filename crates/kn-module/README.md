@@ -155,7 +155,10 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
 ## Calling the platform (C24)
 
 `call.platform()` is a `PlatformClient` bound to the call's tenant and token: `list`, `get`,
-`create`, `update`, `delete` records (JSON:API), `read_credential` / `read_credential_as`,
+`create`, `update`, `delete` records (JSON:API), `update_if_match` (a conditional `PATCH` with
+`If-Match`; `409 STALE_WRITE` is `ClientError::Stale`, so read again and recompute; `etag_of` gives
+a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attributes.updatedAt`,
+kn-dev spec p6/02 C21), `read_credential` / `read_credential_as`,
 `publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
@@ -166,7 +169,8 @@ call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_M
 Feature `testing` gives `kn_module::testing::TestPlatform`: a JWKS and a recording platform API on
 `127.0.0.1`, which signs calls exactly as core does (`SignedCall`, with `Fault`s to break one
 property) and records what the module sent. It is the code the conformance kit uses. Its record
-API filters by an attribute or a lookup's id (`filter[field]`, `filter[field][eq]`), merges an
+API filters by an attribute or a lookup's id (`filter[field]`, and `filter[field][op]` with `eq`,
+`neq`, `in`, `isnull`, `gt`, `gte`, `lt` or `lte`), merges an
 update's attributes and relationships, and answers `409 UNIQUE_VIOLATION` for a field a test
 declares with `set_unique(collection, field)`. A route call carries `route.ui` and
 `CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base). For a native module,

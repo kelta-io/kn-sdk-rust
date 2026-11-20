@@ -378,6 +378,27 @@ const SHARED_LEASE_TIMEOUT: Duration = Duration::from_secs(120);
 /// CI node whose Docker daemon serves every job's containers each of those can take seconds.
 /// A 30 s window ended with the container still being created ("last state: absent").
 const SHARED_READY_TIMEOUT: Duration = Duration::from_secs(120);
+/// Each JetStream request of an account's emptying. The client's default (10 s) ended a delete on
+/// a loaded CI node ("delete stream KV_KN_REVOCATIONS: … timed out").
+const SHARED_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Passes of an account's emptying before the lease fails.
+const SHARED_EMPTY_ATTEMPTS: u32 = 3;
+
+/// One pass of [`SharedNats::empty`]: list the account's streams, delete each.
+async fn empty_pass(jetstream: &async_nats::jetstream::Context) -> Result<(), String> {
+    let names: Vec<String> = jetstream
+        .stream_names()
+        .try_collect()
+        .await
+        .map_err(|e| format!("list the account's streams: {e}"))?;
+    for name in names {
+        jetstream
+            .delete_stream(&name)
+            .await
+            .map_err(|e| format!("delete stream {name}: {e}"))?;
+    }
+    Ok(())
+}
 
 /// The server config: one JetStream account per slot, each with the user of the same name.
 fn shared_config() -> String {
@@ -673,27 +694,32 @@ impl SharedNats {
 
     /// Deletes every stream of the account (key-value buckets are streams), and with them their
     /// consumers.
+    ///
+    /// The server is shared by every test of the host, so on a loaded runner a JetStream request
+    /// can outlast the client's default timeout. Each request gets [`SHARED_REQUEST_TIMEOUT`],
+    /// and a pass that fails is retried [`SHARED_EMPTY_ATTEMPTS`] times in all: a delete that
+    /// timed out may have happened, so each pass lists the streams again.
     async fn empty(&self) -> Result<(), String> {
         let options =
-            async_nats::ConnectOptions::with_user_and_password(self.account.clone(), SHARED_PASSWORD.to_owned());
+            async_nats::ConnectOptions::with_user_and_password(self.account.clone(), SHARED_PASSWORD.to_owned())
+                .request_timeout(Some(SHARED_REQUEST_TIMEOUT));
         let url = format!("nats://{}:{}", self.host, self.port);
         let client = tokio::time::timeout(READY_TIMEOUT, options.connect(url))
             .await
             .map_err(|_| "connect to the shared server timed out".to_owned())?
             .map_err(|e| format!("connect to the shared server: {e}"))?;
         let jetstream = async_nats::jetstream::new(client);
-        let names: Vec<String> = jetstream
-            .stream_names()
-            .try_collect()
-            .await
-            .map_err(|e| format!("list the account's streams: {e}"))?;
-        for name in names {
-            jetstream
-                .delete_stream(&name)
-                .await
-                .map_err(|e| format!("delete stream {name}: {e}"))?;
+        let mut attempt = 1;
+        loop {
+            match empty_pass(&jetstream).await {
+                Ok(()) => return Ok(()),
+                Err(e) if attempt >= SHARED_EMPTY_ATTEMPTS => return Err(e),
+                Err(_) => {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
         }
-        Ok(())
     }
 
     /// The account's name (`s0` … `s127`), which is also its user.

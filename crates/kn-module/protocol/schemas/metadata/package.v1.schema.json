@@ -408,6 +408,10 @@
           ],
           "description": "Picklist source and optional controller whitelist (spec p2/15)."
         },
+        "principalEmail": {
+          "description": "The value is a user's email (`x-kn-principal-email`, kn-dev spec p6/03 C11): a sandbox's\ncopy rebinds one that names no active user of the sandbox to the owner's.",
+          "type": "boolean"
+        },
         "reference": {
           "anyOf": [
             {
@@ -9722,6 +9726,210 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the rows, their actions, the plan, the tick and Apply.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the New sandbox form or the archive confirm.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Every control is labelled; a refused value is announced at its control; the archive confirm names the slug as text; outcomes are announced in a status region.",
+            "pattern": "form"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists the tenant's sandboxes newest first with each one's status, failure code and last copy; creates one from a name, a description and the copy choice; for the sandbox's owner, plans a refresh and shows the plan (steps, destructive steps behind a tick, access changes, rebound values) before applying it with the plan's digest; archives one after a confirm naming its slug. Write controls need MANAGE_SANDBOXES.",
+          "displayName": "Sandboxes",
+          "events": [],
+          "icon": "layers",
+          "key": "kn.sandboxes",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The plan's access changes.",
+                "id": "sandboxes-access"
+              },
+              {
+                "description": "Applies the shown plan; disabled while blocked, empty or unticked.",
+                "id": "sandboxes-apply"
+              },
+              {
+                "description": "Why the apply cannot run.",
+                "id": "sandboxes-apply-block"
+              },
+              {
+                "description": "Why the apply was refused.",
+                "id": "sandboxes-apply-error"
+              },
+              {
+                "description": "Archives the sandbox the confirm names.",
+                "id": "sandboxes-archive-confirm"
+              },
+              {
+                "description": "The archive confirm.",
+                "id": "sandboxes-archive-dialog"
+              },
+              {
+                "description": "Why the archive was refused.",
+                "id": "sandboxes-archive-error"
+              },
+              {
+                "description": "Opens a row's archive confirm.",
+                "id": "sandboxes-archive-open"
+              },
+              {
+                "description": "The confirm's target: the sandbox's slug.",
+                "id": "sandboxes-archive-target"
+              },
+              {
+                "description": "Blocked and unwritable items of the plan.",
+                "id": "sandboxes-blocked"
+              },
+              {
+                "description": "The sandbox's changes the plan keeps.",
+                "id": "sandboxes-conflicts"
+              },
+              {
+                "description": "The destructive steps of the plan.",
+                "id": "sandboxes-destructive"
+              },
+              {
+                "description": "Consents to the destructive steps.",
+                "id": "sandboxes-destructive-tick"
+              },
+              {
+                "description": "Shown with no sandbox.",
+                "id": "sandboxes-empty"
+              },
+              {
+                "description": "The list could not be read.",
+                "id": "sandboxes-error"
+              },
+              {
+                "description": "The types and settings the copy leaves out.",
+                "id": "sandboxes-excluded"
+              },
+              {
+                "description": "A row's failure code and its message.",
+                "id": "sandboxes-failure"
+              },
+              {
+                "description": "The list section.",
+                "id": "sandboxes-list"
+              },
+              {
+                "description": "Opens the New sandbox form.",
+                "id": "sandboxes-new"
+              },
+              {
+                "description": "Closes the form without creating.",
+                "id": "sandboxes-new-cancel"
+              },
+              {
+                "description": "Copies the tenant's configuration (on by default).",
+                "id": "sandboxes-new-copy-config"
+              },
+              {
+                "description": "Creates the sandbox.",
+                "id": "sandboxes-new-create"
+              },
+              {
+                "description": "The description input.",
+                "id": "sandboxes-new-description"
+              },
+              {
+                "description": "The New sandbox form.",
+                "id": "sandboxes-new-dialog"
+              },
+              {
+                "description": "The form's error, a refusal at no field.",
+                "id": "sandboxes-new-error"
+              },
+              {
+                "description": "The name input: the slug's suffix.",
+                "id": "sandboxes-new-name"
+              },
+              {
+                "description": "The outcome of the last create, refresh or archive.",
+                "id": "sandboxes-notice"
+              },
+              {
+                "description": "The refresh plan.",
+                "id": "sandboxes-plan"
+              },
+              {
+                "description": "Says the plan changed since it was shown.",
+                "id": "sandboxes-plan-changed"
+              },
+              {
+                "description": "Says the sandbox already matches.",
+                "id": "sandboxes-plan-empty"
+              },
+              {
+                "description": "The principal values rebound to the owner, by item and pointer.",
+                "id": "sandboxes-rebound"
+              },
+              {
+                "description": "The refresh section of one sandbox.",
+                "id": "sandboxes-refresh"
+              },
+              {
+                "description": "Closes the refresh section.",
+                "id": "sandboxes-refresh-close"
+              },
+              {
+                "description": "Opens a row's refresh; shown to the owner only.",
+                "id": "sandboxes-refresh-open"
+              },
+              {
+                "description": "Why the plan could not be made.",
+                "id": "sandboxes-refresh-plan-error"
+              },
+              {
+                "description": "Shown while the plan is made.",
+                "id": "sandboxes-refresh-planning"
+              },
+              {
+                "description": "The refreshed sandbox's slug.",
+                "id": "sandboxes-refresh-target"
+              },
+              {
+                "description": "A sandbox row, newest first.",
+                "id": "sandboxes-row-{name}"
+              },
+              {
+                "description": "The other steps of the plan.",
+                "id": "sandboxes-steps"
+              },
+              {
+                "description": "The sandbox table.",
+                "id": "sandboxes-table"
+              },
+              {
+                "description": "Says the plan changes administrator access.",
+                "id": "sandboxes-touches-administrators"
+              }
+            ],
+            "root": "sandboxes"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Searches after the debounce.",
                 "keys": "Typing"
               },
@@ -16924,11 +17132,147 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "A sandbox's provisioning and its first copy committed (kn-dev spec p6/03 → Create, step 5). The target is the sandbox tenant; the actor is the requester.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sandbox created",
+          "lane": "ordinary",
+          "name": "sandbox.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sandbox.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A sandbox's provision run failed after its retries (kn-dev spec p6/03 R12): the row is `FAILED` with this code. The target is the sandbox tenant.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failureCode": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId",
+              "failureCode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sandbox failed",
+          "lane": "ordinary",
+          "name": "sandbox.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p6/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sandbox.failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The owner applied a refresh of the parent's tree onto a sandbox (kn-dev spec p6/03 → Refresh, step 4). The target is the sandbox tenant; `applyId` is the sandbox's `config-applies` row.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "applyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId",
+              "applyId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sandbox refreshed",
+          "lane": "ordinary",
+          "name": "sandbox.refreshed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sandbox.refreshed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A sandbox was archived: its tenant is decommissioned and its slug stays taken (kn-dev spec p6/03 → Archive). The target is the sandbox tenant; the actor is the admin who archived it.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sandbox archived",
+          "lane": "ordinary",
+          "name": "sandbox.archived",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p6/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sandbox.archived"
+        },
+        {
+          "audit": true,
           "category": "platform",
           "description": "A tenant was provisioned.",
           "detailsSchema": {
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "parentTenantId": {
+                "description": "A sandbox's parent (kn-dev spec p6/03 N4); absent for every other tenant. The actor of a sandbox's is the platform writer `sandbox-provision`, rendered `system`.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
             "required": [],
             "type": "object"
           },
@@ -20493,6 +20837,7 @@
         "quotas",
         "realtime",
         "retention",
+        "sandboxes",
         "scripts",
         "search",
         "security",
@@ -21149,6 +21494,18 @@
           "sortOrder": 30
         },
         {
+          "category": "Application Setup",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Create, refresh and archive sandboxes: child tenants that hold a copy of this tenant's configuration. Admin-grade: a create invites you as the sandbox's first admin, and a refresh writes there as your sandbox user.",
+          "displayName": "Manage Sandboxes",
+          "name": "MANAGE_SANDBOXES",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 40
+        },
+        {
           "category": "User & Group Management",
           "dataActions": [],
           "delegationGrantable": false,
@@ -21456,6 +21813,10 @@
         },
         {
           "permissionName": "MANAGE_MODULES",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_SANDBOXES",
           "profileId": "System Administrator"
         },
         {
@@ -21964,6 +22325,14 @@
           "icon": "refresh",
           "name": "automation",
           "sortOrder": 40
+        },
+        {
+          "description": "Sandboxes: child tenants that copy this tenant's configuration",
+          "displayName": "Environments",
+          "group": "core",
+          "icon": "layers",
+          "name": "environments",
+          "sortOrder": 45
         },
         {
           "description": "Modules and the platform registry",
@@ -22581,6 +22950,25 @@
             "ref": "core.config-git"
           },
           "title": "Git"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Create, refresh and archive sandboxes of this tenant",
+          "enabled": true,
+          "icon": "layers",
+          "name": "core.sandboxes",
+          "path": "/sandboxes",
+          "permissions": [
+            "MANAGE_SANDBOXES"
+          ],
+          "setupCategory": "environments",
+          "sortOrder": 10,
+          "target": {
+            "kind": "view",
+            "ref": "core.sandboxes"
+          },
+          "title": "Sandboxes"
         },
         {
           "area": "setup",
@@ -32531,6 +32919,474 @@
         },
         {
           "area": "setup",
+          "key": "setup.sandboxes.access",
+          "locale": "en",
+          "text": "Access changes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.apply",
+          "locale": "en",
+          "text": "Apply"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.applyFailed",
+          "locale": "en",
+          "text": "The refresh was not applied"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.applying",
+          "locale": "en",
+          "text": "Applying…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.archive",
+          "locale": "en",
+          "text": "Archive"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.archiveDescription",
+          "locale": "en",
+          "text": "Archiving shuts the sandbox down for good. Its address stays taken, and it cannot be restored."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.archiveTitle",
+          "locale": "en",
+          "text": "Archive sandbox"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.archiving",
+          "locale": "en",
+          "text": "The sandbox is being archived."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.apply-not-converged",
+          "locale": "en",
+          "text": "The copy did not settle on the planned configuration."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.destructive-not-allowed",
+          "locale": "en",
+          "text": "The copy would delete or replace configuration without consent."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.excluded-item-in-cascade",
+          "locale": "en",
+          "text": "A removal would reach an item the copy leaves out, so nothing was planned."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.export-incomplete-visibility",
+          "locale": "en",
+          "text": "You cannot see all of this tenant's configuration, so it cannot be copied whole."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.internal-error",
+          "locale": "en",
+          "text": "The copy failed inside the platform."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.item-not-writable",
+          "locale": "en",
+          "text": "Your sandbox user cannot write some of the items."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.plan-blocked",
+          "locale": "en",
+          "text": "Some items are blocked, so the copy was not applied."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.plan-stale",
+          "locale": "en",
+          "text": "The plan changed since it was made."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.quota-exceeded",
+          "locale": "en",
+          "text": "This tenant has as many sandboxes as its plan allows. Archive one first."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.reserved",
+          "locale": "en",
+          "text": "The address is reserved."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-archived",
+          "locale": "en",
+          "text": "The sandbox is archived."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-busy",
+          "locale": "en",
+          "text": "The sandbox is being created or archived. Try again when it has finished."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-changed-before-copy",
+          "locale": "en",
+          "text": "The sandbox was changed before its first copy, so the copy was not applied. Refresh it to copy the configuration."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-needs-session",
+          "locale": "en",
+          "text": "Sandbox changes need a signed-in session, not an API token."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-not-provisioned",
+          "locale": "en",
+          "text": "The sandbox was never created. Archive it and create a new one."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-of-sandbox",
+          "locale": "en",
+          "text": "A sandbox cannot have sandboxes of its own."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-owner-inactive",
+          "locale": "en",
+          "text": "Your user in the sandbox is not active, so the sandbox cannot be refreshed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-owner-required",
+          "locale": "en",
+          "text": "Only the sandbox's owner can refresh it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.sandbox-requester-revoked",
+          "locale": "en",
+          "text": "The person who asked for the sandbox can no longer manage sandboxes."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.code.unique",
+          "locale": "en",
+          "text": "Another tenant took the address before the sandbox was created."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.copyConfig",
+          "locale": "en",
+          "text": "Copy this tenant's configuration"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.copyConfigHint",
+          "locale": "en",
+          "text": "Off: the sandbox starts with the core package only; a refresh copies the configuration later."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.create",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.createFailed",
+          "locale": "en",
+          "text": "The sandbox could not be created"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.created",
+          "locale": "en",
+          "text": "The sandbox is being created. Check your email for the invitation to sign in to it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.creating",
+          "locale": "en",
+          "text": "Creating…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.description",
+          "locale": "en",
+          "text": "Sandboxes are tenants made from this one's configuration, for trying changes without touching it. The person who creates a sandbox is its owner and its first admin."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.descriptionLabel",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.descriptionRefused",
+          "locale": "en",
+          "text": "The description is at most 500 characters."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.empty",
+          "locale": "en",
+          "text": "No sandbox yet"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.excludedSettings",
+          "locale": "en",
+          "text": "Settings not copied"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.excludedTypes",
+          "locale": "en",
+          "text": "Types not copied"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.lastAppliedAt",
+          "locale": "en",
+          "text": "Last copy"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.list",
+          "locale": "en",
+          "text": "Sandboxes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.loadError",
+          "locale": "en",
+          "text": "The sandboxes could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.nameHint",
+          "locale": "en",
+          "text": "The end of the sandbox's address: lower-case letters, digits and single hyphens, starting with a letter."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.nameRefused",
+          "locale": "en",
+          "text": "Use 2 or more lower-case letters, digits and single hyphens, starting with a letter and ending with a letter or digit; the whole address must fit in 63 characters."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.nameReserved",
+          "locale": "en",
+          "text": "This name makes a reserved address. Choose another name."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.nameTaken",
+          "locale": "en",
+          "text": "A sandbox named {name} already exists ({status}). Names stay taken after an archive."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.new",
+          "locale": "en",
+          "text": "New sandbox"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.newDescription",
+          "locale": "en",
+          "text": "Creates a tenant named after this one and the name. You are invited to it as its first admin."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.newTitle",
+          "locale": "en",
+          "text": "New sandbox"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.noChanges",
+          "locale": "en",
+          "text": "Nothing to apply: the sandbox already matched."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.planChanged",
+          "locale": "en",
+          "text": "The plan changed since you reviewed it. Review the new plan before you apply it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.planEmpty",
+          "locale": "en",
+          "text": "Nothing to change: the sandbox already matches this tenant."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.planFailed",
+          "locale": "en",
+          "text": "The refresh could not be planned"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.rebound",
+          "locale": "en",
+          "text": "Users replaced by you"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.reboundHint",
+          "locale": "en",
+          "text": "These values named a user of this tenant who is not in the sandbox; the sandbox uses your sandbox user instead."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.refresh",
+          "locale": "en",
+          "text": "Refresh"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.refreshHint",
+          "locale": "en",
+          "text": "A refresh makes the sandbox's configuration this tenant's again. Review the plan: nothing changes until you apply it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.refreshTitle",
+          "locale": "en",
+          "text": "Refresh sandbox"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.refreshed",
+          "locale": "en",
+          "text": "The sandbox was refreshed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.slug",
+          "locale": "en",
+          "text": "Address"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.slugTaken",
+          "locale": "en",
+          "text": "Another tenant already has this address. Choose another name."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.status.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.status.archived",
+          "locale": "en",
+          "text": "Archived"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.status.archiving",
+          "locale": "en",
+          "text": "Archiving"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.status.failed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.status.provisioning",
+          "locale": "en",
+          "text": "Creating"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.statusLabel",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.tick",
+          "locale": "en",
+          "text": "I understand these steps delete or replace the sandbox's own changes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.title",
+          "locale": "en",
+          "text": "Sandboxes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.touchesAdministrators",
+          "locale": "en",
+          "text": "This refresh changes what administrators may see or do in the sandbox."
+        },
+        {
+          "area": "setup",
+          "key": "setup.sandboxes.widens",
+          "locale": "en",
+          "text": "(gives more access)"
+        },
+        {
+          "area": "setup",
           "key": "setup.viewBuilder.isolatedBinding",
           "locale": "en",
           "text": "This block's module can receive what you bind into it"
@@ -35155,6 +36011,31 @@
           "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
           "displayName": "Git",
           "name": "core.config-git",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "sandboxes",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.sandboxes"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The tenant's sandboxes (kn-dev spec p6/03): the list with each one's status and failure, New sandbox, Refresh for the owner (the plan before the apply) and Archive.",
+          "displayName": "Sandboxes",
+          "name": "core.sandboxes",
           "published": true
         },
         {
@@ -37804,6 +38685,78 @@
           ],
           "since": "p3/03",
           "timeoutSeconds": 60
+        },
+        {
+          "description": "Creates the sandbox tenant a create request asked for, invites its owner and copies the parent's configuration (kn-dev spec p6/03 → Create). Enqueued only by POST /api/admin/sandboxes, in the row's transaction; nothing can schedule it (no scope).",
+          "displayName": "Provision a sandbox",
+          "key": "core.sandboxes.provision",
+          "outputSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "runToken": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId",
+              "runToken"
+            ],
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 2
+          },
+          "runsAs": "user",
+          "scopes": [],
+          "since": "p6/03",
+          "timeoutSeconds": 900
+        },
+        {
+          "description": "Decommissions an archived sandbox's tenant and marks its row archived (kn-dev spec p6/03 → Archive). Enqueued only by POST /api/admin/sandboxes/{id}/archives; nothing can schedule it (no scope).",
+          "displayName": "Archive a sandbox",
+          "key": "core.sandboxes.archive",
+          "outputSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "runToken": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "sandboxId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sandboxId",
+              "runToken"
+            ],
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 2
+          },
+          "runsAs": "user",
+          "scopes": [],
+          "since": "p6/03",
+          "timeoutSeconds": 900
         }
       ]
     },
@@ -37915,6 +38868,7 @@
           "access": true,
           "description": "The user a user type runs as: an active user's email. Refused on a system type.",
           "name": "runAs",
+          "principalEmail": true,
           "type": "STRING",
           "validation": {
             "maxLength": 320
@@ -38838,6 +39792,7 @@
           "access": true,
           "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions.",
           "name": "runAs",
+          "principalEmail": true,
           "type": "STRING",
           "validation": {
             "maxLength": 320
@@ -40646,6 +41601,162 @@
         "VIEW_SETUP"
       ],
       "table": "config_git_push"
+    },
+    {
+      "description": "The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
+      "displayField": "name",
+      "displayName": "Sandboxes",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The slug suffix: lower-case letters, digits and single hyphens (C3). Unique in the tenant across every status (R7). Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 61,
+            "minLength": 2,
+            "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+          }
+        },
+        {
+          "description": "Free text; the only attribute PATCH changes.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "<parent slug>--<name>: the sandbox tenant's slug.",
+          "name": "slug",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "The sandbox tenant, set at create before the tenant exists.",
+          "name": "sandboxTenantId",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        {
+          "default": true,
+          "description": "False: the sandbox holds only the core package until a refresh (C9).",
+          "name": "copyConfig",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "PROVISIONING, ACTIVE, FAILED, ARCHIVING or ARCHIVED.",
+          "enum": [
+            "PROVISIONING",
+            "ACTIVE",
+            "FAILED",
+            "ARCHIVING",
+            "ARCHIVED"
+          ],
+          "name": "status",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "{code, detail} of the last failed step; no config content, value, email or token (R12). Cleared by the next success.",
+          "name": "failure",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "requested_by_id",
+          "description": "The owner's user in this tenant, who created the sandbox.",
+          "name": "requestedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The owner's user in the sandbox, set when provisioning commits.",
+          "name": "adminUserId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        {
+          "description": "When the last copy committed in the sandbox.",
+          "name": "lastAppliedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The sandbox's config-applies id of the last copy that committed.",
+          "name": "lastApplyId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        {
+          "description": "When the archive committed.",
+          "name": "archivedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "archived_by_id",
+          "description": "Who archived it.",
+          "name": "archivedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The token the run the last route enqueued presents (B5). Never served.",
+          "name": "runToken",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The create request's verified OIDC initiator (spec p2/17), kept for the provision run. Never served.",
+          "name": "initiator",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "copyConfig"
+      ],
+      "kind": "log",
+      "name": "sandboxes",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_SANDBOXES"
+      ],
+      "table": "sandbox"
     },
     {
       "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
@@ -44844,6 +45955,40 @@
               ]
             }
           },
+          "sandboxInherit": true,
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 3,
+          "description": "Sandboxes the tenant keeps that are not archived: provisioning, active, failed or archiving (kn-dev spec p6/03 C8). Each is a tenant with its own storage. Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.max-sandboxes",
+          "label": "Sandboxes",
+          "protected": true,
+          "quota": {
+            "collection": "sandboxes",
+            "counter": "count",
+            "where": {
+              "status": [
+                "PROVISIONING",
+                "ACTIVE",
+                "FAILED",
+                "ARCHIVING"
+              ]
+            }
+          },
           "schema": {
             "minimum": 0,
             "type": [
@@ -44950,6 +46095,7 @@
               ]
             }
           },
+          "sandboxInherit": true,
           "schema": {
             "minimum": 0,
             "type": [
@@ -48446,6 +49592,55 @@
             "minimum": 4096,
             "type": "integer"
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "config",
+          "default": [
+            "auth-methods"
+          ],
+          "description": "Kn-dev spec p6/03 C10: config type names a sandbox's copy leaves out, with their dependants. A refresh never compares them, so the sandbox's own items of these types are never deleted. auth-methods by default: a sandbox holds no secrets, so a federated sign-in could not work there.",
+          "exposure": "admin",
+          "key": "sandboxes.excluded-types",
+          "label": "Types a sandbox copy leaves out",
+          "schema": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "config",
+          "default": [
+            "config.managed-by-git"
+          ],
+          "description": "Kn-dev spec p6/03 C10: setting keys whose tenant values a sandbox's copy leaves out. A refresh never compares them. config.managed-by-git by default: a sandbox is where the UI is used freely.",
+          "exposure": "admin",
+          "key": "sandboxes.excluded-settings",
+          "label": "Settings a sandbox copy leaves out",
+          "schema": {
+            "items": {
+              "maxLength": 200,
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
         }
       ],
       "resource": "setting-definitions"
@@ -48478,6 +49673,12 @@
           "value": 50
         },
         {
+          "key": "quota.max-sandboxes",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "PROFESSIONAL",
@@ -48500,6 +49701,12 @@
           "scope": "tier",
           "tier": "PROFESSIONAL",
           "value": 500
+        },
+        {
+          "key": "quota.max-sandboxes",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 3
         },
         {
           "key": "quota.max-users",
@@ -48526,6 +49733,12 @@
           "value": 1000
         },
         {
+          "key": "quota.max-sandboxes",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 10
+        },
+        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "UNLIMITED",
@@ -48545,6 +49758,12 @@
         },
         {
           "key": "quota.max-fields-per-collection",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": null
+        },
+        {
+          "key": "quota.max-sandboxes",
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": null

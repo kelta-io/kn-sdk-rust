@@ -23,7 +23,7 @@ mod service;
 mod shutdown;
 mod startup;
 mod tasks;
-mod tenancy;
+pub mod tenancy;
 pub mod timings;
 
 #[cfg(test)]

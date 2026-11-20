@@ -1760,7 +1760,8 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 9
+      "x-kn-order": 9,
+      "x-kn-principal-email": true
     },
     "signals": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json",

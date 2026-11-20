@@ -396,7 +396,7 @@ async fn platform_events_write_the_platform_tables(pool: PgPoolOptions, connect:
     let event = AuditEvent::builder("tenant.created")
         .actor(Actor::operator())
         .target(Some(Target::new("tenant", Uuid::now_v7().to_string(), None)))
-        .details(&TenantCreated {})
+        .details(&TenantCreated { parent_tenant_id: None })
         .build_platform()
         .unwrap();
     let mut tx = f.t.db.begin_platform("test").await.unwrap();
@@ -699,7 +699,7 @@ async fn platform_records_pass_under_the_labelled_transaction(pool: PgPoolOption
     let f = fixture(pool, connect, settings).await;
     let event = AuditEvent::builder("tenant.created")
         .actor(Actor::operator())
-        .details(&TenantCreated {})
+        .details(&TenantCreated { parent_tenant_id: None })
         .id(Uuid::now_v7())
         .build_platform()
         .unwrap();

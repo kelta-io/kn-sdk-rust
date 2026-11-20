@@ -9,9 +9,10 @@
               "additionalProperties": false,
               "properties": {
                 "user": {
-                  "description": "A user of the tenant by email; the user cannot be deleted while a process names them.",
+                  "description": "A user of the tenant by email; the user cannot be deleted while a process names them. A sandbox's copy rebinds one that names no active user of the sandbox (`x-kn-principal-email`, kn-dev spec p6/03 C11).",
                   "maxLength": 320,
                   "type": "string",
+                  "x-kn-principal-email": true,
                   "x-kn-ref": {
                     "by": "key",
                     "onDelete": "restrict",

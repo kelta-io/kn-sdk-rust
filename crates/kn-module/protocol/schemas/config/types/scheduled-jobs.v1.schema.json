@@ -117,7 +117,8 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10
+      "x-kn-order": 10,
+      "x-kn-principal-email": true
     },
     "timeZone": {
       "default": "UTC",

@@ -94,5 +94,40 @@
       },
       "digest": "9d473cb723caed4f63c9a3ce8591b88bfc49113c33453ae7b7bc2a90c4c4e36b"
     }
+  ],
+  "scopedPlan": [
+    {
+      "name": "a sandbox copy's scoped plan (kn-dev spec p6/03 C18)",
+      "input": {
+        "baseDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "environment": "default",
+        "mode": "full",
+        "steps": [
+          {
+            "action": "delete",
+            "blocked": false,
+            "cascadeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "ddlHash": "e19fc32b04a8393921ca4c2f9d21aff31da34fe05f95ec693223f54519cf554d",
+            "destructive": true,
+            "itemHash": "",
+            "key": "acc:notes",
+            "sharedLock": false,
+            "type": "fields"
+          }
+        ],
+        "tenantId": "018f0000-0000-7000-8000-000000000001",
+        "touchesAdministrators": false,
+        "treeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "scope": {
+          "excludedSettings": [
+            "config.managed-by-git"
+          ],
+          "excludedTypes": [
+            "auth-methods"
+          ]
+        }
+      },
+      "digest": "918ba59e8c3b796d325d23d2d80ec4cd6aa1fd17a7dc7ec6b2f3ab269cb9646a"
+    }
   ]
 }

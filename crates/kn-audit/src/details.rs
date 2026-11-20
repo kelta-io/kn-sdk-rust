@@ -302,8 +302,18 @@ details! {
     /// `audit.retention-applied` (kn-dev spec p3/04 C10): an armed audit sweep's cutoff (RFC 3339)
     /// and the entries it deleted, at least one.
     "audit.retention-applied" => AuditRetentionApplied { cutoff: String, deleted: u64 }
-    /// `tenant.created`.
-    "tenant.created" => TenantCreated {}
+    /// `tenant.created`; `parentTenantId` names a sandbox's parent (kn-dev spec p6/03 N4).
+    "tenant.created" => TenantCreated {
+        #[serde(skip_serializing_if = "Option::is_none")] parent_tenant_id: Option<Uuid>,
+    }
+    /// `sandbox.created` (kn-dev spec p6/03 → Events): the target is the sandbox tenant.
+    "sandbox.created" => SandboxCreated { sandbox_id: Uuid }
+    /// `sandbox.failed`: the row's failure code, never its detail.
+    "sandbox.failed" => SandboxFailed { sandbox_id: Uuid, failure_code: String }
+    /// `sandbox.refreshed`: the sandbox's `config-applies` id of the refresh.
+    "sandbox.refreshed" => SandboxRefreshed { sandbox_id: Uuid, apply_id: Uuid }
+    /// `sandbox.archived`.
+    "sandbox.archived" => SandboxArchived { sandbox_id: Uuid }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

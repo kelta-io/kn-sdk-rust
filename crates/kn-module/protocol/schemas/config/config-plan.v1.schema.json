@@ -596,6 +596,53 @@
         },
         "bundle": {
           "$ref": "bundle.v1.schema.json#/$defs/PlanBundle"
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "excludedTypes",
+            "excludedSettings"
+          ],
+          "properties": {
+            "excludedTypes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "maxLength": 100
+              }
+            },
+            "excludedSettings": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "description": "A scoped `full` plan's scope (kn-dev spec p6/03 C18): server-set, never from a request of these routes. The comparison leaves out every item of an excluded type, every `setting-values` item of an excluded key and their dependants; the scope is bound in the digest (domain `kn-config-plan\\u0000v2\\u0000`)."
+        },
+        "excludedTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A sandbox refresh plan only (kn-dev spec p6/03 C10): `sandboxes.excluded-types` as the copy read it."
+        },
+        "excludedSettings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A sandbox refresh plan only (kn-dev spec p6/03 C10): `sandboxes.excluded-settings` as the copy read it."
+        },
+        "rebound": {
+          "type": "array",
+          "items": {
+            "$ref": "sandbox.v1.schema.json#/$defs/rebound"
+          },
+          "description": "A sandbox refresh plan only (kn-dev spec p6/03 C11): each principal email of the copy that named no active sandbox user and now names the owner's, by item and pointer; no value."
         }
       }
     },
@@ -619,7 +666,10 @@
           ],
           "properties": {
             "type": {
-              "const": "config-plans"
+              "enum": [
+                "config-plans",
+                "sandbox-refresh-plans"
+              ]
             },
             "id": {
               "type": "string",
@@ -800,6 +850,13 @@
             }
           ],
           "description": "The bundle this apply installed (p2/36 C6), or null."
+        },
+        "origin": {
+          "enum": [
+            null,
+            "sandbox-owner"
+          ],
+          "description": "`sandbox-owner`: a sandbox copy, written as the owner's sandbox user for the owner's parent session (kn-dev spec p6/03 → Owner). Null for every other apply."
         }
       },
       "description": "One row of the apply log (R39). No item value and no file content."

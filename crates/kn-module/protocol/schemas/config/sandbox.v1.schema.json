@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/sandbox.v1.schema.json",
+  "title": "Sandbox v1 (the sandboxes resource and its actions)",
+  "description": "A sandbox of the caller's tenant (kn-dev spec p6/03): a row of the parent's read-only collection `sandboxes`, written only by `openapi/core/sandboxes.yaml`'s routes and the two job handlers. The sandbox is a tenant whose `parentTenantId` is the parent; its configuration is the parent's exported tree, planned and applied as the owner's sandbox user. The row is parent data, never in a tree, an export or a bundle, and it is never deleted. `runToken` and `initiator` are server-only and never served.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "sandboxes" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": { "$ref": "#/$defs/attributes" },
+    "relationships": {
+      "type": "object",
+      "properties": {
+        "requestedBy": { "$ref": "#/$defs/userLink" },
+        "archivedBy": { "$ref": "#/$defs/userLink" }
+      }
+    },
+    "links": { "type": "object" },
+    "meta": { "type": "object" }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 61,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "description": "The slug suffix: lower-case letters, digits and single hyphens, no `--`, at most `61 - len(parent slug)` characters so the slug is at most 63 (R5, C3). Unique in the tenant across every status (R7). Immutable."
+    },
+    "status": { "enum": ["PROVISIONING", "ACTIVE", "FAILED", "ARCHIVING", "ARCHIVED"] },
+    "failureCode": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$",
+      "description": "A code of `errors.yaml`: the failed step's own (`PLAN_BLOCKED`, `ITEM_NOT_WRITABLE`, `APPLY_NOT_CONVERGED`, `DESTRUCTIVE_NOT_ALLOWED`, `EXPORT_INCOMPLETE_VISIBILITY`, `unique`, …) or `SANDBOX_REQUESTER_REVOKED`, `SANDBOX_CHANGED_BEFORE_COPY`, `INTERNAL_ERROR`."
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["name", "slug", "sandboxTenantId", "copyConfig", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "type": ["string", "null"], "maxLength": 500, "description": "The only attribute `PATCH` changes." },
+        "slug": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9-]+--[a-z0-9-]+$", "description": "`<parent slug>--<name>`: the sandbox tenant's slug (C3, C20)." },
+        "sandboxTenantId": { "type": "string", "format": "uuid", "description": "The sandbox tenant, set at create before the tenant exists." },
+        "copyConfig": { "type": "boolean", "description": "`false`: the sandbox holds only the core package until a refresh (C9)." },
+        "status": { "$ref": "#/$defs/status" },
+        "failure": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["code", "detail"],
+              "additionalProperties": false,
+              "properties": {
+                "code": { "$ref": "#/$defs/failureCode" },
+                "detail": { "type": "string", "maxLength": 500, "description": "Bounded; no config content, value, email or token (R12)." }
+              }
+            }
+          ],
+          "description": "The last failed step, cleared by the next success."
+        },
+        "adminUserId": { "type": ["string", "null"], "format": "uuid", "description": "The owner's user in the sandbox, set when provisioning commits." },
+        "lastAppliedAt": { "type": ["string", "null"], "format": "date-time" },
+        "lastApplyId": { "type": ["string", "null"], "format": "uuid", "description": "The sandbox's `config-applies` id of the last copy that committed." },
+        "archivedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "userLink": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "id"],
+              "additionalProperties": false,
+              "properties": { "type": { "const": "users" }, "id": { "type": "string", "format": "uuid" } }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sandboxes" },
+            "attributes": {
+              "type": "object",
+              "required": ["name"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "$ref": "#/$defs/name" },
+                "description": { "type": ["string", "null"], "maxLength": 500 },
+                "copyConfig": { "type": "boolean", "default": true }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sandboxes" },
+            "id": { "type": "string", "format": "uuid" },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "description": { "type": ["string", "null"], "maxLength": 500 } },
+              "description": "Any other attribute is `400 immutable` at its pointer."
+            }
+          }
+        }
+      }
+    },
+    "action": {
+      "description": "A refresh plan or an archive: a document with no attributes.",
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["sandbox-refresh-plans", "sandbox-archives"] },
+            "attributes": { "type": "object", "maxProperties": 0 }
+          }
+        }
+      }
+    },
+    "refresh": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sandbox-refreshes" },
+            "attributes": {
+              "type": "object",
+              "required": ["planDigest"],
+              "additionalProperties": false,
+              "properties": {
+                "planDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "touchesAdministrators": { "type": "boolean", "default": false },
+                "allowDestructive": { "type": "boolean", "default": false }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rebound": {
+      "type": "object",
+      "required": ["type", "key", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 100 },
+        "key": { "type": "string", "minLength": 1, "maxLength": 8192 },
+        "path": { "type": "string", "pattern": "^(/[^/]*)+$", "description": "A JSON pointer into the item form (C11). No value." }
+      }
+    },
+    "refreshPlanDocument": {
+      "description": "Spec p2/31's plan document with type `sandbox-refresh-plans`; its attributes add `rebound`, `excludedTypes` and `excludedSettings` (`config-plan.v1.schema.json#/$defs/PlanAttributes`).",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "properties": {
+            "type": { "const": "sandbox-refresh-plans" },
+            "id": { "type": "string" },
+            "attributes": { "$ref": "config-plan.v1.schema.json#/$defs/PlanAttributes" }
+          }
+        }
+      }
+    },
+    "refreshDocument": {
+      "description": "The sandbox's `config-applies` row of the refresh, type `sandbox-refreshes`, or `data: null` with `meta.outcome: no-changes` for an empty plan.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["type", "id", "attributes"],
+              "properties": {
+                "type": { "const": "sandbox-refreshes" },
+                "id": { "type": "string", "format": "uuid" },
+                "attributes": { "$ref": "config-plan.v1.schema.json#/$defs/ApplyAttributes" }
+              }
+            }
+          ]
+        },
+        "meta": { "type": "object" }
+      }
+    }
+  }
+}

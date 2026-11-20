@@ -87,6 +87,11 @@
       "default": false,
       "description": "When true, the values are this environment's own (kn-dev spec p3/15 C2): no tree, export, bundle or plan holds them, a tree item for one is `422 ITEM_NOT_WRITABLE`, a plan never deletes one, and `config.managed-by-git` `block` does not refuse their writes. Unlike `protected`, a tenant user with the `writePermission` writes them. Only with `allowedScopes` `[\"tenant\"]`."
     },
+    "sandboxInherit": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, a sandbox's tenant-scope value follows its parent's (kn-dev spec p6/03 C4): copied by the platform writer `sandbox-limits` at the sandbox's create and at every refresh. Only on a `protected` definition whose `allowedScopes` holds `tenant`. Every other value in a sandbox is its tier's default."
+    },
     "quota": {
       "$ref": "#/$defs/quota"
     },
@@ -328,6 +333,35 @@
       "quota": {
         "counter": "period",
         "period": "day"
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "sandboxInherit": {
+            "const": true
+          }
+        },
+        "required": [
+          "sandboxInherit"
+        ]
+      },
+      "then": {
+        "required": [
+          "protected"
+        ],
+        "properties": {
+          "protected": {
+            "const": true
+          },
+          "allowedScopes": {
+            "contains": {
+              "const": "tenant"
+            }
+          }
+        }
       }
     }
   ]

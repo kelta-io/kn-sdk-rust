@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -29,6 +30,10 @@ pub const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
 /// The JSON:API media type, sent as `Accept` and `Content-Type`.
 pub const JSON_API: &str = "application/vnd.api+json";
 
+/// The code of a `409` on a conditional write whose `If-Match` is no longer the record's `ETag`
+/// (kn-dev spec p1/08 R30): [`ClientError::Stale`].
+pub const STALE_WRITE: &str = "STALE_WRITE";
+
 /// The code of a `409` on a task that is no longer `PENDING` (spec p4/04 C12, C14).
 pub const MODULE_TASK_FINAL: &str = "MODULE_TASK_FINAL";
 
@@ -47,6 +52,22 @@ pub fn event_id(idempotency_key: &str, event_type: &str) -> Uuid {
         &EVENT_ID_NAMESPACE,
         format!("{idempotency_key}\n{event_type}\n").as_bytes(),
     )
+}
+
+/// The `ETag` of a resource the platform answered (kn-dev spec p6/02 C21), for
+/// [`PlatformClient::update_if_match`]: its `meta.etag` when the answer carries one, else the
+/// record API's `ETag` rule (kn-dev spec p1/08 R29) applied to `attributes.updatedAt`: `"` +
+/// base64url without padding of the served `updatedAt` + `"`. `None` when the resource has
+/// neither.
+pub fn etag_of(resource: &Value) -> Option<String> {
+    if let Some(tag) = resource.pointer("/meta/etag").and_then(Value::as_str) {
+        return Some(tag.to_owned());
+    }
+    let updated_at = resource.pointer("/attributes/updatedAt").and_then(Value::as_str)?;
+    Some(format!(
+        "\"{}\"",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(updated_at)
+    ))
 }
 
 /// One request, as the transport sends it. No `Debug`: the headers carry the token.
@@ -289,6 +310,17 @@ impl PlatformClient<'_> {
     }
 
     async fn send(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Inbound, ClientError> {
+        self.send_if(method, url, body, None).await
+    }
+
+    /// [`Self::send`] with an optional `If-Match` (kn-dev spec p6/02 C21).
+    async fn send_if(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+    ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
             return Err(ClientError::Timeout);
@@ -304,6 +336,11 @@ impl PlatformClient<'_> {
         }
         if let Some(value) = self.traceparent.and_then(|value| HeaderValue::from_str(value).ok()) {
             headers.insert("traceparent", value);
+        }
+        if let Some(tag) = if_match {
+            let value = HeaderValue::from_str(tag)
+                .map_err(|_| ClientError::Request("the ETag is not a header value".into()))?;
+            headers.insert(http::header::IF_MATCH, value);
         }
         let inbound = self
             .api
@@ -431,6 +468,36 @@ impl PlatformClient<'_> {
     ) -> Result<Value, ClientError> {
         let url = self.url(&[collection, id])?;
         self.document(Method::PATCH, url, Some(to_bytes(document)?)).await
+    }
+
+    /// `PATCH /api/{collection}/{id}` with `If-Match: {etag}` (kn-dev spec p6/02 C21): the
+    /// answer's document. The write applies only while the record's `ETag` is still `etag`
+    /// (kn-dev spec p1/08 R30); [`etag_of`] reads it from a resource the module read.
+    ///
+    /// # Errors
+    /// [`ClientError::Stale`] for `409 STALE_WRITE` (another writer changed the record: read it
+    /// again and recompute); any other [`ClientError`].
+    pub async fn update_if_match<T: Serialize + ?Sized>(
+        &self,
+        collection: &str,
+        id: &str,
+        etag: &str,
+        document: &T,
+    ) -> Result<Value, ClientError> {
+        let url = self.url(&[collection, id])?;
+        let inbound = match self
+            .send_if(Method::PATCH, url, Some(to_bytes(document)?), Some(etag))
+            .await
+        {
+            Err(error) if error.code() == Some(STALE_WRITE) && error.status() == Some(StatusCode::CONFLICT) => {
+                return Err(ClientError::Stale);
+            }
+            other => other?,
+        };
+        if inbound.body.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))
     }
 
     /// `DELETE /api/{collection}/{id}`.
@@ -985,6 +1052,10 @@ pub enum ClientError {
     /// The request could not be built.
     #[error("the request cannot be built: {0}")]
     Request(String),
+    /// `409 STALE_WRITE` on [`PlatformClient::update_if_match`]: the record changed since its
+    /// `ETag` was read (kn-dev spec p6/02 C21).
+    #[error("the record changed since it was read")]
+    Stale,
 }
 
 impl ClientError {
@@ -994,7 +1065,16 @@ impl ClientError {
         match self {
             Self::Api { status, .. } => matches!(status.as_u16(), 408 | 425 | 429) || status.is_server_error(),
             Self::Timeout | Self::Transport(_) => true,
-            Self::TooLarge | Self::Answer(_) | Self::Link | Self::Request(_) => false,
+            Self::TooLarge | Self::Answer(_) | Self::Link | Self::Request(_) | Self::Stale => false,
+        }
+    }
+
+    /// The status of an [`ClientError::Api`] answer (`409` for [`ClientError::Stale`]).
+    pub fn status(&self) -> Option<StatusCode> {
+        match self {
+            Self::Api { status, .. } => Some(*status),
+            Self::Stale => Some(StatusCode::CONFLICT),
+            _ => None,
         }
     }
 
@@ -1030,6 +1110,7 @@ pub(crate) mod fake {
         pub(crate) method: Method,
         pub(crate) path: String,
         pub(crate) authorization: Option<String>,
+        pub(crate) if_match: Option<String>,
         pub(crate) body: Value,
         pub(crate) timeout: Duration,
         pub(crate) at: tokio::time::Instant,
@@ -1065,6 +1146,10 @@ pub(crate) mod fake {
                 authorization: request
                     .headers
                     .get(http::header::AUTHORIZATION)
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                if_match: request
+                    .headers
+                    .get(http::header::IF_MATCH)
                     .map(|value| value.to_str().unwrap().to_owned()),
                 body: request
                     .body
@@ -1207,6 +1292,81 @@ mod tests {
         assert!(without.platform().is_none());
         let no_tenant = Call::new(test_context(api, Some("t"), None, None), CallMeta::default(), ());
         assert!(no_tenant.platform().is_none());
+    }
+
+    /// Kn-dev spec p6/02 C21: `update_if_match` is a `PATCH` with `If-Match` set to the tag.
+    #[tokio::test]
+    async fn update_if_match_sends_the_header() {
+        let fake = Fake::new(|_| Ok((200, json!({"data": {"type": "slots", "id": "1"}}))));
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(10),
+            fake.clone(),
+        ));
+        let ctx = test_context(api, Some("t"), Some("acme"), None);
+        let client = PlatformClient::for_call(&ctx, None, None).unwrap();
+        let document = json!({"data": {"type": "slots", "id": "1", "attributes": {"status": "open"}}});
+        let answer = client
+            .update_if_match("slots", "1", "\"dGFn\"", &document)
+            .await
+            .unwrap();
+        assert_eq!(answer["data"]["id"], "1");
+        client.update("slots", "1", &document).await.unwrap();
+        let seen = fake.seen();
+        assert_eq!(seen[0].method, Method::PATCH);
+        assert_eq!(seen[0].path, "/acme/api/slots/1");
+        assert_eq!(seen[0].if_match.as_deref(), Some("\"dGFn\""));
+        assert_eq!(seen[0].body, document);
+        assert_eq!(seen[1].if_match, None, "a plain update sends no If-Match");
+    }
+
+    /// Kn-dev spec p6/02 C21: `409 STALE_WRITE` is [`ClientError::Stale`], not transient; any
+    /// other `409` stays an API error.
+    #[tokio::test]
+    async fn stale_write_is_client_error_stale() {
+        let fake = Fake::new(|seen| {
+            let code = if seen.path.ends_with("/1") {
+                STALE_WRITE
+            } else {
+                "UNIQUE_VIOLATION"
+            };
+            Ok((409, json!({"errors": [{"status": "409", "code": code}]})))
+        });
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(10),
+            fake,
+        ));
+        let ctx = test_context(api, Some("t"), Some("acme"), None);
+        let client = PlatformClient::for_call(&ctx, None, None).unwrap();
+        let stale = client
+            .update_if_match("slots", "1", "\"a\"", &json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(stale, ClientError::Stale), "{stale:?}");
+        assert!(!stale.is_transient());
+        assert_eq!(stale.status(), Some(StatusCode::CONFLICT));
+        let other = client
+            .update_if_match("slots", "2", "\"a\"", &json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(other, ClientError::Api { .. }), "{other:?}");
+        assert_eq!(other.code(), Some("UNIQUE_VIOLATION"));
+    }
+
+    /// Kn-dev spec p6/02 C21: `etag_of` takes `meta.etag`, else derives spec p1/08 R29's tag
+    /// from `updatedAt`.
+    #[test]
+    fn etag_of_reads_meta_or_derives_from_updated_at() {
+        assert_eq!(
+            etag_of(&json!({"meta": {"etag": "\"x\""}, "attributes": {"updatedAt": "y"}})).as_deref(),
+            Some("\"x\"")
+        );
+        assert_eq!(
+            etag_of(&json!({"attributes": {"updatedAt": "2026-03-01T10:00:00.123456Z"}})).as_deref(),
+            Some("\"MjAyNi0wMy0wMVQxMDowMDowMC4xMjM0NTZa\"")
+        );
+        assert_eq!(etag_of(&json!({"attributes": {}})), None);
     }
 
     /// C24: the deadline is the least of `api_timeout` and the call's remaining time.

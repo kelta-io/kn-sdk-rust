@@ -2007,6 +2007,35 @@ fn field_value<'a>(record: &'a Value, field: &str) -> Option<&'a Value> {
         .filter(|value| !value.is_null())
 }
 
+/// `true` when `value` (absent for null) passes `filter[…][op]=operand`.
+fn filter_holds(value: Option<&Value>, op: &str, operand: &str) -> bool {
+    let equals = |value: &Value, operand: &str| match value {
+        Value::String(text) => text == operand,
+        other => operand.parse::<Value>().is_ok_and(|parsed| parsed == *other),
+    };
+    let order = |value: &Value| match value {
+        Value::Number(number) => number
+            .as_f64()
+            .zip(operand.parse::<f64>().ok())
+            .and_then(|(have, want)| have.partial_cmp(&want)),
+        Value::String(text) => Some(text.as_str().cmp(operand)),
+        _ => None,
+    };
+    match (op, value) {
+        ("isnull", value) => value.is_none() == (operand == "true"),
+        ("neq", None) => true,
+        (_, None) => false,
+        ("eq", Some(value)) => equals(value, operand),
+        ("neq", Some(value)) => !equals(value, operand),
+        ("in", Some(value)) => operand.split(',').any(|item| equals(value, item)),
+        ("gt", Some(value)) => order(value).is_some_and(std::cmp::Ordering::is_gt),
+        ("gte", Some(value)) => order(value).is_some_and(std::cmp::Ordering::is_ge),
+        ("lt", Some(value)) => order(value).is_some_and(std::cmp::Ordering::is_lt),
+        ("lte", Some(value)) => order(value).is_some_and(std::cmp::Ordering::is_le),
+        _ => false,
+    }
+}
+
 /// `true` when another record of `collection` holds `record`'s value of a unique field.
 fn violates_unique(store: &Store, collection: &str, record: &Value) -> bool {
     store
@@ -2055,9 +2084,11 @@ fn update(store: &mut Store, collection: &str, id: &str, input: &Value) -> Respo
     document(StatusCode::OK, &json!({"data": changed}))
 }
 
-/// `GET /{slug}/api/{collection}`: `filter[field]=value` and `filter[field][eq]=value` on an
-/// attribute or a to-one relationship's id (any other operator is `400 INVALID_QUERY`),
-/// `page[size]` and `page[number]`, `links.next` absolute on the platform's origin.
+/// `GET /{slug}/api/{collection}`: `filter[field]=value` and `filter[field][op]=value` on an
+/// attribute or a to-one relationship's id, with `op` one of `eq`, `neq`, `in` (comma-separated),
+/// `isnull` (`true` or `false`), `gt`, `gte`, `lt` and `lte` (numbers by value, anything else as
+/// text; any other operator is `400 INVALID_QUERY`), `page[size]` and `page[number]`,
+/// `links.next` absolute on the platform's origin. Records keep their creation order.
 fn list(store: &Store, origin: &str, slug: &str, collection: &str, query: Option<&str>) -> Response {
     let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.unwrap_or("").as_bytes())
         .map(|(name, value)| (name.into_owned(), value.into_owned()))
@@ -2080,26 +2111,26 @@ fn list(store: &Store, origin: &str, slug: &str, collection: &str, query: Option
                 .map(|field| (field, value.as_str()))
         })
         .collect();
-    let mut equals: Vec<(&str, &str)> = Vec::with_capacity(filters.len());
+    let mut checks: Vec<(&str, &str, &str)> = Vec::with_capacity(filters.len());
     for (key, value) in filters {
-        match key.split_once("][") {
-            None => equals.push((key, value)),
-            Some((field, "eq")) => equals.push((field, value)),
-            Some(_) => return error(StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        let (field, op) = key.split_once("][").unwrap_or((key, "eq"));
+        if !matches!(op, "eq" | "neq" | "in" | "isnull" | "gt" | "gte" | "lt" | "lte") {
+            return error(StatusCode::BAD_REQUEST, "INVALID_QUERY");
         }
+        if op == "isnull" && !matches!(value, "true" | "false") {
+            return error(StatusCode::BAD_REQUEST, "INVALID_QUERY");
+        }
+        checks.push((field, op, value));
     }
-    let filters = equals;
     let matching: Vec<&Value> = store
         .collections
         .get(collection)
         .into_iter()
         .flatten()
         .filter(|record| {
-            filters.iter().all(|(field, value)| match field_value(record, field) {
-                Some(Value::String(text)) => text == value,
-                Some(other) => value.parse::<Value>().is_ok_and(|parsed| parsed == *other),
-                None => false,
-            })
+            checks
+                .iter()
+                .all(|(field, op, value)| filter_holds(field_value(record, field), op, value))
         })
         .collect();
     let start = (page - 1).saturating_mul(size);
@@ -2522,6 +2553,16 @@ mod tests {
                 .len(),
             1
         );
+        let count = |query: crate::client::Query| {
+            let client = &client;
+            async move { client.list("subs", &query).await.unwrap().len() }
+        };
+        assert_eq!(count(query().filter_op("code", "neq", "two")).await, 1);
+        assert_eq!(count(query().filter_op("code", "in", "one,two,three")).await, 2);
+        assert_eq!(count(query().filter_op("code", "gte", "three")).await, 1);
+        assert_eq!(count(query().filter_op("code", "lt", "two")).await, 1);
+        assert_eq!(count(query().filter_op("plan", "isnull", "true")).await, 2);
+        assert_eq!(count(query().filter_op("plan", "isnull", "false")).await, 0);
         assert_eq!(
             client
                 .list("subs", &query().filter_op("code", "contains", "t"))
