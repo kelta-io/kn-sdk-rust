@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-files.attachments.v1.schema.json",
+  "title": "Port kn-files.attachments v1",
+  "description": "kn-files' port `kn-files.attachments`, version 1 (kn-dev spec p6/04 C9): attachments on records for modules. kn-files declares `provides: [{port: \"kn-files.attachments\", version: 1, description, operations: [create, complete, get, list, download-link, delete]}]`, each `runtime: native`, `timeoutMs` 10000. A module that requires it (kn-support, spec p6/05) calls it through core's broker (`POST /api/port-calls`, `schemas/modules/port-calls.v1.schema.json`): core calls kn-files' `POST {native address}/ports/kn-files.attachments/{op}` (`schemas/modules/port-call.v1.schema.json`) with the operation's input (`$defs/<op>Input`) as the call's `input`, and kn-files answers `{\"output\": <$defs/<op>Output>}` or `{\"error\": {name, cause?}}` with a name of `$defs/errorName`. Each operation is the module route's (`openapi/modules/kn-files.yaml`) as plain JSON: an attachment is `{id, ...attributes}` and no JSON:API document. The tenant is the assertion's `tenant_id` and the principal the calling install's service principal, the signed `caller.sub` with `user_type` `SERVICE` (never the unsigned body's `caller.tenantModule`); the parent checks are core's record-access check for that principal (C6), so a module attaches only to records its own grants may edit. The bytes never cross the port (its cap is 256 KiB, spec p4/07 C13): the module `PUT`s them to the upload link itself, with the link's `headers`. Links are bearer capabilities: never logged or stored. Core does not check this schema: it is the contract between kn-files and its requirers (kn-dev spec p4/07 D3). The root is the `create` input.",
+  "$ref": "#/$defs/createInput",
+  "$defs": {
+    "id": { "type": "string", "format": "uuid", "description": "An attachment id (a UUIDv7)." },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lowercase hex SHA-256 of the bytes." },
+    "idInput": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "description": "An operation on one attachment, closed. A missing, ill-typed or non-UUID `id` is `Files.Invalid` (`cause` `required at /id`, `type at /id`, `format at /id`).",
+      "properties": { "id": { "$ref": "#/$defs/id" } },
+      "examples": [{ "id": "019a9b3e-6c10-7a51-8d2e-3f4a5b6c7d80" }]
+    },
+    "attachment": {
+      "type": "object",
+      "required": ["id", "collection", "record", "name", "size", "declaredType", "sha256", "contentType", "status", "createdBy", "createdAt", "storedAt"],
+      "additionalProperties": false,
+      "description": "An attachment: the route resource's `id` and attributes. Never the object key, the store's endpoint or bucket, or a link.",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "collection": { "type": "string", "minLength": 1, "maxLength": 255, "description": "The parent's collection name." },
+        "record": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The parent's record id." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 255, "description": "The cleaned name (Unicode NFC, no path, no control characters or bidi overrides)." },
+        "size": { "type": "integer", "minimum": 1 },
+        "declaredType": { "type": "string", "description": "The caller's claim: `type/subtype`, lowercased, parameters dropped." },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "contentType": { "type": ["string", "null"], "description": "The sniffed type (C10), set at completion; null while PENDING." },
+        "status": { "enum": ["PENDING", "STORED"], "description": "A DELETING attachment is never answered: it is `Files.NotFound`." },
+        "createdBy": {
+          "type": "object",
+          "required": ["type", "id"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["user", "module"], "description": "`module`: a calling install's service principal." },
+            "id": { "type": "string", "format": "uuid" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "storedAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "examples": [
+        {
+          "id": "019a9b3e-6c10-7a51-8d2e-3f4a5b6c7d80",
+          "collection": "kn_support__messages",
+          "record": "019a9b3e-5a00-7b2c-9d1e-0a1b2c3d4e5f",
+          "name": "report.zip",
+          "size": 812,
+          "declaredType": "application/zip",
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "contentType": "application/zip",
+          "status": "STORED",
+          "createdBy": { "type": "module", "id": "019a9b3e-4b00-7c3d-8e2f-1a2b3c4d5e6f" },
+          "createdAt": "2026-11-20T09:00:00Z",
+          "storedAt": "2026-11-20T09:00:02Z"
+        }
+      ]
+    },
+    "upload": {
+      "type": "object",
+      "required": ["url", "method", "headers", "expiresAt"],
+      "additionalProperties": false,
+      "description": "The upload link (C8): a SigV4 presigned `PUT` of exactly these bytes, once. A bearer capability.",
+      "properties": {
+        "url": { "type": "string", "format": "uri", "description": "The presigned URL on the store's public endpoint." },
+        "method": { "const": "PUT" },
+        "headers": {
+          "type": "object",
+          "required": ["content-type", "content-length", "x-amz-checksum-sha256", "if-none-match"],
+          "additionalProperties": false,
+          "description": "The exact headers the signature covers, names in lower case; the module sends all four.",
+          "properties": {
+            "content-type": { "const": "application/octet-stream" },
+            "content-length": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "`size`." },
+            "x-amz-checksum-sha256": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "Base64 of the SHA-256 digest." },
+            "if-none-match": { "const": "*" }
+          }
+        },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "`createdAt` + `files.upload-url-ttl-seconds`." }
+      }
+    },
+    "createInput": {
+      "type": "object",
+      "required": ["collection", "record", "name", "size", "declaredType", "sha256"],
+      "additionalProperties": false,
+      "description": "The `create` operation's input, closed: the route's create attributes. The route's checks in order (spec p6/04 → Create): a missing, ill-typed or extra member, a `sha256` that is not 64 lowercase hex characters or a `name` empty after cleaning is `Files.Invalid` (`cause` `<constraint> at /<member>`); the parent is `Files.NotFound`, then `Files.Forbidden`; the store `Files.Unavailable`; the type `Files.TypeNotAllowed`; the size `Files.TooLarge`; the per-record count `Files.LimitReached`; the tenant budget `Files.StorageFull`.",
+      "properties": {
+        "collection": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "record": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1 },
+        "size": { "type": "integer", "minimum": 1, "maximum": 5368709120 },
+        "declaredType": { "type": "string", "minLength": 3, "maxLength": 255 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "createOutput": {
+      "type": "object",
+      "description": "The PENDING attachment and its upload link.",
+      "required": ["id", "collection", "record", "name", "size", "declaredType", "sha256", "contentType", "status", "createdBy", "createdAt", "storedAt", "upload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "collection": { "$ref": "#/$defs/attachment/properties/collection" },
+        "record": { "$ref": "#/$defs/attachment/properties/record" },
+        "name": { "$ref": "#/$defs/attachment/properties/name" },
+        "size": { "$ref": "#/$defs/attachment/properties/size" },
+        "declaredType": { "$ref": "#/$defs/attachment/properties/declaredType" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "contentType": { "const": null },
+        "status": { "const": "PENDING" },
+        "createdBy": { "$ref": "#/$defs/attachment/properties/createdBy" },
+        "createdAt": { "$ref": "#/$defs/attachment/properties/createdAt" },
+        "storedAt": { "const": null },
+        "upload": { "$ref": "#/$defs/upload" }
+      }
+    },
+    "completeInput": { "$ref": "#/$defs/idInput", "description": "The `complete` operation's input. As the route (spec p6/04 → Complete): `Files.NotUploaded` before the bytes arrived; `Files.Invalid` with `cause` `ATTACHMENT_SIZE_MISMATCH`, `ATTACHMENT_CHECKSUM_MISMATCH` or `ATTACHMENT_CHANGED`; `Files.TypeNotAllowed` with `cause` `ATTACHMENT_TYPE_NOT_ALLOWED sniffed <type>`." },
+    "completeOutput": { "$ref": "#/$defs/attachment", "description": "The STORED attachment. A STORED attachment answers it again with no store call." },
+    "getInput": { "$ref": "#/$defs/idInput", "description": "The `get` operation's input." },
+    "getOutput": { "$ref": "#/$defs/attachment", "description": "The attachment, PENDING or STORED." },
+    "listInput": {
+      "type": "object",
+      "required": ["collection", "record"],
+      "additionalProperties": false,
+      "description": "The `list` operation's input, closed: the route's two filters and its page. A missing or empty `collection` or `record` is `Files.Invalid` (`required at /collection`).",
+      "properties": {
+        "collection": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "record": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pageSize": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+        "after": { "type": "string", "format": "uuid", "description": "The `next` of the previous page." }
+      },
+      "examples": [{ "collection": "kn_support__messages", "record": "019a9b3e-5a00-7b2c-9d1e-0a1b2c3d4e5f", "pageSize": 20 }]
+    },
+    "listOutput": {
+      "type": "object",
+      "required": ["attachments", "next"],
+      "additionalProperties": false,
+      "description": "A page of the parent's STORED attachments, newest first.",
+      "properties": {
+        "attachments": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/attachment" } },
+        "next": { "type": ["string", "null"], "format": "uuid", "description": "The cursor of the next page (the last row's id), or null on the last page." }
+      }
+    },
+    "downloadLinkInput": { "$ref": "#/$defs/idInput", "description": "The `download-link` operation's input. Not STORED is `Files.Invalid` with `cause` `ATTACHMENT_NOT_STORED`." },
+    "downloadLinkOutput": {
+      "type": "object",
+      "required": ["url", "expiresAt"],
+      "additionalProperties": false,
+      "description": "A presigned `GET` of the object on the store's public origin, always as an attachment (C3, spec p6/04 → Download). A bearer capability.",
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Now + `files.download-url-ttl-seconds`." }
+      }
+    },
+    "deleteInput": { "$ref": "#/$defs/idInput", "description": "The `delete` operation's input: any principal that may edit the parent (spec p6/04 Q1)." },
+    "deleteOutput": { "type": "object", "additionalProperties": false, "maxProperties": 0, "description": "Nothing: the attachment is gone from every read at once." },
+    "errorName": {
+      "enum": ["Files.NotFound", "Files.Forbidden", "Files.Invalid", "Files.TooLarge", "Files.TypeNotAllowed", "Files.LimitReached", "Files.StorageFull", "Files.NotUploaded", "Files.Unavailable"],
+      "description": "Each the route's error (`errors.yaml`), `cause` the code and, where one applies, its pointer into the input, never a value. `Files.NotFound` (`NOT_FOUND`): no such attachment, another tenant's, a DELETING one, or a parent the principal cannot read or that does not exist. `Files.Forbidden` (`ATTACHMENT_PARENT_NOT_EDITABLE`): a parent the principal can read but not edit. `Files.Invalid`: `<constraint> at /<member>` for an input member, or `ATTACHMENT_SIZE_MISMATCH`, `ATTACHMENT_CHECKSUM_MISMATCH`, `ATTACHMENT_CHANGED`, `ATTACHMENT_NOT_STORED`. `Files.TooLarge` (`ATTACHMENT_TOO_LARGE limit <bytes>`). `Files.TypeNotAllowed` (`ATTACHMENT_TYPE_NOT_ALLOWED at /declaredType` at create, `ATTACHMENT_TYPE_NOT_ALLOWED sniffed <type>` at completion). `Files.LimitReached` (`ATTACHMENT_LIMIT_REACHED limit <n>`). `Files.StorageFull` (`FILES_STORAGE_FULL limit <bytes>`). `Files.NotUploaded` (`ATTACHMENT_NOT_UPLOADED`). `Files.Unavailable` (`FILES_STORE_UNAVAILABLE`, `FILES_ACCESS_UNAVAILABLE`): a store or core check that failed or timed out, never read as allowed. kn-files' own failure is no name: the broker's `503 PORT_PROVIDER_UNAVAILABLE`."
+    }
+  },
+  "examples": [
+    {
+      "collection": "kn_support__messages",
+      "record": "019a9b3e-5a00-7b2c-9d1e-0a1b2c3d4e5f",
+      "name": "report.zip",
+      "size": 812,
+      "declaredType": "application/zip",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    }
+  ]
+}

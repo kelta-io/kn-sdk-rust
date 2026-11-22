@@ -277,6 +277,13 @@ fn context(state: &State, headers: &HeaderMap, verified: kn_jose::verify::Verifi
         idempotency_key: header(IDEMPOTENCY_KEY),
         traceparent: header("traceparent"),
         access_token: header(ACCESS_TOKEN).map(Secret::new),
+        // M1 admitted exactly this credential; it is kept only for `assertion()` (kn-dev spec
+        // p6/04 C6).
+        assertion: Secret::new(
+            header(http::header::AUTHORIZATION.as_str())
+                .and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned))
+                .unwrap_or_default(),
+        ),
         received: Instant::now(),
         api: state.api.clone(),
         verified,

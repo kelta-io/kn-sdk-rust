@@ -961,12 +961,16 @@ impl TestPlatform {
         lock(&self.shared.store).sent.clone()
     }
 
-    /// Stores `resource` (`{id, attributes, …}`) in `collection`, replacing one with its id.
+    /// Stores `resource` (`{id, attributes, …}`) in `collection`, replacing one with its id. A
+    /// resource with neither `meta.etag` nor `attributes.updatedAt` gets a fresh `meta.etag`.
     pub fn put_record(&self, collection: &str, mut resource: Value) {
         if resource.get("id").is_none() {
             resource["id"] = Value::String(Uuid::new_v4().to_string());
         }
         resource["type"] = Value::String(collection.to_owned());
+        if resource.pointer("/meta/etag").is_none() && resource.pointer("/attributes/updatedAt").is_none() {
+            stamp(&mut resource);
+        }
         let mut store = lock(&self.shared.store);
         let records = store.collections.entry(collection.to_owned()).or_default();
         let id = resource["id"].clone();
@@ -1811,7 +1815,14 @@ async fn serve(shared: &Shared, request: Request) -> Response {
             Some(record) => document(StatusCode::OK, &json!({"data": record})),
             None => error(StatusCode::NOT_FOUND, "NOT_FOUND"),
         },
-        (&Method::PATCH, [collection, id]) => update(&mut store, collection, id, &input),
+        (&Method::PATCH, [collection, id]) => {
+            let if_match = parts
+                .headers
+                .get(header::IF_MATCH)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            update(&mut store, collection, id, &input, if_match.as_deref())
+        }
         (&Method::DELETE, [collection, id]) => {
             let records = store.collections.entry((*collection).to_owned()).or_default();
             let before = records.len();
@@ -1984,6 +1995,7 @@ fn create(store: &mut Store, collection: &str, input: &Value) -> Response {
     if violates_unique(store, collection, &record) {
         return error(StatusCode::CONFLICT, "UNIQUE_VIOLATION");
     }
+    stamp(&mut record);
     store
         .collections
         .entry(collection.to_owned())
@@ -2054,10 +2066,22 @@ fn violates_unique(store: &Store, collection: &str, record: &Value) -> bool {
         })
 }
 
-fn update(store: &mut Store, collection: &str, id: &str, input: &Value) -> Response {
+/// A fresh `meta.etag` on a stored record: every write changes it, as the platform's `ETag` does
+/// (kn-dev spec p6/02 C21).
+fn stamp(record: &mut Value) {
+    record["meta"] = json!({"etag": format!("\"{}\"", Uuid::new_v4())});
+}
+
+fn update(store: &mut Store, collection: &str, id: &str, input: &Value, if_match: Option<&str>) -> Response {
     let Some(current) = find(store, collection, id) else {
         return error(StatusCode::NOT_FOUND, "NOT_FOUND");
     };
+    // A conditional write applies only while the record's tag is the one named.
+    if let Some(tag) = if_match
+        && crate::client::etag_of(current).as_deref() != Some(tag)
+    {
+        return error(StatusCode::CONFLICT, "STALE_WRITE");
+    }
     // Attributes and relationships merge member by member, as a JSON:API update does.
     let mut changed = current.clone();
     for member in ["attributes", "relationships"] {
@@ -2074,6 +2098,7 @@ fn update(store: &mut Store, collection: &str, id: &str, input: &Value) -> Respo
     if violates_unique(store, collection, &changed) {
         return error(StatusCode::CONFLICT, "UNIQUE_VIOLATION");
     }
+    stamp(&mut changed);
     if let Some(record) = store
         .collections
         .get_mut(collection)
@@ -2178,6 +2203,7 @@ pub(crate) fn context_for_tests() -> Arc<crate::call::CallContext> {
         idempotency_key: Some("key".to_owned()),
         traceparent: None,
         access_token: Some(Secret::new("token".to_owned())),
+        assertion: Secret::new(String::new()),
         received: std::time::Instant::now(),
         api: Arc::new(crate::client::Api::new(&config).unwrap()),
         verified,
@@ -2447,6 +2473,7 @@ mod tests {
                 idempotency_key: Some("key-1".to_owned()),
                 traceparent: None,
                 access_token: Some(Secret::new(token)),
+                assertion: Secret::new(String::new()),
                 received: std::time::Instant::now(),
                 api: Arc::new(crate::client::Api::new(&config).unwrap()),
                 verified: kn_jose::verify::VerifiedCall {
@@ -2488,9 +2515,30 @@ mod tests {
         client.delete("notes", &first).await.unwrap();
         assert_eq!(platform.records("notes").len(), 24);
 
+        // A conditional write applies only while the record's tag is the one read.
+        let second = all[1]["id"].as_str().unwrap().to_owned();
+        let read = client.get("notes", &second).await.unwrap();
+        let tag = crate::client::etag_of(&read["data"]).unwrap();
+        let change = json!({"data": {"type": "notes", "id": second, "attributes": {"kind": "c"}}});
+        client.update_if_match("notes", &second, &tag, &change).await.unwrap();
+        assert!(matches!(
+            client.update_if_match("notes", &second, &tag, &change).await,
+            Err(crate::client::ClientError::Stale)
+        ));
+
         platform.set_credential("gateway", "api-key", json!({}), json!({"apiKey": "sk-1"}));
         let secret = client.read_credential("gateway", None).await.unwrap();
         assert_eq!(secret.expose()["apiKey"], "sk-1");
+        platform.set_credential(
+            "bucket",
+            "s3-key",
+            json!({"region": "eu-west-1"}),
+            json!({"key": "k-1"}),
+        );
+        let read = client.read_credential_full("bucket", None).await.unwrap();
+        assert_eq!(read.properties["region"], "eu-west-1");
+        assert_eq!(read.secret.expose()["key"], "k-1");
+        assert!(!format!("{read:?}").contains("k-1"));
 
         let id = client
             .publish_event("acme-example.done", &json!({"a": 1}))

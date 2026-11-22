@@ -1,0 +1,65 @@
+{
+  "protocolVersion": 2,
+  "id": "kn-files",
+  "version": "1.0.0",
+  "name": "Kelta files",
+  "description": "Attachments on records: presigned uploads straight to the platform's S3-compatible store, downloads as attachments, cleanup when a record goes, the kn-files.attachments port and the attachments component.",
+  "tier": "platform",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "808b54987b98b436980baf8ab36e42f7f653d976a6b86a143626021f911ab939"
+  },
+  "ui": {
+    "manifest": {
+      "path": "ui/ui-manifest.json",
+      "sha256": "bba805c263d4213575c3880a518d0f08a3ef83f2205f1529a68d107274f14fc9"
+    }
+  },
+  "jobs": [
+    {
+      "key": "sweep",
+      "runtime": "native",
+      "timeoutMs": 300000
+    }
+  ],
+  "provides": [
+    {
+      "port": "kn-files.attachments",
+      "version": 1,
+      "description": "Attaches files to records your module may edit, and lists, links and deletes them.",
+      "operations": [
+        {
+          "op": "create",
+          "runtime": "native",
+          "timeoutMs": 10000
+        },
+        {
+          "op": "complete",
+          "runtime": "native",
+          "timeoutMs": 10000
+        },
+        {
+          "op": "get",
+          "runtime": "native",
+          "timeoutMs": 10000
+        },
+        {
+          "op": "list",
+          "runtime": "native",
+          "timeoutMs": 10000
+        },
+        {
+          "op": "download-link",
+          "runtime": "native",
+          "timeoutMs": 10000
+        },
+        {
+          "op": "delete",
+          "runtime": "native",
+          "timeoutMs": 10000
+        }
+      ]
+    }
+  ],
+  "recordAccess": true
+}

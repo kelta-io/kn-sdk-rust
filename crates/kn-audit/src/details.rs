@@ -314,6 +314,10 @@ details! {
     "sandbox.refreshed" => SandboxRefreshed { sandbox_id: Uuid, apply_id: Uuid }
     /// `sandbox.archived`.
     "sandbox.archived" => SandboxArchived { sandbox_id: Uuid }
+    /// `egress-host.approved` (kn-dev spec p6/10 C17): the host and port now approved.
+    "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
+    /// `egress-host.removed`: the host and port no longer approved.
+    "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.
@@ -572,6 +576,37 @@ details! {
     /// `consent.withdrawn` (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the grants it
     /// revoked.
     "consent.withdrawn" => ConsentWithdrawn { app_id: Uuid, client_id: String, scope: Vec<String>, grants_revoked: u64 }
+    /// `files.attachment.created` (kn-dev spec p6/04 → Events): the parent, the size and no type
+    /// yet. No name, link, object key or digest.
+    "files.attachment.created" => FilesAttachmentCreated {
+        collection: String,
+        record: String,
+        size: u64,
+        content_type: Option<String>,
+    }
+    /// `files.attachment.stored`: the sniffed type.
+    "files.attachment.stored" => FilesAttachmentStored {
+        collection: String,
+        record: String,
+        size: u64,
+        content_type: Option<String>,
+    }
+    /// `files.attachment.deleted`: why (`caller`, `parent-deleted`, `parent-gone`, `expired`,
+    /// `type-refused`, `mismatch`).
+    "files.attachment.deleted" => FilesAttachmentDeleted {
+        collection: String,
+        record: String,
+        size: u64,
+        content_type: Option<String>,
+        reason: String,
+    }
+    /// `files.attachment.download-link-issued`: one download link; never the link.
+    "files.attachment.download-link-issued" => FilesAttachmentDownloadLinkIssued {
+        collection: String,
+        record: String,
+        size: u64,
+        content_type: Option<String>,
+    }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {

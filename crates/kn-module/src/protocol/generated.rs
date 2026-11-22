@@ -1008,6 +1008,9 @@ pub mod manifest {
         ///The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`).
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub provides: ::std::vec::Vec<Provided>,
+        ///The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`).
+        #[serde(rename = "recordAccess", default)]
+        pub record_access: bool,
         ///The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`).
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub requires: ::std::vec::Vec<Required>,

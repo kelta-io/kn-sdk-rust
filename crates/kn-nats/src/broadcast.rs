@@ -7,6 +7,14 @@
 //! itself from the last delivered stream sequence + 1 when the client reconnects, when two idle
 //! heartbeats are missed, or when the consumer sequence skips, and then hands the handler a
 //! [`Delivery::Reloaded`] before the messages after the last one it saw.
+//!
+//! Each time it waits for a message it also takes every message the client already holds
+//! ([`MAX_AHEAD`] at most), stamped with the instant it took them. A handler that rebuilds a
+//! whole cache reads that stamp ([`Broadcast::next_stamped`]): a rebuild that started after a
+//! message was held already reflects it, since a held message was published, so its write was
+//! committed.
+
+use std::collections::VecDeque;
 
 use std::sync::Arc;
 
@@ -14,7 +22,7 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
 use kn_config::Live;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -78,11 +86,17 @@ impl Sequences {
     }
 }
 
+/// One item of the message stream: a message, its error, or `None` when the stream ended.
+type StreamItem = Option<std::result::Result<Box<async_nats::jetstream::Message>, pull::MessagesError>>;
+
 enum Next {
     Cancelled,
     Reconnected(bool),
-    Item(Option<std::result::Result<Box<async_nats::jetstream::Message>, pull::MessagesError>>),
+    Item(StreamItem),
 }
+
+/// The most messages taken ahead of the handler: the client's own buffer bounds them anyway.
+const MAX_AHEAD: usize = 512;
 
 /// One broadcast subscription.
 pub struct Broadcast {
@@ -93,6 +107,8 @@ pub struct Broadcast {
     settings: Live<BroadcastSettings>,
     metrics: ConsumerMetrics,
     messages: Option<pull::Stream>,
+    /// Items taken from `messages` ahead of the handler, each with the instant it was taken.
+    ahead: VecDeque<(Instant, StreamItem)>,
     consumer_name: Option<String>,
     next_stream_seq: u64,
     sequences: Sequences,
@@ -135,6 +151,7 @@ impl Broadcast {
             settings: settings.into(),
             metrics: ConsumerMetrics::global(),
             messages: None,
+            ahead: VecDeque::new(),
             consumer_name: None,
             next_stream_seq: 0,
             sequences: Sequences::default(),
@@ -231,6 +248,7 @@ impl Broadcast {
             .await
             .map_err(|e| stream_err(&e))?;
         self.messages = Some(messages);
+        self.ahead.clear();
         self.sequences = Sequences::default();
         Ok(())
     }
@@ -239,27 +257,57 @@ impl Broadcast {
         self.invalidate();
         tracing::warn!(consumer = %self.name, stream = self.decl.name, why, "broadcast consumer recreates itself");
         self.messages = None;
+        // Taken from the old consumer: the new one starts at the first message not handed out.
+        self.ahead.clear();
         self.reload_pending = true;
+    }
+
+    /// The next stream item: one taken ahead, else the next one to arrive, after which every
+    /// item the client already holds is taken too. Each comes with the instant it was taken.
+    async fn next_item(&mut self, cancel: &CancellationToken) -> Option<(Instant, Next)> {
+        if let Some((at, item)) = self.ahead.pop_front() {
+            return Some((at, Next::Item(item)));
+        }
+        let messages = self.messages.as_mut()?;
+        let next = tokio::select! {
+            () = cancel.cancelled() => Next::Cancelled,
+            changed = self.connects.changed() => Next::Reconnected(changed.is_ok()),
+            item = messages.next() => Next::Item(item.map(|r| r.map(Box::new))),
+        };
+        let at = Instant::now();
+        if matches!(next, Next::Item(Some(_))) {
+            while self.ahead.len() < MAX_AHEAD {
+                let Some(item) = messages.next().now_or_never() else {
+                    break;
+                };
+                let ended = item.is_none();
+                self.ahead.push_back((Instant::now(), item.map(|r| r.map(Box::new))));
+                if ended {
+                    break;
+                }
+            }
+        }
+        Some((at, next))
     }
 
     /// The next delivery, or `None` once `cancel` fires.
     pub async fn next(&mut self, cancel: &CancellationToken) -> Option<Delivery> {
+        self.next_stamped(cancel).await.map(|(delivery, _)| delivery)
+    }
+
+    /// [`Broadcast::next`] with the instant this process held the delivery's message (for a
+    /// [`Delivery::Reloaded`], the instant it was handed out). The message was published by
+    /// then, so a rebuild that starts later reads its write.
+    pub async fn next_stamped(&mut self, cancel: &CancellationToken) -> Option<(Delivery, Instant)> {
         loop {
             if self.messages.is_none() {
                 self.create_until_ok(cancel).await.ok()?;
             }
             if std::mem::take(&mut self.reload_pending) {
                 self.metrics.reloaded(&self.name);
-                return Some(Delivery::Reloaded);
+                return Some((Delivery::Reloaded, Instant::now()));
             }
-            let next = {
-                let messages = self.messages.as_mut()?;
-                tokio::select! {
-                    () = cancel.cancelled() => Next::Cancelled,
-                    changed = self.connects.changed() => Next::Reconnected(changed.is_ok()),
-                    item = messages.next() => Next::Item(item.map(|r| r.map(Box::new))),
-                }
-            };
+            let (held, next) = self.next_item(cancel).await?;
             let item = match next {
                 Next::Cancelled => return None,
                 Next::Reconnected(true) => {
@@ -306,14 +354,15 @@ impl Broadcast {
                     self.metrics.discarded(&self.name, reason);
                 }
                 Verdict::Accept(owner) => {
-                    return Some(Delivery::Message(Received {
+                    let received = Received {
                         subject,
                         payload: msg.payload.clone(),
                         owner,
                         message_id,
                         outbox_seq,
                         stream_seq,
-                    }));
+                    };
+                    return Some((Delivery::Message(received), held));
                 }
             }
         }
@@ -322,15 +371,26 @@ impl Broadcast {
     /// Hands every delivery to `handler` until `cancel` fires. A handler error is logged and
     /// counted, and after `subscribe_retry` the handler gets a [`Delivery::Reloaded`], so a
     /// failed apply never leaves the state stale.
-    pub async fn run<F, Fut, E>(mut self, cancel: CancellationToken, mut handler: F)
+    pub async fn run<F, Fut, E>(self, cancel: CancellationToken, mut handler: F)
     where
         F: FnMut(Delivery) -> Fut,
         Fut: Future<Output = std::result::Result<(), E>>,
         E: std::fmt::Display,
     {
-        while let Some(delivery) = self.next(&cancel).await {
+        self.run_stamped(cancel, move |delivery, _| handler(delivery)).await;
+    }
+
+    /// [`Broadcast::run`] handing the handler each delivery's [`Broadcast::next_stamped`]
+    /// instant too.
+    pub async fn run_stamped<F, Fut, E>(mut self, cancel: CancellationToken, mut handler: F)
+    where
+        F: FnMut(Delivery, Instant) -> Fut,
+        Fut: Future<Output = std::result::Result<(), E>>,
+        E: std::fmt::Display,
+    {
+        while let Some((delivery, held)) = self.next_stamped(&cancel).await {
             let started = Instant::now();
-            let outcome = handler(delivery).await;
+            let outcome = handler(delivery, held).await;
             self.metrics
                 .handled(&self.name, outcome.is_ok(), started.elapsed().as_secs_f64());
             if let Err(error) = outcome {

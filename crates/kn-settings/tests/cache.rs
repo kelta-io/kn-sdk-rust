@@ -10,11 +10,11 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_db::TenantId;
 use kn_nats::config::ConfigChange;
-use kn_nats::testing::{config_delivery, reloaded_delivery};
+use kn_nats::testing::{config_delivery, config_delivery_held_at, reloaded_delivery};
 use kn_settings::testing::StaticLayers;
 use kn_settings::{
-    Definition, Exposure, LayerSource, Layers, PlatformValue, Registry, SETTING_VALUES, Scope, Settings, SettingsError,
-    TenantLayer, TenantValue, Tier,
+    Definition, Exposure, LayerSource, Layers, PlatformValue, Registry, SETTING_DEFINITIONS, SETTING_PLATFORM_VALUES,
+    SETTING_VALUES, Scope, Settings, SettingsError, TIERS, TenantLayer, TenantValue, Tier,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -116,6 +116,42 @@ async fn tenant_event_drops_only_that_tenant() {
     assert!(settings.cached_tenant(a).is_none());
     assert!(settings.cached_tenant(b).is_some());
     assert_eq!(source.platform_loads(), 1, "a tenant event never reloads the registry");
+}
+
+#[tokio::test]
+async fn a_platform_event_held_before_a_registry_read_is_skipped() {
+    // A burst of platform events (a migration's definitions) costs one reload, not one each:
+    // an event held before a read started is already in what that read saw.
+    let source = Arc::new(StaticLayers::new(layers(25)));
+    let settings = Settings::new(source.clone(), Registry::default());
+    let before_load = std::time::Instant::now();
+    settings.load().await.unwrap();
+    let event =
+        |collection: &str, held| config_delivery_held_at(collection, None, Uuid::now_v7(), ConfigChange::Created, held);
+    for collection in [SETTING_DEFINITIONS, SETTING_PLATFORM_VALUES] {
+        settings.apply(&event(collection, before_load)).await.unwrap();
+    }
+    assert_eq!(source.platform_loads(), 1, "the startup load covers both");
+
+    // Held after the newest read started: reload.
+    source.set_platform(layers(30));
+    let after_load = std::time::Instant::now();
+    settings.apply(&event(SETTING_DEFINITIONS, after_load)).await.unwrap();
+    assert_eq!(source.platform_loads(), 2);
+    assert_eq!(settings.platform().get::<u64>(KEY).unwrap(), 30);
+    // ...and that reload covers every event held before it began.
+    settings
+        .apply(&event(SETTING_PLATFORM_VALUES, after_load))
+        .await
+        .unwrap();
+    assert_eq!(source.platform_loads(), 2);
+
+    // A tier event always reloads (it drops every snapshot); so does a delivery with no instant.
+    settings.apply(&event(TIERS, before_load)).await.unwrap();
+    assert_eq!(source.platform_loads(), 3);
+    let unstamped = config_delivery(SETTING_DEFINITIONS, None, Uuid::now_v7(), ConfigChange::Created);
+    settings.apply(&unstamped).await.unwrap();
+    assert_eq!(source.platform_loads(), 4);
 }
 
 #[tokio::test]

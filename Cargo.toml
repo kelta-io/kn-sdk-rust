@@ -67,6 +67,8 @@ prettyplease = {version = "=0.3.0"}
 quote = {version = "1"}
 regress = {version = "0.12"}
 reqwest = {version = "0.13", default-features = false}
+rustls-pki-types = {version = "1.12", features = ["std"]}
+rustls-webpki = {version = "0.103", default-features = false, features = ["std", "aws-lc-rs"]}
 schemars = {version = "1.2"}
 schemars08 = {version = "0.8.22", package = "schemars"}
 sea-query = {version = "1.0.2", default-features = false}

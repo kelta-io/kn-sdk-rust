@@ -64,6 +64,28 @@ struct Inner {
     tenants: RwLock<TenantCache>,
     epochs: Mutex<Epochs>,
     gates: Mutex<HashMap<TenantId, Arc<tokio::sync::Mutex<()>>>>,
+    /// When the read of the newest successful registry load or reload started. A platform event
+    /// this process held before that instant is already in the registry (see [`Settings::apply`]).
+    read_from: Mutex<Option<Instant>>,
+}
+
+impl Inner {
+    /// Records a successful registry read that started at `started`.
+    fn read(&self, started: Instant) {
+        let mut read_from = self.read_from.lock().unwrap_or_else(PoisonError::into_inner);
+        *read_from = Some(read_from.map_or(started, |at| at.max(started)));
+    }
+
+    /// Whether a successful registry read started after this process held `delivery`.
+    fn covers(&self, delivery: &ConfigDelivery) -> bool {
+        let Some(held) = delivery.received_at() else {
+            return false;
+        };
+        self.read_from
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|started| held < started)
+    }
 }
 
 /// The tenant snapshots: at most `capacity`, each for at most `ttl` after its load. A read is a
@@ -140,6 +162,7 @@ impl Settings {
                 tenants: RwLock::new(cache),
                 epochs: Mutex::new(Epochs::default()),
                 gates: Mutex::new(HashMap::new()),
+                read_from: Mutex::new(None),
             }),
         }
     }
@@ -151,7 +174,9 @@ impl Settings {
         if self.inner.registry.get().is_some() {
             return Ok(());
         }
+        let started = Instant::now();
         let registry = Registry::from_layers(self.inner.source.platform().await?);
+        self.inner.read(started);
         let _ = self.inner.registry.set(ConfigRegistry::new(registry));
         self.reshape_cache();
         Ok(())
@@ -238,6 +263,13 @@ impl Settings {
     /// A tenant value or tenant row event drops that tenant's snapshot; a platform value or
     /// definition event reloads the registry; a tier event reloads it and drops every snapshot;
     /// a `reloaded` delivery (reconnect, sequence gap, backstop) does both.
+    ///
+    /// A platform value or definition event that this process held before the newest successful
+    /// registry read started is skipped: its write was committed before it was published, so
+    /// that read already saw it. A burst (a migration's definitions, a bulk import) then costs
+    /// one reload per drain of the consumer, not one per event
+    /// ([`ConfigDelivery::received_at`]). A tier event always reloads, since it also drops
+    /// every snapshot.
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), SettingsError> {
         if delivery.is_reloaded() {
             self.flush_tenants();
@@ -250,7 +282,12 @@ impl Settings {
                 }
                 Ok(())
             }
-            Some(SETTING_PLATFORM_VALUES | SETTING_DEFINITIONS) => self.reload_registry(delivery).await,
+            Some(SETTING_PLATFORM_VALUES | SETTING_DEFINITIONS) => {
+                if self.inner.covers(delivery) {
+                    return Ok(());
+                }
+                self.reload_registry(delivery).await
+            }
             Some(TIERS) => {
                 let reloaded = self.reload_registry(delivery).await;
                 self.flush_tenants();
@@ -273,10 +310,13 @@ impl Settings {
                 }
             }
         };
-        let source = self.inner.source.clone();
+        let inner = self.inner.clone();
         registry
             .apply(delivery, |_, _| async move {
-                Ok::<_, SettingsError>(Registry::from_layers(source.platform().await?))
+                let started = Instant::now();
+                let registry = Registry::from_layers(inner.source.platform().await?);
+                inner.read(started);
+                Ok::<_, SettingsError>(registry)
             })
             .await?;
         self.reshape_cache();

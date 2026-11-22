@@ -520,6 +520,16 @@ impl PlatformClient<'_> {
         key: &str,
         purpose: Option<&str>,
     ) -> Result<Secret<Map<String, Value>>, ClientError> {
+        self.read_credential_full(key, purpose).await.map(|read| read.secret)
+    }
+
+    /// [`PlatformClient::read_credential`] with the credential's non-secret `properties` too
+    /// (kn-dev spec p6/05 C20): a key's rotation deadline, the endpoint a key is bound to.
+    ///
+    /// # Errors
+    /// As [`PlatformClient::read_credential`]; [`ClientError::Answer`] when the properties are not
+    /// an object.
+    pub async fn read_credential_full(&self, key: &str, purpose: Option<&str>) -> Result<CredentialRead, ClientError> {
         let mut attributes = Map::new();
         attributes.insert("key".into(), Value::String(key.to_owned()));
         if let Some(purpose) = purpose {
@@ -530,10 +540,20 @@ impl PlatformClient<'_> {
         let inbound = self.send(Method::POST, url, Some(to_bytes(&body)?)).await?;
         let mut document: Value = serde_json::from_slice(&inbound.body)
             .map_err(|_| ClientError::Answer("the credential read is not JSON".into()))?;
-        match document.pointer_mut("/data/attributes/secret").map(Value::take) {
-            Some(Value::Object(secret)) => Ok(Secret::new(secret)),
-            _ => Err(ClientError::Answer("the credential's secret is not an object".into())),
-        }
+        let secret = match document.pointer_mut("/data/attributes/secret").map(Value::take) {
+            Some(Value::Object(secret)) => Secret::new(secret),
+            _ => return Err(ClientError::Answer("the credential's secret is not an object".into())),
+        };
+        let properties = match document.pointer_mut("/data/attributes/properties").map(Value::take) {
+            Some(Value::Object(properties)) => properties,
+            None | Some(Value::Null) => Map::new(),
+            Some(_) => {
+                return Err(ClientError::Answer(
+                    "the credential's properties are not an object".into(),
+                ));
+            }
+        };
+        Ok(CredentialRead { properties, secret })
     }
 
     /// [`PlatformClient::read_credential`], deserialized into `T`.
@@ -1022,6 +1042,23 @@ pub struct Heartbeat {
     pub task_expires_at: Timestamp,
 }
 
+/// A credential read (spec p4/04 C24): the credential's non-secret properties and its secret.
+/// The secret has no `Debug` or `Serialize`; the struct's `Debug` shows the properties only.
+pub struct CredentialRead {
+    /// The credential's non-secret properties, as its type's `propertiesSchema` shapes them.
+    pub properties: Map<String, Value>,
+    /// The credential's secret.
+    pub secret: Secret<Map<String, Value>>,
+}
+
+impl std::fmt::Debug for CredentialRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CredentialRead")
+            .field("properties", &self.properties)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A failed API call (C24). No variant carries the token or a body's secret.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -1209,6 +1246,7 @@ mod tests {
             idempotency_key: idempotency_key.map(str::to_owned),
             traceparent: Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".into()),
             access_token: token.map(|token| Secret::new(token.to_owned())),
+            assertion: Secret::new(String::new()),
             received: Instant::now(),
             api,
         })

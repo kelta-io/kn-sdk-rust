@@ -1,0 +1,51 @@
+{
+  "exposes": {
+    "kn-files.attachments": {
+      "export": "attachments",
+      "file": "assets/components-BpWbp0Sg.js",
+      "imports": [],
+      "kind": "block"
+    }
+  },
+  "files": {
+    "assets/components-BpWbp0Sg.js": "sha256-CDyNck+F9oksoyQgCr6O1k1oQOUYJfGttf8gNQy3Iu4="
+  },
+  "name": "kn-files",
+  "shared": {
+    "@kn/sdk/react": {
+      "imports": [
+        "useApi"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/shell-api": {
+      "imports": [
+        "registerComponent"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/ui": {
+      "imports": [
+        "useT"
+      ],
+      "range": "^1.0"
+    },
+    "react": {
+      "imports": [
+        "useEffect",
+        "useId",
+        "useState"
+      ],
+      "range": "^1.0"
+    },
+    "react/jsx-runtime": {
+      "imports": [
+        "Fragment",
+        "jsx",
+        "jsxs"
+      ],
+      "range": "^1.0"
+    }
+  },
+  "version": "1.0.0"
+}

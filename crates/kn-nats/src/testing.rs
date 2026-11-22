@@ -29,6 +29,28 @@ pub fn config_delivery(
     record_id: Uuid,
     change: ConfigChange,
 ) -> ConfigDelivery {
+    let (event, owner) = config_event(collection, tenant, record_id, change);
+    ConfigDelivery::received(event, owner)
+}
+
+/// [`config_delivery`] that this process held at `held` ([`ConfigDelivery::received_at`]).
+pub fn config_delivery_held_at(
+    collection: &str,
+    tenant: Option<TenantId>,
+    record_id: Uuid,
+    change: ConfigChange,
+    held: Instant,
+) -> ConfigDelivery {
+    let (event, owner) = config_event(collection, tenant, record_id, change);
+    ConfigDelivery::received_held(event, owner, held)
+}
+
+fn config_event(
+    collection: &str,
+    tenant: Option<TenantId>,
+    record_id: Uuid,
+    change: ConfigChange,
+) -> (PlatformEvent<ConfigChanged>, Owner) {
     let payload = ConfigChanged {
         collection: collection.to_owned(),
         record_id,
@@ -47,7 +69,7 @@ pub fn config_delivery(
         Some(t) => Owner::Tenant(t),
         None => Owner::Platform,
     };
-    ConfigDelivery::received(event, owner)
+    (event, owner)
 }
 
 /// The `reloaded` delivery a reconnect or the backstop produces.

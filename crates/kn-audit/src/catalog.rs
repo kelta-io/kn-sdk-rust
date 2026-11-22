@@ -909,6 +909,56 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p6/10 C17: a tenant's approved hosts.
+    CatalogEntry {
+        name: "egress-host.approved",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "egress-host.removed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p6/04 → Events: kn-files' attachments.
+    CatalogEntry {
+        name: "files.attachment.created",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-files"],
+    },
+    CatalogEntry {
+        name: "files.attachment.stored",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-files"],
+    },
+    CatalogEntry {
+        name: "files.attachment.deleted",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-files"],
+    },
+    CatalogEntry {
+        name: "files.attachment.download-link-issued",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-files"],
+    },
 ];
 
 /// The audit entry `name`.
@@ -972,7 +1022,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 102);
+        assert_eq!(file.len(), 108);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

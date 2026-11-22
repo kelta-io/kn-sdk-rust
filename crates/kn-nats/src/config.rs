@@ -176,7 +176,8 @@ pub async fn enqueue_platform_reload(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
-    Broadcast,
+    /// From the broadcast consumer, held by this process at the instant (`None` in tests).
+    Broadcast(Option<Instant>),
     LocalEcho,
 }
 
@@ -223,7 +224,14 @@ impl ConfigDelivery {
     /// A broadcast delivery of `event` from `owner`, for tests (feature `testing`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn received(event: PlatformEvent<ConfigChanged>, owner: Owner) -> Self {
-        Self::event(event, owner, Source::Broadcast)
+        Self::event(event, owner, Source::Broadcast(None))
+    }
+
+    /// A broadcast delivery of `event` from `owner` that this process held at `held`, for tests
+    /// (feature `testing`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn received_held(event: PlatformEvent<ConfigChanged>, owner: Owner, held: Instant) -> Self {
+        Self::event(event, owner, Source::Broadcast(Some(held)))
     }
 
     /// What happened; [`ConfigChange::Reloaded`] means rebuild from the database.
@@ -293,6 +301,20 @@ impl ConfigDelivery {
                 ..
             }
         )
+    }
+
+    /// The instant this process held the broadcast message of this event. The event was
+    /// published by then, so its write was committed: a rebuild of a whole cache from the
+    /// database that started later already reflects it, and the handler may skip the event.
+    /// `None` for a local echo, a `reloaded` delivery and a test delivery.
+    pub fn received_at(&self) -> Option<Instant> {
+        match self.kind {
+            Kind::Event {
+                source: Source::Broadcast(at),
+                ..
+            } => at,
+            _ => None,
+        }
     }
 
     /// `true` when [`local_echo`] made it (this process's own committed write).
@@ -560,8 +582,14 @@ impl ConfigDispatcher {
         filters
     }
 
-    /// Turns a broadcast delivery into config deliveries.
+    /// [`ConfigDispatcher::from_broadcast`], held now.
+    #[cfg(test)]
     fn received(delivery: Delivery) -> Option<ConfigDelivery> {
+        Self::from_broadcast(delivery, Instant::now())
+    }
+
+    /// Turns a broadcast delivery the process held at `held` into config deliveries.
+    fn from_broadcast(delivery: Delivery, held: Instant) -> Option<ConfigDelivery> {
         let received = match delivery {
             Delivery::Reloaded => return Some(ConfigDelivery::reloaded()),
             Delivery::Message(received) => received,
@@ -582,7 +610,11 @@ impl ConfigDispatcher {
             tracing::warn!(subject = %received.subject, "config event discarded: type or collection does not match its subject");
             return None;
         }
-        Some(ConfigDelivery::event(event, received.owner, Source::Broadcast))
+        Some(ConfigDelivery::event(
+            event,
+            received.owner,
+            Source::Broadcast(Some(held)),
+        ))
     }
 
     /// A `kn.config.reload` message: the envelope, the payload and the owner the tenant check
@@ -684,8 +716,8 @@ impl ConfigSubscription {
         } = self;
         let dispatcher = &dispatcher;
         let resynchronized = resynchronized.as_ref();
-        let deliveries = broadcast.run(cancel.clone(), |delivery| async move {
-            match ConfigDispatcher::received(delivery) {
+        let deliveries = broadcast.run_stamped(cancel.clone(), |delivery, held| async move {
+            match ConfigDispatcher::from_broadcast(delivery, held) {
                 Some(delivery) => dispatch_resynchronized(dispatcher, delivery, resynchronized).await,
                 None => Ok(()),
             }
@@ -761,7 +793,7 @@ mod tests {
             &crate::envelope::EventContext::default(),
             changed(collection),
         );
-        ConfigDelivery::event(event, Owner::Platform, Source::Broadcast)
+        ConfigDelivery::event(event, Owner::Platform, Source::Broadcast(None))
     }
 
     #[tokio::test]

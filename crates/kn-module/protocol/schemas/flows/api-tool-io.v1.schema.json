@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/api-tool-io.v1.schema.json",
+  "title": "API tool row v1 (derived flow-tools row)",
+  "description": "The `flow-tools` row kn-core derives from one operation of an `apis` item (kn-dev spec p6/10 C3, Annex B; the operation's shape is schemas/flows/api-operations.v1.schema.json). The generator is exact, and schemas/flows/api-tool-io-vectors.json holds its vectors. `key` is `api.<api>.<operation key>`, `kind` `api-operation`, `owner` `core`, `category` `api`; `displayName` and `description` are the operation's (`description` absent when it has none); `api` and `operation` name the item and the operation. `inputSchema` ($defs/inputSchema): `{type: object, additionalProperties: false, properties, required}`; `properties` holds `path`, `query` and `headers`, each only when the operation's `parameters` declares it, as that schema with `additionalProperties` set to false whatever it said, and `body` only when the operation declares a non-null `body`, as that schema unchanged; `required` lists, sorted, each of `path`, `query` and `headers` whose schema has a non-empty `required`, and `body` when declared, and is absent when empty. `outputSchema` ($defs/outputSchema): `{type: object, required: [status, headers, body], properties: {status: {type: integer}, headers: {type: object, additionalProperties: {type: string}}, body: <response.schema, or {} when absent>}}`. `errors` is C11's ten `Api.*` names in this order: `Api.ClientError`, `Api.RateLimited`, `Api.ServerError`, `Api.UnexpectedStatus`, `Api.Unreachable`, `Api.DestinationBlocked`, `Api.CredentialUnavailable`, `Api.ResponseTooLarge`, `Api.InvalidResponse`, `Api.BudgetExceeded` (`States.Timeout` is the engine's). `idempotent` is true for `GET`, `HEAD`, `PUT` and `DELETE`, and for `POST` and `PATCH` only with `idempotencyKey: true` (C9). `retry` is the operation's non-null `retry`; else, for an idempotent row, `[{errorEquals: [Api.ServerError, Api.RateLimited, Api.Unreachable, States.Timeout], maxRetries: 2, intervalSeconds: 2, backoffRate: 2}]`; else absent (C11). `timeoutSeconds` and `maxTimeoutSeconds` are absent: the validator and the engine read the timeout chain instead (C8). A derived row is written only by core with its item, is refused to every other writer (`derivedRow`) and is not in the tenant tree or a bundle.",
+  "allOf": [
+    { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json" },
+    {
+      "type": "object",
+      "required": ["api", "operation", "category", "owner", "errors", "idempotent"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^api\\.[a-z][a-z0-9-]{0,39}\\.[a-z][a-z0-9-]{0,49}$" },
+        "kind": { "const": "api-operation" },
+        "owner": { "const": "core" },
+        "category": { "const": "api" },
+        "inputSchema": { "$ref": "#/$defs/inputSchema" },
+        "outputSchema": { "$ref": "#/$defs/outputSchema" }
+      },
+      "not": { "anyOf": [{ "required": ["timeoutSeconds"] }, { "required": ["maxTimeoutSeconds"] }] }
+    }
+  ],
+  "$defs": {
+    "inputSchema": {
+      "description": "A task's parameters: path, query and headers closed to undeclared members, body as declared.",
+      "type": "object",
+      "required": ["type", "additionalProperties", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "object" },
+        "additionalProperties": { "const": false },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": { "$ref": "#/$defs/closedObject" },
+            "query": { "$ref": "#/$defs/closedObject" },
+            "headers": { "$ref": "#/$defs/closedObject" },
+            "body": { "type": "object" }
+          }
+        },
+        "required": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["body", "headers", "path", "query"] }
+        }
+      }
+    },
+    "closedObject": {
+      "type": "object",
+      "required": ["additionalProperties"],
+      "properties": { "additionalProperties": { "const": false } }
+    },
+    "outputSchema": {
+      "description": "The task's result `{status, headers, body}` (C10).",
+      "type": "object",
+      "required": ["type", "required", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "object" },
+        "required": { "const": ["status", "headers", "body"] },
+        "properties": {
+          "type": "object",
+          "required": ["status", "headers", "body"],
+          "additionalProperties": false,
+          "properties": {
+            "status": { "const": { "type": "integer" } },
+            "headers": { "const": { "type": "object", "additionalProperties": { "type": "string" } } },
+            "body": { "type": "object" }
+          }
+        }
+      }
+    }
+  }
+}

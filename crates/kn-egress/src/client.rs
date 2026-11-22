@@ -15,6 +15,7 @@ use futures::future::BoxFuture;
 use futures::{Stream, StreamExt};
 use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use http::{HeaderMap, Method, StatusCode};
+use kn_config::Secret;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::{Host, Url};
 
@@ -61,14 +62,21 @@ pub struct Request {
     url: Url,
     headers: HeaderMap,
     body: Option<Bytes>,
+    /// Query pairs that carry a secret (kn-dev spec p6/10 C18): joined into the URL only when the
+    /// request is handed to the HTTP client, never shown.
+    secret_query: Vec<(String, Secret<String>)>,
 }
 
 impl fmt::Debug for Request {
-    // Header values may hold a credential: only their names are shown.
+    // Header values may hold a credential: only their names are shown. The query may hold one
+    // too (an API key sent as a query parameter): only scheme, host, port and path are shown.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Request")
             .field("method", &self.method)
-            .field("url", &self.url.as_str())
+            .field("scheme", &self.url.scheme())
+            .field("host", &self.url.host_str())
+            .field("port", &self.url.port_or_known_default())
+            .field("path", &self.url.path())
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .finish_non_exhaustive()
     }
@@ -82,6 +90,7 @@ impl Request {
             url,
             headers: HeaderMap::new(),
             body: None,
+            secret_query: Vec::new(),
         }
     }
 
@@ -102,6 +111,43 @@ impl Request {
         let mut value = HeaderValue::try_from(format!("Bearer {token}")).map_err(|_| EgressError::Request)?;
         value.set_sensitive(true);
         Ok(self.header(AUTHORIZATION, value))
+    }
+
+    /// Adds a header whose value is a secret, marked sensitive so no layer records it (kn-dev spec
+    /// p6/10 C18). A value that is not a valid header value is refused without saying why.
+    pub fn secret_header(self, name: HeaderName, value: &Secret<String>) -> Result<Self, EgressError> {
+        let mut value = HeaderValue::try_from(value.expose().as_str()).map_err(|_| EgressError::Request)?;
+        value.set_sensitive(true);
+        Ok(self.header(name, value))
+    }
+
+    /// Appends a query parameter whose value is a secret (kn-dev spec p6/10 C18). It is held as a
+    /// [`Secret`] and joined into the URL only when the request is sent, after every pair already
+    /// in the URL; `Debug` and every error leave it out.
+    #[must_use]
+    pub fn query_pair_secret(mut self, name: &str, value: Secret<String>) -> Self {
+        self.secret_query.push((name.to_owned(), value));
+        self
+    }
+
+    /// The method.
+    pub fn method(&self) -> &Method {
+        &self.method
+    }
+
+    /// The URL, without the secret query pairs.
+    pub fn url(&self) -> &Url {
+        &self.url
+    }
+
+    /// The headers; a secret one is marked sensitive.
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
+    }
+
+    /// The names of the secret query pairs, in order.
+    pub fn secret_query_names(&self) -> impl Iterator<Item = &str> {
+        self.secret_query.iter().map(|(name, _)| name.as_str())
     }
 
     /// The body.
@@ -330,9 +376,25 @@ impl Egress {
     }
 }
 
+/// The request as the HTTP client takes it: the secret query pairs are joined into the URL here,
+/// and the joined URL lives only inside the built request, which the send drops.
 fn outbound(client: &reqwest::Client, request: Request) -> reqwest::RequestBuilder {
-    let mut outbound = client.request(request.method, request.url).headers(request.headers);
-    if let Some(body) = request.body {
+    let Request {
+        method,
+        mut url,
+        headers,
+        body,
+        secret_query,
+    } = request;
+    if !secret_query.is_empty() {
+        let mut pairs = url.query_pairs_mut();
+        for (name, value) in &secret_query {
+            pairs.append_pair(name, value.expose());
+        }
+    }
+    drop(secret_query);
+    let mut outbound = client.request(method, url).headers(headers);
+    if let Some(body) = body {
         outbound = outbound.body(body);
     }
     outbound

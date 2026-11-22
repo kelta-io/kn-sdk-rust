@@ -1,0 +1,101 @@
+{
+  "collection": "ui-messages",
+  "records": [
+    {
+      "key": "module.kn-files.column.actions",
+      "locale": "en",
+      "area": "app",
+      "text": "Actions"
+    },
+    {
+      "key": "module.kn-files.column.added",
+      "locale": "en",
+      "area": "app",
+      "text": "Added"
+    },
+    {
+      "key": "module.kn-files.column.name",
+      "locale": "en",
+      "area": "app",
+      "text": "Name"
+    },
+    {
+      "key": "module.kn-files.column.size",
+      "locale": "en",
+      "area": "app",
+      "text": "Size"
+    },
+    {
+      "key": "module.kn-files.delete",
+      "locale": "en",
+      "area": "app",
+      "text": "Delete"
+    },
+    {
+      "key": "module.kn-files.delete.cancel",
+      "locale": "en",
+      "area": "app",
+      "text": "Cancel"
+    },
+    {
+      "key": "module.kn-files.delete.confirm",
+      "locale": "en",
+      "area": "app",
+      "text": "Delete {name}"
+    },
+    {
+      "key": "module.kn-files.download",
+      "locale": "en",
+      "area": "app",
+      "text": "Download"
+    },
+    {
+      "key": "module.kn-files.empty",
+      "locale": "en",
+      "area": "app",
+      "text": "No files attached."
+    },
+    {
+      "key": "module.kn-files.error",
+      "locale": "en",
+      "area": "app",
+      "text": "The request failed. Try again."
+    },
+    {
+      "key": "module.kn-files.loading",
+      "locale": "en",
+      "area": "app",
+      "text": "Loading attachments…"
+    },
+    {
+      "key": "module.kn-files.title",
+      "locale": "en",
+      "area": "app",
+      "text": "Attachments"
+    },
+    {
+      "key": "module.kn-files.too-large",
+      "locale": "en",
+      "area": "app",
+      "text": "This file is larger than 2 GB, the most a browser can upload here."
+    },
+    {
+      "key": "module.kn-files.upload",
+      "locale": "en",
+      "area": "app",
+      "text": "Attach a file"
+    },
+    {
+      "key": "module.kn-files.upload-failed",
+      "locale": "en",
+      "area": "app",
+      "text": "The file could not be uploaded to the file store. Try again."
+    },
+    {
+      "key": "module.kn-files.uploading",
+      "locale": "en",
+      "area": "app",
+      "text": "Uploading {name}…"
+    }
+  ]
+}

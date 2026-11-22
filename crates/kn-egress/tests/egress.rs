@@ -47,6 +47,8 @@ enum Behaviour {
     /// TLS, the request's head sent back in a `101` (as `x-request-head`, hex) with this extra
     /// header block, then every byte echoed.
     Echo(&'static str),
+    /// TLS, then a `200` whose body is the request's head as received.
+    Head,
 }
 
 struct Server {
@@ -135,6 +137,14 @@ async fn server(behaviour: Behaviour) -> Server {
                                 }
                             }
                         }
+                    }
+                    Behaviour::Head => {
+                        let answer = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                            head.len()
+                        );
+                        let _ = tls.write_all(answer.as_bytes()).await;
+                        let _ = tls.write_all(&head).await;
                     }
                     Behaviour::Silent => {}
                 }
@@ -520,6 +530,68 @@ async fn sends_the_bearer_and_nothing_ambient() {
     assert!(
         Request::get(url("https://api.example.test/"))
             .bearer("bad\ntoken")
+            .is_err()
+    );
+}
+
+#[test]
+fn debug_omits_the_query() {
+    // Kn-dev spec p6/10 C18: an API key may travel in the query.
+    let request = Request::get(url("https://api.example.test:8443/v1/items?api_key=key-in-the-url&x=1"));
+    let shown = format!("{request:?}");
+    assert!(!shown.contains("key-in-the-url"), "{shown}");
+    assert!(!shown.contains("api_key"), "{shown}");
+    assert!(
+        shown.contains("api.example.test") && shown.contains("8443") && shown.contains("/v1/items"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn secret_query_pairs_are_sent_and_never_shown() {
+    let server = server(Behaviour::Head).await;
+    let (lookup, _) = lookup(&[&["127.0.0.1"]]);
+    let request = Request::get(url(&format!("https://stand-in.test:{}/echo?plain=1", server.port)))
+        .query_pair_secret("api_key", kn_config::Secret::new("s3cret value/+".to_owned()));
+    let shown = format!("{request:?}");
+    assert!(!shown.contains("s3cret") && !shown.contains("api_key"), "{shown}");
+    let answer = egress()
+        .with_lookup(lookup)
+        .send(&listed(server.port), request, LIMITS)
+        .await
+        .unwrap();
+    let head = String::from_utf8(answer.body.to_vec()).unwrap();
+    let line = head.lines().next().unwrap();
+    assert_eq!(line, "GET /echo?plain=1&api_key=s3cret+value%2F%2B HTTP/1.1", "{head}");
+    // An error holds no URL whatever happens: a blocked destination with a secret pair.
+    let refused = egress()
+        .send(
+            &open(1),
+            Request::get(url("https://stand-in.test:2/x"))
+                .query_pair_secret("api_key", kn_config::Secret::new("s3cret".to_owned())),
+            LIMITS,
+        )
+        .await
+        .unwrap_err();
+    assert!(!format!("{refused:?} {refused}").contains("s3cret"));
+}
+
+#[test]
+fn secret_headers_are_sensitive() {
+    let request = Request::get(url("https://api.example.test/"))
+        .secret_header(
+            http::HeaderName::from_static("x-api-key"),
+            &kn_config::Secret::new("Token header-secret".to_owned()),
+        )
+        .unwrap();
+    assert!(!format!("{request:?}").contains("header-secret"));
+    assert!(request.headers().get("x-api-key").unwrap().is_sensitive());
+    assert!(
+        Request::get(url("https://api.example.test/"))
+            .secret_header(
+                http::HeaderName::from_static("x-api-key"),
+                &kn_config::Secret::new("bad\nvalue".to_owned())
+            )
             .is_err()
     );
 }

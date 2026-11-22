@@ -1,0 +1,33 @@
+{
+  "collection": "profile-system-permissions",
+  "records": [
+    {
+      "profileId": "System Administrator",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Standard User",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Read Only",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Marketing User",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Contract Manager",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Solution Manager",
+      "permissionName": "KN_FILES__USE"
+    },
+    {
+      "profileId": "Minimum Access",
+      "permissionName": "KN_FILES__USE"
+    }
+  ]
+}

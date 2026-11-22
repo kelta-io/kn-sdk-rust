@@ -13,6 +13,7 @@
 !kn-edge/
 !kn-notify/
 !kn-observability/
+!kn-files/
 !kn-mcp/
 !kn-protocol/
 **/target/

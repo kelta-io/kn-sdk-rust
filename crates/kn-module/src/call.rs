@@ -31,6 +31,8 @@ pub struct CallContext {
     pub(crate) traceparent: Option<String>,
     /// `Kn-Access-Token`, bound by `ath` (M10). Never logged, never kept past the call.
     pub(crate) access_token: Option<Secret<String>>,
+    /// The compact JWS of the verified call, as received (kn-dev spec p6/04 C6). Never logged.
+    pub(crate) assertion: Secret<String>,
     /// When the request arrived.
     pub(crate) received: Instant,
     /// The platform's API, shared by every call.
@@ -71,6 +73,13 @@ impl CallContext {
     /// `traceparent`.
     pub fn traceparent(&self) -> Option<&str> {
         self.traceparent.as_deref()
+    }
+
+    /// The compact JWS core signed for this call, exactly as verified (kn-dev spec p6/04 C6): a
+    /// native platform module forwards it to core's record-access check, which re-verifies it.
+    /// A [`Secret`]: no `Debug`, `Display` or `Serialize`.
+    pub fn assertion(&self) -> &Secret<String> {
+        &self.assertion
     }
 
     /// `true` when the call carries a principal token.
@@ -257,6 +266,67 @@ mod tests {
         assert!(ahead <= Duration::from_millis(5_000) + received.elapsed(), "{ahead:?}");
         assert!(ahead >= Duration::from_millis(4_000), "{ahead:?}");
         assert!(until_epoch_ms(now_ms - 5_000, received) <= received.elapsed());
+    }
+
+    /// Kn-dev spec p6/04 C6: the handler sees the exact compact JWS core signed, and nothing
+    /// prints it: the context's accessor is a `Secret` whose `Debug` is redacted.
+    #[tokio::test]
+    async fn assertion_is_kept_redacted() {
+        use crate::testing::{CallOptions, TestPlatform};
+        use std::sync::Mutex;
+
+        let platform = TestPlatform::start_native("kn-files").await;
+        struct Active;
+        impl crate::installs::TenantCheck for Active {
+            fn active(
+                &self,
+                _tenant: Uuid,
+            ) -> futures::future::BoxFuture<'_, Result<bool, crate::installs::TenantCheckError>> {
+                Box::pin(std::future::ready(Ok(true)))
+            }
+        }
+        let mut config = platform.module_config();
+        config.jwks = crate::config::Jwks::Url(platform.jwks_url());
+        let version = crate::router::tests::version(
+            json!({"id": "kn-files", "provides": [{"port": "kn-files.probe", "version": 1, "operations": [
+                {"op": "ping", "runtime": "native"}
+            ]}]}),
+            None,
+        );
+        let seen: Arc<Mutex<Option<(String, String)>>> = Arc::default();
+        let into = seen.clone();
+        let (_sender, refresh) = crate::installs::KeyRefresh::channel();
+        let module = crate::Module::builder(config, version)
+            .tenant_check(Active)
+            .key_refresh(refresh)
+            .port_op(
+                "kn-files.probe",
+                "ping",
+                move |call: Call<crate::ports::PortCall<Value>>| {
+                    let into = into.clone();
+                    async move {
+                        let secret = call.context().assertion();
+                        *into.lock().unwrap() = Some((secret.expose().clone(), format!("{secret:?}")));
+                        Ok::<_, crate::ports::PortError>(json!({}))
+                    }
+                },
+            )
+            .build()
+            .unwrap();
+        let call = platform.port_call("kn-files.probe", "ping", json!({}), &CallOptions::default());
+        let prepared = platform.prepare(&call).unwrap();
+        let sent = prepared.headers[http::header::AUTHORIZATION]
+            .to_str()
+            .unwrap()
+            .strip_prefix("Bearer ")
+            .unwrap()
+            .to_owned();
+        let answer = platform.send_prepared(&module.router(), &prepared).await.unwrap();
+        assert_eq!(answer.status, http::StatusCode::OK);
+        let (kept, printed) = seen.lock().unwrap().clone().unwrap();
+        assert_eq!(kept, sent);
+        assert_eq!(kept.split('.').count(), 3);
+        assert!(!printed.contains(&sent) && printed.contains("redacted"), "{printed}");
     }
 
     /// C25: the settings deserialize into the author's type; a mismatch is an error.

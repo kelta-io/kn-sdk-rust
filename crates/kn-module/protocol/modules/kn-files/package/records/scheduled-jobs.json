@@ -1,0 +1,16 @@
+{
+  "collection": "scheduled-jobs",
+  "records": [
+    {
+      "name": "kn-files-sweep",
+      "description": "kn-files' sweep of gone parents, expired uploads and deleted objects (kn-dev spec p6/04 C12).",
+      "jobType": "kn-files.sweep",
+      "parameters": {},
+      "cron": "*/15 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    }
+  ]
+}

@@ -1,0 +1,566 @@
+{
+  "description": "Vectors of the api tool generator (kn-dev spec p6/10 C3, Annex B; schemas/flows/api-tool-io.v1.schema.json): each `operation`, an entry of an `apis` item named `api`, derives exactly `row`, compared as JSON values. kn-core's generator is tested against them.",
+  "vectors": [
+    {
+      "api": "catalog",
+      "name": "get-detail",
+      "note": "A GET with path, query and headers: idempotent, the default retry; path is required, query and headers are not.",
+      "operation": {
+        "acceptStatuses": [
+          "2XX"
+        ],
+        "body": null,
+        "description": "One item by id.",
+        "displayName": "Get detail",
+        "idempotencyKey": false,
+        "key": "get-detail",
+        "method": "GET",
+        "parameters": {
+          "headers": {
+            "properties": {
+              "Accept-Language": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "path": {
+            "properties": {
+              "id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "query": {
+            "properties": {
+              "lang": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "path": "/items/{id}",
+        "response": {
+          "headers": [
+            "etag"
+          ],
+          "schema": {
+            "type": "object"
+          }
+        },
+        "retry": null,
+        "timeoutSeconds": 10
+      },
+      "row": {
+        "api": "catalog",
+        "category": "api",
+        "description": "One item by id.",
+        "displayName": "Get detail",
+        "errors": [
+          "Api.ClientError",
+          "Api.RateLimited",
+          "Api.ServerError",
+          "Api.UnexpectedStatus",
+          "Api.Unreachable",
+          "Api.DestinationBlocked",
+          "Api.CredentialUnavailable",
+          "Api.ResponseTooLarge",
+          "Api.InvalidResponse",
+          "Api.BudgetExceeded"
+        ],
+        "idempotent": true,
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "headers": {
+              "additionalProperties": false,
+              "properties": {
+                "Accept-Language": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "lang": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "key": "api.catalog.get-detail",
+        "kind": "api-operation",
+        "operation": "get-detail",
+        "outputSchema": {
+          "properties": {
+            "body": {
+              "type": "object"
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "headers",
+            "body"
+          ],
+          "type": "object"
+        },
+        "owner": "core",
+        "retry": [
+          {
+            "backoffRate": 2,
+            "errorEquals": [
+              "Api.ServerError",
+              "Api.RateLimited",
+              "Api.Unreachable",
+              "States.Timeout"
+            ],
+            "intervalSeconds": 2,
+            "maxRetries": 2
+          }
+        ]
+      }
+    },
+    {
+      "api": "orders",
+      "name": "create-order",
+      "note": "A POST with a body and no idempotencyKey: not idempotent, no retry; body required; no response schema, so the result's body is {}.",
+      "operation": {
+        "body": {
+          "properties": {
+            "quantity": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "sku": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sku"
+          ],
+          "type": "object"
+        },
+        "displayName": "Create order",
+        "key": "create-order",
+        "method": "POST",
+        "path": "/orders"
+      },
+      "row": {
+        "api": "orders",
+        "category": "api",
+        "displayName": "Create order",
+        "errors": [
+          "Api.ClientError",
+          "Api.RateLimited",
+          "Api.ServerError",
+          "Api.UnexpectedStatus",
+          "Api.Unreachable",
+          "Api.DestinationBlocked",
+          "Api.CredentialUnavailable",
+          "Api.ResponseTooLarge",
+          "Api.InvalidResponse",
+          "Api.BudgetExceeded"
+        ],
+        "idempotent": false,
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "properties": {
+                "quantity": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sku": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sku"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "key": "api.orders.create-order",
+        "kind": "api-operation",
+        "operation": "create-order",
+        "outputSchema": {
+          "properties": {
+            "body": {},
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "headers",
+            "body"
+          ],
+          "type": "object"
+        },
+        "owner": "core"
+      }
+    },
+    {
+      "api": "orders",
+      "name": "submit-payment",
+      "note": "A POST with idempotencyKey true: idempotent, the default retry; headers and body required.",
+      "operation": {
+        "body": {
+          "properties": {
+            "amount": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "displayName": "Submit payment",
+        "idempotencyKey": true,
+        "key": "submit-payment",
+        "method": "POST",
+        "parameters": {
+          "headers": {
+            "properties": {
+              "X-Request-Source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "X-Request-Source"
+            ],
+            "type": "object"
+          }
+        },
+        "path": "/payments",
+        "response": {
+          "schema": {
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        }
+      },
+      "row": {
+        "api": "orders",
+        "category": "api",
+        "displayName": "Submit payment",
+        "errors": [
+          "Api.ClientError",
+          "Api.RateLimited",
+          "Api.ServerError",
+          "Api.UnexpectedStatus",
+          "Api.Unreachable",
+          "Api.DestinationBlocked",
+          "Api.CredentialUnavailable",
+          "Api.ResponseTooLarge",
+          "Api.InvalidResponse",
+          "Api.BudgetExceeded"
+        ],
+        "idempotent": true,
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "properties": {
+                "amount": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "headers": {
+              "additionalProperties": false,
+              "properties": {
+                "X-Request-Source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "X-Request-Source"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "body",
+            "headers"
+          ],
+          "type": "object"
+        },
+        "key": "api.orders.submit-payment",
+        "kind": "api-operation",
+        "operation": "submit-payment",
+        "outputSchema": {
+          "properties": {
+            "body": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "headers",
+            "body"
+          ],
+          "type": "object"
+        },
+        "owner": "core",
+        "retry": [
+          {
+            "backoffRate": 2,
+            "errorEquals": [
+              "Api.ServerError",
+              "Api.RateLimited",
+              "Api.Unreachable",
+              "States.Timeout"
+            ],
+            "intervalSeconds": 2,
+            "maxRetries": 2
+          }
+        ]
+      }
+    },
+    {
+      "api": "catalog",
+      "name": "delete-item",
+      "note": "A DELETE with its own retry, which replaces the default; additionalProperties true on path is forced to false.",
+      "operation": {
+        "acceptStatuses": [
+          "2XX",
+          404
+        ],
+        "displayName": "Delete item",
+        "key": "delete-item",
+        "method": "DELETE",
+        "parameters": {
+          "path": {
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "path": "/items/{id}",
+        "retry": [
+          {
+            "errorEquals": [
+              "Api.ServerError"
+            ],
+            "intervalSeconds": 1,
+            "maxRetries": 5
+          }
+        ]
+      },
+      "row": {
+        "api": "catalog",
+        "category": "api",
+        "displayName": "Delete item",
+        "errors": [
+          "Api.ClientError",
+          "Api.RateLimited",
+          "Api.ServerError",
+          "Api.UnexpectedStatus",
+          "Api.Unreachable",
+          "Api.DestinationBlocked",
+          "Api.CredentialUnavailable",
+          "Api.ResponseTooLarge",
+          "Api.InvalidResponse",
+          "Api.BudgetExceeded"
+        ],
+        "idempotent": true,
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "key": "api.catalog.delete-item",
+        "kind": "api-operation",
+        "operation": "delete-item",
+        "outputSchema": {
+          "properties": {
+            "body": {},
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "headers",
+            "body"
+          ],
+          "type": "object"
+        },
+        "owner": "core",
+        "retry": [
+          {
+            "errorEquals": [
+              "Api.ServerError"
+            ],
+            "intervalSeconds": 1,
+            "maxRetries": 5
+          }
+        ]
+      }
+    },
+    {
+      "api": "status",
+      "name": "ping",
+      "note": "A HEAD with no parameters: an empty input object.",
+      "operation": {
+        "displayName": "Ping",
+        "key": "ping",
+        "method": "HEAD",
+        "path": "/"
+      },
+      "row": {
+        "api": "status",
+        "category": "api",
+        "displayName": "Ping",
+        "errors": [
+          "Api.ClientError",
+          "Api.RateLimited",
+          "Api.ServerError",
+          "Api.UnexpectedStatus",
+          "Api.Unreachable",
+          "Api.DestinationBlocked",
+          "Api.CredentialUnavailable",
+          "Api.ResponseTooLarge",
+          "Api.InvalidResponse",
+          "Api.BudgetExceeded"
+        ],
+        "idempotent": true,
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "key": "api.status.ping",
+        "kind": "api-operation",
+        "operation": "ping",
+        "outputSchema": {
+          "properties": {
+            "body": {},
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "headers",
+            "body"
+          ],
+          "type": "object"
+        },
+        "owner": "core",
+        "retry": [
+          {
+            "backoffRate": 2,
+            "errorEquals": [
+              "Api.ServerError",
+              "Api.RateLimited",
+              "Api.Unreachable",
+              "States.Timeout"
+            ],
+            "intervalSeconds": 2,
+            "maxRetries": 2
+          }
+        ]
+      }
+    }
+  ]
+}

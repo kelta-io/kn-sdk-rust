@@ -158,7 +158,7 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
 `create`, `update`, `delete` records (JSON:API), `update_if_match` (a conditional `PATCH` with
 `If-Match`; `409 STALE_WRITE` is `ClientError::Stale`, so read again and recompute; `etag_of` gives
 a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attributes.updatedAt`,
-kn-dev spec p6/02 C21), `read_credential` / `read_credential_as`,
+kn-dev spec p6/02 C21), `read_credential` / `read_credential_as` (the secret) and `read_credential_full` (its `properties` too, kn-dev spec p6/05 C20),
 `publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
@@ -172,7 +172,9 @@ property) and records what the module sent. It is the code the conformance kit u
 API filters by an attribute or a lookup's id (`filter[field]`, and `filter[field][op]` with `eq`,
 `neq`, `in`, `isnull`, `gt`, `gte`, `lt` or `lte`), merges an
 update's attributes and relationships, and answers `409 UNIQUE_VIOLATION` for a field a test
-declares with `set_unique(collection, field)`. A route call carries `route.ui` and
+declares with `set_unique(collection, field)`. Every write gives the record a fresh `meta.etag`,
+and a `PATCH` with `If-Match` naming another tag answers `409 STALE_WRITE`
+(`ClientError::Stale`, kn-dev spec p6/02 C21). A route call carries `route.ui` and
 `CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base). For a native module,
 `SignedCall::installed_native()` or `CallOptions.installed_native` signs an installed native call
 (`sub` the install id, with a token); `CallOptions.route_deadline` sets `route.deadline`.

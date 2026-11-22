@@ -190,6 +190,7 @@ fn without_token(ctx: &CallContext) -> Arc<CallContext> {
         idempotency_key: ctx.idempotency_key.clone(),
         traceparent: ctx.traceparent.clone(),
         access_token: None,
+        assertion: ctx.assertion.clone(),
         received: ctx.received,
         api: ctx.api.clone(),
     })
@@ -224,6 +225,7 @@ pub(crate) mod tests {
             idempotency_key: None,
             traceparent: None,
             access_token: token.then(|| Secret::new("token".to_owned())),
+            assertion: Secret::new(String::new()),
             received: std::time::Instant::now(),
             api: Arc::new(
                 crate::client::Api::new(&crate::config::ModuleConfig::new(

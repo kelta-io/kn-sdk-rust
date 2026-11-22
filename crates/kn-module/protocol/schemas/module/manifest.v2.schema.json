@@ -64,7 +64,12 @@
         }
       }
     },
-    "permissions": { "$ref": "#/$defs/permissions" }
+    "permissions": { "$ref": "#/$defs/permissions" },
+    "recordAccess": {
+      "type": "boolean",
+      "default": false,
+      "description": "The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`)."
+    }
   },
   "$defs": {
     "moduleId": {

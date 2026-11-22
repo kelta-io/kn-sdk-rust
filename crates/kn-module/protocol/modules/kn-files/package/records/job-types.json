@@ -1,0 +1,62 @@
+{
+  "collection": "job-types",
+  "records": [
+    {
+      "key": "kn-files.sweep",
+      "displayName": "Attachment sweep",
+      "description": "The backstop of kn-files' cleanup: marks the attachments of records and collections that are gone and uploads never completed for deletion, deletes their objects once their upload links have expired, and marks a stored object that changed (kn-dev spec p6/04 C12). Runs in kn-files as its native job `sweep`.",
+      "owner": "module:kn-files",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parentsChecked",
+          "parentsGone",
+          "expired",
+          "deleted",
+          "changed",
+          "complete"
+        ],
+        "properties": {
+          "parentsChecked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parentsGone": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 1,
+        "backoffSeconds": 60
+      },
+      "since": "p6/04"
+    }
+  ]
+}

@@ -13568,7 +13568,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -13846,7 +13848,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -14052,7 +14056,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -14270,7 +14276,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -14553,7 +14561,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -15449,7 +15459,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -15663,7 +15675,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -15891,7 +15905,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -16107,7 +16123,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -16449,7 +16467,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -16753,7 +16773,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -17259,6 +17281,80 @@
           "since": "p6/03",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.sandbox.archived"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An approved host was added, or an approved host's host or port changed: the tenant's flows may call it (kn-dev spec p6/10 C17). The target is the egress-hosts item; details hold the host and port now approved.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 1,
+                "type": "string"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "host",
+              "port"
+            ],
+            "type": "object"
+          },
+          "displayName": "Host approved",
+          "lane": "ordinary",
+          "name": "egress-host.approved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p6/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.egress-host.approved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An approved host was deleted, or its host or port changed away: the tenant's flows no longer call it (kn-dev spec p6/10 C17). The target is the egress-hosts item; details hold the host and port no longer approved.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 1,
+                "type": "string"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "host",
+              "port"
+            ],
+            "type": "object"
+          },
+          "displayName": "Host removed",
+          "lane": "ordinary",
+          "name": "egress-host.removed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.egress-host.removed"
         },
         {
           "audit": true,
@@ -18025,6 +18121,218 @@
           "since": "p4/01",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.platform.platform-module-version.deleted"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "A caller asked for an upload link: the attachment row is PENDING. No name, link, object key or digest is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File attached",
+          "lane": "ordinary",
+          "name": "files.attachment.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.created"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "An upload was completed: the bytes were checked and the attachment is STORED.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File stored",
+          "lane": "ordinary",
+          "name": "files.attachment.stored",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.stored"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "An attachment moved to DELETING (its object and row go once its upload link expired): by its caller, its parent's delete, a gone parent, an expired upload, a refused type or a changed object.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "enum": [
+                  "caller",
+                  "parent-deleted",
+                  "parent-gone",
+                  "expired",
+                  "type-refused",
+                  "mismatch"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "File deleted",
+          "lane": "ordinary",
+          "name": "files.attachment.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.deleted"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "A download link of a STORED attachment was issued to the caller.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File download link issued",
+          "lane": "ordinary",
+          "name": "files.attachment.download-link-issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.download-link-issued"
         },
         {
           "audit": true,
@@ -19023,7 +19331,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -19243,7 +19553,9 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment",
+                      "egress-host"
                     ]
                   }
                 },
@@ -20813,6 +21125,7 @@
       "id": "core",
       "settingNamespaces": [
         "api",
+        "apis",
         "approvals",
         "audit",
         "bundle",
@@ -21662,6 +21975,18 @@
           "sortOrder": 40
         },
         {
+          "category": "Integration & API",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Approve the outside hosts this tenant's flows may call (kn-dev spec p6/10)",
+          "displayName": "Manage Approved Hosts",
+          "name": "MANAGE_EGRESS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 50
+        },
+        {
           "category": "Platform",
           "dataActions": [],
           "delegationGrantable": false,
@@ -21801,6 +22126,10 @@
         },
         {
           "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_EGRESS",
           "profileId": "System Administrator"
         },
         {
@@ -24304,6 +24633,89 @@
             "ref": "core.module-registry.version"
           },
           "title": "Registry version"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Outside APIs flows call, and the hosts they may reach",
+          "enabled": true,
+          "icon": "globe",
+          "name": "core.apis",
+          "path": "/apis",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.apis"
+          },
+          "title": "APIs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.apis.new",
+          "path": "/apis/new",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.apis.new"
+          },
+          "title": "New API"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.apis.edit",
+          "path": "/apis/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.apis.edit"
+          },
+          "title": "API"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.egress-hosts.new",
+          "path": "/apis/hosts/new",
+          "permissions": [
+            "MANAGE_EGRESS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.egress-hosts.new"
+          },
+          "title": "New approved host"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.egress-hosts.edit",
+          "path": "/apis/hosts/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.egress-hosts.edit"
+          },
+          "title": "Approved host"
         }
       ]
     },
@@ -38020,6 +38432,233 @@
           "displayName": "Registry version",
           "name": "core.module-registry.version",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "APIs",
+                  "tabs": [
+                    {
+                      "label": "APIs",
+                      "value": "apis"
+                    },
+                    {
+                      "label": "Approved hosts",
+                      "value": "hosts"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "apis",
+                      "kind": "component",
+                      "props": {
+                        "collection": "apis",
+                        "columns": [
+                          "name",
+                          "displayName",
+                          "baseUrl",
+                          "credential",
+                          "updatedAt"
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.apis.edit",
+                          "edit": "core.apis.edit",
+                          "list": "core.apis",
+                          "new": "core.apis.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "hosts",
+                      "kind": "component",
+                      "props": {
+                        "collection": "egress-hosts",
+                        "columns": [
+                          "host",
+                          "port",
+                          "description",
+                          "updatedAt"
+                        ],
+                        "defaultSort": "host",
+                        "routes": {
+                          "detail": "core.egress-hosts.edit",
+                          "edit": "core.egress-hosts.edit",
+                          "list": "core.apis",
+                          "new": "core.egress-hosts.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The outside APIs this tenant's flows call, their operations, and the hosts they may reach (kn-dev spec p6/10 C16).",
+          "displayName": "APIs",
+          "name": "core.apis",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "apis",
+                  "listRoute": "core.apis",
+                  "mode": "new",
+                  "newRoute": "core.apis.new",
+                  "recordRoute": "core.apis.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The API form: its base URL, credential and operations.",
+          "displayName": "New API",
+          "name": "core.apis.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "apis",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.apis",
+                  "newRoute": "core.apis.new",
+                  "recordRoute": "core.apis.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One API: its form, its operations and its history.",
+          "displayName": "API",
+          "name": "core.apis.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "egress-hosts",
+                  "listRoute": "core.apis",
+                  "mode": "new",
+                  "newRoute": "core.egress-hosts.new",
+                  "recordRoute": "core.egress-hosts.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The approved host form: a host name and a port.",
+          "displayName": "New approved host",
+          "name": "core.egress-hosts.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "egress-hosts",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.apis",
+                  "newRoute": "core.egress-hosts.new",
+                  "recordRoute": "core.egress-hosts.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One approved host and its history.",
+          "displayName": "Approved host",
+          "name": "core.egress-hosts.edit",
+          "published": true
         }
       ]
     },
@@ -39539,7 +40178,7 @@
       ]
     },
     {
-      "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+      "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.",
       "displayField": "displayName",
       "displayName": "Flow tools",
       "fields": [
@@ -39582,7 +40221,7 @@
           }
         },
         {
-          "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+          "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable.",
           "enum": [
             "core",
             "flow",
@@ -39595,7 +40234,7 @@
           "type": "STRING"
         },
         {
-          "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
+          "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
           "name": "owner",
           "type": "STRING",
           "validation": {
@@ -39678,6 +40317,28 @@
           "validation": {
             "maxLength": 63,
             "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind.",
+          "name": "api",
+          "reference": {
+            "collection": "apis",
+            "onDelete": "cascade"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind.",
+          "name": "operation",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9-]{0,49}$"
           }
         },
         {
@@ -41221,6 +41882,178 @@
             "type": "object"
           },
           "since": "p3/14",
+          "testable": false
+        },
+        {
+          "description": "A key an API reads from one header or one query parameter, for the apis items whose baseUrl is this credential's (kn-dev spec p6/10 C6). baseUrl, in and name are bound to the key: changing any of them without a new key clears the key. Flows' API calls add it at the last moment; it never reaches a run's state or log.",
+          "displayName": "API key",
+          "key": "api-key",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "baseUrl": {
+                "description": "The API base URL the secret is for: an https URL without userinfo, query or fragment, compared without a default port or trailing slashes. An apis item uses this credential only when its baseUrl is the same. Bound to the secret.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "Base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "in": {
+                "default": "header",
+                "description": "Where the key goes: a request header or a query parameter. Bound to the key.",
+                "pattern": "^(header|query)$",
+                "title": "Sent in",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "name": {
+                "description": "The header or query parameter name. A header the platform sets itself (Authorization, Cookie, Host and the others of kn-dev spec p6/10 C5) is refused. Bound to the key.",
+                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+                "title": "Name",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "prefix": {
+                "description": "Text sent before the key, such as Token followed by a space.",
+                "maxLength": 50,
+                "pattern": "^[^\\r\\n\\u0000]*$",
+                "title": "Prefix",
+                "type": "string"
+              }
+            },
+            "required": [
+              "baseUrl",
+              "in",
+              "name"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "description": "The key, at least 8 characters.",
+                "maxLength": 4096,
+                "minLength": 8,
+                "title": "Key",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "type": "object"
+          },
+          "since": "p6/10",
+          "testable": false
+        },
+        {
+          "description": "A user name and password sent as HTTP Basic authentication (RFC 7617), for the apis items whose baseUrl is this credential's (kn-dev spec p6/10 C6). baseUrl is bound to the secret: changing it without a new secret clears the secret.",
+          "displayName": "Basic auth",
+          "key": "basic-auth",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "baseUrl": {
+                "description": "The API base URL the secret is for: an https URL without userinfo, query or fragment, compared without a default port or trailing slashes. An apis item uses this credential only when its baseUrl is the same. Bound to the secret.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "Base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "baseUrl"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "password": {
+                "description": "The password, at least 8 characters.",
+                "maxLength": 4096,
+                "minLength": 8,
+                "title": "Password",
+                "type": "string",
+                "writeOnly": true
+              },
+              "username": {
+                "description": "The user name, without a colon (RFC 7617).",
+                "maxLength": 255,
+                "minLength": 1,
+                "pattern": "^[^:\\r\\n\\u0000]*$",
+                "title": "User name",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "username",
+              "password"
+            ],
+            "type": "object"
+          },
+          "since": "p6/10",
+          "testable": false
+        },
+        {
+          "description": "A token sent as Authorization: Bearer, for the apis items whose baseUrl is this credential's (kn-dev spec p6/10 C6). baseUrl is bound to the token: changing it without a new token clears the token.",
+          "displayName": "Bearer token",
+          "key": "bearer-token",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "baseUrl": {
+                "description": "The API base URL the secret is for: an https URL without userinfo, query or fragment, compared without a default port or trailing slashes. An apis item uses this credential only when its baseUrl is the same. Bound to the secret.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "Base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "baseUrl"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "token": {
+                "description": "The token, at least 8 characters.",
+                "maxLength": 4096,
+                "minLength": 8,
+                "title": "Token",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "type": "object"
+          },
+          "since": "p6/10",
           "testable": false
         }
       ]
@@ -43539,6 +44372,153 @@
       "table": "oidc_provider",
       "writePermission": [
         "MANAGE_USERS"
+      ]
+    },
+    {
+      "description": "The outside hosts this tenant's flows may call (kn-dev spec p6/10 C2): one DNS name and port each. An apis item's baseUrl must be on one. Approval never opens a private address: kn-egress still refuses every resolved address in net.egress.denied-cidrs. Adding a host or changing its host or port on a PAT needs PAT consent (C15).",
+      "displayField": "host",
+      "displayName": "Approved hosts",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key: a DNS name in lower case and A-label form, without a trailing dot or a wildcard. The WHATWG host parser must yield a domain, so an IPv4 address in any notation, and a name whose last label is a number, is refused.",
+          "name": "host",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 253,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+          }
+        },
+        {
+          "default": 443,
+          "description": "The port calls may reach; one of the platform setting net.egress.allowed-ports (portNotAllowed).",
+          "name": "port",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 65535.0,
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "Why the tenant calls this host.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        }
+      ],
+      "name": "egress-hosts",
+      "naturalKey": [
+        "host"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_EGRESS"
+      ],
+      "table": "egress_host",
+      "writePermission": [
+        "MANAGE_EGRESS"
+      ]
+    },
+    {
+      "description": "The outside HTTP APIs this tenant's flows call (kn-dev spec p6/10 C1): a base URL on an approved host, an optional credential bound to that base URL, and the operations. Each operation is a derived flow-tools row api.<name>.<operation> of kind api-operation, written by core with the item (C3).",
+      "displayField": "displayName",
+      "displayName": "APIs",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key, the middle part of each operation's tool key api.<name>.<operation>. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "The label the setup pages and the designer show.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the API is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "An absolute https URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes. Its host and port must be an approved host (egressHostNotApproved); an approved host an API names cannot be deleted.",
+          "name": "baseUrl",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "^https://[^/@?#]+(/[^?#]*)?$"
+          }
+        },
+        {
+          "description": "The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none.",
+          "name": "credential",
+          "reference": {
+            "collection": "credentials",
+            "credentialTypes": [
+              "api-key",
+              "basic-auth",
+              "bearer-token"
+            ]
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds.",
+          "name": "timeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry.",
+          "name": "operations",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/api-operations.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "apis",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_WORKFLOWS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "api",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
       ]
     },
     {
@@ -49641,6 +50621,209 @@
             "uniqueItems": true
           },
           "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 30,
+          "description": "The timeout of an API call whose task, operation and API set none (kn-dev spec p6/10 C8).",
+          "exposure": "platform",
+          "key": "apis.call.default-timeout-seconds",
+          "label": "API call default timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 120,
+          "description": "The largest timeout an API call may have: a larger task, operation or API timeout is refused on save, and a call clamps to the current value (kn-dev spec p6/10 C8).",
+          "exposure": "platform",
+          "key": "apis.call.max-timeout-seconds",
+          "label": "API call largest timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 5000,
+          "description": "How long an API call may take to connect, the TLS handshake included (kn-dev spec p6/10 C8).",
+          "exposure": "platform",
+          "key": "apis.call.connect-timeout-ms",
+          "label": "API call connect timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 262144,
+          "description": "The largest JSON body an API call sends; a larger one fails the step States.ParametersInvalid (kn-dev spec p6/10 C5).",
+          "exposure": "platform",
+          "key": "apis.call.max-request-bytes",
+          "label": "API call request size",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 1048576,
+          "description": "The largest answer body an API call reads; a larger one fails the step Api.ResponseTooLarge (kn-dev spec p6/10 C10).",
+          "exposure": "platform",
+          "key": "apis.call.max-response-bytes",
+          "label": "API call answer size",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": 100,
+          "description": "The most operations one apis item holds (kn-dev spec p6/10 C1).",
+          "exposure": "platform",
+          "key": "apis.max-operations",
+          "label": "Operations per API",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "apis",
+          "default": [],
+          "description": "Exact host:port destinations an API call may reach although their addresses are private, such as a test stack's echo API (kn-dev spec p6/10 C2). API calls never read net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "apis.call.private-hosts",
+          "label": "API call private hosts",
+          "schema": {
+            "items": {
+              "maxLength": 260,
+              "minLength": 3,
+              "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "apis",
+          "default": 3000,
+          "description": "The most API calls one tenant's flows make per minute; a call past it waits for the next minute (kn-dev spec p6/10 C13).",
+          "exposure": "platform",
+          "key": "apis.call.max-per-minute",
+          "label": "API calls per minute",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "apis",
+          "default": 10,
+          "description": "How many times one API call step waits for the tenant's call budget before it fails Api.BudgetExceeded (kn-dev spec p6/10 C13).",
+          "exposure": "platform",
+          "key": "apis.call.max-deferrals",
+          "label": "API call deferrals",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 50,
+          "description": "APIs the tenant keeps (kn-dev spec p6/10 C1). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.apis",
+          "label": "APIs",
+          "protected": true,
+          "quota": {
+            "collection": "apis",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "Approved outside hosts the tenant keeps (kn-dev spec p6/10 C2). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.egress-hosts",
+          "label": "Approved hosts",
+          "protected": true,
+          "quota": {
+            "collection": "egress-hosts",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
         }
       ],
       "resource": "setting-definitions"

@@ -122,6 +122,48 @@ async fn broadcast_reaches_every_process() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn messages_already_held_are_stamped_when_the_first_is_taken() {
+    // A handler that is slower than the burst still learns how early each message was here, so
+    // a settings follower can skip the ones its next registry read already covers.
+    let server = NatsServer::start();
+    let (reader, writer) = (connect(&server, "reader").await, connect(&server, "writer").await);
+    provision(&writer).await;
+    let cancel = CancellationToken::new();
+    let mut broadcast = Broadcast::subscribe(&reader, KN_CONFIG, vec!["kn.config.>".into()], "cfg", quick(), &cancel)
+        .await
+        .unwrap();
+    let tenant = TenantId::generate();
+    // The pull starts on the first poll: take one message so the consumer is running, as a
+    // follower's is.
+    let warm = publish_config(&writer, tenant, "fields").await;
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(warm));
+    let mut ids = Vec::new();
+    for _ in 0..20 {
+        ids.push(publish_config(&writer, tenant, "fields").await);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await; // the burst reaches the client
+
+    let (first, _) = tokio::time::timeout(Duration::from_secs(15), broadcast.next_stamped(&cancel))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(message_id(&first), Some(ids[0]));
+    let taken = std::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(50)).await; // a slow handler
+    for id in &ids[1..] {
+        let (delivery, held) = tokio::time::timeout(Duration::from_secs(15), broadcast.next_stamped(&cancel))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(message_id(&delivery), Some(*id), "in order");
+        assert!(
+            held <= taken,
+            "held since the first was taken, not since it is handed out"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn subscribe_retries_until_stream_exists() {
     let server = NatsServer::start();
     let nats = connect(&server, "late").await;

@@ -1,0 +1,55 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "attachments",
+      "path": "/attachments",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "KN_FILES__USE",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    },
+    {
+      "key": "attachment",
+      "path": "/attachments/*",
+      "methods": [
+        "GET",
+        "DELETE"
+      ],
+      "auth": "required",
+      "permission": "KN_FILES__USE",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    },
+    {
+      "key": "completions",
+      "path": "/attachments/*/completions",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "KN_FILES__USE",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    },
+    {
+      "key": "download-links",
+      "path": "/attachments/*/download-links",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "KN_FILES__USE",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    }
+  ]
+}

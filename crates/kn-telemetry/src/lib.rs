@@ -94,6 +94,27 @@ impl TelemetryControls {
     }
 }
 
+/// The log targets of the HTTP client stack, whose debug and trace records carry a request's URL
+/// (and so an API key sent in the query, kn-dev spec p6/10 C12).
+pub const PINNED_HTTP_TARGETS: [&str; 3] = ["reqwest", "hyper", "hyper_util"];
+
+/// Whether `target` is one of [`PINNED_HTTP_TARGETS`] or below one.
+fn pinned_target(target: &str) -> bool {
+    PINNED_HTTP_TARGETS.iter().any(|pinned| {
+        target
+            .strip_prefix(pinned)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    })
+}
+
+/// A filter in front of the live one: the HTTP client targets pass at `warn` and above only,
+/// whatever the live filter or `KN_LOG` says (kn-dev spec p6/10 C12).
+fn pinned_http_targets() -> tracing_subscriber::filter::FilterFn<impl Fn(&tracing::Metadata<'_>) -> bool> {
+    tracing_subscriber::filter::filter_fn(|metadata| {
+        !pinned_target(metadata.target()) || *metadata.level() <= tracing::Level::WARN
+    })
+}
+
 /// A reloadable `EnvFilter`.
 #[derive(Clone)]
 struct LogFilter {
@@ -280,6 +301,7 @@ pub fn init_to(
 
     tracing_subscriber::registry()
         .with(filter)
+        .with(pinned_http_targets())
         .with(json)
         .with(text)
         .with(otel_layer)
@@ -481,6 +503,30 @@ mod tests {
             assert!(!filter.set("debug").unwrap(), "the same directives change nothing");
             assert!(matches!(filter.set("[{bad"), Err(TelemetryError::LogFilter(_))));
             tracing::debug!("still shown: a bad filter keeps the current one");
+            assert_eq!(count.load(Ordering::Relaxed), 3);
+        });
+    }
+
+    #[test]
+    fn http_client_targets_stay_at_warn() {
+        // Kn-dev spec p6/10 C12: even under `trace`, a debug record of the HTTP client (which
+        // carries the URL, an API key in its query) is never written.
+        let count = Arc::new(AtomicUsize::new(0));
+        let (layer, _filter) = LogFilter::new("trace", true);
+        let subscriber = tracing_subscriber::registry()
+            .with(layer)
+            .with(pinned_http_targets())
+            .with(Count(count.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            let url = "https://api.example.test/v1?api_key=secret";
+            tracing::debug!(target: "reqwest::connect", "starting new connection: {url}");
+            tracing::trace!(target: "hyper", "{url}");
+            tracing::trace!(target: "hyper_util::client::legacy::pool", "{url}");
+            tracing::info!(target: "reqwest", "{url}");
+            assert_eq!(count.load(Ordering::Relaxed), 0, "no HTTP client record below warn");
+            tracing::warn!(target: "hyper_util", "a warning passes");
+            tracing::trace!(target: "hyperion", "another crate is the live filter's");
+            tracing::trace!(target: "kn_core", "ours too");
             assert_eq!(count.load(Ordering::Relaxed), 3);
         });
     }

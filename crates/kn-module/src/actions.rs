@@ -388,6 +388,7 @@ pub(crate) mod test_support {
             idempotency_key: Some("0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b".to_owned()),
             traceparent: None,
             access_token: token.map(|token| Secret::new(token.to_owned())),
+            assertion: Secret::new(String::new()),
             received: Instant::now(),
             api,
             verified,

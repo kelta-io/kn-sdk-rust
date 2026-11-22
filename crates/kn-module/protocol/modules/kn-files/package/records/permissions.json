@@ -1,0 +1,15 @@
+{
+  "collection": "permissions",
+  "records": [
+    {
+      "name": "KN_FILES__USE",
+      "displayName": "Attach and download files",
+      "description": "Attach, list, download and delete files on records you may read or edit",
+      "category": "Records",
+      "sortOrder": 10,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
+    }
+  ]
+}

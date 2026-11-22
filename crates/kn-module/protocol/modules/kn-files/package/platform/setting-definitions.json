@@ -1,0 +1,322 @@
+{
+  "resource": "setting-definitions",
+  "records": [
+    {
+      "key": "files.allowed-types",
+      "label": "Allowed file types",
+      "description": "The types a file may be attached as: `type/subtype` or `type/*`, 1 to 100 entries. Checked against the declared type at create and the type read from the bytes at completion. An entry that covers a type a browser can run (HTML, SVG, XML, scripts, styles, executables, unrecognized bytes) is refused: `*/*`, `text/*`, `image/*` and `application/*` too.",
+      "category": "files",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/(\\*|[a-z0-9][a-z0-9!#$&^_.+-]{0,126})$"
+        },
+        "x-kn-check": "attachment-media-types"
+      },
+      "default": [
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/heic",
+        "application/pdf",
+        "text/plain",
+        "text/csv",
+        "application/zip",
+        "application/gzip",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "video/mp4",
+        "video/quicktime",
+        "audio/mpeg",
+        "message/rfc822"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "files.core.check-timeout-ms",
+      "label": "Record-access check timeout",
+      "description": "The deadline, in milliseconds, of kn-files' record-access check against core (kn-dev spec p6/04 C6). A timeout answers 424 FILES_ACCESS_UNAVAILABLE, never allowed.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "files.download-url-ttl-seconds",
+      "label": "Download link lifetime",
+      "description": "Seconds a download link works.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "files.max-attachments-per-record",
+      "label": "Attachments per record",
+      "description": "The most attachments one record may hold, uploads in progress and deletions not yet finished included.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "files.max-tenant-bytes",
+      "label": "Workspace file storage",
+      "description": "The most bytes of attachments a workspace may hold, uploads in progress and deletions not yet finished included. Protected: a workspace administrator cannot raise it.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1099511627776
+      },
+      "default": 10737418240,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "files.max-upload-bytes",
+      "label": "Largest file",
+      "description": "The largest file, in bytes, a workspace accepts. The platform's `files.max-upload-bytes-ceiling` caps it.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4294967296
+      },
+      "default": 26214400,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "files.max-upload-bytes-ceiling",
+      "label": "Largest file, platform ceiling",
+      "description": "The platform's cap on every workspace's `files.max-upload-bytes`, at most the S3 single-PUT limit (5 GiB).",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5368709120
+      },
+      "default": 104857600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "files.store.bucket",
+      "label": "File store bucket",
+      "description": "The bucket of the S3-compatible file store. Null: no store, and every attachment route answers 424 FILES_STORE_UNAVAILABLE. A guard setting.",
+      "category": "files",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.connect-timeout-ms",
+      "label": "File store connect timeout",
+      "description": "The deadline, in milliseconds, of a connection to the file store.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "files.store.credential",
+      "label": "File store credential",
+      "description": "The name of the platform credential (`/api/admin/platform-credentials`, type `kn-files-s3-access-key`) kn-files signs store calls and links with. Never the key itself. A guard setting.",
+      "category": "files",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "platform-credentials",
+          "by": "key",
+          "scope": "platform",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "kn-files-s3-access-key"
+          ]
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.endpoint",
+      "label": "File store endpoint",
+      "description": "The URL kn-files calls the S3-compatible file store at: absolute `http` or `https`, no userinfo, query or fragment. Null: no store. A guard setting.",
+      "category": "files",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "maxLength": 2048,
+        "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.path-style",
+      "label": "Path-style bucket URLs",
+      "description": "True: `{endpoint}/{bucket}/{key}`; false: `{bucket}.{host}/{key}`.",
+      "category": "files",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.public-endpoint",
+      "label": "File store public endpoint",
+      "description": "The URL upload and download links are signed for, reached by browsers and modules; null: the endpoint. It must be on another site (registrable domain) than every platform origin, or kn-files reports not ready. A guard setting.",
+      "category": "files",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "maxLength": 2048,
+        "pattern": "^https?://[^/?#@]+(/[^?#]*)?$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.region",
+      "label": "File store region",
+      "description": "The region every signature names.",
+      "category": "files",
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]{1,64}$"
+      },
+      "default": "us-east-1",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "files.store.request-timeout-ms",
+      "label": "File store request timeout",
+      "description": "The deadline, in milliseconds, of one call to the file store.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "files.upload-url-ttl-seconds",
+      "label": "Upload link lifetime",
+      "description": "Seconds an upload link works. A row is never removed before its upload link expired.",
+      "category": "files",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The outside hosts this tenant's flows may call (kn-dev spec p6/10 C2): one DNS name and port each. An apis item's baseUrl must be on one. Approval never opens a private address: kn-egress still refuses every resolved address in net.egress.denied-cidrs. Adding a host or changing its host or port on a PAT needs PAT consent (C15).",
+  "properties": {
+    "description": {
+      "description": "Why the tenant calls this host.",
+      "maxLength": 1000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "host": {
+      "description": "The natural key: a DNS name in lower case and A-label form, without a trailing dot or a wildcard. The WHATWG host parser must yield a domain, so an IPv4 address in any notation, and a name whose last label is a number, is refused.",
+      "maxLength": 253,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+      "title": "host",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "port": {
+      "default": 443,
+      "description": "The port calls may reach; one of the platform setting net.egress.allowed-ports (portNotAllowed).",
+      "maximum": 65535,
+      "minimum": 1,
+      "title": "port",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 1
+    }
+  },
+  "required": [
+    "host"
+  ],
+  "title": "Approved hosts",
+  "type": "object",
+  "x-kn-display-field": "host",
+  "x-kn-natural-key": [
+    "host"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "egress-hosts"
+}

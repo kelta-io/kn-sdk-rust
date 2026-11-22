@@ -600,7 +600,7 @@
     {
       "key": "edge.response-headers",
       "label": "Response-header profiles",
-      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes of the inline scripts the upstream names in its Kn-Script-Hashes response header, spec p2/09a; empty when it names none), {imageOrigins} (edge.image-origins, space-separated, spec p2/05; empty when it lists none) and {isolatedUiOrigin} (the origin of edge.isolated-ui.origin, kn-dev spec p4/14 C8; 'none' while isolated UI is off, so a directive never falls open). The `module` profile (kn-dev spec p4/06 C11) is the one every module route answers under: a sandboxed, non-sniffed, uncached answer that cannot run script as the platform's origin, be framed or be read from another site; a stored value without it falls back to `api`, whose policy has no sandbox, so add it. The `isolated-ui` profile (kn-dev spec p4/14 C6) is the one the isolated host answers under: a sandboxed document with scripts only from its own origin and the hashes core names, and no network; while a stored value has no `isolated-ui` profile, isolated UI is off. The `static` profile (kn-dev spec p5/19 C25) is the one the CLI's files (`/cli/**`) answer under: `nosniff` and `no-referrer` only, so the upstream's own `Cache-Control` (immutable release files, an uncached manifest) and content type stand. The `shell` profile's `frame-src {isolatedUiOrigin}` (C8) admits frames from the isolated origin only; a customized `shell` profile without `frame-src` keeps falling back to `default-src`, and kn migrate warns. Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
+      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes of the inline scripts the upstream names in its Kn-Script-Hashes response header, spec p2/09a; empty when it names none), {imageOrigins} (edge.image-origins, space-separated, spec p2/05; empty when it lists none), {connectOrigins} (edge.connect-origins, space-separated, kn-dev spec p6/04 C16; empty when it lists none) and {isolatedUiOrigin} (the origin of edge.isolated-ui.origin, kn-dev spec p4/14 C8; 'none' while isolated UI is off, so a directive never falls open). The `module` profile (kn-dev spec p4/06 C11) is the one every module route answers under: a sandboxed, non-sniffed, uncached answer that cannot run script as the platform's origin, be framed or be read from another site; a stored value without it falls back to `api`, whose policy has no sandbox, so add it. The `isolated-ui` profile (kn-dev spec p4/14 C6) is the one the isolated host answers under: a sandboxed document with scripts only from its own origin and the hashes core names, and no network; while a stored value has no `isolated-ui` profile, isolated UI is off. The `static` profile (kn-dev spec p5/19 C25) is the one the CLI's files (`/cli/**`) answer under: `nosniff` and `no-referrer` only, so the upstream's own `Cache-Control` (immutable release files, an uncached manifest) and content type stand. The `shell` profile's `frame-src {isolatedUiOrigin}` (C8) admits frames from the isolated origin only; a customized `shell` profile without `frame-src` keeps falling back to `default-src`, and kn migrate warns. A customized `shell` profile without {connectOrigins} in its connect-src ignores edge.connect-origins; kn migrate warns while that lists any. Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
       "category": "edge",
       "schema": {
         "type": "object",
@@ -609,7 +609,7 @@
           "additionalProperties": {
             "type": "string",
             "maxLength": 4096,
-            "pattern": "^(?:[\\t\\x20-\\x7a\\x7c\\x7e]|\\{issuerOrigin\\}|\\{scriptHashes\\}|\\{imageOrigins\\}|\\{isolatedUiOrigin\\})*$"
+            "pattern": "^(?:[\\t\\x20-\\x7a\\x7c\\x7e]|\\{issuerOrigin\\}|\\{scriptHashes\\}|\\{imageOrigins\\}|\\{connectOrigins\\}|\\{isolatedUiOrigin\\})*$"
           }
         },
         "x-kn-check": "response-header-profiles"
@@ -668,7 +668,7 @@
           "X-Robots-Tag": "noindex"
         },
         "shell": {
-          "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scriptHashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: {imageOrigins}; font-src 'self'; connect-src 'self' {issuerOrigin}; frame-src {isolatedUiOrigin}; form-action 'self' {issuerOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types default",
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scriptHashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: {imageOrigins}; font-src 'self'; connect-src 'self' {issuerOrigin} {connectOrigins}; frame-src {isolatedUiOrigin}; form-action 'self' {issuerOrigin}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types default",
           "X-Content-Type-Options": "nosniff",
           "X-Frame-Options": "DENY",
           "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -690,6 +690,27 @@
       "key": "edge.image-origins",
       "label": "Image origins",
       "description": "Origins the shell may load images from (spec p2/05 D11): https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in img-src through {imageOrigins}. An operator who sets ui.map.image-url adds its origin here.",
+      "category": "edge",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$",
+          "maxLength": 300
+        },
+        "uniqueItems": true,
+        "maxItems": 50
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.connect-origins",
+      "label": "Connect origins",
+      "description": "Origins the shell may fetch from besides its own and the issuer's (kn-dev spec p6/04 C16): https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in connect-src through {connectOrigins}. An operator whose file store hands the browser presigned upload URLs adds the store's public origin here. A stored edge.response-headers value whose shell profile lacks {connectOrigins} ignores this setting; kn migrate warns.",
       "category": "edge",
       "schema": {
         "type": "array",
