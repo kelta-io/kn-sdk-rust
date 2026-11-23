@@ -49,6 +49,36 @@
           "multiple": true
         }
       ]
+    },
+    {
+      "key": "kn.text-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "label"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          }
+        }
+      },
+      "events": [],
+      "slots": []
     }
   ],
   "cases": [
@@ -233,6 +263,77 @@
                   "name"
                 ]
               }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "an input writes a declared string state entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "replyBody": {
+            "schema": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "default": ""
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "reply",
+            "type": "kn.text-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "replyBody",
+              "label": "Reply"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "an input writes a nullable string state entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "assignee": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 4000
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "reply",
+            "type": "kn.text-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "assignee",
+              "label": "Reply"
             },
             "slots": {},
             "events": {}
@@ -1272,6 +1373,75 @@
         }
       ],
       "schemaValid": false
+    },
+    {
+      "name": "an input names an undeclared state entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "reply",
+            "type": "kn.text-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "replyBody",
+              "label": "Reply"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_UNRESOLVED",
+          "pointer": "/nodes/0/props/state"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "an input names a state entry that is not a string",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "replyBody": {
+            "schema": {
+              "type": "boolean"
+            },
+            "default": false
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "reply",
+            "type": "kn.text-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "replyBody",
+              "label": "Reply"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_ASSIGNMENT",
+          "pointer": "/nodes/0/props/state"
+        }
+      ],
+      "schemaValid": true
     }
   ]
 }

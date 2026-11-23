@@ -3122,6 +3122,111 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves the choice, which sets the state entry.",
+                "keys": "Up, Down"
+              },
+              {
+                "action": "Opens the list of options.",
+                "keys": "Enter, Space"
+              }
+            ],
+            "notes": "A native select named by its label; a required field says so in text.",
+            "pattern": "listbox"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ChoiceInput"
+          },
+          "description": "A labelled select that writes the chosen option's value to one view state entry; its first option, no choice, clears it.",
+          "displayName": "Choice input",
+          "events": [],
+          "icon": "list",
+          "key": "kn.choice-input",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "The visible label and accessible name.",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "options": {
+                "description": "The choices, in order: the value written and the label shown.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "maxLength": 200,
+                      "title": "Label",
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "value": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Value",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "title": "Options",
+                "type": "array",
+                "x-kn-order": 2
+              },
+              "required": {
+                "default": false,
+                "description": "Marks the field required, in text. The action that reads the entry decides what empty means.",
+                "title": "Required",
+                "type": "boolean",
+                "x-kn-order": 3
+              },
+              "state": {
+                "description": "The view state entry the chosen value is written to: a string entry of the view's state.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "State entry",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-state": "string"
+              }
+            },
+            "required": [
+              "state",
+              "label",
+              "options"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The select.",
+                "id": "choice-input-control"
+              }
+            ],
+            "root": "choice-input"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "Labelled inputs; errors at their inputs.",
             "pattern": "form"
@@ -8791,6 +8896,125 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Searches the collection.",
+                "keys": "Typing"
+              },
+              {
+                "action": "Moves through the matching records.",
+                "keys": "Down, Up"
+              },
+              {
+                "action": "Chooses the record, which sets the state entry to its id.",
+                "keys": "Enter"
+              },
+              {
+                "action": "Closes the list and keeps the choice.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA combobox with a listbox popup, named by its label; a required field says so in text.",
+            "pattern": "combobox"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "RecordInput"
+          },
+          "description": "A labelled search over a collection, as the signed-in user, that writes the chosen record's id to one view state entry.",
+          "displayName": "Record input",
+          "events": [],
+          "icon": "search",
+          "key": "kn.record-input",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection searched, through the records API as the signed-in user.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "displayFields": {
+                "description": "The fields a row shows, in order. Typing searches the first one (icontains).",
+                "items": {
+                  "maxLength": 100,
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "minItems": 1,
+                "title": "Display fields",
+                "type": "array",
+                "x-kn-order": 3
+              },
+              "filters": {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "description": "Equality filters every search carries, by field name.",
+                "title": "Fixed filters",
+                "type": "object",
+                "x-kn-order": 4
+              },
+              "label": {
+                "description": "The visible label and accessible name.",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "required": {
+                "default": false,
+                "description": "Marks the field required, in text. The action that reads the entry decides what empty means.",
+                "title": "Required",
+                "type": "boolean",
+                "x-kn-order": 5
+              },
+              "state": {
+                "description": "The view state entry the record's id is written to: a string entry of the view's state.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "State entry",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-state": "string"
+              }
+            },
+            "required": [
+              "state",
+              "label",
+              "collection",
+              "displayFields"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The search combobox.",
+                "id": "record-input-control"
+              }
+            ],
+            "root": "record-input"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through search, filters, sortable headers, rows' links and actions, and the pager; with `views`, also the view, mode, column and group controls.",
                 "keys": "Tab"
               },
@@ -11382,6 +11606,111 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Edits the text, which sets the state entry.",
+                "keys": "Typing"
+              },
+              {
+                "action": "In a text area, starts a new line.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "The label names the control (label for the input id); a required field says so in text.",
+            "pattern": "textbox"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "TextInput"
+          },
+          "description": "A labelled text input or text area that writes one view state entry: each edit sets the entry, and a setState action clears it.",
+          "displayName": "Text input",
+          "events": [],
+          "icon": "text-cursor-input",
+          "key": "kn.text-input",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "The visible label and accessible name.",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "maxLength": {
+                "description": "At most this many characters; the state entry's own maxLength caps it too.",
+                "maximum": 100000,
+                "minimum": 1,
+                "title": "Maximum length",
+                "type": "integer",
+                "x-kn-order": 4
+              },
+              "multiline": {
+                "default": false,
+                "description": "A text area instead of a one-line input.",
+                "title": "Multiple lines",
+                "type": "boolean",
+                "x-kn-order": 2
+              },
+              "placeholder": {
+                "maxLength": 200,
+                "title": "Placeholder",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 6
+              },
+              "required": {
+                "default": false,
+                "description": "Marks the field required, in text. The action that reads the entry decides what empty means.",
+                "title": "Required",
+                "type": "boolean",
+                "x-kn-order": 5
+              },
+              "rows": {
+                "default": 4,
+                "description": "The text area's visible lines.",
+                "maximum": 20,
+                "minimum": 2,
+                "title": "Rows",
+                "type": "integer",
+                "x-kn-order": 3
+              },
+              "state": {
+                "description": "The view state entry the text is written to: a string entry of the view's state.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "State entry",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-state": "string"
+              }
+            },
+            "required": [
+              "state",
+              "label"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The input or text area.",
+                "id": "text-input-control"
+              }
+            ],
+            "root": "text-input"
           },
           "version": "1.0.0"
         },

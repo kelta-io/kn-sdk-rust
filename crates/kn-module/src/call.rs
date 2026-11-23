@@ -105,6 +105,19 @@ pub struct CallMeta {
     /// `true` on a direct action call: a user called the action outside any flow (kn-dev spec
     /// p5/16 C2). `false` from a flow and on every call that is not an action's.
     pub direct: bool,
+    /// An action call's `record` (kn-protocol `action-call.v1`): the record a record-triggered
+    /// run is about, or the record a direct call names (kn-dev spec p5/16 C4; core checked the
+    /// caller may read it). `None` when the body's `record` is `null` or absent.
+    pub record: Option<RecordRef>,
+}
+
+/// The record an action call names (kn-protocol `action-call.v1` `record`: `{type, id}`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordRef {
+    /// The record's collection (`type`).
+    pub collection: String,
+    /// The record's id (`id`).
+    pub id: String,
 }
 
 /// The flow step an action call runs for (kn-protocol `action-call.v1`: `runId`, `flowId`,
@@ -195,6 +208,14 @@ impl<B> Call<B> {
     /// for the caller (`caller()`), or returns nothing the caller could not read.
     pub fn is_direct(&self) -> bool {
         self.meta.direct
+    }
+
+    /// An action call's `record`: the record a record-triggered run is about, or the record a
+    /// direct call names (kn-dev spec p5/16 C4, p6/06 C6). On a direct call core checked that the
+    /// caller may read it, and it is still the caller's choice: the handler checks its
+    /// collection before acting on it. `None` on every other call.
+    pub fn record(&self) -> Option<&RecordRef> {
+        self.meta.record.as_ref()
     }
 
     /// The resolved settings (C25): never read from anywhere else.

@@ -511,6 +511,11 @@ pub struct CallOptions {
     /// kind's default, as an `http` install's call does. Without it a native platform's call is
     /// the module's own: `sub` the module id and never a token.
     pub installed_native: bool,
+    /// An action call is a direct call (kn-dev spec p5/16 C2): `direct: true`, `runId`, `flowId`
+    /// and `step` `null`, `visitId` the `callId`.
+    pub direct: bool,
+    /// An action call's `record` (`{type, id}`): `(collection, id)`. `None` sends `null`.
+    pub record: Option<(String, String)>,
     /// More headers, unsigned.
     pub headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -1391,6 +1396,10 @@ impl TestPlatform {
     /// the `callId`, a token, and `task` when `options.task` is set (which the API then knows).
     pub fn action_call(&self, key: &str, parameters: Value, options: &CallOptions) -> SignedCall {
         let call_id = Uuid::new_v4();
+        let record = options
+            .record
+            .as_ref()
+            .map_or(Value::Null, |(collection, id)| json!({"type": collection, "id": id}));
         let mut body = json!({
             "callId": call_id,
             "visitId": Uuid::new_v4(),
@@ -1399,11 +1408,18 @@ impl TestPlatform {
             "flowId": Uuid::new_v4(),
             "step": "Step",
             "attempt": 1,
-            "record": null,
+            "record": record,
             "parameters": parameters,
             "settings": options.settings,
             "timeoutMs": options.timeout_ms.unwrap_or(30_000),
         });
+        if options.direct {
+            body["direct"] = json!(true);
+            body["visitId"] = json!(call_id);
+            for member in ["runId", "flowId", "step"] {
+                body[member] = Value::Null;
+            }
+        }
         if let Some(expires_in) = options.task {
             let id = Uuid::new_v4();
             let expires_at = timestamp_in(expires_in);
@@ -1524,7 +1540,9 @@ impl TestPlatform {
     }
 
     /// The call of `port`/`op` (`port-call.v1`) with `input`, from a tenant module: its
-    /// `Idempotency-Key` the `callId`, a token (none on a native module).
+    /// `Idempotency-Key` the `callId`, a token (none on a native module), and the `caller` claim
+    /// core's broker signs for an install (kn-dev spec p4/07 C7: the calling install's `SERVICE`
+    /// principal, `source` [`kn_jose::call::SOURCE_PORT`]) unless `options.caller` names another.
     pub fn port_call(&self, port: &str, op: &str, input: Value, options: &CallOptions) -> SignedCall {
         let call_id = Uuid::new_v4();
         let body = json!({
@@ -1539,7 +1557,17 @@ impl TestPlatform {
         let call = SignedCall::new(Method::POST, format!("/ports/{port}/{op}"))
             .json(&body)
             .idempotency_key(call_id.to_string());
-        self.with_options(call, options, true)
+        let call = self.with_options(call, options, true);
+        if options.caller.is_some() {
+            call
+        } else {
+            call.caller(Caller {
+                sub: Uuid::new_v4().to_string(),
+                user_type: "SERVICE".to_owned(),
+                source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+                via: None,
+            })
+        }
     }
 
     /// Calls `port`/`op` (C26).
@@ -2229,6 +2257,35 @@ mod tests {
         let decoded = kn_jose::jws::decode(token, kn_jose::call::MAX_ASSERTION_BYTES).unwrap();
         let claims = serde_json::from_value(Value::Object(decoded.claims)).unwrap();
         (decoded.header, claims)
+    }
+
+    /// Phase 5 gate diagnostic 2: kn-notify's port refuses a call without the `caller` claim
+    /// core's broker signs (kn-dev spec p4/07 C7). The kit's port call signs one, `SERVICE` with
+    /// `source: "port"`, and keeps a caller the options name.
+    #[tokio::test]
+    async fn a_port_call_signs_the_brokers_caller_claim() {
+        let platform = TestPlatform::start("https://modules.example.com/example/api").await;
+        let call = platform.port_call("acme.port", "op", json!({}), &CallOptions::default());
+        let (_, claims) = decoded_claims(&platform.prepare(&call).unwrap());
+        let caller = claims.caller.unwrap();
+        assert_eq!(
+            (caller.user_type.as_str(), caller.source.as_deref()),
+            ("SERVICE", Some(kn_jose::call::SOURCE_PORT))
+        );
+        assert!(Uuid::parse_str(&caller.sub).is_ok());
+        let system = Caller {
+            sub: "kn-identity".to_owned(),
+            user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
+            source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+            via: None,
+        };
+        let options = CallOptions {
+            caller: Some(system.clone()),
+            ..CallOptions::default()
+        };
+        let call = platform.port_call("acme.port", "op", json!({}), &options);
+        let (_, claims) = decoded_claims(&platform.prepare(&call).unwrap());
+        assert_eq!(claims.caller, Some(system));
     }
 
     /// R9, C26: what the platform signs equals what core binds for the same inputs, and the

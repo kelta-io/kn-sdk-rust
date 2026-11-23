@@ -177,7 +177,9 @@ and a `PATCH` with `If-Match` naming another tag answers `409 STALE_WRITE`
 (`ClientError::Stale`, kn-dev spec p6/02 C21). A route call carries `route.ui` and
 `CallOptions.settings` (`route_ui`, `omit_route_ui` change or drop the base). For a native module,
 `SignedCall::installed_native()` or `CallOptions.installed_native` signs an installed native call
-(`sub` the install id, with a token); `CallOptions.route_deadline` sets `route.deadline`.
+(`sub` the install id, with a token); `CallOptions.route_deadline` sets `route.deadline`. A port call
+(`TestPlatform::port_call`) signs the `caller` claim core's broker sends for an install (`SERVICE`,
+`source: "port"`, kn-dev spec p4/07 C7), or `CallOptions.caller` when set.
 
 ## Conformance (C26–C32)
 

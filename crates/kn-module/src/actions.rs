@@ -25,7 +25,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::answer;
-use crate::call::{Call, CallContext, CallMeta, RunRef};
+use crate::call::{Call, CallContext, CallMeta, RecordRef, RunRef};
 use crate::endpoint::{BoxFuture, Endpoint, Incoming};
 use crate::task::{TaskHandle, TaskRef};
 
@@ -165,6 +165,16 @@ struct ActionBody {
     visit_id: Option<Uuid>,
     #[serde(default)]
     task: Option<TaskBody>,
+    #[serde(default)]
+    record: Option<RecordBody>,
+}
+
+/// `record`: `{type, id}` or `null`.
+#[derive(serde::Deserialize)]
+struct RecordBody {
+    #[serde(rename = "type")]
+    collection: String,
+    id: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -183,6 +193,10 @@ impl ActionBody {
             visit_id: self.visit_id,
             run: self.run(),
             direct: self.direct,
+            record: self.record.as_ref().map(|record| RecordRef {
+                collection: record.collection.clone(),
+                id: record.id.clone(),
+            }),
         }
     }
 
@@ -550,6 +564,47 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// kn-dev spec p6/06 C6: a direct call's `record` reaches the handler; `null` and an absent
+    /// member are `None`.
+    #[tokio::test]
+    async fn direct_call_carries_its_record() {
+        let seen = std::sync::Mutex::new(Vec::new());
+        let handler = |call: Call<Params>| {
+            seen.lock().unwrap().push(call.record().cloned());
+            async { Ok::<_, ActionError>(json!({})) }
+        };
+        for record in [
+            json!({"type": "kn_support_threads", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a80"}),
+            Value::Null,
+        ] {
+            let direct = body(json!({
+                "direct": true,
+                "attempt": 1,
+                "record": record,
+                "parameters": {"order": "A-17"},
+            }));
+            assert_eq!(
+                sync_call(install_context(), &direct, &handler).await.status(),
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            sync_call(install_context(), &call_body(), &handler).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            seen.lock().unwrap().clone(),
+            vec![
+                Some(RecordRef {
+                    collection: "kn_support_threads".into(),
+                    id: "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a80".into(),
+                }),
+                None,
+                None,
+            ]
+        );
     }
 
     /// kn-dev spec p5/16 C2: a direct call has no run, says it is direct and gives the caller's

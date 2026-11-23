@@ -127,6 +127,25 @@
       ],
       "bytes": 2048,
       "sha256": "74212c4d5b13eb8f767094740c795602309d60b6e664d50fe51a8ad8e06a655b"
+    },
+    {
+      "name": "pax-path",
+      "files": [
+        {
+          "path": "tree/profiles/k~%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4Cong.json",
+          "content": "x"
+        },
+        {
+          "path": "bundle.json",
+          "content": "{}"
+        }
+      ],
+      "entries": [
+        "bundle.json",
+        "tree/profiles/k~%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4C%4Cong.json"
+      ],
+      "bytes": 4096,
+      "sha256": "53a13a1b70bea3cb4c03e4da5f32680ad6003256574fc4dd0e749cb940333719"
     }
   ]
 }

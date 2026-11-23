@@ -378,7 +378,7 @@
           "properties": {
             "kind": { "const": "invoke" },
             "adapter": { "enum": ["module", "service", "flow"] },
-            "operation": { "$ref": "#/$defs/key", "description": "A protocol-registered action or port id of the installed capability." },
+            "operation": { "$ref": "#/$defs/key", "description": "A protocol-registered action or port id of the installed capability. With `adapter: \"module\"` (kn-dev spec p6/06 C15): a module's direct action by its tool key `<moduleId>.<key>`, called with `POST /api/module-action-calls` as the signed-in user. Input members `collection` and `id` together name its `record` (one without the other refuses the run); every other member is a parameter. A first segment `kn`, `shell` or `core` names no module, so no adapter runs it." },
             "input": {
               "type": "object",
               "propertyNames": { "$ref": "#/$defs/name" },
