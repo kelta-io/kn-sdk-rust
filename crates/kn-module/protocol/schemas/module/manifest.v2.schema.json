@@ -65,6 +65,7 @@
       }
     },
     "permissions": { "$ref": "#/$defs/permissions" },
+    "quotas": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/quota" }, "description": "The platform limits the module meters (kn-dev spec p6/08 C16). Keys are unique (`unique`). Registering the version (the `registered` source) upserts, per entry, the platform setting definition `<id>.quota.<key>`: category `quota`, `quota` `{counter: period, period}`, schema `{\"type\": [\"integer\", \"null\"], \"minimum\": 0}`, allowed scopes platform, tier and tenant, `protected`, exposure `admin`, owner `module:<id>`. The operator sets its tier values as for any quota; the module consumes it as its install's principal with `POST /api/module-quota-consumptions`. A tenant admin's fetch (the `fetched` source) or a distribution seed that declares any is `INVALID_MANIFEST` at `/quotas` with constraint `quotasNeedRegistry`: only the operator adds a platform limit this way, and a distribution module ships its quota definitions as its package's platform content." },
     "recordAccess": {
       "type": "boolean",
       "default": false,
@@ -72,6 +73,18 @@
     }
   },
   "$defs": {
+    "quota": {
+      "type": "object",
+      "required": ["key", "period", "default", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,56}$", "description": "The quota's key within the module; its setting is `<id>.quota.<key>`, at most 128 characters. A key whose setting definition fails the definition checks (a duration word without a unit, kn-dev spec p1/04 C15) is refused at registration (`INVALID_MANIFEST`, `pattern`, at the key)." },
+        "period": { "enum": ["day", "month"], "description": "The UTC calendar period the usage counts in (kn-dev spec p2/06 → Usage)." },
+        "default": { "type": ["integer", "null"], "minimum": 0, "description": "The limit where neither a tier nor the platform sets one; `null` is no limit." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The setting's label." },
+        "description": { "type": "string", "maxLength": 500, "description": "The setting's description." }
+      }
+    },
     "moduleId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{1,62}$",

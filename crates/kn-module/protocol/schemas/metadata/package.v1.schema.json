@@ -2574,6 +2574,115 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Displays a field of an audit entry.",
+          "displayName": "Audit column",
+          "events": [],
+          "icon": "history",
+          "key": "kn.audit-column",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "changedAt",
+                  "configType",
+                  "recordId",
+                  "operation",
+                  "actorId",
+                  "changedFields"
+                ],
+                "title": "Audit field",
+                "type": "string"
+              },
+              "label": {
+                "title": "Column heading",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Filters audit entries by a supported query field.",
+          "displayName": "Audit filter",
+          "events": [],
+          "icon": "history",
+          "key": "kn.audit-filter",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "configType",
+                  "recordId",
+                  "actorId",
+                  "since",
+                  "until"
+                ],
+                "title": "Audit field",
+                "type": "string"
+              },
+              "label": {
+                "title": "Filter label",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "Named by the person's name; the initials are hidden behind it.",
             "pattern": "img"
@@ -3863,12 +3972,23 @@
             },
             "type": "object"
           },
-          "slots": [],
+          "slots": [
+            {
+              "description": "Audit columns in display order.",
+              "multiple": true,
+              "name": "columns"
+            },
+            {
+              "description": "Search filters in display order.",
+              "multiple": true,
+              "name": "filters"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -8172,6 +8292,114 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
+          "description": "Sets a tenant limit or restores the inherited limit for a writable quota.",
+          "displayName": "Quota action",
+          "events": [],
+          "icon": "settings",
+          "key": "kn.quota-action",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "enum": [
+                  "set",
+                  "reset"
+                ],
+                "title": "Operation",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "One column of the quota table.",
+          "displayName": "Quota column",
+          "events": [],
+          "icon": "columns",
+          "key": "kn.quota-column",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "quota",
+                  "used",
+                  "limit",
+                  "status",
+                  "source",
+                  "actions"
+                ],
+                "title": "Quota field",
+                "type": "string"
+              },
+              "label": {
+                "description": "Overrides the default heading.",
+                "title": "Column heading",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "Controls of an actions column.",
+              "multiple": true,
+              "name": "actions"
+            }
+          ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
           "description": "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
           "displayName": "Quotas",
           "events": [],
@@ -8185,12 +8413,23 @@
             "properties": {},
             "type": "object"
           },
-          "slots": [],
+          "slots": [
+            {
+              "description": "Quota columns in display order.",
+              "multiple": true,
+              "name": "columns"
+            },
+            {
+              "description": "The table heading.",
+              "multiple": false,
+              "name": "heading"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -9059,6 +9298,29 @@
                   "type": "collections"
                 }
               },
+              "columnLayout": {
+                "description": "Ordered fields and optional headings for a fixed record list. Takes precedence over Columns.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "title": "Field",
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Heading",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "title": "Column layout",
+                "type": "array",
+                "x-kn-order": 2
+              },
               "columns": {
                 "description": "Field names; default the display field, then up to seven others without the audit fields.",
                 "items": {
@@ -9166,6 +9428,16 @@
                 "title": "Fixed filters",
                 "type": "array",
                 "x-kn-order": 6
+              },
+              "hierarchy": {
+                "description": "A route's hierarchy presentation (the shell reads it; a view node ignores it). `tree`: the page browses the hierarchy that `collection`'s `hierarchy-definition` entry defines, and on the route `core.app.home` the shell keeps that hierarchy beside every app page. `scoped`: the list shows the records of the branch selected in that hierarchy, by the definition's `listScopes` for this route. Absent: a plain list.",
+                "enum": [
+                  "tree",
+                  "scoped"
+                ],
+                "title": "Hierarchy",
+                "type": "string",
+                "x-kn-order": 11
               },
               "routes": {
                 "additionalProperties": false,
@@ -9497,7 +9769,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.6.1"
+          "version": "1.7.0"
         },
         {
           "a11y": {
@@ -10477,6 +10749,63 @@
                 "title": "Category",
                 "type": "string",
                 "x-kn-order": 0
+              },
+              "columnLayout": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "setting",
+                        "effective",
+                        "source",
+                        "override",
+                        "actions"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "title": "Column layout",
+                "type": "array"
+              },
+              "filters": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "search",
+                        "category",
+                        "source"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "title": "Filters",
+                "type": "array"
+              },
+              "title": {
+                "title": "Page title",
+                "type": "string"
               }
             },
             "type": "object"
@@ -10486,7 +10815,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -28938,6 +29267,18 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.absent",
+          "locale": "en",
+          "text": "{field} absent"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.activate",
+          "locale": "en",
+          "text": "Activate flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.active",
           "locale": "en",
           "text": "Active"
@@ -28995,6 +29336,12 @@
           "key": "core.flows.branchCrumb",
           "locale": "en",
           "text": "{state}, branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.branchExit",
+          "locale": "en",
+          "text": "Branch"
         },
         {
           "area": "setup",
@@ -29064,9 +29411,21 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.chooseExit",
+          "locale": "en",
+          "text": "Choose a branch"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.chooseState",
           "locale": "en",
           "text": "Choose a state"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.closePanel",
+          "locale": "en",
+          "text": "Close inspector"
         },
         {
           "area": "setup",
@@ -29151,6 +29510,12 @@
           "key": "core.flows.data",
           "locale": "en",
           "text": "Input and output"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deactivate",
+          "locale": "en",
+          "text": "Deactivate flow"
         },
         {
           "area": "setup",
@@ -29280,6 +29645,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.fit",
+          "locale": "en",
+          "text": "Fit flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.flowTimeout",
           "locale": "en",
           "text": "Run timeout (seconds)"
@@ -29316,6 +29687,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.inactive",
+          "locale": "en",
+          "text": "Inactive"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.inputFromTrigger",
           "locale": "en",
           "text": "This trigger supplies the input; the flow declares no input schema."
@@ -29331,6 +29708,12 @@
           "key": "core.flows.inputSchema",
           "locale": "en",
           "text": "Inputs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.insert",
+          "locale": "en",
+          "text": "Add step between {from} and {to}"
         },
         {
           "area": "setup",
@@ -29544,6 +29927,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.outlineToggle",
+          "locale": "en",
+          "text": "Outline"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.outputPath",
           "locale": "en",
           "text": "Output path"
@@ -29595,6 +29984,12 @@
           "key": "core.flows.paused",
           "locale": "en",
           "text": "Paused"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.present",
+          "locale": "en",
+          "text": "{field} present"
         },
         {
           "area": "setup",
@@ -29901,6 +30296,12 @@
           "key": "core.flows.schedulesError",
           "locale": "en",
           "text": "The schedules could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.searchSteps",
+          "locale": "en",
+          "text": "Search steps"
         },
         {
           "area": "setup",
@@ -30240,9 +30641,27 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.unsavedActive",
+          "locale": "en",
+          "text": "Unsaved changes · Save updates the active flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.versionMissing",
           "locale": "en",
           "text": "The version this run pinned cannot be read (the flow was deleted). Its steps are below."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.zoomIn",
+          "locale": "en",
+          "text": "Zoom in"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.zoomOut",
+          "locale": "en",
+          "text": "Zoom out"
         },
         {
           "area": "setup",
@@ -32112,6 +32531,12 @@
           "key": "core.settings.saveError",
           "locale": "en",
           "text": "The setting was not saved. Your value is kept."
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.search",
+          "locale": "en",
+          "text": "Search settings"
         },
         {
           "area": "setup",
@@ -34353,18 +34778,28 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "views",
                 "kind": "component",
                 "props": {
                   "collection": "ui-views",
-                  "columns": [
-                    "displayName",
-                    "name",
-                    "published",
-                    "active",
-                    "updatedAt"
+                  "columnLayout": [
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "published"
+                    },
+                    {
+                      "field": "active"
+                    },
+                    {
+                      "field": "updatedAt"
+                    }
                   ],
                   "routes": {
                     "detail": "core.views.edit",
@@ -34530,19 +34965,31 @@
                 "slots": {
                   "tab1": [
                     {
-                      "componentVersion": "1.0.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "routes",
                       "kind": "component",
                       "props": {
                         "collection": "ui-routes",
-                        "columns": [
-                          "path",
-                          "title",
-                          "area",
-                          "target",
-                          "enabled",
-                          "updatedAt"
+                        "columnLayout": [
+                          {
+                            "field": "path"
+                          },
+                          {
+                            "field": "title"
+                          },
+                          {
+                            "field": "area"
+                          },
+                          {
+                            "field": "target"
+                          },
+                          {
+                            "field": "enabled"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
                         ],
                         "defaultSort": "-updatedAt",
                         "filters": [
@@ -34597,17 +35044,25 @@
                   ],
                   "tab2": [
                     {
-                      "componentVersion": "1.0.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "menus",
                       "kind": "component",
                       "props": {
                         "collection": "ui-menus",
-                        "columns": [
-                          "displayName",
-                          "name",
-                          "region",
-                          "enabled"
+                        "columnLayout": [
+                          {
+                            "field": "displayName"
+                          },
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "region"
+                          },
+                          {
+                            "field": "enabled"
+                          }
                         ],
                         "routes": {
                           "detail": "core.menus.edit",
@@ -34779,14 +35234,142 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "audit",
                 "kind": "component",
                 "props": {
                   "pageSize": 25
                 },
-                "slots": {},
+                "slots": {
+                  "columns": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-changedAt",
+                      "kind": "component",
+                      "props": {
+                        "field": "changedAt",
+                        "label": "Changed at"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-operation",
+                      "kind": "component",
+                      "props": {
+                        "field": "operation"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-configType",
+                      "kind": "component",
+                      "props": {
+                        "field": "configType"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-recordId",
+                      "kind": "component",
+                      "props": {
+                        "field": "recordId"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-actorId",
+                      "kind": "component",
+                      "props": {
+                        "field": "actorId"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-changedFields",
+                      "kind": "component",
+                      "props": {
+                        "field": "changedFields"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-column"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-configType",
+                      "kind": "component",
+                      "props": {
+                        "field": "configType",
+                        "label": "Configuration type"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-filter"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-recordId",
+                      "kind": "component",
+                      "props": {
+                        "field": "recordId"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-filter"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-actorId",
+                      "kind": "component",
+                      "props": {
+                        "field": "actorId"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-filter"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-since",
+                      "kind": "component",
+                      "props": {
+                        "field": "since"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-filter"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-until",
+                      "kind": "component",
+                      "props": {
+                        "field": "until"
+                      },
+                      "slots": {},
+                      "type": "kn.audit-filter"
+                    }
+                  ]
+                },
                 "type": "kn.config-audit"
               }
             ],
@@ -34833,11 +35416,40 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "settings",
                 "kind": "component",
-                "props": {},
+                "props": {
+                  "columnLayout": [
+                    {
+                      "field": "setting"
+                    },
+                    {
+                      "field": "effective"
+                    },
+                    {
+                      "field": "source"
+                    },
+                    {
+                      "field": "override"
+                    },
+                    {
+                      "field": "actions"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "field": "search"
+                    },
+                    {
+                      "field": "category"
+                    },
+                    {
+                      "field": "source"
+                    }
+                  ]
+                },
                 "slots": {},
                 "type": "kn.settings"
               }
@@ -34858,12 +35470,38 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "settings",
                 "kind": "component",
                 "props": {
-                  "category": "password-policy"
+                  "category": "password-policy",
+                  "columnLayout": [
+                    {
+                      "field": "setting"
+                    },
+                    {
+                      "field": "effective"
+                    },
+                    {
+                      "field": "source"
+                    },
+                    {
+                      "field": "override"
+                    },
+                    {
+                      "field": "actions"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "field": "search"
+                    },
+                    {
+                      "field": "source"
+                    }
+                  ],
+                  "title": "Password policy"
                 },
                 "slots": {},
                 "type": "kn.settings"
@@ -34885,12 +35523,132 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "quotas",
                 "kind": "component",
                 "props": {},
-                "slots": {},
+                "slots": {
+                  "columns": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-quota",
+                      "kind": "component",
+                      "props": {
+                        "field": "quota"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-limit",
+                      "kind": "component",
+                      "props": {
+                        "field": "limit",
+                        "label": "Effective limit"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-used",
+                      "kind": "component",
+                      "props": {
+                        "field": "used"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-status",
+                      "kind": "component",
+                      "props": {
+                        "field": "status"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-source",
+                      "kind": "component",
+                      "props": {
+                        "field": "source"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-actions",
+                      "kind": "component",
+                      "props": {
+                        "field": "actions"
+                      },
+                      "slots": {
+                        "actions": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "set-limit",
+                            "kind": "component",
+                            "props": {
+                              "operation": "set"
+                            },
+                            "slots": {},
+                            "type": "kn.quota-action"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "reset-limit",
+                            "kind": "component",
+                            "props": {
+                              "operation": "reset"
+                            },
+                            "slots": {},
+                            "type": "kn.quota-action"
+                          }
+                        ]
+                      },
+                      "type": "kn.quota-column"
+                    }
+                  ],
+                  "heading": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "heading",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "core.quotas.title"
+                        }
+                      },
+                      "slots": {
+                        "description": [
+                          {
+                            "id": "summary",
+                            "kind": "text",
+                            "value": {
+                              "$message": "core.quotas.description"
+                            }
+                          }
+                        ]
+                      },
+                      "type": "kn.page-header"
+                    }
+                  ]
+                },
                 "type": "kn.quotas"
               }
             ],
@@ -34960,18 +35718,28 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "collections",
-                  "columns": [
-                    "name",
-                    "displayName",
-                    "active",
-                    "createdAt",
-                    "updatedAt"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "active"
+                    },
+                    {
+                      "field": "createdAt"
+                    },
+                    {
+                      "field": "updatedAt"
+                    }
                   ],
                   "filters": [
                     {
@@ -35247,19 +36015,39 @@
                 "type": "kn.action-button"
               },
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "users",
-                  "columns": [
-                    "email",
-                    "firstName",
-                    "lastName",
-                    "userType",
-                    "status",
-                    "profileId"
+                  "columnLayout": [
+                    {
+                      "field": "email"
+                    },
+                    {
+                      "field": "firstName"
+                    },
+                    {
+                      "field": "lastName"
+                    },
+                    {
+                      "field": "userType"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "profileId"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "email",
+                      "label": "Email",
+                      "op": "icontains"
+                    }
                   ],
                   "routes": {
                     "detail": "core.users.detail",
@@ -35400,12 +36188,37 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "credentials",
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "credentialType"
+                    },
+                    {
+                      "field": "description"
+                    },
+                    {
+                      "field": "active"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "name",
+                      "label": "Name",
+                      "op": "icontains"
+                    }
+                  ],
                   "routes": {
                     "detail": "core.credentials.detail",
                     "list": "core.credentials",
@@ -35496,16 +36309,30 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "profiles",
-                  "columns": [
-                    "name",
-                    "description",
-                    "isSystem"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "description"
+                    },
+                    {
+                      "field": "isSystem"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "name",
+                      "label": "Profile name",
+                      "op": "icontains"
+                    }
                   ],
                   "routes": {
                     "detail": "core.profiles.detail",
@@ -35564,17 +36391,25 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "components",
-                  "columns": [
-                    "displayName",
-                    "key",
-                    "category",
-                    "version"
+                  "columnLayout": [
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "key"
+                    },
+                    {
+                      "field": "category"
+                    },
+                    {
+                      "field": "version"
+                    }
                   ],
                   "filters": [
                     {
@@ -35609,20 +36444,34 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "ui-slot-assignments",
-                  "columns": [
-                    "name",
-                    "slot",
-                    "area",
-                    "collection",
-                    "profile",
-                    "sortOrder",
-                    "active"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "slot"
+                    },
+                    {
+                      "field": "area"
+                    },
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "profile"
+                    },
+                    {
+                      "field": "sortOrder"
+                    },
+                    {
+                      "field": "active"
+                    }
                   ],
                   "filters": [
                     {
@@ -35665,19 +36514,32 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "audit-events",
-                  "columns": [
-                    "occurredAt",
-                    "eventType",
-                    "user",
-                    "actorType",
-                    "targetName",
-                    "clientIp"
+                  "columnLayout": [
+                    {
+                      "field": "eventType",
+                      "label": "Security event"
+                    },
+                    {
+                      "field": "occurredAt"
+                    },
+                    {
+                      "field": "user"
+                    },
+                    {
+                      "field": "actorType"
+                    },
+                    {
+                      "field": "targetName"
+                    },
+                    {
+                      "field": "clientIp"
+                    }
                   ],
                   "defaultSort": "-occurredAt",
                   "filters": [
@@ -35688,32 +36550,78 @@
                       "op": "eq",
                       "options": [
                         {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
+                          "filterValue": "sign-in",
                           "label": "sign-in",
                           "value": "sign-in"
                         },
                         {
+                          "filterValue": "session",
                           "label": "session",
                           "value": "session"
                         },
                         {
+                          "filterValue": "credential",
                           "label": "credential",
                           "value": "credential"
                         },
                         {
+                          "filterValue": "api-token",
                           "label": "api-token",
                           "value": "api-token"
                         },
                         {
+                          "filterValue": "user",
                           "label": "user",
                           "value": "user"
                         },
                         {
+                          "filterValue": "access",
                           "label": "access",
                           "value": "access"
                         },
                         {
+                          "filterValue": "platform",
                           "label": "platform",
                           "value": "platform"
+                        },
+                        {
+                          "filterValue": "audit",
+                          "label": "audit",
+                          "value": "audit"
+                        },
+                        {
+                          "filterValue": "config",
+                          "label": "config",
+                          "value": "config"
+                        },
+                        {
+                          "filterValue": "connected-app",
+                          "label": "connected-app",
+                          "value": "connected-app"
+                        },
+                        {
+                          "filterValue": "files",
+                          "label": "files",
+                          "value": "files"
+                        },
+                        {
+                          "filterValue": "module",
+                          "label": "module",
+                          "value": "module"
+                        },
+                        {
+                          "filterValue": "ui",
+                          "label": "ui",
+                          "value": "ui"
+                        },
+                        {
+                          "filterValue": "vault",
+                          "label": "vault",
+                          "value": "vault"
                         }
                       ]
                     },
@@ -35724,10 +36632,16 @@
                       "op": "eq",
                       "options": [
                         {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
+                          "filterValue": "info",
                           "label": "info",
                           "value": "info"
                         },
                         {
+                          "filterValue": "warning",
                           "label": "warning",
                           "value": "warning"
                         }
@@ -35736,7 +36650,7 @@
                     {
                       "control": "text",
                       "field": "eventType",
-                      "label": "Event",
+                      "label": "Event type",
                       "op": "eq"
                     },
                     {
@@ -35772,26 +36686,106 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "audit-events",
-                  "columns": [
-                    "occurredAt",
-                    "eventType",
-                    "user",
-                    "actorLogin",
-                    "clientIp",
-                    "userAgent"
+                  "columnLayout": [
+                    {
+                      "field": "occurredAt",
+                      "label": "Sign-in time"
+                    },
+                    {
+                      "field": "user"
+                    },
+                    {
+                      "field": "eventType"
+                    },
+                    {
+                      "field": "actorLogin"
+                    },
+                    {
+                      "field": "clientIp"
+                    },
+                    {
+                      "field": "userAgent"
+                    }
                   ],
                   "defaultSort": "-occurredAt",
                   "filters": [
                     {
+                      "control": "select",
+                      "field": "eventType",
+                      "label": "Sign-in event",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "All sign-in events",
+                          "value": ""
+                        },
+                        {
+                          "filterValue": "sign-in.succeeded",
+                          "label": "Signed in",
+                          "value": "sign-in.succeeded"
+                        },
+                        {
+                          "filterValue": "sign-in.failed",
+                          "label": "Sign-in failed",
+                          "value": "sign-in.failed"
+                        },
+                        {
+                          "filterValue": "federated-identity.linked",
+                          "label": "Federated identity linked",
+                          "value": "federated-identity.linked"
+                        },
+                        {
+                          "filterValue": "federated-identity.unlinked",
+                          "label": "Federated identity unlinked",
+                          "value": "federated-identity.unlinked"
+                        },
+                        {
+                          "filterValue": "federated-user.provisioned",
+                          "label": "Federated user provisioned",
+                          "value": "federated-user.provisioned"
+                        },
+                        {
+                          "filterValue": "federated-user.remapped",
+                          "label": "Federated user remapped",
+                          "value": "federated-user.remapped"
+                        },
+                        {
+                          "filterValue": "account.locked",
+                          "label": "Account locked",
+                          "value": "account.locked"
+                        },
+                        {
+                          "filterValue": "mfa.enrolled",
+                          "label": "Two-factor authentication set up",
+                          "value": "mfa.enrolled"
+                        },
+                        {
+                          "filterValue": "mfa.locked",
+                          "label": "Two-factor authentication locked",
+                          "value": "mfa.locked"
+                        },
+                        {
+                          "filterValue": "account.unlocked",
+                          "label": "Account unlocked",
+                          "value": "account.unlocked"
+                        },
+                        {
+                          "filterValue": "password.expired",
+                          "label": "Password expired",
+                          "value": "password.expired"
+                        }
+                      ]
+                    },
+                    {
                       "control": "text",
                       "field": "user",
-                      "label": "User",
+                      "label": "User ID",
                       "op": "eq"
                     }
                   ],
@@ -35828,19 +36822,31 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "auth-methods",
-                  "columns": [
-                    "name",
-                    "kind",
-                    "label",
-                    "position",
-                    "enabled",
-                    "userTypes"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "kind"
+                    },
+                    {
+                      "field": "label"
+                    },
+                    {
+                      "field": "position"
+                    },
+                    {
+                      "field": "enabled"
+                    },
+                    {
+                      "field": "userTypes"
+                    }
                   ],
                   "routes": {
                     "detail": "core.auth-methods.edit",
@@ -35938,19 +36944,31 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "oidc-providers",
-                  "columns": [
-                    "name",
-                    "displayName",
-                    "issuer",
-                    "discoveryStatus",
-                    "discoveryError",
-                    "discoveredAt"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "issuer"
+                    },
+                    {
+                      "field": "discoveryStatus"
+                    },
+                    {
+                      "field": "discoveryError"
+                    },
+                    {
+                      "field": "discoveredAt"
+                    }
                   ],
                   "routes": {
                     "detail": "core.oidc-providers.edit",
@@ -36042,19 +37060,31 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "connected-apps",
-                  "columns": [
-                    "name",
-                    "displayName",
-                    "clientType",
-                    "grantTypes",
-                    "clientId",
-                    "active"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "clientType"
+                    },
+                    {
+                      "field": "grantTypes"
+                    },
+                    {
+                      "field": "clientId"
+                    },
+                    {
+                      "field": "active"
+                    }
                   ],
                   "routes": {
                     "detail": "core.connected-apps.edit",
@@ -36188,17 +37218,25 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "email-suppressions",
-                  "columns": [
-                    "address",
-                    "reason",
-                    "detail",
-                    "createdAt"
+                  "columnLayout": [
+                    {
+                      "field": "address"
+                    },
+                    {
+                      "field": "reason"
+                    },
+                    {
+                      "field": "detail"
+                    },
+                    {
+                      "field": "createdAt"
+                    }
                   ],
                   "defaultSort": "-createdAt",
                   "filters": [
@@ -36209,18 +37247,26 @@
                       "op": "eq",
                       "options": [
                         {
+                          "label": "All reasons",
+                          "value": "all"
+                        },
+                        {
+                          "filterValue": "UNSUBSCRIBE",
                           "label": "UNSUBSCRIBE",
                           "value": "UNSUBSCRIBE"
                         },
                         {
+                          "filterValue": "BOUNCE",
                           "label": "BOUNCE",
                           "value": "BOUNCE"
                         },
                         {
+                          "filterValue": "COMPLAINT",
                           "label": "COMPLAINT",
                           "value": "COMPLAINT"
                         },
                         {
+                          "filterValue": "MANUAL",
                           "label": "MANUAL",
                           "value": "MANUAL"
                         }
@@ -37198,15 +38244,19 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "ui-themes",
-                  "columns": [
-                    "displayName",
-                    "name"
+                  "columnLayout": [
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "name"
+                    }
                   ],
                   "routes": {
                     "detail": "core.themes.edit",
@@ -37355,17 +38405,33 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "flows",
-                  "columns": [
-                    "displayName",
-                    "name",
-                    "active",
-                    "updatedAt"
+                  "columnLayout": [
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "active"
+                    },
+                    {
+                      "field": "updatedAt"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "displayName",
+                      "label": "Flow name",
+                      "op": "icontains"
+                    }
                   ],
                   "routes": {
                     "detail": "core.flows.detail",
@@ -37462,20 +38528,34 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "flow-runs",
-                  "columns": [
-                    "flowName",
-                    "flowVersion",
-                    "status",
-                    "actorSource",
-                    "queuedAt",
-                    "finishedAt",
-                    "stepCount"
+                  "columnLayout": [
+                    {
+                      "field": "flowName"
+                    },
+                    {
+                      "field": "flowVersion"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "actorSource"
+                    },
+                    {
+                      "field": "queuedAt"
+                    },
+                    {
+                      "field": "finishedAt"
+                    },
+                    {
+                      "field": "stepCount"
+                    }
                   ],
                   "defaultSort": "-queuedAt",
                   "filters": [
@@ -37601,20 +38681,34 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "scheduled-jobs",
-                  "columns": [
-                    "name",
-                    "jobType",
-                    "cron",
-                    "timeZone",
-                    "active",
-                    "nextRunAt",
-                    "lastStatus"
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "jobType"
+                    },
+                    {
+                      "field": "cron"
+                    },
+                    {
+                      "field": "timeZone"
+                    },
+                    {
+                      "field": "active"
+                    },
+                    {
+                      "field": "nextRunAt"
+                    },
+                    {
+                      "field": "lastStatus"
+                    }
                   ],
                   "routes": {
                     "detail": "core.scheduled-jobs.detail",
@@ -37720,18 +38814,28 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "approval-processes",
-                  "columns": [
-                    "displayName",
-                    "name",
-                    "collection",
-                    "active",
-                    "order"
+                  "columnLayout": [
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "active"
+                    },
+                    {
+                      "field": "order"
+                    }
                   ],
                   "routes": {
                     "detail": "core.approvals.detail",
@@ -38002,20 +39106,34 @@
                 "slots": {
                   "tab1": [
                     {
-                      "componentVersion": "1.6.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "installed",
                       "kind": "component",
                       "props": {
                         "collection": "tenant-modules",
-                        "columns": [
-                          "name",
-                          "moduleId",
-                          "version",
-                          "status",
-                          "enabled",
-                          "source",
-                          "installedAt"
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "moduleId"
+                          },
+                          {
+                            "field": "version"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "enabled"
+                          },
+                          {
+                            "field": "source"
+                          },
+                          {
+                            "field": "installedAt"
+                          }
                         ],
                         "defaultSort": "moduleId",
                         "filters": [
@@ -38080,19 +39198,31 @@
                   ],
                   "tab3": [
                     {
-                      "componentVersion": "1.6.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "history",
                       "kind": "component",
                       "props": {
                         "collection": "tenant-module-applies",
-                        "columns": [
-                          "operation",
-                          "moduleId",
-                          "fromVersion",
-                          "toVersion",
-                          "actor",
-                          "createdAt"
+                        "columnLayout": [
+                          {
+                            "field": "operation"
+                          },
+                          {
+                            "field": "moduleId"
+                          },
+                          {
+                            "field": "fromVersion"
+                          },
+                          {
+                            "field": "toVersion"
+                          },
+                          {
+                            "field": "actor"
+                          },
+                          {
+                            "field": "createdAt"
+                          }
                         ],
                         "defaultSort": "-createdAt",
                         "routes": {
@@ -38383,19 +39513,31 @@
                   ],
                   "tab4": [
                     {
-                      "componentVersion": "1.6.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "dead-letters",
                       "kind": "component",
                       "props": {
                         "collection": "tenant-module-dead-letters",
-                        "columns": [
-                          "subscription",
-                          "eventType",
-                          "eventId",
-                          "deliveries",
-                          "lastError",
-                          "createdAt"
+                        "columnLayout": [
+                          {
+                            "field": "subscription"
+                          },
+                          {
+                            "field": "eventType"
+                          },
+                          {
+                            "field": "eventId"
+                          },
+                          {
+                            "field": "deliveries"
+                          },
+                          {
+                            "field": "lastError"
+                          },
+                          {
+                            "field": "createdAt"
+                          }
                         ],
                         "defaultSort": "-createdAt",
                         "fixedFilters": [
@@ -38421,18 +39563,28 @@
                       "type": "kn.record-list"
                     },
                     {
-                      "componentVersion": "1.6.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "tasks",
                       "kind": "component",
                       "props": {
                         "collection": "module-tasks",
-                        "columns": [
-                          "action",
-                          "status",
-                          "expiresAt",
-                          "lastHeartbeatAt",
-                          "completedAt"
+                        "columnLayout": [
+                          {
+                            "field": "action"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "expiresAt"
+                          },
+                          {
+                            "field": "lastHeartbeatAt"
+                          },
+                          {
+                            "field": "completedAt"
+                          }
                         ],
                         "defaultSort": "-createdAt",
                         "fixedFilters": [
@@ -38453,19 +39605,31 @@
                       "type": "kn.record-list"
                     },
                     {
-                      "componentVersion": "1.6.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "applies",
                       "kind": "component",
                       "props": {
                         "collection": "tenant-module-applies",
-                        "columns": [
-                          "operation",
-                          "moduleId",
-                          "fromVersion",
-                          "toVersion",
-                          "actor",
-                          "createdAt"
+                        "columnLayout": [
+                          {
+                            "field": "operation"
+                          },
+                          {
+                            "field": "moduleId"
+                          },
+                          {
+                            "field": "fromVersion"
+                          },
+                          {
+                            "field": "toVersion"
+                          },
+                          {
+                            "field": "actor"
+                          },
+                          {
+                            "field": "createdAt"
+                          }
                         ],
                         "defaultSort": "-createdAt",
                         "fixedFilters": [
@@ -38789,18 +39953,28 @@
                 "slots": {
                   "tab1": [
                     {
-                      "componentVersion": "1.0.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "apis",
                       "kind": "component",
                       "props": {
                         "collection": "apis",
-                        "columns": [
-                          "name",
-                          "displayName",
-                          "baseUrl",
-                          "credential",
-                          "updatedAt"
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "displayName"
+                          },
+                          {
+                            "field": "baseUrl"
+                          },
+                          {
+                            "field": "credential"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
                         ],
                         "defaultSort": "name",
                         "routes": {
@@ -38820,17 +39994,25 @@
                   ],
                   "tab2": [
                     {
-                      "componentVersion": "1.0.0",
+                      "componentVersion": "1.7.0",
                       "events": {},
                       "id": "hosts",
                       "kind": "component",
                       "props": {
                         "collection": "egress-hosts",
-                        "columns": [
-                          "host",
-                          "port",
-                          "description",
-                          "updatedAt"
+                        "columnLayout": [
+                          {
+                            "field": "host"
+                          },
+                          {
+                            "field": "port"
+                          },
+                          {
+                            "field": "description"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
                         ],
                         "defaultSort": "host",
                         "routes": {

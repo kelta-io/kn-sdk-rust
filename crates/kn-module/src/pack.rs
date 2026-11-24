@@ -609,7 +609,12 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
     let manifest_bytes = Bytes::from(json::pretty(&manifest) + "\n");
     let value = manifest.to_value();
 
-    problems.extend(check_manifest(&value, Source::Seed));
+    // Packing cannot know where the version goes: `quotas` is the registration's rule alone.
+    problems.extend(
+        check_manifest(&value, Source::Seed)
+            .into_iter()
+            .filter(|p| p.constraint.as_deref() != Some(QUOTAS_NEED_REGISTRY)),
+    );
     if problems.iter().all(|p| p.code != Code::Ui) {
         problems.extend(check_ui(&value, &ui, &ui_path));
     }
@@ -897,6 +902,7 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
         "hooks",
         "validators",
         "credentials",
+        "quotas",
     ] {
         duplicates(list(manifest, member), "key", &format!("/{member}"), &mut out);
     }
@@ -1047,6 +1053,9 @@ fn native_only(manifest: &Value) -> bool {
         .all(|(_, entry)| entry.get("runtime").and_then(Value::as_str) == Some("native"))
 }
 
+/// The constraint of `quotas` in a version the operator does not register (kn-dev spec p6/08 C16).
+pub const QUOTAS_NEED_REGISTRY: &str = "quotasNeedRegistry";
+
 fn source_problems(manifest: &Value, source: Source) -> Vec<Problem> {
     let id = manifest.get("id").and_then(Value::as_str).unwrap_or_default();
     if RESERVED_IDS.contains(&id) {
@@ -1057,10 +1066,20 @@ fn source_problems(manifest: &Value, source: Source) -> Vec<Problem> {
             "no module may use this id",
         )];
     }
-    if source == Source::Seed {
-        return Vec::new();
-    }
+    // Kn-dev spec p6/08 C16: a module quota is a platform limit, declared only by a version the
+    // operator registers.
     let mut out = Vec::new();
+    if source != Source::Registered && !list(manifest, "quotas").is_empty() {
+        out.push(Problem::manifest(
+            Code::InvalidManifest,
+            Some(QUOTAS_NEED_REGISTRY),
+            "/quotas",
+            "only the platform operator's registration declares module quotas",
+        ));
+    }
+    if source == Source::Seed {
+        return out;
+    }
     let tier = manifest.get("tier").and_then(Value::as_str).unwrap_or("tenant");
     let allowed: &[&str] = if source == Source::Registered {
         &["platform", "tenant"]
@@ -1588,6 +1607,7 @@ mod tests {
             // Through `pack`, which checks as the seed: every expectation but the source rules
             // a seed may break and a digest pack computes itself.
             let source_rule = matches!(code, "TIER_NOT_ALLOWED" | "RUNTIME_NOT_ALLOWED")
+                || constraint == Some(QUOTAS_NEED_REGISTRY)
                 || (code == "MODULE_ID_RESERVED" && source != Source::Seed);
             if source_rule || name == "bad-digest" {
                 continue;

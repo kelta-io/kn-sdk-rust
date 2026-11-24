@@ -239,5 +239,23 @@
     "code": "INVALID_MANIFEST",
     "constraint": "additionalProperties",
     "pointer": "/permissions/directActions"
+  },
+  "quotas-fetched": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "quotasNeedRegistry",
+    "pointer": "/quotas"
+  },
+  "quota-duplicate-key": {
+    "source": "registered",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/quotas/1/key"
+  },
+  "quota-bad-period": {
+    "source": "registered",
+    "code": "INVALID_MANIFEST",
+    "constraint": "enum",
+    "pointer": "/quotas/0/period"
   }
 }

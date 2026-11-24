@@ -1008,6 +1008,9 @@ pub mod manifest {
         ///The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`).
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub provides: ::std::vec::Vec<Provided>,
+        ///The platform limits the module meters (kn-dev spec p6/08 C16). Keys are unique (`unique`). Registering the version (the `registered` source) upserts, per entry, the platform setting definition `<id>.quota.<key>`: category `quota`, `quota` `{counter: period, period}`, schema `{"type": ["integer", "null"], "minimum": 0}`, allowed scopes platform, tier and tenant, `protected`, exposure `admin`, owner `module:<id>`. The operator sets its tier values as for any quota; the module consumes it as its install's principal with `POST /api/module-quota-consumptions`. A tenant admin's fetch (the `fetched` source) or a distribution seed that declares any is `INVALID_MANIFEST` at `/quotas` with constraint `quotasNeedRegistry`: only the operator adds a platform limit this way, and a distribution module ships its quota definitions as its package's platform content.
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        pub quotas: ::std::vec::Vec<Quota>,
         ///The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`).
         #[serde(rename = "recordAccess", default)]
         pub record_access: bool,
@@ -1751,6 +1754,245 @@ pub mod manifest {
             default = "defaults::default_nzu64::<::std::num::NonZeroU64, 10000>"
         )]
         pub timeout_ms: ::std::num::NonZeroU64,
+    }
+    ///`Quota`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct Quota {
+        ///The limit where neither a tier nor the platform sets one; `null` is no limit.
+        #[serde(deserialize_with = "::std::option::Option::deserialize")]
+        pub default: ::std::option::Option<u64>,
+        ///The setting's description.
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub description: ::std::option::Option<QuotaDescription>,
+        ///The quota's key within the module; its setting is `<id>.quota.<key>`, at most 128 characters. A key whose setting definition fails the definition checks (a duration word without a unit, kn-dev spec p1/04 C15) is refused at registration (`INVALID_MANIFEST`, `pattern`, at the key).
+        pub key: QuotaKey,
+        ///The UTC calendar period the usage counts in (kn-dev spec p2/06 → Usage).
+        pub period: QuotaPeriod,
+        ///The setting's label.
+        pub title: QuotaTitle,
+    }
+    ///The setting's description.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct QuotaDescription(::std::string::String);
+    impl ::std::ops::Deref for QuotaDescription {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<QuotaDescription> for ::std::string::String {
+        fn from(value: QuotaDescription) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for QuotaDescription {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 500usize {
+                return Err("longer than 500 characters".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for QuotaDescription {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for QuotaDescription {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for QuotaDescription {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///The quota's key within the module; its setting is `<id>.quota.<key>`, at most 128 characters. A key whose setting definition fails the definition checks (a duration word without a unit, kn-dev spec p1/04 C15) is refused at registration (`INVALID_MANIFEST`, `pattern`, at the key).
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct QuotaKey(::std::string::String);
+    impl ::std::ops::Deref for QuotaKey {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<QuotaKey> for ::std::string::String {
+        fn from(value: QuotaKey) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for QuotaKey {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{0,56}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{0,56}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for QuotaKey {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for QuotaKey {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for QuotaKey {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///The UTC calendar period the usage counts in (kn-dev spec p2/06 → Usage).
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum QuotaPeriod {
+        #[serde(rename = "day")]
+        Day,
+        #[serde(rename = "month")]
+        Month,
+    }
+    impl ::std::fmt::Display for QuotaPeriod {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Day => f.write_str("day"),
+                Self::Month => f.write_str("month"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for QuotaPeriod {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "day" => Ok(Self::Day),
+                "month" => Ok(Self::Month),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for QuotaPeriod {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for QuotaPeriod {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///The setting's label.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct QuotaTitle(::std::string::String);
+    impl ::std::ops::Deref for QuotaTitle {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<QuotaTitle> for ::std::string::String {
+        fn from(value: QuotaTitle) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for QuotaTitle {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 100usize {
+                return Err("longer than 100 characters".into());
+            }
+            if value.chars().count() < 1usize {
+                return Err("shorter than 1 characters".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for QuotaTitle {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for QuotaTitle {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for QuotaTitle {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
     }
     ///`http`: the host calls `baseUrl` (`baseUrlRequired`). `native`: code linked into the platform binary, from the distribution's seed only (`RUNTIME_NOT_ALLOWED`). A wasm action, job or subscription waits for a world that defines one.
     #[derive(

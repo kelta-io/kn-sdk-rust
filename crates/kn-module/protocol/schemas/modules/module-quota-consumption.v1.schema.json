@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-quota-consumption.v1.schema.json",
+  "title": "Module quota consumption v1 (POST /api/module-quota-consumptions)",
+  "description": "A module consuming its own quota (kn-dev spec p6/08 C16; `openapi/core/module-quota-consumptions.yaml`), as its install's `SERVICE` principal. `quota` is a `quotas[].key` of the install's version's manifest; its limit is the platform setting `<moduleId>.quota.<key>` (platform, tier or tenant value, else the manifest's `default`), and its usage counts in the current UTC period like any `period` quota (kn-dev spec p2/06 → Usage). The answer is `201`, no `Location`: nothing is stored beyond the period's usage. Over the limit nothing is consumed and the answer is `409 QUOTA_EXCEEDED`.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "module-quota-consumptions"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A new UUIDv7 per consume: the answer names no stored row."
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "quota",
+        "amount",
+        "used",
+        "limit",
+        "periodStart",
+        "periodEnd"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "quota": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,56}$",
+          "description": "The manifest's quota key."
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The period's usage after this consume."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The tenant's limit; `null` is no limit."
+        },
+        "periodStart": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "periodEnd": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The period's end, exclusive: the next UTC midnight of a `day` quota, the first of the next month of a `month` one."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "module-quota-consumptions"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "quota",
+                "amount"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "quota": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,56}$",
+                  "description": "A `quotas[].key` of the install's version, else `404 NOT_FOUND`."
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000,
+                  "description": "How much to consume, all or nothing."
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "module-quota-consumptions",
+            "attributes": {
+              "quota": "emails-per-day",
+              "amount": 50
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "module-quota-consumptions",
+      "id": "0193f5a3-1111-7222-8333-444455556666",
+      "attributes": {
+        "quota": "emails-per-day",
+        "amount": 50,
+        "used": 1250,
+        "limit": 50000,
+        "periodStart": "2026-11-23T00:00:00Z",
+        "periodEnd": "2026-11-24T00:00:00Z"
+      }
+    }
+  ]
+}

@@ -188,6 +188,12 @@
       "text": "Started"
     },
     {
+      "key": "module.kn-observability.detail.too-large",
+      "locale": "en",
+      "area": "setup",
+      "text": "This request's trace is too large to show"
+    },
+    {
       "key": "module.kn-observability.detail.user",
       "locale": "en",
       "area": "setup",

@@ -1,0 +1,27 @@
+{
+  "protocolVersion": 2,
+  "id": "acme-campaigns",
+  "version": "1.0.0",
+  "name": "Campaigns",
+  "description": "A tenant module that meters a daily limit.",
+  "tier": "tenant",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070"
+  },
+  "quotas": [
+    {
+      "key": "emails-per-day",
+      "period": "day",
+      "default": 50000,
+      "title": "Campaign emails a day",
+      "description": "The campaign mail a tenant sends in one UTC day."
+    },
+    {
+      "key": "emails-per-day",
+      "period": "month",
+      "default": null,
+      "title": "Again"
+    }
+  ]
+}

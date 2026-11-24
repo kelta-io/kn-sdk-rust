@@ -637,6 +637,8 @@ struct Store {
     port_calls: Vec<Value>,
     events: Vec<Value>,
     tasks: BTreeMap<Uuid, Task>,
+    /// Module quotas (kn-dev spec p6/08 C16): key → (limit, used); an undeclared key is `404`.
+    quotas: BTreeMap<String, (Option<i64>, i64)>,
 }
 
 struct Keys {
@@ -1025,6 +1027,18 @@ impl TestPlatform {
     /// The `attributes` of every port call the module made.
     pub fn port_calls(&self) -> Vec<Value> {
         lock(&self.shared.store).port_calls.clone()
+    }
+
+    /// Declares the module quota `key` with `limit` (`None`: no limit) and `used` so far this
+    /// period: `POST /api/module-quota-consumptions` consumes it as the platform does (kn-dev spec
+    /// p6/08 C16), all or nothing, `409 QUOTA_EXCEEDED` with `meta.limit` and `meta.used` past it.
+    pub fn set_quota(&self, key: &str, limit: Option<i64>, used: i64) {
+        lock(&self.shared.store).quotas.insert(key.to_owned(), (limit, used));
+    }
+
+    /// The usage of the module quota `key` this period, when declared.
+    pub fn quota_used(&self, key: &str) -> Option<i64> {
+        lock(&self.shared.store).quotas.get(key).map(|(_, used)| *used)
     }
 
     /// Every distinct event the module published (`data` of `POST /api/module-events`).
@@ -1813,6 +1827,7 @@ async fn serve(shared: &Shared, request: Request) -> Response {
         (&Method::POST, ["module-credential-reads"]) => credential_read(&store, &input),
         (&Method::POST, ["module-events"]) => module_event(&mut store, &input),
         (&Method::POST, ["port-calls"]) => port_call(&mut store, &input),
+        (&Method::POST, ["module-quota-consumptions"]) => quota_consume(&mut store, &input),
         (&Method::PATCH, ["module-tasks", id]) => task_outcome(&mut store, id, &input),
         (&Method::POST, ["module-task-heartbeats"]) => {
             let answer = heartbeat(&mut store, &input);
@@ -1928,6 +1943,45 @@ fn module_event(store: &mut Store, input: &Value) -> Response {
     }
     let status = if known { StatusCode::OK } else { StatusCode::CREATED };
     document(status, &json!({"data": {"type": "module-events", "id": id}}))
+}
+
+fn quota_consume(store: &mut Store, input: &Value) -> Response {
+    let attributes = attributes(input);
+    let key = attributes.get("quota").and_then(Value::as_str).unwrap_or("").to_owned();
+    let Some(amount) = attributes
+        .get("amount")
+        .and_then(Value::as_i64)
+        .filter(|a| (1..=100_000).contains(a))
+    else {
+        return error(StatusCode::BAD_REQUEST, "maxValue");
+    };
+    let Some((limit, used)) = store.quotas.get_mut(&key) else {
+        return error(StatusCode::NOT_FOUND, "NOT_FOUND");
+    };
+    if let Some(limit) = *limit
+        && *used + amount > limit
+    {
+        return document(
+            StatusCode::CONFLICT,
+            &json!({"errors": [{"status": "409", "code": "QUOTA_EXCEEDED", "title": "Quota exceeded",
+                "meta": {"quota": key, "limit": limit, "used": *used, "kind": "tenant"}}]}),
+        );
+    }
+    *used += amount;
+    let start = Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .map(|z| z.timestamp())
+        .unwrap_or_else(|_| Timestamp::now());
+    let end = start.checked_add(jiff::SignedDuration::from_hours(24)).unwrap_or(start);
+    document(
+        StatusCode::CREATED,
+        &json!({"data": {"type": "module-quota-consumptions", "id": Uuid::new_v4(), "attributes": {
+            "quota": key, "amount": amount, "used": *used, "limit": *limit,
+            "periodStart": start.to_string(), "periodEnd": end.to_string(),
+        }}}),
+    )
 }
 
 fn port_call(store: &mut Store, input: &Value) -> Response {
@@ -2596,6 +2650,19 @@ mod tests {
         assert_eq!(read.properties["region"], "eu-west-1");
         assert_eq!(read.secret.expose()["key"], "k-1");
         assert!(!format!("{read:?}").contains("k-1"));
+
+        // Kn-dev spec p6/08 C16: a consume within the limit counts; past it is a refusal that
+        // consumed nothing; an undeclared quota is `404`.
+        platform.set_quota("emails-per-day", Some(10), 0);
+        let usage = client.consume_quota("emails-per-day", 7).await.unwrap();
+        assert_eq!((usage.used, usage.limit, usage.amount), (7, Some(10), 7));
+        let refused = client.consume_quota("emails-per-day", 5).await.unwrap_err();
+        let refusal = crate::client::QuotaRefusal::of(&refused).unwrap();
+        assert_eq!((refusal.limit, refusal.used, refusal.left()), (10, 7, 3));
+        assert_eq!(platform.quota_used("emails-per-day"), Some(7));
+        let unknown = client.consume_quota("other", 1).await.unwrap_err();
+        assert_eq!(unknown.status(), Some(http::StatusCode::NOT_FOUND));
+        assert!(crate::client::QuotaRefusal::of(&unknown).is_none());
 
         let id = client
             .publish_event("acme-example.done", &json!({"a": 1}))

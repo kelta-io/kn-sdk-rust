@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.44.0"
+version = "0.45.0"
 license = "MIT"
 
 [lints]

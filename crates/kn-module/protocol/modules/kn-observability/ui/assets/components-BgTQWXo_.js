@@ -1247,6 +1247,13 @@ function ct({ testId: e, props: t }) {
 		"data-testid": e,
 		children: i("module.kn-observability.loading")
 	});
+	if (l.kind === "failed" && l.code === "TELEMETRY_ANSWER_TOO_LARGE") return /* @__PURE__ */ u("section", {
+		"data-testid": e,
+		children: /* @__PURE__ */ u("p", {
+			"data-testid": "kn-observability-too-large",
+			children: i("module.kn-observability.detail.too-large")
+		})
+	});
 	if (l.kind !== "ok") return /* @__PURE__ */ u("section", {
 		"data-testid": e,
 		children: /* @__PURE__ */ u(G, { kind: l.kind })

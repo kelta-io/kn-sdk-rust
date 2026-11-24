@@ -159,7 +159,9 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
 `If-Match`; `409 STALE_WRITE` is `ClientError::Stale`, so read again and recompute; `etag_of` gives
 a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attributes.updatedAt`,
 kn-dev spec p6/02 C21), `read_credential` / `read_credential_as` (the secret) and `read_credential_full` (its `properties` too, kn-dev spec p6/05 C20),
-`publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
+`publish_event`, `port_call`, `consume_quota` (one of the version's declared `quotas[]`; a
+`409 QUOTA_EXCEEDED` consumed nothing, and `QuotaRefusal::of` gives its `limit` and `used`, kn-dev
+spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
 call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_MS` and the call's.

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v3.schema.json",
+  "title": "Port kn-notify.send v3",
+  "description": "kn-notify's port `kn-notify.send`, version 3 (kn-dev spec p6/08 C14): version 2 (`kn-notify.send.v2.schema.json`) unchanged plus one operation, `statuses`, at `POST {native address}/ports/kn-notify.send/statuses` (`port-call.v1`, `version: 3`, `op: statuses`). `send` keeps version 2's input, output and names. `statuses` answers the delivery state of messages the calling module sent: kn-notify reads only messages of the call's tenant whose `source` is `module` and whose `module` is the caller's module id (the signed call's, kn-dev spec p4/07 C22); any other id (another module's, a system or API message, another tenant's, an unknown one) is absent from the output, so a module learns nothing about another sender's mail. One indexed read; no cap is consumed, and the call is not deduplicated. A system caller is answered no message. A provider of version 3 serves version 1 and 2 calls unchanged (kn-dev spec p4/07 C1); `statuses` needs `version: 3`. Core does not check this schema (kn-dev spec p4/07 D3). The root is the `send` input.",
+  "$ref": "kn-notify.send.v2.schema.json#/$defs/input",
+  "$defs": {
+    "input": { "$ref": "kn-notify.send.v2.schema.json#/$defs/input", "description": "The `send` input: version 2's." },
+    "output": { "$ref": "kn-notify.send.v2.schema.json#/$defs/output", "description": "The `send` output: version 2's." },
+    "statusesInput": {
+      "type": "object",
+      "required": ["ids"],
+      "additionalProperties": false,
+      "description": "The `statuses` input, closed: 1–200 distinct `email-messages` ids, each from a `send` output. A missing, empty, longer, repeating or ill-formed list is `Notify.Invalid` with `cause` the code at its pointer (`required at /ids`, `size at /ids`, `unique at /ids`, `format at /ids/3`).",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": { "type": "string", "format": "uuid" }
+        }
+      },
+      "examples": [{ "ids": ["019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b03"] }]
+    },
+    "statusesOutput": {
+      "type": "object",
+      "required": ["messages"],
+      "additionalProperties": false,
+      "description": "The calling module's messages among the ids, in no order; an id that is not one is absent.",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": ["id", "status", "error"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "format": "uuid", "description": "The `email-messages` id." },
+              "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "The message's status now." },
+              "error": {
+                "type": ["string", "null"],
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "description": "The code of the message's last error (the email log's `lastError` code, kn-dev spec p2/07: `RELAY_REJECTED`, `ATTEMPTS_EXHAUSTED`, …), never its text; null when there is none."
+              }
+            }
+          }
+        }
+      },
+      "examples": [{ "messages": [{ "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "SENT", "error": null }, { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b03", "status": "FAILED", "error": "RELAY_REJECTED" }] }]
+    },
+    "errorName": {
+      "enum": ["Notify.UnknownTemplate", "Notify.Invalid", "Notify.LimitExceeded"],
+      "description": "Version 2's names. `statuses` answers only `Notify.Invalid` (its input outside the contract)."
+    }
+  },
+  "examples": [
+    { "to": "ada@example.com", "templateKey": "acc_shop.welcome" }
+  ]
+}

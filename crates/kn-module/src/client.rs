@@ -631,6 +631,27 @@ impl PlatformClient<'_> {
             .ok_or_else(|| ClientError::Answer("the event has no id".into()))
     }
 
+    /// `POST /api/module-quota-consumptions` (kn-dev spec p6/08 C16): consumes `amount` of the
+    /// module's quota `key`, all or nothing. Past the limit it is [`ClientError::Api`] `409
+    /// QUOTA_EXCEEDED`, whose error's `meta.limit` and `meta.used` tell what is left
+    /// ([`QuotaRefusal::of`]).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn consume_quota(&self, key: &str, amount: u32) -> Result<QuotaUsage, ClientError> {
+        let body = json!({
+            "data": {"type": "module-quota-consumptions", "attributes": {"quota": key, "amount": amount}}
+        });
+        let url = self.url(&["module-quota-consumptions"])?;
+        let document = self.document(Method::POST, url, Some(to_bytes(&body)?)).await?;
+        let attributes = document
+            .pointer("/data/attributes")
+            .cloned()
+            .ok_or_else(|| ClientError::Answer("the consumption has no attributes".into()))?;
+        serde_json::from_value(attributes)
+            .map_err(|_| ClientError::Answer("the consumption's attributes are not a quota usage".into()))
+    }
+
     /// `POST /api/port-calls` (spec p4/07 C8) with the call's `Idempotency-Key`.
     ///
     /// # Errors
@@ -1056,6 +1077,55 @@ impl std::fmt::Debug for CredentialRead {
         f.debug_struct("CredentialRead")
             .field("properties", &self.properties)
             .finish_non_exhaustive()
+    }
+}
+
+/// A module quota's usage after a consume (kn-dev spec p6/08 C16).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaUsage {
+    /// The quota key.
+    pub quota: String,
+    /// The amount consumed.
+    pub amount: i64,
+    /// The period's usage after the consume.
+    pub used: i64,
+    /// The tenant's limit; `None` is no limit.
+    pub limit: Option<i64>,
+    /// The period's start.
+    pub period_start: Timestamp,
+    /// The period's end, exclusive.
+    pub period_end: Timestamp,
+}
+
+/// A `409 QUOTA_EXCEEDED` answer of [`PlatformClient::consume_quota`]: nothing was consumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuotaRefusal {
+    /// The limit.
+    pub limit: i64,
+    /// The period's usage.
+    pub used: i64,
+}
+
+impl QuotaRefusal {
+    /// The refusal `error` carries, when it is `409 QUOTA_EXCEEDED`.
+    pub fn of(error: &ClientError) -> Option<Self> {
+        let ClientError::Api { status, errors } = error else {
+            return None;
+        };
+        if *status != StatusCode::CONFLICT || error.code() != Some("QUOTA_EXCEEDED") {
+            return None;
+        }
+        let meta = errors.iter().find_map(|e| e.get("meta"))?;
+        Some(Self {
+            limit: meta.get("limit")?.as_i64()?,
+            used: meta.get("used")?.as_i64()?,
+        })
+    }
+
+    /// What is left of the period: `limit - used`, at least 0.
+    pub fn left(&self) -> i64 {
+        (self.limit - self.used).max(0)
     }
 }
 

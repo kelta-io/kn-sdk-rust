@@ -42,7 +42,7 @@ mod router;
 mod verify;
 
 pub use call::{Call, RecordRef, RunRef};
-pub use client::{ClientError, CredentialRead, PlatformClient, etag_of};
+pub use client::{ClientError, CredentialRead, PlatformClient, QuotaRefusal, QuotaUsage, etag_of};
 pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
 pub use module::{BuildError, Builder, Module};
 pub use pack::{Packed, VersionFiles};
