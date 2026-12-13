@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.property-list.v1.schema.json",
+  "title": "kn.property-list render model v1",
+  "description": "The `model` of a `kn.property-list` node (kn-dev spec p4/16 G9, p2/46 R25): the pairs of its `value` (an object's entries, or a list's `{key, value}` items) sorted by name, each value as plain text. No pairs: the renderer shows `blocks.propertyList.empty`.",
+  "type": "object",
+  "required": [
+    "pairs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

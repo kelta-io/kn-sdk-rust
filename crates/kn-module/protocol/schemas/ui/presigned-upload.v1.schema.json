@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/presigned-upload.v1.schema.json",
+  "title": "Presigned upload v1",
+  "description": "An upload to object storage through a module (kn-dev spec p4/16 G7), as `kn.upload-button` runs it. (1) The client checks the file against its size cap, computes its SHA-256 and `POST`s a JSON:API create to the module's create route: `data.type` the button's `type`, `data.attributes` the button's own `attributes` plus `file` below. (2) The route answers `201` (or `200`) with the created resource's `data.id` and `meta.upload` (`upload` below). (3) The client `PUT`s the exact file bytes to `url` with only the listed `headers` (a name outside `headerName` is dropped, never sent), no cookie and no credential (`credentials: omit`); the browser sets `Content-Length`. (4) The client `POST`s an empty body to the module's complete route, whose path's one `*` is the created id. Any non-`2xx` answer stops the upload and shows the route's first error. Every value here is data a module wrote: the client follows only an absolute `https` or `http` `url` with no userinfo.",
+  "type": "object",
+  "required": ["file", "upload"],
+  "additionalProperties": false,
+  "properties": {
+    "file": { "$ref": "#/$defs/file" },
+    "upload": { "$ref": "#/$defs/upload" }
+  },
+  "$defs": {
+    "file": {
+      "type": "object",
+      "description": "The facts of the chosen file, merged into the create's `data.attributes` (a button attribute of the same name is overwritten).",
+      "required": ["name", "size", "declaredType", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 255, "description": "The file's name as the browser reports it." },
+        "size": { "type": "integer", "minimum": 0, "description": "Its length in bytes." },
+        "declaredType": { "type": "string", "maxLength": 255, "description": "Its type, lower case without parameters, or `application/octet-stream`." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Its SHA-256 as lower-case hexadecimal." }
+      }
+    },
+    "headerName": {
+      "enum": ["content-type", "x-amz-checksum-sha256", "if-none-match"],
+      "description": "The headers a client sends with the `PUT`, compared case-insensitively. A store that needs another proposes it here."
+    },
+    "upload": {
+      "type": "object",
+      "description": "The create answer's `meta.upload`.",
+      "required": ["url", "method", "headers"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "format": "uri", "maxLength": 8192, "description": "The presigned link." },
+        "method": { "const": "PUT" },
+        "headers": {
+          "type": "object",
+          "maxProperties": 8,
+          "propertyNames": { "$ref": "#/$defs/headerName" },
+          "additionalProperties": { "type": "string", "maxLength": 1024 }
+        },
+        "maxBytes": { "type": "integer", "minimum": 0, "description": "The largest file the link accepts; a larger file is refused before the `PUT`." },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "file": { "name": "invoice.pdf", "size": 52311, "declaredType": "application/pdf", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" },
+      "upload": {
+        "url": "https://store.example.test/bucket/key?X-Amz-Signature=abc",
+        "method": "PUT",
+        "headers": { "content-type": "application/pdf", "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=", "if-none-match": "*" },
+        "maxBytes": 104857600
+      }
+    }
+  ]
+}

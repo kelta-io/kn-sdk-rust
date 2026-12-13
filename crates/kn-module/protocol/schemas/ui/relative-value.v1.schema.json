@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
+  "title": "Relative value v1 (a stored filter's value bound for each reader)",
+  "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/user"
+    },
+    {
+      "$ref": "#/$defs/today"
+    },
+    {
+      "$ref": "#/$defs/now"
+    }
+  ],
+  "$defs": {
+    "user": {
+      "type": "object",
+      "required": [
+        "$user"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$user": {
+          "const": "id"
+        }
+      },
+      "description": "The signed-in user's id (kn-dev spec p3/12 D4)."
+    },
+    "today": {
+      "type": "object",
+      "required": [
+        "$today"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$today": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^-?P(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)$"
+        }
+      },
+      "description": "Today in the user's time zone, moved by years, months, weeks and days: `P0D` today, `P14D` in two weeks, `-P1M` a month ago."
+    },
+    "now": {
+      "type": "object",
+      "required": [
+        "$now"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$now": {
+          "type": "string",
+          "maxLength": 60,
+          "pattern": "^-?P(?:(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)(?:T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))?|T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))$"
+        }
+      },
+      "description": "The current instant, moved by a duration that may also have hours, minutes and seconds: `PT0S` now, `-PT6H` six hours ago, `P1DT12H`."
+    }
+  },
+  "examples": [
+    {
+      "$user": "id"
+    },
+    {
+      "$today": "P0D"
+    },
+    {
+      "$today": "P14D"
+    },
+    {
+      "$today": "-P1M"
+    },
+    {
+      "$now": "-PT6H"
+    }
+  ]
+}

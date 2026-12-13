@@ -91,8 +91,8 @@ fn outcomes(report: &Report) -> BTreeMap<String, Outcome> {
     report.checks.iter().map(|c| (c.id.clone(), c.outcome)).collect()
 }
 
-/// C30, C32: against the stub's main version every check passes, but `version.ui` and
-/// `version.wasm-components` (it has neither), which are skipped. The wasm-only version (C34, no
+/// C30, C32: against the stub's main version every check passes, but
+/// `version.wasm-components` (it has none), which is skipped. The wasm-only version (C34, no
 /// `baseUrl`) passes the version checks it needs, and its call checks are skipped. Each report
 /// matches the schema (C31).
 #[tokio::test]
@@ -103,7 +103,7 @@ async fn stub_passes_every_check() {
     let all: Vec<&str> = VERSION.iter().chain(CALLS.iter()).copied().collect();
     assert_eq!(ids, all, "every check, in order");
     for check in &report.checks {
-        let want = if matches!(check.id.as_str(), "version.ui" | "version.wasm-components") {
+        let want = if check.id == "version.wasm-components" {
             Outcome::Skipped
         } else {
             Outcome::Passed
@@ -132,7 +132,7 @@ async fn stub_passes_every_check() {
                 check.id.as_str(),
                 // `version.wasm-components` runs: the wasm-only version carries spec p4/11's
                 // stub component and bundle.
-                "version.ui" | "version.module-routes" | "version.settings" | "version.tool-rows"
+                "version.module-routes" | "version.settings" | "version.tool-rows"
             );
         let want = if skipped { Outcome::Skipped } else { Outcome::Passed };
         assert_eq!(check.outcome, want, "{}: {}\n{out}", check.id, check.detail);
@@ -400,8 +400,8 @@ async fn version_outcome(dir: &Path, id: &str) -> (Outcome, String) {
 
 /// C30: each check fails against a module (or version) that breaks its rule. The call checks run
 /// against broken modules around the stub's router; the version checks against edited copies of
-/// its version. `version.ui` and `version.wasm-components` need a UI bundle or a component, which
-/// the stub has not: their rules fail in `ui::tests::u1_to_u10` and `wasm::tests::vectors`.
+/// its version. `version.wasm-components` needs a component, which the stub has not: its rules fail
+/// in `wasm::tests::vectors`.
 #[tokio::test]
 async fn each_check_fails_against_a_module_that_breaks_it() {
     let mut covered: Vec<&str> = Vec::new();
@@ -477,6 +477,15 @@ async fn each_check_fails_against_a_module_that_breaks_it() {
                 edit_package(dir, |files| {
                     files.insert(kn_module::pack::MODULE_SETTINGS.to_owned(), r#"{"bogus":1}"#.to_owned());
                 });
+            }),
+        ),
+        (
+            "version.no-ui",
+            Box::new(|dir| {
+                let path = dir.join("kn-module.json");
+                let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                manifest["ui"] = json!({"manifest": {"path": "ui/ui-manifest.json", "sha256": "0".repeat(64)}});
+                std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             }),
         ),
         (

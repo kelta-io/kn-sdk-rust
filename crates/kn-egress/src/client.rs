@@ -296,8 +296,10 @@ impl Egress {
     }
 
     /// Sends an HTTP/1.1 upgrade request (a WebSocket handshake) under the same guard and
-    /// address pinning as [`Egress::send`], within [`StreamLimits::head`]. The caller writes the
-    /// handshake's headers (`Connection`, `Upgrade`, `Sec-WebSocket-*`) and checks the answer's:
+    /// address pinning as [`Egress::send`], within [`StreamLimits::head`]. Its TLS handshake
+    /// offers only `http/1.1` by ALPN, so a destination that also offers `h2` agrees on HTTP/1.1.
+    /// The caller writes the handshake's headers (`Connection`, `Upgrade`, `Sec-WebSocket-*`)
+    /// and checks the answer's:
     /// a `101` gives its raw response headers and the connection's bytes
     /// ([`Upgrade::Switched`]), and nothing here reads `Sec-WebSocket-Accept`, a subprotocol or
     /// an extension. Any other status is an ordinary answer ([`Upgrade::Answered`]), streamed
@@ -354,6 +356,14 @@ impl Egress {
         }
         let checked: Vec<SocketAddr> = addresses.iter().map(|ip| SocketAddr::new(*ip, target.port)).collect();
 
+        // A preconfigured TLS config reaches the connection as it is: reqwest sets no ALPN on
+        // it. An upgrade offers `http/1.1` alone, so a destination that also speaks `h2` agrees
+        // on the one protocol a WebSocket handshake runs on (kn-dev spec p4/06 C19); every other
+        // call offers none and speaks HTTP/1.1.
+        let mut tls = self.tls.clone();
+        if http1_only {
+            tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        }
         let mut builder = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -361,7 +371,7 @@ impl Egress {
             .https_only(true)
             .connect_timeout(connect)
             .pool_max_idle_per_host(0)
-            .tls_backend_preconfigured(self.tls.clone())
+            .tls_backend_preconfigured(tls)
             .dns_resolver(Arc::new(NoLookup));
         if let Some(total) = total {
             builder = builder.timeout(total);

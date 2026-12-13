@@ -127,7 +127,9 @@ impl Outbox {
     }
 
     /// Writes `msg` into `outbox` in `tx`, for `tx`'s tenant: the tenant comes from the
-    /// transaction, never from the message, and row-level security refuses any other.
+    /// transaction, never from the message, and row-level security refuses any other. The row
+    /// stores `msg.org_node`, else the tenant's root (kn-dev spec p9/06 R37); naming a node the
+    /// transaction may reach is the emitter's check (R38).
     pub async fn enqueue(&self, tx: &mut TenantTx<'_>, msg: OutboxMessage) -> Result<PendingReceipt> {
         let partition = self.partition_of(&msg)?;
         let tenant = tx.tenant();
@@ -308,6 +310,7 @@ where
         .bind(msg.subject.as_str())
         .bind(msg.headers.to_json())
         .bind(msg.payload.as_ref())
+        .bind(msg.org_node.unwrap_or_else(|| tenant.as_uuid()))
         .fetch_one(conn)
         .await?)
 }

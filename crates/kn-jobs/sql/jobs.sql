@@ -25,7 +25,13 @@ CREATE TABLE job_queue (
     leased_until timestamptz,
     last_error text,
     created_at timestamptz NOT NULL DEFAULT now(),
+    -- Kn-dev spec p9/06 R1, R6: the node context the job runs at (never a set of node ids). A job
+    -- with no assignment acts for no user and sits at the tenant's root (its id is the tenant's).
+    org_node_id uuid NOT NULL,
+    org_assignment_id uuid,
+    bound_at timestamptz NOT NULL,
     UNIQUE (tenant_id, id),
+    CONSTRAINT job_queue_context_check CHECK (org_assignment_id IS NOT NULL OR org_node_id = tenant_id),
     CHECK (attempts >= 0),
     CHECK (max_attempts >= 1),
     CHECK (backoff_seconds >= 0),
@@ -38,10 +44,10 @@ CREATE INDEX job_queue_leased ON job_queue (leased_until, tenant_id) WHERE lease
 ALTER TABLE job_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY job_queue FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON job_queue FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE job_queue_dead (
     id uuid PRIMARY KEY,
@@ -56,12 +62,16 @@ CREATE TABLE job_queue_dead (
     reason text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     dead_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (tenant_id, id)
+    org_node_id uuid NOT NULL,
+    org_assignment_id uuid,
+    bound_at timestamptz NOT NULL,
+    UNIQUE (tenant_id, id),
+    CONSTRAINT job_queue_dead_context_check CHECK (org_assignment_id IS NOT NULL OR org_node_id = tenant_id)
 );
 ALTER TABLE job_queue_dead ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY job_queue_dead FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON job_queue_dead FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

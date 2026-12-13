@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json",
+  "title": "MCP view app v1 (kn-mcp's show_view and view_request)",
+  "description": "kn-dev spec p8/08. The root is `show_view`'s and `show_record`'s `structuredContent` (R4; kn-dev spec p8/10 R10, R12): one checked `view.v1` definition and the caller's permissions, never record data. `$defs/relayInput` is `view_request`'s input (R13) and `$defs/relayResult` its `structuredContent` (R15): one platform `GET` as the caller, with the status and the three headers a UI core's answer admits (`core-input.v1` `$defs/answer`). kn-mcp, the view app (`@kn/mcp-view`) and the acceptance cases read this one file (rule 9).",
+  "$ref": "#/$defs/viewResult",
+  "$defs": {
+    "viewResult": {
+      "type": "object",
+      "required": ["kind", "contractVersion", "title", "definition", "params", "workspace", "permissions"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "kn-view" },
+        "contractVersion": { "enum": [1, 2, 3], "description": "1 is p8/08's; 2 (kn-dev spec p8/10 R10) adds `origin`, `view`, `routes` and `readOnly`; 3 (kn-dev spec p8/17 R21) adds the origin `draft`. The View accepts all three." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "definition": {
+          "type": "object",
+          "description": "The `view.v1` definition as `show_view` checked it (R3)."
+        },
+        "params": {
+          "type": "object",
+          "description": "The `$route` values the definition binds.",
+          "additionalProperties": { "type": "string" }
+        },
+        "workspace": {
+          "type": "object",
+          "required": ["origin", "slug"],
+          "additionalProperties": false,
+          "properties": {
+            "origin": { "type": "string", "description": "`platform.public-base-url`, without a trailing slash." },
+            "slug": { "type": "string", "minLength": 1 }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "The caller's `GET /api/me/permissions` document (`principal-permissions.v1`): the meet of the caller's profile and the install's consent, which the catalog read already holds."
+        },
+        "origin": {
+          "enum": ["agent", "saved", "record", "draft"],
+          "description": "Who wrote the definition (kn-dev spec p8/10 R10): the model (`show_view {definition}`), an admin's offered view (`show_view {view}`), the collection's record page (`show_record`), or the model's draft of a record page, not saved (`show_record {definition}`, kn-dev spec p8/17 R21; contract version 3 only)."
+        },
+        "view": { "type": ["string", "null"], "description": "The saved view's name, or the assigned record page's; null for `agent` and the default record page." },
+        "routes": { "$ref": "#/$defs/routes" },
+        "readOnly": { "const": true, "description": "The View opens a read-only `kn-ui-core` session (kn-dev spec p8/10 R14)." },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Kn-dev spec p8/21 R9: the View's own bounds. Optional in every contract version; a result without it (an older kn-mcp) means `maxRelaysInFlight` 4.",
+          "properties": {
+            "maxRelaysInFlight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "description": "The most `view_request` calls the View has pending at once, across all its sessions (R3): the install's `max-view-relays-in-flight`, never above its `max-in-flight-per-caller`."
+            }
+          }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "contractVersion": { "enum": [2, 3] } } }, "then": { "required": ["origin", "view", "routes", "readOnly"] } },
+        { "if": { "properties": { "contractVersion": { "const": 2 } } }, "then": { "properties": { "origin": { "enum": ["agent", "saved", "record"] } } } },
+        {
+          "description": "Kn-dev spec p8/17 R21: a draft names no saved view and links nothing.",
+          "if": { "required": ["origin"], "properties": { "origin": { "const": "draft" } } },
+          "then": { "properties": { "view": { "const": null }, "routes": { "maxItems": 0 } } }
+        }
+      ]
+    },
+    "routes": {
+      "type": "array",
+      "description": "Kn-dev spec p8/10 R18: the routes the View may link into the workspace, as core's agent render answers them (`agent-view.v1` `$defs/routes`); `[]` for `agent` and `draft`.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path"],
+        "additionalProperties": false,
+        "properties": { "name": { "type": "string", "minLength": 1 }, "path": { "type": "string", "pattern": "^/" } }
+      }
+    },
+    "viewKey": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "description": "A saved view's name (`view.v1` `$defs/key`)." },
+    "showViewInput": {
+      "description": "`show_view`'s input (kn-dev spec p8/10 R10): p8/08's `{definition, title?, params?}` or `{view, params?}`, never both. kn-mcp builds the listed schema per caller (R9: `view`'s enum).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["definition"],
+          "additionalProperties": false,
+          "properties": {
+            "definition": { "type": "object" },
+            "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["view"],
+          "additionalProperties": false,
+          "properties": {
+            "view": { "$ref": "#/$defs/viewKey" },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "showRecordInput": {
+      "type": "object",
+      "required": ["collection", "id"],
+      "additionalProperties": false,
+      "description": "`show_record`'s input (kn-dev spec p8/10 R12); kn-mcp sets `collection`'s enum to the caller's non-system readable collections. Kn-dev spec p8/17 R19: `definition` is a draft record page (`view.v1`, unsaved) drawn on the record in place of the saved one, and `title` only goes with it.",
+      "properties": {
+        "collection": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "definition": { "type": "object", "description": "A draft record page, a `view.v1` definition that binds `$route.id`." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
+      "dependentRequired": { "title": ["definition"] }
+    },
+    "relayInput": {
+      "type": "object",
+      "required": ["method", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "GET", "description": "Views only read (R14.4)." },
+        "path": {
+          "type": "string",
+          "pattern": "^/api/",
+          "maxLength": 512,
+          "description": "Workspace-relative, as the core's `http` effect names it."
+        },
+        "query": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Ordered `[name, value]` pairs, repeats allowed (`core-effect.v1` `$defs/http`).",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "type": "string" }, { "type": "string" }],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "relayResult": {
+      "type": "object",
+      "required": ["status", "headers", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ETag": { "type": "string" },
+            "Location": { "type": "string" },
+            "Content-Type": { "type": "string" }
+          }
+        },
+        "body": { "description": "The answer's parsed JSON, or null." }
+      }
+    }
+  }
+}

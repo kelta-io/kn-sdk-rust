@@ -1,0 +1,268 @@
+{
+  "description": "Shared vectors of rich-text.v1 (kn-dev spec ops/ui-portability R25-R30). kn-core's kn-rich-text and @kn/blocks' TS mirror run them, so the two cannot drift. `valid`: documents the check accepts. `invalid`: documents it refuses, with the JSON pointer of the first violation. `canonical`: a valid input and its canonical form (R26). `import`: HTML and the canonical document it imports as (R28). `text`: a document and its text (R29). `roundTrip`: canonical documents, their HTML, and import(html) == doc (R30).",
+  "valid": [
+    {"name": "empty document", "doc": {"type": "doc", "version": 1, "children": []}},
+    {"name": "every block and inline", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "heading", "level": 1, "children": [{"type": "text", "text": "Title"}]},
+      {"type": "paragraph", "children": [
+        {"type": "text", "text": "Plain "},
+        {"type": "text", "text": "bold", "marks": ["bold"]},
+        {"type": "break"},
+        {"type": "link", "href": "https://example.com/a?b#c", "children": [{"type": "text", "text": "link", "marks": ["italic", "underline"]}]}
+      ]},
+      {"type": "quote", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "Quoted"}]}]},
+      {"type": "list", "ordered": true, "items": [
+        {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "One"}]}]},
+        {"children": []}
+      ]}
+    ]}},
+    {"name": "unsorted marks are valid, only not canonical", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "x", "marks": ["underline", "bold"]}]}
+    ]}},
+    {"name": "mailto and tel links", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [
+        {"type": "link", "href": "mailto:someone@example.com", "children": [{"type": "text", "text": "mail"}]},
+        {"type": "link", "href": "tel:+15550100", "children": [{"type": "text", "text": "call"}]}
+      ]}
+    ]}},
+    {"name": "lists nest four deep", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "list", "ordered": false, "items": [{"children": [
+        {"type": "list", "ordered": false, "items": [{"children": [
+          {"type": "list", "ordered": false, "items": [{"children": [
+            {"type": "list", "ordered": false, "items": [{"children": [
+              {"type": "paragraph", "children": [{"type": "text", "text": "deep"}]}
+            ]}]}
+          ]}]}
+        ]}]}
+      ]}]}
+    ]}}
+  ],
+  "invalid": [
+    {"name": "not an object", "doc": "<p>html</p>", "pointer": ""},
+    {"name": "wrong type", "doc": {"type": "document", "version": 1, "children": []}, "pointer": "/type"},
+    {"name": "wrong version", "doc": {"type": "doc", "version": 2, "children": []}, "pointer": "/version"},
+    {"name": "missing children", "doc": {"type": "doc", "version": 1}, "pointer": "/children"},
+    {"name": "unknown member", "doc": {"type": "doc", "version": 1, "children": [], "style": "x"}, "pointer": "/style"},
+    {"name": "unknown block", "doc": {"type": "doc", "version": 1, "children": [{"type": "table", "children": []}]}, "pointer": "/children/0/type"},
+    {"name": "heading level 4", "doc": {"type": "doc", "version": 1, "children": [{"type": "heading", "level": 4, "children": []}]}, "pointer": "/children/0/level"},
+    {"name": "javascript href", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "javascript:alert(1)", "children": [{"type": "text", "text": "x"}]}]}]}, "pointer": "/children/0/children/0/href"},
+    {"name": "href with userinfo", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "https://user@example.com/", "children": []}]}]}, "pointer": "/children/0/children/0/href"},
+    {"name": "href with a space", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "https://example.com/a b", "children": []}]}]}, "pointer": "/children/0/children/0/href"},
+    {"name": "upper-case scheme", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "HTTPS://example.com/", "children": []}]}]}, "pointer": "/children/0/children/0/href"},
+    {"name": "unknown mark", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "x", "marks": ["color"]}]}]}, "pointer": "/children/0/children/0/marks/0"},
+    {"name": "a mark twice", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "x", "marks": ["bold", "bold"]}]}]}, "pointer": "/children/0/children/0/marks/1"},
+    {"name": "a link inside a link", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "https://a.example/", "children": [{"type": "link", "href": "https://b.example/", "children": []}]}]}]}, "pointer": "/children/0/children/0/children/0/type"},
+    {"name": "a heading in a quote", "doc": {"type": "doc", "version": 1, "children": [{"type": "quote", "children": [{"type": "heading", "level": 1, "children": []}]}]}, "pointer": "/children/0/children/0/type"},
+    {"name": "a list without items", "doc": {"type": "doc", "version": 1, "children": [{"type": "list", "ordered": false, "items": []}]}, "pointer": "/children/0/items"},
+    {"name": "lists nest five deep", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "list", "ordered": false, "items": [{"children": [
+        {"type": "list", "ordered": false, "items": [{"children": [
+          {"type": "list", "ordered": false, "items": [{"children": [
+            {"type": "list", "ordered": false, "items": [{"children": [
+              {"type": "list", "ordered": false, "items": [{"children": []}]}
+            ]}]}
+          ]}]}
+        ]}]}
+      ]}]}
+    ]}, "pointer": "/children/0/items/0/children/0/items/0/children/0/items/0/children/0/items/0/children/0"},
+    {"name": "text not a string", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": 3}]}]}, "pointer": "/children/0/children/0/text"},
+    {"name": "a break with members", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "break", "count": 2}]}]}, "pointer": "/children/0/children/0/count"}
+  ],
+  "canonical": [
+    {"name": "adjacent texts with equal marks merge", "input": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}, {"type": "text", "text": "c", "marks": ["bold"]}, {"type": "text", "text": "d", "marks": ["bold"]}]}
+    ]}, "output": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "ab"}, {"type": "text", "text": "cd", "marks": ["bold"]}]}
+    ]}},
+    {"name": "empty texts drop and marks sort", "input": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": ""}, {"type": "text", "text": "x", "marks": ["underline", "bold"]}, {"type": "text", "text": "", "marks": ["code"]}, {"type": "text", "text": "y", "marks": []}]}
+    ]}, "output": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "x", "marks": ["bold", "underline"]}, {"type": "text", "text": "y"}]}
+    ]}},
+    {"name": "no empty paragraph at the end", "input": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": []},
+      {"type": "paragraph", "children": [{"type": "text", "text": "kept"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": ""}]},
+      {"type": "paragraph", "children": []}
+    ]}, "output": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": []},
+      {"type": "paragraph", "children": [{"type": "text", "text": "kept"}]}
+    ]}},
+    {"name": "only an empty paragraph is the empty document", "input": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": []}]}, "output": {"type": "doc", "version": 1, "children": []}},
+    {"name": "adjacent links to one href merge, an empty link drops", "input": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [
+        {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "a"}]},
+        {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "b"}]},
+        {"type": "link", "href": "https://other.example/", "children": [{"type": "text", "text": ""}]}
+      ]}
+    ]}, "output": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "ab"}]}]}
+    ]}},
+    {"name": "inside lists and quotes too", "input": {"type": "doc", "version": 1, "children": [
+      {"type": "quote", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "q"}, {"type": "text", "text": "r"}]}]},
+      {"type": "list", "ordered": false, "items": [{"children": [{"type": "paragraph", "children": [{"type": "text", "text": "i"}, {"type": "text", "text": "j"}]}, {"type": "paragraph", "children": []}]}]}
+    ]}, "output": {"type": "doc", "version": 1, "children": [
+      {"type": "quote", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "qr"}]}]},
+      {"type": "list", "ordered": false, "items": [{"children": [{"type": "paragraph", "children": [{"type": "text", "text": "ij"}]}, {"type": "paragraph", "children": []}]}]}
+    ]}}
+  ],
+  "import": [
+    {"name": "empty string", "html": "", "doc": {"type": "doc", "version": 1, "children": []}},
+    {"name": "plain text is a paragraph", "html": "hello world", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "hello world"}]}]}},
+    {"name": "paragraphs and marks", "html": "<p>Hello <strong>bold</strong> <b>b</b> <em>it</em> <i>i</i> <u>u</u> <s>s</s> <del>d</del> <strike>k</strike> <code>c</code></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [
+      {"type": "text", "text": "Hello "},
+      {"type": "text", "text": "bold", "marks": ["bold"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "b", "marks": ["bold"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "it", "marks": ["italic"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "i", "marks": ["italic"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "u", "marks": ["underline"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "s", "marks": ["strike"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "d", "marks": ["strike"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "k", "marks": ["strike"]},
+      {"type": "text", "text": " "},
+      {"type": "text", "text": "c", "marks": ["code"]}
+    ]}]}},
+    {"name": "nested marks", "html": "<p><b>a<i>b</i></b></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [
+      {"type": "text", "text": "a", "marks": ["bold"]},
+      {"type": "text", "text": "b", "marks": ["bold", "italic"]}
+    ]}]}},
+    {"name": "headings, h4 to h6 are level 3", "html": "<h1>a</h1><h2>b</h2><h3>c</h3><h4>d</h4><h6>e</h6>", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "heading", "level": 1, "children": [{"type": "text", "text": "a"}]},
+      {"type": "heading", "level": 2, "children": [{"type": "text", "text": "b"}]},
+      {"type": "heading", "level": 3, "children": [{"type": "text", "text": "c"}]},
+      {"type": "heading", "level": 3, "children": [{"type": "text", "text": "d"}]},
+      {"type": "heading", "level": 3, "children": [{"type": "text", "text": "e"}]}
+    ]}},
+    {"name": "script, style and comments drop", "html": "<p>a<script>alert(1)</script>b<style>p{}</style>c<!-- note -->d</p><SCRIPT>x</SCRIPT>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "abcd"}]}]}},
+    {"name": "raw-text elements drop with their content", "html": "<p>a<textarea>t</textarea><title>u</title><iframe>v</iframe><noscript>w</noscript><template>x</template>b</p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "ab"}]}]}},
+    {"name": "entities decode", "html": "<p>&lt;b&gt; &amp; &quot;q&quot; &apos;a&apos; &#65;&#x42;&nbsp;&copy; &#0; &#xD800;</p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "<b> & \"q\" 'a' AB &copy; � �"}]}]}},
+    {"name": "links keep an accepted href", "html": "<p><a href=\"https://example.com/x?y=1&amp;z=2\">site</a> <a href='mailto:a@example.com'>mail</a> <a href=tel:+1555>tel</a></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [
+      {"type": "link", "href": "https://example.com/x?y=1&z=2", "children": [{"type": "text", "text": "site"}]},
+      {"type": "text", "text": " "},
+      {"type": "link", "href": "mailto:a@example.com", "children": [{"type": "text", "text": "mail"}]},
+      {"type": "text", "text": " "},
+      {"type": "link", "href": "tel:+1555", "children": [{"type": "text", "text": "tel"}]}
+    ]}]}},
+    {"name": "a refused href keeps its text", "html": "<p><a href=\"javascript:alert(1)\">x</a><a href=\"https://u@example.com/\">y</a><a>z</a><a href=\"/relative\">w</a></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "xyzw"}]}]}},
+    {"name": "an href is trimmed and its scheme lower-cased", "html": "<a href=\"  HTTPS://Example.com/Path \">x</a>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "link", "href": "https://Example.com/Path", "children": [{"type": "text", "text": "x"}]}]}]}},
+    {"name": "marks inside a link", "html": "<p><a href=\"https://example.com/\">a<b>b</b></a></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [
+      {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "a"}, {"type": "text", "text": "b", "marks": ["bold"]}]}
+    ]}]}},
+    {"name": "a break inside a link splits it", "html": "<p><a href=\"https://example.com/\">a<br>b</a></p>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [
+      {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "a"}]},
+      {"type": "break"},
+      {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "b"}]}
+    ]}]}},
+    {"name": "lists and items", "html": "<ul>\n  <li>One</li>\n  <li><p>Two</p><ol><li>Two.1</li></ol></li>\n</ul>", "doc": {"type": "doc", "version": 1, "children": [{"type": "list", "ordered": false, "items": [
+      {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "One"}]}]},
+      {"children": [
+        {"type": "paragraph", "children": [{"type": "text", "text": "Two"}]},
+        {"type": "list", "ordered": true, "items": [{"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Two.1"}]}]}]}
+      ]}
+    ]}]}},
+    {"name": "content in a list outside an item is an item", "html": "<ul>stray<li>a</li></ul><ol></ol>", "doc": {"type": "doc", "version": 1, "children": [{"type": "list", "ordered": false, "items": [
+      {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "stray"}]}]},
+      {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "a"}]}]}
+    ]}]}},
+    {"name": "a list five deep gives its items to its parent", "html": "<ul><li><ul><li><ul><li><ul><li>4<ul><li>5</li></ul></li></ul></li></ul></li></ul></li></ul>", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "list", "ordered": false, "items": [{"children": [
+        {"type": "list", "ordered": false, "items": [{"children": [
+          {"type": "list", "ordered": false, "items": [{"children": [
+            {"type": "list", "ordered": false, "items": [{"children": [
+              {"type": "paragraph", "children": [{"type": "text", "text": "4"}]},
+              {"type": "paragraph", "children": [{"type": "text", "text": "5"}]}
+            ]}]}
+          ]}]}
+        ]}]}
+      ]}]}
+    ]}},
+    {"name": "a quote's blocks are paragraphs", "html": "<blockquote><h2>t</h2><p>p</p><ul><li>i</li></ul>loose</blockquote>", "doc": {"type": "doc", "version": 1, "children": [{"type": "quote", "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "t"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "p"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "i"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "loose"}]}
+    ]}]}},
+    {"name": "other elements unwrap, block ones end the paragraph", "html": "<div>a<span style=\"color:red\">b</span></div><div>c</div><table><tr><td>d</td><td>e</td></tr></table><img src=\"x.png\">f<hr>g", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "ab"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "c"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "d"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "e"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "f"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "g"}]}
+    ]}},
+    {"name": "white space between blocks drops, inside a paragraph it is kept", "html": "\n<p> a  b </p>\n  \n<p>c\nd</p>\n", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": " a  b "}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "c\nd"}]}
+    ]}},
+    {"name": "an empty paragraph is kept, but not at the end", "html": "<p>a</p><p></p><p>b</p><p></p><p> </p>", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "a"}]},
+      {"type": "paragraph", "children": []},
+      {"type": "paragraph", "children": [{"type": "text", "text": "b"}]},
+      {"type": "paragraph", "children": []},
+      {"type": "paragraph", "children": [{"type": "text", "text": " "}]}
+    ]}},
+    {"name": "today's editor HTML", "html": "<p class=\"editor-paragraph\" dir=\"ltr\"><span style=\"white-space: pre-wrap;\">Hello </span><b><strong class=\"editor-text-bold\" style=\"white-space: pre-wrap;\">world</strong></b></p><ul class=\"editor-list-ul\"><li value=\"1\" class=\"editor-listitem\"><span style=\"white-space: pre-wrap;\">item</span></li></ul>", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "Hello "}, {"type": "text", "text": "world", "marks": ["bold"]}]},
+      {"type": "list", "ordered": false, "items": [{"children": [{"type": "paragraph", "children": [{"type": "text", "text": "item"}]}]}]}
+    ]}},
+    {"name": "malformed markup never fails", "html": "<p>a <b>b <i>c</p> d</b> e <  f <x y=\"unclosed>g", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "paragraph", "children": [{"type": "text", "text": "a "}, {"type": "text", "text": "b ", "marks": ["bold"]}, {"type": "text", "text": "c", "marks": ["bold", "italic"]}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": " d e <  f <x y=\"unclosed>g"}]}
+    ]}},
+    {"name": "a stray closing tag is ignored", "html": "a</b></p>b", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "text", "text": "ab"}]}]}},
+    {"name": "a break alone is kept", "html": "<br>", "doc": {"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [{"type": "break"}]}]}}
+  ],
+  "text": [
+    {"name": "empty", "doc": {"type": "doc", "version": 1, "children": []}, "text": ""},
+    {"name": "blocks on lines, breaks and links", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "heading", "level": 2, "children": [{"type": "text", "text": "Title"}]},
+      {"type": "paragraph", "children": [{"type": "text", "text": "a "}, {"type": "text", "text": "b", "marks": ["bold"]}, {"type": "break"}, {"type": "link", "href": "https://example.com/", "children": [{"type": "text", "text": "c"}]}]},
+      {"type": "quote", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "q1"}]}, {"type": "paragraph", "children": [{"type": "text", "text": "q2"}]}]},
+      {"type": "list", "ordered": true, "items": [
+        {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "i1"}]}, {"type": "list", "ordered": false, "items": [{"children": [{"type": "paragraph", "children": [{"type": "text", "text": "i1.1"}]}]}]}]},
+        {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "i2"}]}]}
+      ]},
+      {"type": "paragraph", "children": []},
+      {"type": "paragraph", "children": [{"type": "text", "text": "end"}]}
+    ]}, "text": "Title\na b\nc\nq1\nq2\ni1\ni1.1\ni2\n\nend"}
+  ],
+  "roundTrip": [
+    {"name": "empty", "doc": {"type": "doc", "version": 1, "children": []}, "html": ""},
+    {"name": "every block and inline", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "heading", "level": 3, "children": [{"type": "text", "text": "T & <t>"}]},
+      {"type": "paragraph", "children": [
+        {"type": "text", "text": " lead  space "},
+        {"type": "text", "text": "all", "marks": ["bold", "code", "italic", "strike", "underline"]},
+        {"type": "break"},
+        {"type": "link", "href": "https://example.com/?a=1&b=\"2\"", "children": [{"type": "text", "text": "x"}, {"type": "text", "text": "y", "marks": ["italic"]}]},
+        {"type": "text", "text": "line\nbreak  nbsp &amp;"}
+      ]},
+      {"type": "paragraph", "children": []},
+      {"type": "quote", "children": []},
+      {"type": "quote", "children": [{"type": "paragraph", "children": []}, {"type": "paragraph", "children": [{"type": "text", "text": "q"}]}]},
+      {"type": "list", "ordered": true, "items": [
+        {"children": []},
+        {"children": [{"type": "list", "ordered": false, "items": [{"children": [{"type": "heading", "level": 1, "children": [{"type": "text", "text": "h"}]}]}]}]},
+        {"children": [{"type": "paragraph", "children": [{"type": "text", "text": " "}]}, {"type": "paragraph", "children": []}]}
+      ]}
+    ]}, "html": "<h3>T &amp; &lt;t&gt;</h3><p> lead  space <strong><code><em><s><u>all</u></s></em></code></strong><br><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">x<em>y</em></a>line\nbreak  nbsp &amp;amp;</p><p></p><blockquote></blockquote><blockquote><p></p><p>q</p></blockquote><ol><li></li><li><ul><li><h1>h</h1></li></ul></li><li><p> </p><p></p></li></ol>"},
+    {"name": "lists four deep", "doc": {"type": "doc", "version": 1, "children": [
+      {"type": "list", "ordered": false, "items": [{"children": [
+        {"type": "list", "ordered": false, "items": [{"children": [
+          {"type": "list", "ordered": false, "items": [{"children": [
+            {"type": "list", "ordered": true, "items": [{"children": [
+              {"type": "paragraph", "children": [{"type": "text", "text": "deep"}]}
+            ]}]}
+          ]}]}
+        ]}]}
+      ]}]}
+    ]}, "html": "<ul><li><ul><li><ul><li><ol><li><p>deep</p></li></ol></li></ul></li></ul></li></ul>"}
+  ]
+}

@@ -2,6 +2,30 @@
   "collection": "ui-messages",
   "records": [
     {
+      "key": "module.kn-identity.assignment-picker.continue",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue"
+    },
+    {
+      "key": "module.kn-identity.assignment-picker.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Choose where to work"
+    },
+    {
+      "key": "module.kn-identity.assignment-picker.other-method",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign in another way to use this"
+    },
+    {
+      "key": "module.kn-identity.assignment-picker.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Choose where to work"
+    },
+    {
       "key": "module.kn-identity.change-password.changed-meanwhile",
       "locale": "en",
       "area": "identity",
@@ -168,6 +192,24 @@
       "locale": "en",
       "area": "identity",
       "text": "New"
+    },
+    {
+      "key": "module.kn-identity.consent.publisher.by",
+      "locale": "en",
+      "area": "identity",
+      "text": "published by"
+    },
+    {
+      "key": "module.kn-identity.consent.publisher.notice",
+      "locale": "en",
+      "area": "identity",
+      "text": "The name is the publisher's own claim: check that you trust {host} before you approve."
+    },
+    {
+      "key": "module.kn-identity.consent.resource.act",
+      "locale": "en",
+      "area": "identity",
+      "text": "Act as you through {title} in {tenant}: it can do what you can do there, within what your administrator allowed {title}."
     },
     {
       "key": "module.kn-identity.consent.returns-to",

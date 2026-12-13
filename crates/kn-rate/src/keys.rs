@@ -159,6 +159,21 @@ pub struct PreauthFacts<'a> {
     pub login_get: bool,
     /// The request would reach a real PAT lookup.
     pub pat_lookup: bool,
+    /// An authorization request of a URL client ([`url_client_request`]).
+    pub url_client: bool,
+}
+
+/// Whether a request is a URL client's authorization request (kn-dev spec p8/07 C17): every `POST`
+/// (the edge never reads a body), or a `GET` or `HEAD` whose `client_id` query value, decoded, is an
+/// `https` URL. `query` is the raw query, without the `?`.
+pub fn url_client_request(method: &str, query: Option<&[u8]>) -> bool {
+    match method {
+        "POST" => true,
+        "GET" | "HEAD" => query.is_some_and(|query| {
+            form_urlencoded::parse(query).any(|(name, value)| name == "client_id" && value.starts_with("https://"))
+        }),
+        _ => false,
+    }
 }
 
 /// The longest prefix among the rules of the request's surface and `global`; at equal length the
@@ -170,10 +185,12 @@ fn select<'a>(rules: &'a [PathRule], facts: &PreauthFacts<'_>) -> Option<&'a Pat
             Surface::Global => rule.matches(facts.method, facts.origin_path),
             surface => surface == facts.surface && rule.matches(facts.method, facts.path),
         })
+        .filter(|rule| !rule.url_client || facts.url_client)
         .max_by_key(|rule| {
             (
                 rule.path_prefix.trim_end_matches('/').len(),
                 rule.surface != Surface::Global,
+                rule.url_client,
             )
         })
 }
@@ -275,6 +292,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::policy::rule_problems;
 
     fn policy(rules: Value, exempt: Value, login: Value, pat: Value) -> IpPolicy {
         IpPolicy::read(&rules, &exempt, &login, &pat, &json!(10)).unwrap_or_else(|error| panic!("{error}"))
@@ -289,6 +307,7 @@ mod tests {
             client: client.parse().unwrap_or_else(|_| panic!("address")),
             login_get: false,
             pat_lookup: false,
+            url_client: false,
         }
     }
 
@@ -366,5 +385,43 @@ mod tests {
         let keys = guest_keys(&open, "POST");
         assert_eq!(keys[0].rate.burst, 42);
         assert!(keys[1].rate.is_zero());
+    }
+
+    /// kn-dev spec p8/07 C17: a URL-client budget (an operator's rule, never seeded) matches only a URL client's
+    /// authorization request; a registered client's authorize stays unlimited.
+    #[test]
+    fn a_url_client_rule_matches_only_url_client_requests() {
+        let list = json!([{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true,
+            "requestsPerMinute": 30, "burst": 30}]);
+        let policy = policy(list, json!([]), Value::Null, Value::Null);
+        let mut request = facts("GET", Surface::Issuer, "/oauth2/authorize", "192.0.2.1");
+        assert!(preauth_keys(&policy, &request).is_empty());
+        request.url_client = true;
+        assert_eq!(preauth_keys(&policy, &request)[0].rate.burst, 30);
+        assert!(rule_problems(&policy.rules).is_empty());
+    }
+
+    #[test]
+    fn url_client_request_reads_the_decoded_client_id() {
+        let encoded = b"response_type=code&client_id=https%3A%2F%2Fapp.example.test%2Fclient.json";
+        assert!(url_client_request("GET", Some(encoded)));
+        assert!(url_client_request(
+            "HEAD",
+            Some(b"client_id=https://app.example.test/c")
+        ));
+        assert!(url_client_request("POST", None));
+        assert!(!url_client_request(
+            "GET",
+            Some(b"client_id=kca_0123456789ABCDEFGHJKMNPQRS")
+        ));
+        assert!(!url_client_request(
+            "GET",
+            Some(b"client_id=http%3A%2F%2Fapp.example.test%2F")
+        ));
+        assert!(!url_client_request("GET", None));
+        assert!(!url_client_request(
+            "PUT",
+            Some(b"client_id=https://app.example.test/c")
+        ));
     }
 }

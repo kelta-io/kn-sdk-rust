@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-input.v1.schema.json",
+  "title": "UI core input v1",
+  "description": "What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a message catalog, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.",
+  "oneOf": [
+    { "$ref": "#/$defs/open" },
+    { "$ref": "#/$defs/answer" },
+    { "$ref": "#/$defs/event" },
+    { "$ref": "#/$defs/close" },
+    { "$ref": "#/$defs/resize" },
+    { "$ref": "#/$defs/context" },
+    { "$ref": "#/$defs/manifest" },
+    { "$ref": "#/$defs/messages" },
+    { "$ref": "#/$defs/realtime" }
+  ],
+  "$defs": {
+    "effectId": { "type": "string", "pattern": "^e[1-9][0-9]{0,18}$", "description": "An effect of one `UiCore`, from a counter." },
+    "params": { "type": "object", "additionalProperties": { "type": "string" } },
+    "query": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The route's query (spec p2/46 R36): a views-mode `kn.record-list` reads its URL state from it." },
+    "sizeClass": { "enum": ["compact", "regular", "wide"] },
+    "open": {
+      "type": "object",
+      "required": ["kind", "target"],
+      "additionalProperties": false,
+      "description": "Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15). `readOnly` (default `false`, kn-dev spec p8/10 R14) opens a session that never writes: every collection reports no `create`, `edit` or `delete` and no writable field, record actions and favourites are absent, `submitForm` and `invoke` are `inert` while `navigate` runs, and an `http` effect whose method is not `GET` (an own-preference write too) is answered locally as `403 VIEW_REQUEST_REFUSED` (`meta.reason` `read-only`) and never emitted.",
+      "properties": {
+        "kind": { "const": "open" },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["view"],
+              "additionalProperties": false,
+              "properties": { "view": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
+            },
+            {
+              "type": "object",
+              "required": ["route"],
+              "additionalProperties": false,
+              "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
+            },
+            {
+              "type": "object",
+              "required": ["component"],
+              "additionalProperties": false,
+              "description": "A route row's component page (R37): one top-level node `page` of `key` with the literal `props`, admitted against the served catalog like any node, with no render read and no watch (the manifest already authorized the row). `params` are its `$route` values and `query` the page's query (a views-mode `kn.record-list`'s URL state, kn-dev spec p2/34 R9); `view.name` and `contentHash` stay null.",
+              "properties": {
+                "component": {
+                  "type": "object",
+                  "required": ["key", "props"],
+                  "additionalProperties": false,
+                  "properties": { "key": { "type": "string" }, "props": { "type": "object" } }
+                },
+                "params": { "$ref": "#/$defs/params" },
+                "query": { "$ref": "#/$defs/query" }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["definition"],
+              "additionalProperties": false,
+              "description": "A local definition (R37; the view builder's preview of an unsaved draft, kn-dev spec p2/35 R15, with `preview: true`): admitted as a render's definition is, against the served catalog with the default `ui.views.*` limits; a refusal is the root's `VIEW_UNAVAILABLE`. No render read and no watch. `area` is the target's (else the open's, default `app`); `name` is the draft's view name (a section's collapse key), and `view.name` and `contentHash` stay null. `messages` (`ui-messages` texts or plural forms by key) lie over the manifest's for this session only: the author's unsaved copy.",
+              "properties": {
+                "definition": { "type": "object", "description": "A `view.v1` definition; admission checks it, as it checks a render's." },
+                "name": { "type": "string" },
+                "area": { "enum": ["app", "setup"] },
+                "params": { "$ref": "#/$defs/params" },
+                "messages": { "$ref": "#/$defs/messageTexts" }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["recordPage", "params"],
+              "additionalProperties": false,
+              "description": "A collection's default record page (kn-dev spec ops/ui-ledger R23; the page a collection gets without a `detail.page` view of its own): the core reads `GET /api/collection-definitions/{collection}`, builds the default page of that definition (the detail's own field list as its body) at the served catalog's versions and opens it as a local definition under the view name `default.record.<collection>`; the read primes the page's shared `collection:<name>` catalog, so the page reads the definition once. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure or a timeout is a retryable `VIEW_UNAVAILABLE` (`$retry` on `$root` reads it again). `params` are the page's `$route` values: `collection` and the record's `id`. `area` is the target's (else the open's, default `app`).",
+              "properties": {
+                "recordPage": {
+                  "type": "object",
+                  "required": ["collection"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": { "type": "string", "minLength": 1 }
+                  }
+                },
+                "area": { "enum": ["app", "setup"] },
+                "params": {
+                  "type": "object",
+                  "required": ["collection", "id"],
+                  "additionalProperties": { "type": "string" },
+                  "properties": {
+                    "collection": { "type": "string" },
+                    "id": { "type": "string" }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "sizeClass": { "$ref": "#/$defs/sizeClass" },
+        "area": { "enum": ["app", "setup"] },
+        "preview": { "type": "boolean" },
+        "readOnly": { "type": "boolean", "default": false, "description": "Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition." }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["kind", "id", "result"],
+      "additionalProperties": false,
+      "description": "The answer to an effect that has one (R9, R12). A late answer to a cancelled or unknown id is dropped.",
+      "properties": {
+        "kind": { "const": "answer" },
+        "id": { "$ref": "#/$defs/effectId" },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["status", "headers"],
+              "additionalProperties": false,
+              "description": "An `http` or `upload` answer: `body` is the parsed JSON body; absent for an empty one.",
+              "properties": {
+                "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "ETag": { "type": "string" },
+                    "Location": { "type": "string" },
+                    "Content-Type": { "type": "string" }
+                  }
+                },
+                "body": {}
+              }
+            },
+            {
+              "type": "object",
+              "required": ["failure"],
+              "additionalProperties": false,
+              "properties": { "failure": { "enum": ["network", "timeout", "cancelled"] } }
+            },
+            {
+              "type": "object",
+              "required": ["fired"],
+              "additionalProperties": false,
+              "properties": { "fired": { "const": true } }
+            },
+            {
+              "type": "object",
+              "required": ["confirmed"],
+              "additionalProperties": false,
+              "properties": { "confirmed": { "type": "boolean" } }
+            },
+            {
+              "type": "object",
+              "required": ["files"],
+              "additionalProperties": false,
+              "description": "A `files.pick`, `files.capture` or `ink.render` (p2/45 R3) answer: opaque host handles, never bytes (R9).",
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["file", "name", "type", "size"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "file": { "type": "string", "pattern": "^f[1-9][0-9]{0,18}$" },
+                      "name": { "type": "string" },
+                      "type": { "type": "string" },
+                      "size": { "type": "integer", "minimum": 0 },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The file's SHA-256, when the pick asked for `digest: \"sha256\"`." }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["value"],
+              "additionalProperties": false,
+              "description": "A `scanner.scan` or `location.locate` answer.",
+              "properties": { "value": {} }
+            }
+          ]
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["kind", "session", "generation", "node", "name"],
+      "additionalProperties": false,
+      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
+      "properties": {
+        "kind": { "const": "event" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "generation": { "$ref": "render-tree.v1.schema.json#/$defs/generation" },
+        "node": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "name": { "type": "string", "pattern": "^\\$?[a-z][A-Za-z0-9]{0,63}$" },
+        "payload": {}
+      }
+    },
+    "close": {
+      "type": "object",
+      "required": ["kind", "session"],
+      "additionalProperties": false,
+      "description": "Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent when it has a watch.",
+      "properties": { "kind": { "const": "close" }, "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" } }
+    },
+    "resize": {
+      "type": "object",
+      "required": ["kind", "session", "sizeClass"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "resize" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "sizeClass": { "$ref": "#/$defs/sizeClass" }
+      }
+    },
+    "context": {
+      "type": "object",
+      "required": ["kind", "context"],
+      "additionalProperties": false,
+      "description": "A change of R10's values: open sessions re-resolve.",
+      "properties": { "kind": { "const": "context" }, "context": { "$ref": "#/$defs/hostContext" } }
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["kind", "document"],
+      "additionalProperties": false,
+      "description": "A `GET /api/ui/manifest` answer installed (R36).",
+      "properties": { "kind": { "const": "manifest" }, "document": { "type": "object" } }
+    },
+    "messageTexts": {
+      "type": "object",
+      "description": "`ui-messages` texts by key: a text, or plural forms by plural category.",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "object", "additionalProperties": { "type": "string" } }
+        ]
+      }
+    },
+    "messages": {
+      "type": "object",
+      "required": ["kind", "messages"],
+      "additionalProperties": false,
+      "description": "The host's message catalog (R36: `GET /api/ui/messages`, or the setup host's): it replaces the installed `messages`, every open session re-resolves its `$message` copy, and a later `manifest` input keeps it.",
+      "properties": { "kind": { "const": "messages" }, "messages": { "$ref": "#/$defs/messageTexts" } }
+    },
+    "realtime": {
+      "type": "object",
+      "required": ["kind", "frame"],
+      "additionalProperties": false,
+      "description": "A frame the host's socket received (`realtime.v1`), or a host event: `{type: \"disconnected\"}`, `{type: \"credentialsLost\"}` (R40).",
+      "properties": { "kind": { "const": "realtime" }, "frame": { "type": "object", "required": ["type"] } }
+    },
+    "hostContext": {
+      "type": "object",
+      "required": ["now", "timeZone", "locale", "renderer"],
+      "additionalProperties": false,
+      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), the appearance theme resolution reads (R50), and safe mode (kn-dev spec p2/41).",
+      "properties": {
+        "now": { "type": "string", "format": "date-time" },
+        "timeZone": { "type": "string" },
+        "locale": { "type": "string" },
+        "weekStart": { "type": "integer", "minimum": 1, "maximum": 7 },
+        "renderer": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "capabilities": {
+          "type": "array",
+          "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
+          "uniqueItems": true
+        },
+        "slug": { "type": "string" },
+        "safeMode": {
+          "type": "boolean",
+          "description": "Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37)."
+        },
+        "appearance": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value.",
+          "properties": {
+            "mode": { "type": "string" },
+            "density": { "type": "string" },
+            "prefersDark": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -57,6 +57,10 @@ info:
     `caller` (`{sub, user_type, source}`), when present, names the user whose action caused the
     call. It is information only and adds no authority.
     On a route call (below) it is set on a `required` route and absent on a `public` one. On a
+    route call to a native module (below) it also carries `org_node` and `org_assignment`, the
+    org node and assignment the user's request was bound to (kn-dev spec p9/03 R39): the module
+    forwards the assertion to core's record-access check, which answers within that user's reach.
+    A call to an `http` module never carries them. On a
     port call (below, kn-dev spec p4/07 C7) it names who asked core for the call, with `source`
     `port`: `{sub: <the requirer's principal>, user_type: "SERVICE"}` for an install, and
     `{sub: <the system module's id>, user_type: "SYSTEM"}` for a system module.

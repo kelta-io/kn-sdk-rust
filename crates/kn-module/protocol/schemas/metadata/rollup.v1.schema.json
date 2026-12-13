@@ -10,13 +10,15 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "An active user collection of the tenant. Immutable after create."
+      "description": "An active user collection of the tenant. Immutable after create. A config graph edge (kn-dev spec p2/08): the collection cannot be deleted while the rollup names it.",
+      "x-kn-ref": { "type": "collections", "by": "key", "scope": "tenant", "onDelete": "restrict" }
     },
     "relationshipField": {
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create."
+      "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create. A config graph edge to that field of `childCollection`.",
+      "x-kn-ref": { "type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": { "member": "childCollection" } }
     },
     "function": {
       "type": "string",
@@ -27,7 +29,8 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT."
+      "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. A config graph edge to that field of `childCollection`.",
+      "x-kn-ref": { "type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": { "member": "childCollection" } }
     },
     "filter": {
       "type": "array",

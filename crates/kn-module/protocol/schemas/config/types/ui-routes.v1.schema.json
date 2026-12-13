@@ -305,11 +305,12 @@
       "x-kn-order": 10
     },
     "icon": {
-      "description": "A name of the catalog's icon set.",
+      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
       "maxLength": 50,
       "title": "icon",
       "type": "string",
       "x-kn-field-type": "STRING",
+      "x-kn-icon": true,
       "x-kn-order": 7
     },
     "name": {
@@ -321,6 +322,14 @@
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
       "x-kn-unique": true
+    },
+    "nodeAdmin": {
+      "default": false,
+      "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.",
+      "title": "nodeAdmin",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 12
     },
     "path": {
       "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.",

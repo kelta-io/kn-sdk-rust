@@ -34,6 +34,16 @@
       "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
+    },
+    {
+      "name": "SEND_PUSH",
+      "displayName": "Send push notifications",
+      "description": "Send a templated push notification to a user's devices through the public API",
+      "category": "Email",
+      "sortOrder": 40,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
     }
   ]
 }

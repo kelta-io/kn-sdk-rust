@@ -23,15 +23,20 @@
 //! and are checked by `testing::check_queue_tables` (feature `testing`). A service that keeps its queue outside
 //! `public` names the schema with [`JobQueue::in_schema`].
 
+mod context;
 pub mod dead;
 mod error;
 mod queue;
 mod schema;
 mod worker;
 
+#[cfg(test)]
+mod scans;
+
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+pub use context::{ContextCheck, ContextError, EndReason, NodeContext};
 pub use error::{JobError, Result};
 pub use queue::{ClaimedJob, JobPolicy, JobQueue, MAX_PAYLOAD_BYTES, NewJob};
 pub use worker::{

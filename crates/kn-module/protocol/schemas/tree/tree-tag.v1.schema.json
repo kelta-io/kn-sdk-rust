@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/tree/tree-tag.v1.schema.json",
+  "title": "x-kn-tree v1",
+  "description": "How the org tree applies to an operation (kn-dev spec p9/04 R2): which binding may call it. `reach`: it reads or writes node-scoped data, limited to the binding's reach by the data plane (spec p9/03). `self`: it is limited to the caller's own principal and binding. `subtree-admin`: it administers nodes, users or assignments strictly below the binding's node, and its handler checks the target. `root-only`: only a root binding may call it. `public`: it takes no caller credential. `until` names the Phase 9 slice that will open a `root-only` operation; `detail` is free text. The JSON:API lint (`scripts/jsonapi-lint.mjs`, rule `tree`) validates every in-scope operation against it and writes `generated/tree-operations.json`, which kn-edge and kn-core read.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope"
+  ],
+  "properties": {
+    "scope": {
+      "enum": [
+        "reach",
+        "self",
+        "subtree-admin",
+        "root-only",
+        "public"
+      ]
+    },
+    "until": {
+      "type": "string",
+      "pattern": "^p9/[0-9]{2}$",
+      "description": "Only on `root-only` (the lint checks): the slice that will open the operation, one of `tree-state.json`'s `pendingSlices`."
+    },
+    "detail": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

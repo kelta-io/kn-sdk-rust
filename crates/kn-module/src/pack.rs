@@ -1,18 +1,20 @@
 //! Version files (kn-dev spec p4/10 C6): the publishable module version built from its sources.
 //!
 //! A version's sources are `kn-module.src.json` (the manifest without digests), `package/**` (the
-//! metadata package), `ui/**` (the UI bundle, optional) and `wasm/**` (the wasm components and
+//! metadata package) and `wasm/**` (the wasm components and
 //! JavaScript bundles of `wasmComponents`, spec p4/11, optional). [`pack`] makes the version files: the
 //! package document `kn-package.json` (spec p4/01 C21: every file below `package/` as
 //! `{path, content}`, sorted by path in byte order, RFC 8785 canonical JSON with no final newline),
-//! and `kn-module.json` with `package.sha256` (the document's SHA-256) and `ui.manifest.sha256`
-//! filled, each `wasmComponents[].sha256` filled from the `wasm/` file at its `path`, and `baseUrl`
+//! and `kn-module.json` with `package.sha256` (the document's SHA-256) filled, each `wasmComponents[].sha256` filled from the `wasm/` file at its `path`, and `baseUrl`
 //! set when the service packs at startup. The bytes equal kn-protocol's
 //! builder (`scripts/module-packages.mjs`): `kn-module.json` is two-space JSON in the source's
 //! member order with a final newline.
 //!
 //! [`pack`] refuses a version the platform would refuse:
 //!
+//! - a manifest with a `ui` member, or a `ui/` source directory (kn-dev spec p4/16 C2 (e)): one
+//!   `INVALID_MANIFEST` at `/ui`, constraint [`UI_CODE_RETIRED`], detail [`UI_CODE_RETIRED_DETAIL`].
+//!   A module's UI is catalog views in its package, with no UI code;
 //! - the manifest as [`check_manifest`] checks it for [`Source::Seed`]: `protocolVersion`, then
 //!   `manifest.v2.schema.json`, then the cross-references of kn-protocol's
 //!   `scripts/module-manifest.mjs` (`unique`, `wasmComponentUnknown`, `writesOnStar`,
@@ -26,8 +28,6 @@
 //!   p5/14 C2: `tenant` tier, its routes written per install);
 //! - a `module-settings.json` that `module-settings.v1` refuses, with two keys alike, or with a
 //!   `default` its `schema` refuses (spec p4/04 C19);
-//! - a UI file whose type is not in spec p4/08 C4's closed table, a `ui-manifest.json` that names
-//!   another module or version, and an asset it lists that is missing or has another digest;
 //! - a `wasmComponents[].path` that is not a `wasm/` source, and a `wasm/` source no entry names
 //!   or that is not `.wasm` or `.js`.
 //!
@@ -40,7 +40,6 @@ use std::sync::LazyLock;
 
 use axum::body::Body;
 use axum::response::Response;
-use base64::Engine;
 use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use serde_json::Value;
@@ -52,14 +51,17 @@ pub const SOURCE_MANIFEST: &str = "kn-module.src.json";
 pub const MANIFEST: &str = "kn-module.json";
 /// The package document's default path, relative to the manifest.
 pub const PACKAGE_DOCUMENT: &str = "kn-package.json";
-/// The UI bundle manifest's default path, relative to the manifest.
-pub const UI_MANIFEST: &str = "ui/ui-manifest.json";
+/// The constraint of the one refusal of UI code (kn-dev spec p4/16 C1, C2 (e)).
+pub const UI_CODE_RETIRED: &str = "uiCodeRetired";
+/// The detail of that refusal, word for word kn-core's (kn-dev spec p4/16 C1).
+pub const UI_CODE_RETIRED_DETAIL: &str = "A module's UI is catalog views: ship ui-views, ui-routes, \
+     ui-slot-assignments and ui-messages in its package, with no UI code.";
 /// The package file of a module's routes (spec p4/06 C1).
 pub const MODULE_ROUTES: &str = "module-routes.json";
 /// The package file of a module's setting definitions (spec p4/04 C19).
 pub const MODULE_SETTINGS: &str = "module-settings.json";
 
-/// A version's sources in memory (C6): `kn-module.src.json`, `package/**`, `ui/**` and `wasm/**`, keyed by
+/// A version's sources in memory (C6): `kn-module.src.json`, `package/**` and `wasm/**`, keyed by
 /// their path relative to the source directory with `/` separators.
 #[derive(Clone, Debug, Default)]
 pub struct VersionFiles {
@@ -68,7 +70,8 @@ pub struct VersionFiles {
 
 impl VersionFiles {
     /// The sources of the directory `dir`: its `kn-module.src.json` and every regular file below
-    /// its `package/`, `ui/` and `wasm/`. Anything else in `dir` is not read. A symbolic link is refused.
+    /// its `package/` and `wasm/`, and below a `ui/` too, so [`pack`] refuses it (kn-dev spec p4/16
+    /// C2 (e)). Anything else in `dir` is not read. A symbolic link is refused.
     ///
     /// # Errors
     /// A file cannot be read, or a path is a link or not UTF-8 (`UNREADABLE`).
@@ -170,7 +173,6 @@ pub struct Packed {
     package_path: String,
     package_bytes: Bytes,
     package_files: BTreeMap<String, Bytes>,
-    ui: BTreeMap<String, Bytes>,
     wasm: BTreeMap<String, Bytes>,
     routes: Option<kn_routes::module::ModuleRoutesFile>,
 }
@@ -202,11 +204,6 @@ impl Packed {
         self.package_files.get(path).map(|b| b.as_ref())
     }
 
-    /// The UI files, by their path relative to the manifest (`ui/assets/x.js`).
-    pub fn ui_files(&self) -> impl Iterator<Item = (&str, &[u8])> {
-        self.ui.iter().map(|(path, bytes)| (path.as_str(), bytes.as_ref()))
-    }
-
     /// The wasm components and bundles, by their path relative to the manifest (`wasm/x.wasm`,
     /// spec p4/11).
     pub fn wasm_files(&self) -> impl Iterator<Item = (&str, &[u8])> {
@@ -224,7 +221,7 @@ impl Packed {
 
     /// The answer to an unauthenticated `GET` (`head` false) or `HEAD` (C7) of a version file:
     /// `/.well-known/kn-module.json` and `/kn-module.json` (the manifest), the package document,
-    /// `/ui/**` and `/wasm/**`, each also below `/.well-known/` (relative to that manifest URL);
+    /// and `/wasm/**`, each also below `/.well-known/` (relative to that manifest URL);
     /// `None` for any other path. `Cache-Control: no-cache`, the type from spec
     /// p4/01 C13's table by extension and `nosniff`, never a type from the bytes.
     pub fn serve(&self, path: &str, head: bool) -> Option<Response> {
@@ -236,8 +233,6 @@ impl Packed {
                 let relative = path.strip_prefix("/.well-known/").or_else(|| path.strip_prefix('/'))?;
                 if relative == self.package_path {
                     &self.package_bytes
-                } else if relative.starts_with("ui/") {
-                    self.ui.get(relative)?
                 } else if relative.starts_with("wasm/") {
                     self.wasm.get(relative)?
                 } else {
@@ -263,7 +258,7 @@ impl Packed {
     }
 
     /// Writes the version files below the new directory `out` (the binary `kn-module-pack`): the
-    /// manifest, the package document, the UI files and the wasm files. An existing `out` is refused, never
+    /// manifest, the package document and the wasm files. An existing `out` is refused, never
     /// written into.
     ///
     /// # Errors
@@ -274,7 +269,6 @@ impl Packed {
             (out.join(MANIFEST), &self.manifest_bytes),
             (out.join(&self.package_path), &self.package_bytes),
         ];
-        files.extend(self.ui.iter().map(|(path, bytes)| (out.join(path), bytes.as_ref())));
         files.extend(self.wasm.iter().map(|(path, bytes)| (out.join(path), bytes.as_ref())));
         for (path, bytes) in files {
             if let Some(parent) = path.parent() {
@@ -294,7 +288,7 @@ impl Packed {
     }
 }
 
-/// spec p4/01 C13 / p4/08 C4's closed table, by extension.
+/// spec p4/01 C13's closed table, by extension.
 fn content_type(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next()?;
     let (_, extension) = name.rsplit_once('.')?;
@@ -322,7 +316,7 @@ fn wasm_type(path: &str) -> Option<&'static str> {
 pub enum Code {
     /// A source cannot be read.
     Unreadable,
-    /// A source path is not `kn-module.src.json`, `package/…` or `ui/…` with safe segments.
+    /// A source path is not `kn-module.src.json`, `package/…` or `wasm/…` with safe segments.
     Path,
     /// A source is not UTF-8 JSON, or an object repeats a member.
     InvalidJson,
@@ -342,8 +336,6 @@ pub enum Code {
     Routes,
     /// `module-settings.json` is refused.
     Settings,
-    /// A UI file is refused.
-    Ui,
     /// A `wasm/` source or a `wasmComponents` pin (spec p4/11).
     Wasm,
 }
@@ -363,7 +355,6 @@ impl Code {
             Self::InvalidPackage => "INVALID_PACKAGE",
             Self::Routes => "ROUTES",
             Self::Settings => "SETTINGS",
-            Self::Ui => "UI",
             Self::Wasm => "WASM",
         }
     }
@@ -473,7 +464,7 @@ const RESERVED_IDS: [&str; 5] = ["core", "kn", "label", "shell", "tenant"];
 pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, PackError> {
     let mut problems = Vec::new();
     let mut package: Vec<(String, String)> = Vec::new();
-    let mut ui: BTreeMap<String, Bytes> = BTreeMap::new();
+    let mut has_ui = false;
     let mut wasm: BTreeMap<String, Bytes> = BTreeMap::new();
     let mut source = None;
     for (path, bytes) in &files.files {
@@ -484,15 +475,8 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
                 Ok(text) => package.push((rest.to_owned(), text)),
                 Err(_) => problems.push(Problem::file(Code::InvalidPackage, path, "not UTF-8 text".to_owned())),
             }
-        } else if path.strip_prefix("ui/").is_some_and(safe_path) {
-            if content_type(path).is_none() {
-                problems.push(Problem::file(
-                    Code::Ui,
-                    path,
-                    "a UI file is `.js` or `.json` (spec p4/08 C4)".to_owned(),
-                ));
-            }
-            ui.insert(path.clone(), Bytes::from(bytes.clone()));
+        } else if path.starts_with("ui/") {
+            has_ui = true;
         } else if path.strip_prefix("wasm/").is_some_and(safe_path) {
             if wasm_type(path).is_none() {
                 problems.push(Problem::file(
@@ -506,7 +490,7 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
             problems.push(Problem::file(
                 Code::Path,
                 path,
-                "a source is kn-module.src.json, package/…, ui/… or wasm/…, with segments of [A-Za-z0-9._-] and no `.` or `..`"
+                "a source is kn-module.src.json, package/… or wasm/…, with segments of [A-Za-z0-9._-] and no `.` or `..`"
                     .to_owned(),
             ));
         }
@@ -531,6 +515,9 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
             return Err(PackError { problems });
         }
     };
+    if has_ui {
+        problems.push(ui_code_retired("ui"));
+    }
     if package.is_empty() {
         problems.push(Problem::file(
             Code::InvalidPackage,
@@ -570,37 +557,6 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
             ("sha256".to_owned(), json::Json::String(sha256_hex(&package_bytes))),
         ]),
     );
-    let ui_path = match json::get(&manifest, "ui") {
-        Some(json::Json::Object(ui_members)) => match json::get(ui_members, "manifest") {
-            Some(json::Json::Object(pin)) => match json::get(pin, "path") {
-                Some(json::Json::String(path)) => path.clone(),
-                _ => UI_MANIFEST.to_owned(),
-            },
-            _ => UI_MANIFEST.to_owned(),
-        },
-        _ => UI_MANIFEST.to_owned(),
-    };
-    if !ui.is_empty() || json::get(&manifest, "ui").is_some() {
-        match ui.get(&ui_path) {
-            Some(bytes) => {
-                let pin = json::Json::Object(vec![
-                    ("path".to_owned(), json::Json::String(ui_path.clone())),
-                    ("sha256".to_owned(), json::Json::String(sha256_hex(bytes))),
-                ]);
-                json::set(
-                    &mut manifest,
-                    "ui",
-                    json::Json::Object(vec![("manifest".to_owned(), pin)]),
-                );
-            }
-            None => problems.push(Problem::manifest(
-                Code::Ui,
-                None,
-                "/ui/manifest/path",
-                format!("the UI bundle's manifest {ui_path} is not among the ui/ files"),
-            )),
-        }
-    }
     problems.extend(pin_wasm(&mut manifest, &wasm));
     if let Some(base) = base_url {
         json::set(&mut manifest, "baseUrl", json::Json::String(base.to_owned()));
@@ -615,9 +571,6 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
             .into_iter()
             .filter(|p| p.constraint.as_deref() != Some(QUOTAS_NEED_REGISTRY)),
     );
-    if problems.iter().all(|p| p.code != Code::Ui) {
-        problems.extend(check_ui(&value, &ui, &ui_path));
-    }
 
     let package_files: BTreeMap<String, Bytes> = package
         .into_iter()
@@ -659,7 +612,6 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
         package_path,
         package_bytes,
         package_files,
-        ui,
         wasm,
         routes,
     })
@@ -792,6 +744,11 @@ pub fn check_manifest(manifest: &Value, source: Source) -> Vec<Problem> {
             "not an object",
         )];
     };
+    // kn-dev spec p4/16 C1: UI code is refused before the schema runs, with one named error and
+    // never the schema's unknown-member one.
+    if object.contains_key("ui") {
+        return vec![ui_code_retired(SOURCE_MANIFEST)];
+    }
     // JavaScript's `Number.isInteger`: 1 and 1.0 alike.
     if let Some(protocol) = object.get("protocolVersion").and_then(Value::as_f64)
         && protocol.fract() == 0.0
@@ -822,6 +779,18 @@ pub fn check_manifest(manifest: &Value, source: Source) -> Vec<Problem> {
         return references;
     }
     source_problems(manifest, source)
+}
+
+/// The one refusal of UI code (kn-dev spec p4/16 C1, C2 (e)), about `file`: the manifest's `ui`
+/// member or a `ui/` source directory.
+fn ui_code_retired(file: &str) -> Problem {
+    Problem {
+        code: Code::InvalidManifest,
+        constraint: Some(UI_CODE_RETIRED.to_owned()),
+        pointer: "/ui".to_owned(),
+        file: file.to_owned(),
+        detail: UI_CODE_RETIRED_DETAIL.to_owned(),
+    }
 }
 
 fn list<'a>(value: &'a Value, member: &str) -> &'a [Value] {
@@ -1170,63 +1139,6 @@ fn check_settings(bytes: &[u8]) -> Vec<Problem> {
     out
 }
 
-/// The UI bundle (spec p4/08 C3): its manifest names the module and version, and every file it
-/// pins is a `ui/` file with that digest.
-fn check_ui(manifest: &Value, ui: &BTreeMap<String, Bytes>, ui_path: &str) -> Vec<Problem> {
-    let Some(bytes) = ui.get(ui_path) else {
-        return Vec::new();
-    };
-    let problem = |pointer: String, detail: String| Problem {
-        code: Code::Ui,
-        constraint: None,
-        pointer,
-        file: ui_path.to_owned(),
-        detail,
-    };
-    let bundle: Value = match serde_json::from_slice(bytes) {
-        Ok(value) => value,
-        Err(e) => return vec![Problem::file(Code::InvalidJson, ui_path, e.to_string())],
-    };
-    let mut out = Vec::new();
-    for member in ["name", "version"] {
-        let want = if member == "name" {
-            manifest.get("id")
-        } else {
-            manifest.get("version")
-        };
-        if bundle.get(member) != want {
-            out.push(problem(
-                format!("/{member}"),
-                format!("the bundle's `{member}` is the module's"),
-            ));
-        }
-    }
-    let dir = ui_path.rsplit_once('/').map_or("", |(dir, _)| dir);
-    match bundle.get("files").and_then(Value::as_object) {
-        Some(files) => {
-            for (path, sri) in files {
-                let full = if dir.is_empty() {
-                    path.clone()
-                } else {
-                    format!("{dir}/{path}")
-                };
-                let pointer = format!("/files/{}", escape(path));
-                match ui.get(&full) {
-                    None => out.push(problem(pointer, format!("{full} is not among the ui/ files"))),
-                    Some(asset) => {
-                        let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(asset));
-                        if sri.as_str() != Some(format!("sha256-{digest}").as_str()) {
-                            out.push(problem(pointer, format!("{full} has another digest")));
-                        }
-                    }
-                }
-            }
-        }
-        None => out.push(problem("/files".to_owned(), "the bundle lists no files".to_owned())),
-    }
-    out
-}
-
 /// An order-keeping JSON model: kn-protocol's builder keeps the source's member order, and
 /// `serde_json::Value` sorts members (without its `preserve_order` feature, which would change
 /// every crate in a build).
@@ -1529,11 +1441,6 @@ mod tests {
             let manifest = std::fs::read(dir.join(MANIFEST)).unwrap();
             let document = std::fs::read(dir.join(PACKAGE_DOCUMENT)).unwrap();
             let mut files = files_below(&dir.join("package"), "package");
-            // A native platform module carries its built UI bundle too (kn-dev spec p5/17 C22).
-            let ui = dir.join("ui");
-            if ui.is_dir() {
-                files.extend(files_below(&ui, "ui"));
-            }
             files.push((SOURCE_MANIFEST.to_owned(), source_of(&manifest)));
             let packed = pack(&VersionFiles::from_files(files), None).unwrap_or_else(|e| panic!("{dir:?}: {e}"));
             assert!(
@@ -1549,9 +1456,6 @@ mod tests {
             let tmp = scratch("vector");
             std::fs::write(tmp.join(SOURCE_MANIFEST), source_of(&manifest)).unwrap();
             copy_dir(&dir.join("package"), &tmp.join("package"));
-            if ui.is_dir() {
-                copy_dir(&ui, &tmp.join("ui"));
-            }
             let again = pack(&VersionFiles::from_dir(&tmp).unwrap(), None).unwrap();
             assert_eq!(again.manifest_bytes(), packed.manifest_bytes());
             seen += 1;
@@ -1820,24 +1724,11 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_version_files_with_fixed_types() {
-        let ui_asset = b"export const x = 1;\n".to_vec();
-        let sri = format!(
-            "sha256-{}",
-            base64::engine::general_purpose::STANDARD.encode(Sha256::digest(&ui_asset))
-        );
-        let bundle = json!({"name": "acme-example", "version": "1.0.0", "shared": {}, "exposes": {}, "files": {"assets/x.js": sri}});
-        let ui = vec![
-            ("ui/ui-manifest.json".to_owned(), serde_json::to_vec(&bundle).unwrap()),
-            ("ui/assets/x.js".to_owned(), ui_asset.clone()),
-        ];
-        let packed = pack(&version(&minimal_source(json!({})), ui), None).unwrap();
-        assert_eq!(packed.manifest()["ui"]["manifest"]["path"], "ui/ui-manifest.json");
+        let packed = pack(&version(&minimal_source(json!({})), Vec::new()), None).unwrap();
         for (path, kind) in [
             ("/.well-known/kn-module.json", "application/json"),
             ("/kn-module.json", "application/json"),
             ("/kn-package.json", "application/json"),
-            ("/ui/ui-manifest.json", "application/json"),
-            ("/ui/assets/x.js", "text/javascript; charset=utf-8"),
         ] {
             for head in [false, true] {
                 let response = packed.serve(path, head).unwrap_or_else(|| panic!("{path}"));
@@ -1848,34 +1739,59 @@ mod tests {
                 assert_eq!(body.is_empty(), head, "{path}");
             }
         }
-        let asset = packed.serve("/ui/assets/x.js", false).unwrap();
-        assert_eq!(
-            axum::body::to_bytes(asset.into_body(), usize::MAX).await.unwrap(),
-            ui_asset
-        );
         for path in [
             "/health",
             "/package/package.json",
-            "/ui/assets/missing.js",
+            "/ui/ui-manifest.json",
             "/ui/../kn-module.json",
             "/",
         ] {
             assert!(packed.serve(path, false).is_none(), "{path}");
         }
-        // An asset with another digest, and a file outside the table, are refused.
-        let bad = vec![
-            ("ui/ui-manifest.json".to_owned(), serde_json::to_vec(&bundle).unwrap()),
-            ("ui/assets/x.js".to_owned(), b"changed".to_vec()),
+    }
+
+    /// kn-dev spec p4/16 C2 (e): a `ui` member and a `ui/` directory are each refused with C1's
+    /// one error, never the schema's unknown-member one.
+    #[test]
+    fn refuses_ui() {
+        let is_retired = |p: &Problem, file: &str| {
+            p.code == Code::InvalidManifest
+                && p.constraint.as_deref() == Some(UI_CODE_RETIRED)
+                && p.pointer == "/ui"
+                && p.file == file
+                && p.detail == UI_CODE_RETIRED_DETAIL
+        };
+        // The member, alone or with its files.
+        let source = minimal_source(json!({"ui": {"manifest": {"path": "ui/ui-manifest.json"}}}));
+        let refused = pack(&version(&source, Vec::new()), None).unwrap_err();
+        assert_eq!(refused.problems.len(), 1, "{refused}");
+        assert!(is_retired(&refused.problems[0], SOURCE_MANIFEST), "{refused}");
+        let problems = check_manifest(&source, Source::Fetched);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(is_retired(&problems[0], SOURCE_MANIFEST));
+        // The directory, without the member: one problem however many files.
+        let ui = vec![
+            ("ui/ui-manifest.json".to_owned(), b"{}".to_vec()),
+            ("ui/assets/x.js".to_owned(), b"export {};".to_vec()),
             ("ui/index.html".to_owned(), b"<html>".to_vec()),
         ];
-        let refused = pack(&version(&minimal_source(json!({})), bad), None).unwrap_err();
-        assert!(
-            refused
-                .problems
-                .iter()
-                .any(|p| p.code == Code::Ui && p.file == "ui/index.html"),
-            "{refused}"
-        );
+        let refused = pack(&version(&minimal_source(json!({})), ui), None).unwrap_err();
+        assert_eq!(refused.problems.len(), 1, "{refused}");
+        assert!(is_retired(&refused.problems[0], "ui"), "{refused}");
+        // From a directory too.
+        let tmp = scratch("ui");
+        std::fs::write(
+            tmp.join(SOURCE_MANIFEST),
+            serde_json::to_vec(&minimal_source(json!({}))).unwrap(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(tmp.join("package")).unwrap();
+        std::fs::write(tmp.join("package/package.json"), package_json().1).unwrap();
+        std::fs::create_dir_all(tmp.join("ui/assets")).unwrap();
+        std::fs::write(tmp.join("ui/assets/x.js"), b"export {};").unwrap();
+        let refused = pack(&VersionFiles::from_dir(&tmp).unwrap(), None).unwrap_err();
+        assert!(refused.problems.iter().any(|p| is_retired(p, "ui")), "{refused}");
+        assert!(refused.to_string().contains(UI_CODE_RETIRED_DETAIL));
     }
 
     #[test]

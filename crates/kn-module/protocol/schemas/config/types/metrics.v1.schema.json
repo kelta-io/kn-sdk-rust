@@ -1,0 +1,569 @@
+{
+  "$defs": {
+    "metric-definition.v1": {
+      "$defs": {
+        "dimension": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "label": {
+              "description": "The dimension's label: text, or a `$message` key of `core.ui-messages`. Absent: the field's label.",
+              "oneOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "$message": {
+                      "maxLength": 120,
+                      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "$message"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field"
+          ],
+          "type": "object"
+        },
+        "dimensions": {
+          "description": "The fields a query may group (`groupBy`) and filter (`filter[<dimension>][<op>]`) by (R3), distinct, each admitting `eq` and not a formula; at most `query.metrics.max-dimensions` (default 10, at most 20).",
+          "items": {
+            "$ref": "#/$defs/dimension"
+          },
+          "maxItems": 20,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "field": {
+          "description": "A field of the metric's collection, by name.",
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          }
+        },
+        "fieldRule": {
+          "description": "`count` names no field; every other kind names one.",
+          "else": {
+            "required": [
+              "field"
+            ]
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "count"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "field"
+              ]
+            }
+          }
+        },
+        "filter": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "description": "The operand as the list request sends it: a list operator's values comma-separated, a decimal as a string.",
+              "type": [
+                "string",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "description": "A list grammar operator the field's type admits (eq, neq, gt, gte, lt, lte, in, contains, starts, isnull, …).",
+              "maxLength": 32,
+              "pattern": "^[a-z][a-zA-Z]*$"
+            },
+            "type": "object"
+          },
+          "description": "The list grammar's typed filter (kn-dev spec p1/08 R14a), the same JSON as an `aggregate` view source's `filter` (p2/43 R9) with literal values only (R4): field, then operator, then value, all ANDed. No binding, no `$me`, no relative date: a metric's meaning does not depend on who asks or when, and a query can only narrow it. Each field name refers to a field of the collection (`x-kn-ref` on `propertyNames`). A value is config text that readers never see (R7): still never a place for a secret.",
+          "maxProperties": 20,
+          "propertyNames": {
+            "$ref": "#/$defs/field"
+          },
+          "type": "object"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+          "description": "How the number is printed (R3): kn-dev spec p2/43 R33's format object. Absent: `{kind: \"percent\"}` for a ratio, else `{kind: \"number\"}`."
+        },
+        "measure": {
+          "description": "What the metric computes per group (R2): a `count`; a `sum`, `avg`, `min` or `max` of a `field`; or a `ratio` of two such measures over the same collection, each with its own optional `filter`. A ratio cannot nest. A ratio's value is exact, `null` when its denominator is 0.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/simpleMeasure"
+            },
+            {
+              "$ref": "#/$defs/ratioMeasure"
+            }
+          ]
+        },
+        "ratioMeasure": {
+          "additionalProperties": false,
+          "properties": {
+            "denominator": {
+              "$ref": "#/$defs/ratioSide"
+            },
+            "kind": {
+              "const": "ratio"
+            },
+            "numerator": {
+              "$ref": "#/$defs/ratioSide"
+            }
+          },
+          "required": [
+            "kind",
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
+        },
+        "ratioSide": {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "$ref": "#/$defs/fieldRule"
+            }
+          ],
+          "description": "One side of a ratio: a non-ratio measure with an optional filter of its own, which narrows the metric's base filter.",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "filter": {
+              "$ref": "#/$defs/filter"
+            },
+            "kind": {
+              "enum": [
+                "count",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "simpleMeasure": {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "$ref": "#/$defs/fieldRule"
+            }
+          ],
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "kind": {
+              "enum": [
+                "count",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The attributes of a `metrics` row (kn-dev spec p8/09 R1–R6): a config type of the core package with natural key `name` (immutable), read with `VIEW_SETUP` and written with `CUSTOMIZE_APPLICATION`. A metric is a tenant's own definition of one number over one user collection: a measure (R2), an optional base filter (R4), an optional date or date-time `timeField`, the dimensions a query may group and filter by (R3) and the format the number is printed with. `$defs/measure`, `$defs/filter`, `$defs/dimensions` and `$defs/format` are the JSON attributes' own schemas. Every write path runs the write check (R5) against the tenant's metadata as it is: the collection is a user collection, each named field exists with the type its use needs and is not a formula, `sum` and `avg` name a numeric field (`INTEGER`, `FLOAT`, `DECIMAL`, a currency's amount), `min` and `max` also a `DATE` or `DATETIME`, each dimension admits `eq`, there are at most `query.metrics.max-dimensions` of them, `timeField` is a `DATE` or `DATETIME`, the filter parses and type-checks as the list grammar's, and `defaultRange` is a key of `ui/date-range-presets.json`; each failure is `422 METRIC_INVALID` with its `source.pointer`, shown by a plan before any apply. The collection and every field name carry `x-kn-ref` (R6, as `ui/list-view-filters.v1`), so the dependency graph refuses deleting or retyping what a metric uses (`409 IN_USE`). A filter is the admin's definition of the number and may hold literal values a reader cannot list: no reader route serves it (R7).",
+      "properties": {
+        "active": {
+          "default": true,
+          "description": "An inactive metric is not listed and answers `404 METRIC_NOT_FOUND`; a view naming it still saves.",
+          "type": "boolean"
+        },
+        "collection": {
+          "description": "The user collection it measures, by name.",
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
+        },
+        "defaultRange": {
+          "default": "30d",
+          "description": "A key of `ui/date-range-presets.json`: the range of a query that names none. Ignored without a `timeField`.",
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the number means, for people and agents.",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "dimensions": {
+          "$ref": "#/$defs/dimensions"
+        },
+        "displayName": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        },
+        "format": {
+          "$ref": "#/$defs/format"
+        },
+        "goodDirection": {
+          "default": "up",
+          "description": "Which way of change is good, as `kn.stat`'s `goodDirection`.",
+          "enum": [
+            "up",
+            "down",
+            "none"
+          ]
+        },
+        "measure": {
+          "$ref": "#/$defs/measure"
+        },
+        "name": {
+          "description": "The natural key, unique per tenant: the metric's id on `GET /api/metric-definitions/{name}` and what a view's `metric` source names. Immutable.",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "synonyms": {
+          "description": "Other names people use for it (\"backlog\", \"open cases\"); `filter[q]` matches them.",
+          "items": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "timeField": {
+          "$ref": "#/$defs/field",
+          "description": "A `DATE` or `DATETIME` field of the collection: the range and the time buckets are over it. Absent: the metric measures every row under its filter and takes no range."
+        }
+      },
+      "required": [
+        "name",
+        "displayName",
+        "collection",
+        "measure"
+      ],
+      "title": "metrics item v1",
+      "type": "object"
+    },
+    "value-format.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "properties": {
+        "accounting": {
+          "default": false,
+          "description": "currency only: a negative amount in parentheses, `(€1,234.00)`.",
+          "type": "boolean"
+        },
+        "age": {
+          "default": true,
+          "description": "datetime, date: show the relative age beside the value (ops/ui-ledger R18).",
+          "type": "boolean"
+        },
+        "currency": {
+          "description": "currency only: an ISO 4217 code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "currencyDisplay": {
+          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+          "enum": [
+            "symbol",
+            "narrowSymbol",
+            "code",
+            "name"
+          ],
+          "type": "string"
+        },
+        "dateForm": {
+          "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute).",
+          "enum": [
+            "medium",
+            "full",
+            "time",
+            "monthDay",
+            "monthYear",
+            "year",
+            "weekday"
+          ],
+          "type": "string"
+        },
+        "digits": {
+          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grouping": {
+          "default": true,
+          "description": "number, integer, currency, percent, unit: group the thousands.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+          "enum": [
+            "number",
+            "integer",
+            "percent",
+            "duration",
+            "bytes",
+            "currency",
+            "unit",
+            "datetime",
+            "date",
+            "text"
+          ],
+          "type": "string"
+        },
+        "minDigits": {
+          "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notation": {
+          "description": "number, integer, currency: `compact` shows `1.2M`.",
+          "enum": [
+            "standard",
+            "compact"
+          ],
+          "type": "string"
+        },
+        "scale": {
+          "default": "fraction",
+          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+          "enum": [
+            "fraction",
+            "points"
+          ],
+          "type": "string"
+        },
+        "signDisplay": {
+          "description": "number, integer, currency, percent, unit: when the sign shows.",
+          "enum": [
+            "auto",
+            "always",
+            "exceptZero",
+            "negative"
+          ],
+          "type": "string"
+        },
+        "unit": {
+          "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one).",
+          "maxLength": 40,
+          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+          "type": "string"
+        },
+        "unitDisplay": {
+          "description": "unit only: `5 kg`, `5kg` or `5 kilograms`.",
+          "enum": [
+            "short",
+            "narrow",
+            "long"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Value format v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A tenant's named measures (kn-dev spec p8/09 R1–R6): one number of one user collection, a count, sum, average, minimum or maximum, or a ratio of two, under a fixed filter, over an optional date field, with the dimensions a query may break it down by and the format it prints with. A write is checked against the collection as it is (422 METRIC_INVALID). Setup readers read these rows whole; members and agents read GET /api/metric-definitions, which lists only the metrics they may query.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 12
+    },
+    "collection": {
+      "description": "The user collection it measures, by name. It cannot be deleted while a metric names it.",
+      "maxLength": 100,
+      "title": "collection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "defaultRange": {
+      "default": "30d",
+      "description": "A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField.",
+      "maxLength": 32,
+      "title": "defaultRange",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 11
+    },
+    "description": {
+      "description": "What the number means, for people and agents.",
+      "maxLength": 2000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 2
+    },
+    "dimensions": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/dimensions",
+      "default": [],
+      "description": "The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key.",
+      "title": "dimensions",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "displayName": {
+      "description": "The number's label, for people and agents.",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "filter": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/filter",
+      "description": "The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret.",
+      "title": "filter",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "format": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/format",
+      "description": "How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write.",
+      "title": "format",
+      "x-kn-field-type": "JSON",
+      "x-kn-filled": true,
+      "x-kn-order": 9
+    },
+    "goodDirection": {
+      "default": "up",
+      "description": "Which way of change is good, as kn.stat's goodDirection.",
+      "enum": [
+        "up",
+        "down",
+        "none"
+      ],
+      "title": "goodDirection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 10
+    },
+    "measure": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/measure",
+      "description": "What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1).",
+      "title": "measure",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "name": {
+      "description": "The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "synonyms": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/properties/synonyms",
+      "description": "Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them.",
+      "title": "synonyms",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 3
+    },
+    "timeField": {
+      "description": "A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range.",
+      "maxLength": 100,
+      "title": "timeField",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      }
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "collection",
+    "measure"
+  ],
+  "title": "Metrics",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "metrics"
+}

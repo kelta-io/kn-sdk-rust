@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.text-input.v1.schema.json",
+  "title": "kn.text-input render model v1",
+  "description": "The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. `maxLength` caps what the input takes. The renderer shows it and sends `change {value}`; it never keeps a value of its own.",
+  "type": "object",
+  "required": ["value"],
+  "additionalProperties": false,
+  "properties": {
+    "value": { "type": ["string", "null"] },
+    "maxLength": { "type": "integer", "minimum": 0, "description": "At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one." }
+  }
+}

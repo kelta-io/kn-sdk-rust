@@ -1,5 +1,109 @@
 {
   "$defs": {
+    "column-display.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
+      "additionalProperties": {
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json"
+      },
+      "description": "A list view's `columnDisplay` (kn-dev spec p8/14 R24): per column, a field display that overrides the field's own member by member (`rules` whole). Each key is one of the view's `columns` (`400 columnUnknown` at `/data/attributes/columnDisplay/<key>`); each value is checked as a field's `display` is, against the column's field.",
+      "maxProperties": 50,
+      "propertyNames": {
+        "maxLength": 200,
+        "minLength": 1
+      },
+      "title": "Column display v1",
+      "type": "object"
+    },
+    "field-display.v1": {
+      "$defs": {
+        "rule": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "icon"
+              ]
+            },
+            {
+              "required": [
+                "tone"
+              ]
+            }
+          ],
+          "properties": {
+            "icon": {
+              "description": "The icon the value takes while the rule is the first true one.",
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-icon": true
+            },
+            "tone": {
+              "description": "The tone the value takes: drawn as a tone badge with its text, never color alone (ops/ui-ledger R5).",
+              "enum": [
+                "success",
+                "info",
+                "warning",
+                "danger",
+                "neutral"
+              ],
+              "type": "string"
+            },
+            "when": {
+              "description": "A BOOLEAN formula over the record (spec p2/16, p8/13's checks). It may not read an encrypted field. `TODAY()` and `NOW()` use the user's zone.",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "when"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
+      "additionalProperties": false,
+      "description": "How a field's value shows (kn-dev spec p8/14 R17–R24): a value format, a fixed icon, a value-to-flag binding, ordered display rules and an alignment. A field's `display`; a list view's `columnDisplay` values and a `kn.record-field`'s `display` prop are the same object and override it member by member (`rules` is replaced whole). kn-ui-core decides every displayed value from it, so every renderer draws the same. A field with no `display` shows as it always has. kn-core checks a `format` against the field's type and kind (`formatMismatch`), every icon (`iconUnknown`) and every rule's `when` (`FORMULA_INVALID`) at its pointer.",
+      "properties": {
+        "align": {
+          "description": "`end` aligns the value as a number (tabular figures, right in a table); `start` does not.",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "type": "string"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+          "description": "The value format (R14). Its kind must fit the field's type (R18); with none the type keeps its built-in output (R19)."
+        },
+        "icon": {
+          "description": "A fixed icon of the set drawn before the value (decorative: the text carries the value).",
+          "maxLength": 50,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-icon": true
+        },
+        "rules": {
+          "description": "Ordered: the first rule whose `when` is true sets the value's icon and tone (R22). With none true, nothing changes.",
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "valueIcon": {
+          "description": "STRING, PICKLIST and MULTI_PICKLIST only: read the value (a picklist value's stored value) as an ISO 3166-1 alpha-2 code, case-insensitively, and draw its flag. A picklist value's own icon wins (R21).",
+          "enum": [
+            "flag"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "Field display v1",
+      "type": "object"
+    },
     "list-view-columns.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
       "description": "A list view's columns (kn-dev spec p2/28), in display order: 1 to 50 unique field names of the view's collection. Each name references a field of that collection (`x-kn-ref` within `collectionId`): a shared view's column cannot be deleted (`409 IN_USE`); a personal view's reference does not restrict (spec p2/22 P5), and a missing column is left out when the list renders.",
@@ -26,7 +130,7 @@
     },
     "list-view-filters.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json",
-      "description": "A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.",
+      "description": "A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators), or a `relative-value.v1` token (`{\"$today\": \"P14D\"}`, `{\"$now\": \"-PT6H\"}`, `{\"$user\": \"id\"}`) that each reader's client binds when the list loads (kn-dev spec p8/18 R12). kn-core checks where a token may stand (R11, `invalidToken` at the value). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -70,9 +174,12 @@
                 },
                 "maxItems": 500,
                 "type": "array"
+              },
+              {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json"
               }
             ],
-            "description": "The operand: a string, number or boolean, or an array of strings for a list operator."
+            "description": "The operand: a string, number or boolean, an array of strings for a list operator, or a relative value bound for each reader (kn-dev spec p8/18 R10–R12)."
           }
         },
         "required": [
@@ -250,6 +357,192 @@
       "maxItems": 5,
       "title": "List view sort v1 (the sort of a list-views row)",
       "type": "array"
+    },
+    "relative-value.v1": {
+      "$defs": {
+        "now": {
+          "additionalProperties": false,
+          "description": "The current instant, moved by a duration that may also have hours, minutes and seconds: `PT0S` now, `-PT6H` six hours ago, `P1DT12H`.",
+          "properties": {
+            "$now": {
+              "maxLength": 60,
+              "pattern": "^-?P(?:(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)(?:T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))?|T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "$now"
+          ],
+          "type": "object"
+        },
+        "today": {
+          "additionalProperties": false,
+          "description": "Today in the user's time zone, moved by years, months, weeks and days: `P0D` today, `P14D` in two weeks, `-P1M` a month ago.",
+          "properties": {
+            "$today": {
+              "maxLength": 40,
+              "pattern": "^-?P(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "$today"
+          ],
+          "type": "object"
+        },
+        "user": {
+          "additionalProperties": false,
+          "description": "The signed-in user's id (kn-dev spec p3/12 D4).",
+          "properties": {
+            "$user": {
+              "const": "id"
+            }
+          },
+          "required": [
+            "$user"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
+      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/user"
+        },
+        {
+          "$ref": "#/$defs/today"
+        },
+        {
+          "$ref": "#/$defs/now"
+        }
+      ],
+      "title": "Relative value v1 (a stored filter's value bound for each reader)"
+    },
+    "value-format.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "properties": {
+        "accounting": {
+          "default": false,
+          "description": "currency only: a negative amount in parentheses, `(€1,234.00)`.",
+          "type": "boolean"
+        },
+        "age": {
+          "default": true,
+          "description": "datetime, date: show the relative age beside the value (ops/ui-ledger R18).",
+          "type": "boolean"
+        },
+        "currency": {
+          "description": "currency only: an ISO 4217 code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "currencyDisplay": {
+          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+          "enum": [
+            "symbol",
+            "narrowSymbol",
+            "code",
+            "name"
+          ],
+          "type": "string"
+        },
+        "dateForm": {
+          "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute).",
+          "enum": [
+            "medium",
+            "full",
+            "time",
+            "monthDay",
+            "monthYear",
+            "year",
+            "weekday"
+          ],
+          "type": "string"
+        },
+        "digits": {
+          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grouping": {
+          "default": true,
+          "description": "number, integer, currency, percent, unit: group the thousands.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+          "enum": [
+            "number",
+            "integer",
+            "percent",
+            "duration",
+            "bytes",
+            "currency",
+            "unit",
+            "datetime",
+            "date",
+            "text"
+          ],
+          "type": "string"
+        },
+        "minDigits": {
+          "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notation": {
+          "description": "number, integer, currency: `compact` shows `1.2M`.",
+          "enum": [
+            "standard",
+            "compact"
+          ],
+          "type": "string"
+        },
+        "scale": {
+          "default": "fraction",
+          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+          "enum": [
+            "fraction",
+            "points"
+          ],
+          "type": "string"
+        },
+        "signDisplay": {
+          "description": "number, integer, currency, percent, unit: when the sign shows.",
+          "enum": [
+            "auto",
+            "always",
+            "exceptZero",
+            "negative"
+          ],
+          "type": "string"
+        },
+        "unit": {
+          "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one).",
+          "maxLength": 40,
+          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+          "type": "string"
+        },
+        "unitDisplay": {
+          "description": "unit only: `5 kg`, `5kg` or `5 kilograms`.",
+          "enum": [
+            "short",
+            "narrow",
+            "long"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Value format v1",
+      "type": "object"
     }
   },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json",
@@ -270,6 +563,13 @@
         "scope": "tenant",
         "type": "collections"
       }
+    },
+    "columnDisplay": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
+      "description": "Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.",
+      "title": "columnDisplay",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
     },
     "columns": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
@@ -355,7 +655,7 @@
       "title": "ownerId",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
-      "x-kn-order": 11,
+      "x-kn-order": 12,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",

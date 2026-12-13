@@ -184,9 +184,9 @@
           ]
         },
         {
-          "id": "version.ui",
-          "outcome": "skipped",
-          "detail": "the version has no UI",
+          "id": "version.no-ui",
+          "outcome": "passed",
+          "detail": "the manifest has no ui member",
           "calls": []
         }
       ],

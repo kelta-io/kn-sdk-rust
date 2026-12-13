@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/effective-settings.v1.schema.json",
+  "title": "Effective settings at a node v1 (GET /internal/settings/effective/{tenantId})",
+  "description": "Each requested key's effective value at a tenant and one org node's path (kn-dev spec p9/08 R21): resolved user → profile → org-node → tenant → tier → platform → default with no profile or user value, read from the database in one TenantTx. `orgNodeId` is the node the answer used, or null for the root (an unknown or foreign node is answered as the root). Every requested key is a member of `settings`, in no order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "orgNodeId",
+    "settings"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "orgNodeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "settings": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": {
+        "maxLength": 128
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "source"
+        ],
+        "properties": {
+          "value": {
+            "description": "The effective value."
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope"
+            ],
+            "properties": {
+              "scope": {
+                "enum": [
+                  "org-node",
+                  "tenant",
+                  "tier",
+                  "platform",
+                  "default"
+                ]
+              },
+              "scopeId": {
+                "type": "string",
+                "description": "The node or tenant id, the tier code, or `platform`. Absent for `default`."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+      "orgNodeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+      "settings": {
+        "notify.from.name": {
+          "value": "Northwind Support",
+          "source": {
+            "scope": "org-node",
+            "scopeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+          }
+        }
+      }
+    },
+    {
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+      "orgNodeId": null,
+      "settings": {
+        "notify.from.name": {
+          "value": null,
+          "source": {
+            "scope": "default"
+          }
+        }
+      }
+    }
+  ]
+}

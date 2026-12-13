@@ -1,0 +1,16 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "if",
+      "when": {
+        "path": "a",
+        "op": "like",
+        "value": "x"
+      },
+      "then": []
+    }
+  ]
+}

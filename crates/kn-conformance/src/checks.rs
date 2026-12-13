@@ -12,7 +12,7 @@ pub const VERSION: [&str; 8] = [
     "version.module-routes",
     "version.settings",
     "version.tool-rows",
-    "version.ui",
+    "version.no-ui",
     "version.wasm-components",
 ];
 

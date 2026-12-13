@@ -163,6 +163,10 @@ pub struct DelegationClaims {
     pub tenant_module_id: String,
     /// The caller's credential.
     pub source: GrantSource,
+    /// The source credential's org assignment (kn-dev spec p9/02 R18; kn-protocol
+    /// `delegation-grant.v1` `claims.org_assignment`): kn-identity mints only when it equals the
+    /// source's own binding, and the delegated token carries it.
+    pub org_assignment: String,
     /// The shortest life, in seconds, the token must have: the route's `timeoutMs`, rounded up.
     pub min_lifetime: i64,
     /// Issued at, Unix seconds.
@@ -171,6 +175,11 @@ pub struct DelegationClaims {
     pub exp: i64,
     /// A random UUIDv4.
     pub jti: String,
+    /// The resource URI the source token is bound to (kn-dev spec p8/07 C6, C21; kn-protocol
+    /// `delegation-grant.v1` `claims.resource`): present exactly when the source is a resource
+    /// token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
 }
 
 /// The parts of a delegation grant request core fills in.
@@ -188,8 +197,12 @@ pub struct DelegationRequest<'a> {
     pub audience: &'a str,
     /// The caller's credential.
     pub source: GrantSource,
+    /// The source's org assignment (kn-dev spec p9/02).
+    pub org_assignment: &'a str,
     /// Seconds.
     pub min_lifetime: i64,
+    /// The source's resource URI, when the source is a resource token (kn-dev spec p8/07 C6).
+    pub resource: Option<&'a str>,
 }
 
 impl DelegationClaims {
@@ -205,10 +218,12 @@ impl DelegationClaims {
             tenant_id: request.tenant_id.to_owned(),
             tenant_module_id: request.tenant_module_id.to_owned(),
             source: request.source,
+            org_assignment: request.org_assignment.to_owned(),
             min_lifetime: request.min_lifetime,
             iat,
             exp: iat + GRANT_LIFETIME_SECONDS,
             jti,
+            resource: request.resource.map(str::to_owned),
         }
     }
 
@@ -444,6 +459,18 @@ mod tests {
         );
     }
 
+    /// kn-dev spec p8/07 C6: `resource` is serialized only when the source is a resource token.
+    #[test]
+    fn delegation_resource_only_when_present() {
+        let plain = serde_json::to_value(delegation()).unwrap();
+        assert!(plain.get("resource").is_none());
+        let mut bound = delegation();
+        bound.resource = Some("https://app.example.test/acme/modules/kn-mcp".to_owned());
+        let value = serde_json::to_value(&bound).unwrap();
+        assert_eq!(value["resource"], "https://app.example.test/acme/modules/kn-mcp");
+        assert_eq!(serde_json::from_value::<DelegationClaims>(value).unwrap(), bound);
+    }
+
     fn delegation() -> DelegationClaims {
         DelegationClaims::new(
             DelegationRequest {
@@ -456,7 +483,9 @@ mod tests {
                     jti: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01".to_owned(),
                     exp: 4_600,
                 },
+                org_assignment: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
                 min_lifetime: 35,
+                resource: None,
             },
             1_000,
             "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e7".to_owned(),

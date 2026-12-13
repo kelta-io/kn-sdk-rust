@@ -840,6 +840,25 @@
       }
     },
     {
+      "name": "route-required-with-binding",
+      "description": "A route call whose caller is bound in the org tree (kn-dev spec p9/06 R43): `caller.nid` and `caller.aid` name the node and assignment of the binding, information for the module (a `self` route scopes its own state by them).",
+      "request": {
+        "method": "GET",
+        "url": "https://modules.example.com/example/api/routes/plans?page%5Bsize%5D=2",
+        "headers": {
+          "accept": "application/json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL21vZHVsZXMuZXhhbXBsZS5jb20vZXhhbXBsZS9hcGkvcm91dGVzL3BsYW5zP3BhZ2UlNUJzaXplJTVEPTIiLCJib2R5X3NoYTI1NiI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUiLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiYzFkMmUzZjQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAxNDExIiwiYXRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInJvdXRlIjp7ImtleSI6InBsYW5zIiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9wbGFucz9wYWdlJTVCc2l6ZSU1RD0yIn0sImNhbGxlciI6eyJzdWIiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzBhMDEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCIsIm5pZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGIwMSIsImFpZCI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGIwMiJ9fQ.k0av-zKYMJDeuT2Lm9_LjhSzYcsU4eL7GIiAaU-rXgteL2HX9bMjTsWlxNYZCb2zd_mZ-23QzTRB3znMfMjA2A"
+        },
+        "body": ""
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
       "name": "route-path-without-route-claim",
       "description": "A call at or below `{base path}/routes` without a `route` claim (M14): every other check passes.",
       "request": {

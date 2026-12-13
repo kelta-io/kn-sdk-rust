@@ -1,0 +1,724 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json",
+  "title": "kn.record-detail render model v1",
+  "description": "The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "field": {
+      "type": "object",
+      "required": [
+        "field",
+        "label",
+        "value",
+        "editable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "editLabel": {
+          "type": "string"
+        },
+        "editing": {
+          "type": "object",
+          "required": [
+            "renderer",
+            "value",
+            "error",
+            "busy",
+            "multiline"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "renderer": {
+              "type": "string"
+            },
+            "value": {},
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "busy": {
+              "type": "boolean"
+            },
+            "multiline": {
+              "type": "boolean"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/option"
+              }
+            },
+            "free": {
+              "type": "boolean"
+            },
+            "reference": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/reference"
+            }
+          },
+          "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them."
+        }
+      },
+      "description": "One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target."
+    },
+    "relatedList": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "loading",
+                "hidden"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
+            },
+            "list": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "const": "error"
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
+            },
+            "error": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
+            },
+            "list": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "title",
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "const": "ready"
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
+            },
+            "list": {
+              "type": "integer"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "label"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "editable": {
+                    "const": true,
+                    "description": "Kn-dev spec p8/15 R8: the column's cells edit in place (the caller may edit the collection and the field). Absent when not."
+                  }
+                }
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "link",
+                  "cells"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "link": {
+                    "oneOf": [
+                      {
+                        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cells": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                    }
+                  },
+                  "depth": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "With `parentField`: the row's level, 0 for a root."
+                  },
+                  "parent": {
+                    "type": "string",
+                    "description": "With `parentField`: the parent row's key; absent on a root."
+                  },
+                  "draft": {
+                    "const": true,
+                    "description": "An unsaved new row (`addRow`); its `editing` holds the controls."
+                  },
+                  "notApplicable": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Kn-dev spec p8/13: the fields that do not apply to this row; their cells draw empty and do not open."
+                  },
+                  "editing": {
+                    "type": "object",
+                    "required": [
+                      "cells",
+                      "errors",
+                      "notices",
+                      "busy"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Kn-dev spec p8/15 R10: the row's open draft. `cells` holds the record form's control of each editable cell (its value, error, options, reference search); `field` the cell last opened; `errors` the row's errors that name no cell; `notices` the form's notices (`blocks.form.notApplicable`); `busy` while its write runs (R15).",
+                    "properties": {
+                      "cells": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control"
+                        }
+                      },
+                      "field": {
+                        "type": "string"
+                      },
+                      "errors": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "notices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "busy": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "conflict": {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/properties/conflict",
+                    "description": "Kn-dev spec p8/15 R14: the row's `409 STALE_WRITE`; the renderer sends `keepEditing {key}` or `reloadRow {key}`."
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "Kn-dev spec p8/15 R19: why the row's last move failed; the list was read again."
+                  },
+                  "actions": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The row's offered actions: `delete {key}`, `addRow {under: key}`, `moveUp {key}`, `moveDown {key}`.",
+                    "properties": {
+                      "delete": {
+                        "type": "object",
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "addUnder": {
+                        "type": "object",
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "moveUp": {
+                        "type": "object",
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "moveDown": {
+                        "type": "object",
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "childrenTruncated": {
+                    "type": "object",
+                    "required": [
+                      "text",
+                      "link"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Kn-dev spec p8/15 R5: the row has more children than one read gives (`blocks.related.childrenTruncated`); `link` is the list route, null when none.",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "link": {
+                        "oneOf": [
+                          {
+                            "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "emptyText": {
+              "type": "string"
+            },
+            "pagination": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/properties/pagination"
+            },
+            "more": {
+              "type": "object",
+              "required": [
+                "link",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "link": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            },
+            "add": {
+              "type": "object",
+              "required": [
+                "label",
+                "under"
+              ],
+              "additionalProperties": false,
+              "description": "Kn-dev spec p8/15 R16: rows can be added (`addRow`); `under` when a row can take children (`addRow {under: key}`).",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "under": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "reorder": {
+              "type": "object",
+              "required": [
+                "available"
+              ],
+              "additionalProperties": false,
+              "description": "Kn-dev spec p8/15 R21: whether rows move (`move {key, before}`, `moveUp {key}`, `moveDown {key}`); `reason` (`blocks.related.reorderUnavailable`) when they cannot.",
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            },
+            "totals": {
+              "type": "object",
+              "required": [
+                "cells",
+                "status"
+              ],
+              "additionalProperties": false,
+              "description": "Kn-dev spec p8/15 R6, R22: the totals row, read with `_aggregate` over every child row. `cells` has one entry per column: a measure under its field's column, else null. `count` (`blocks.related.count`) is drawn in the first cell. `error` (`blocks.related.totalsFailed`) when the read failed.",
+              "properties": {
+                "cells": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "count": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                },
+                "status": {
+                  "enum": [
+                    "ready",
+                    "loading",
+                    "error"
+                  ]
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            },
+            "deleting": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/properties/deleting"
+            },
+            "labels": {
+              "type": "object",
+              "required": [
+                "save",
+                "cancel"
+              ],
+              "additionalProperties": false,
+              "description": "Kn-dev spec p8/15: the words of an editable list's row editor (`blocks.related.save`, `.cancel`). Present with `editable` columns or `add`.",
+              "properties": {
+                "save": {
+                  "type": "string"
+                },
+                "cancel": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`. Kn-dev spec p8/15 (a `kn.related-list` with `edit`, `create`, `delete`, `orderField`, `parentField` or `totals`): `columns[].editable`, `add`, `reorder`, `totals`, `deleting`, `labels`, and per row `depth`, `parent`, `draft`, `notApplicable`, `editing`, `conflict`, `actions`, `childrenTruncated`, each present only when it applies. The renderer sends `editCell {key, field}`, `cellChange {key, field, value}`, `cellSearch {key, field, text}`, `saveRow {key}`, `cancelRow {key}`, `addRow {under?}`, `delete {key}`, `confirmDelete`, `cancelDelete`, `move {key, before}`, `moveUp {key}`, `moveDown {key}`, `keepEditing {key}` and `reloadRow {key}`."
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "error"
+      ]
+    },
+    "loadingText": {
+      "type": "string"
+    },
+    "error": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
+    },
+    "title": {
+      "type": "string"
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "label",
+        "locked",
+        "lockedLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "lockedLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "edit": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "link"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "link": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "menu": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tone": {
+            "const": "danger"
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "description": "The route's record actions alone (`props.actions`, else the record page's), which the host runs as `recordAction`; it decides each one's visibility from `record`.",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "description": "The record resource as read (JSON:API, `meta.approval` included): what a host's record action dialog reads."
+    },
+    "etag": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The record read's `ETag`, null without one: a host block in a slot that writes the record sends it as `If-Match`."
+    },
+    "collection": {
+      "type": "string"
+    },
+    "systemCollection": {
+      "type": "boolean",
+      "description": "The definition's `systemCollection`: the host's activity panel shows only when false."
+    },
+    "trackHistory": {
+      "type": "boolean",
+      "description": "The definition's `trackHistory`: the activity panel's and the History tab's timeline (read by the host's own `RecordActivity`/`RecordHistory`, with `?version=N`)."
+    },
+    "icon": {
+      "type": "string",
+      "maxLength": 50,
+      "description": "Kn-dev spec p8/14 R10: the collection's icon, drawn beside the header's object-type overline; absent when it has none."
+    },
+    "favorite": {
+      "description": "The header's favorite: the record's own page by the `detail` route, or null.",
+      "oneOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "open": {
+      "description": "Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's \"Open in Kelta\"), or null; `favorite` is then null.",
+      "oneOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "menuLabel": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "relatedLists": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relatedList"
+      }
+    },
+    "tab": {
+      "type": "string"
+    },
+    "tabsLabel": {
+      "type": "string"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "A section tab's `count` prop as resolved (kn-dev spec ops/ui-ledger R13, R23): drawn beside the label, zero included; absent while unresolved or for Details and History."
+          }
+        }
+      }
+    },
+    "relatedGroups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The `tabs` slot's groups (a section whose children are all sections), by node id: drawn below the fields as collapsible groups of their own tabs, not in `groups`."
+    },
+    "rail": {
+      "type": "boolean"
+    },
+    "activityPlaced": {
+      "const": true,
+      "description": "Kn-dev spec ops/ui-ledger R23: present when a node in the detail's slots is the record's activity (`kn.timeline` with `activity`); the renderer leaves its own activity panel out."
+    },
+    "railLabel": {
+      "type": "string"
+    },
+    "conflict": {
+      "type": "object",
+      "required": [
+        "title",
+        "description",
+        "keepEditing",
+        "reload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "keepEditing": {
+          "type": "string"
+        },
+        "reload": {
+          "type": "string"
+        }
+      }
+    },
+    "deleting": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/properties/deleting"
+    }
+  }
+}

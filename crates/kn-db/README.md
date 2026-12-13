@@ -19,3 +19,14 @@ cancellation poison security work; a fully successful operation is required befo
 A network error while COMMIT is in flight still has the ordinary ambiguous-commit semantics;
 this API does not promise distributed exactly-once effects. No tags/releases or P2/20 read-only
 snapshot mode are introduced.
+
+### P9/03 node bindings
+
+A `TenantTx` is bound to a node of the tenant's org tree as well as to the tenant (kn-dev spec
+p9/03): `db.begin_tenant(&scope, NodeBinding::node(id))` for a verified caller's node,
+`NodeBinding::root("<label>")` for a path with no caller. The one `BEGIN` message sets
+`app.current_tenant_id` and `app.current_org_node`; at the root it also runs `SET LOCAL ROLE
+kn_org_root`, the role the reach policies (`policy::tree_policies`) are not written for. Every
+later role switch inside the transaction returns to the bound role. Outside RLS (as under
+`testing::predicate_only_tx`) `TenantTx::node_predicate` is the reach a caller adds itself.
+

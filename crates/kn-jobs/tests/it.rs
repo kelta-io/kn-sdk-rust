@@ -81,7 +81,11 @@ impl Handler for Recorder {
             match self.behavior {
                 Behavior::Done => Outcome::Done,
                 Behavior::CompleteInTx => {
-                    let mut tx = self.db.begin_tenant(&job.tenant).await.unwrap();
+                    let mut tx = self
+                        .db
+                        .begin_tenant(&job.tenant, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                     job.complete(&mut tx).await.unwrap();
                     tx.commit().await.unwrap();
                     Outcome::Done
@@ -150,8 +154,12 @@ fn policy(max_attempts: u32, backoff_s: u64, timeout_s: u64) -> JobPolicy {
 }
 
 async fn enqueue(t: &TestQueue, scope: &TenantScope, job: NewJob) -> Uuid {
-    let mut tx = t.db.begin_tenant(scope).await.unwrap();
-    let id = t.queue.enqueue(&mut tx, job).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let context = kn_jobs::NodeContext::system(scope.id(), "test");
+    let id = t.queue.enqueue(&mut tx, &context, job).await.unwrap();
     tx.commit().await.unwrap();
     id
 }
@@ -188,12 +196,19 @@ mod schema {
         tx.rollback().await.unwrap();
     }
 
-    /// The queue tables follow every schema convention, without an exception.
+    /// The queue tables follow every schema convention but the tree scope (kn-dev spec p9/03 R12).
     #[sqlx::test(migrations = false)]
     async fn tables_follow_the_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
         let t = TestQueue::provision(pool, connect).await;
         let mut tx = t.db.begin_platform("test: catalog").await.unwrap();
-        check_catalog(&mut tx, &["public"], &[]).await.unwrap();
+        // The fixture's closure stands in for kn-core's, which its own catalog test checks.
+        sqlx::query("DROP TABLE org_node_closure")
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        check_catalog(&mut tx, &["public"], &kn_jobs::testing::catalog_exceptions())
+            .await
+            .unwrap();
         tx.rollback().await.unwrap();
     }
 
@@ -205,7 +220,7 @@ mod schema {
         let b = t.tenant("b").await;
         enqueue(&t, &a, job(1)).await;
         enqueue(&t, &b, job(2)).await;
-        let mut tx = t.db.begin_tenant(&a).await.unwrap();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
         let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM job_queue")
             .fetch_one(tx.conn())
             .await
@@ -218,8 +233,11 @@ mod schema {
     async fn enqueue_is_part_of_the_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
         let t = TestQueue::provision(pool, connect).await;
         let a = t.tenant("a").await;
-        let mut tx = t.db.begin_tenant(&a).await.unwrap();
-        t.queue.enqueue(&mut tx, job(1)).await.unwrap();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
+        t.queue
+            .enqueue(&mut tx, &kn_jobs::NodeContext::system(a.id(), "test"), job(1))
+            .await
+            .unwrap();
         tx.rollback().await.unwrap();
         assert_eq!(t.depth().await, (0, 0));
     }
@@ -558,5 +576,265 @@ mod finish {
             0,
             "a replay starts the attempts again"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// kn-dev spec p9/06 R1–R7: the node context work carries
+// ---------------------------------------------------------------------------------------------
+
+mod context {
+    use kn_jobs::{ContextCheck, ContextError, EndReason, NodeContext};
+
+    use super::*;
+
+    /// A check that answers what the test sets, and records the contexts it saw.
+    struct Fixed {
+        answer: Option<EndReason>,
+        seen: Mutex<Vec<(Uuid, Option<Uuid>, Uuid)>>,
+    }
+
+    impl Fixed {
+        fn new(answer: Option<EndReason>) -> Arc<Self> {
+            Arc::new(Self {
+                answer,
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+    }
+
+    impl ContextCheck for Fixed {
+        fn check<'a, 'db>(
+            &'a self,
+            tx: &'a mut TenantTx<'db>,
+            context: &'a NodeContext,
+            _actor: Option<Uuid>,
+        ) -> BoxFuture<'a, Result<Option<EndReason>, sqlx::Error>> {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((context.node(), context.assignment(), tx.node()));
+            let answer = self.answer;
+            async move { Ok(answer) }.boxed()
+        }
+    }
+
+    async fn enqueue_at(t: &TestQueue, scope: &TenantScope, context: &NodeContext, job: NewJob) -> Uuid {
+        let mut tx =
+            t.db.begin_tenant(scope, kn_db::NodeBinding::node(context.node()))
+                .await
+                .unwrap();
+        let id = t.queue.enqueue(&mut tx, context, job).await.unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn system_binds_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let context = NodeContext::system(a.id(), "test");
+        assert_eq!(context.node(), a.id().as_uuid());
+        assert_eq!(context.assignment(), None);
+        let id = enqueue_at(&t, &a, &context, job(1)).await;
+        let mut tx = t.db.begin_platform("test: read").await.unwrap();
+        let (node, assignment): (Uuid, Option<Uuid>) =
+            sqlx::query_as("SELECT org_node_id, org_assignment_id FROM job_queue WHERE id = $1")
+                .bind(id)
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+        tx.rollback().await.unwrap();
+        assert_eq!((node, assignment), (a.id().as_uuid(), None));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn narrowed_outside_reach_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let n1a = t.node(&a, Some(n1)).await;
+        let n2 = t.node(&a, None).await;
+        let assignment = Some(Uuid::now_v7());
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::node(n1)).await.unwrap();
+        let below = NodeContext::narrowed(&mut tx, n1a, assignment, jiff::Timestamp::now())
+            .await
+            .unwrap();
+        assert_eq!(below.node(), n1a);
+        for outside in [n2, a.id().as_uuid()] {
+            let refused = NodeContext::narrowed(&mut tx, outside, assignment, jiff::Timestamp::now()).await;
+            assert!(
+                matches!(refused, Err(ContextError::OutOfReach)),
+                "{outside}: {refused:?}"
+            );
+        }
+        // Work with no assignment sits at the root only (R1's check).
+        let refused = NodeContext::narrowed(&mut tx, n1a, None, jiff::Timestamp::now()).await;
+        assert!(matches!(refused, Err(ContextError::OutOfReach)));
+        tx.rollback().await.unwrap();
+        // A root binding narrows to any node of its tenant.
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
+        assert!(
+            NodeContext::narrowed(&mut tx, n2, assignment, jiff::Timestamp::now())
+                .await
+                .is_ok()
+        );
+        tx.rollback().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn bound_takes_the_transactions_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let assignment = Uuid::now_v7();
+        let check = Fixed::new(None);
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::node(n1)).await.unwrap();
+        let before = jiff::Timestamp::now();
+        let context = NodeContext::bound(&mut tx, Some(assignment), None, check.as_ref())
+            .await
+            .unwrap();
+        assert_eq!((context.node(), context.assignment()), (n1, Some(assignment)));
+        assert!(context.bound_at() >= before.checked_sub(jiff::SignedDuration::from_secs(5)).unwrap());
+        assert_eq!(check.seen.lock().unwrap().as_slice(), &[(n1, Some(assignment), n1)]);
+        // Below the root a context always names its assignment.
+        let refused = NodeContext::bound(&mut tx, None, None, check.as_ref()).await;
+        assert!(matches!(refused, Err(ContextError::Ended(EndReason::AssignmentEnded))));
+        tx.rollback().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn bound_refuses_a_suspended_context(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let check = Fixed::new(Some(EndReason::NodeSuspended));
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::node(n1)).await.unwrap();
+        let refused = NodeContext::bound(&mut tx, Some(Uuid::now_v7()), None, check.as_ref()).await;
+        assert!(matches!(refused, Err(ContextError::Ended(EndReason::NodeSuspended))));
+        tx.rollback().await.unwrap();
+    }
+
+    /// R1: the row and the payload hold the node context, never a list of node ids.
+    #[sqlx::test(migrations = false)]
+    async fn job_stores_node_not_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let mut tx = t.db.begin_platform("test: columns").await.unwrap();
+        let columns: Vec<(String, String)> = sqlx::query_as(
+            "SELECT column_name::text, data_type::text FROM information_schema.columns \
+             WHERE table_name = 'job_queue' AND column_name LIKE '%node%' ORDER BY column_name",
+        )
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        assert_eq!(columns, vec![("org_node_id".to_owned(), "uuid".to_owned())]);
+    }
+
+    /// R6: both tables carry the node columns and R1's check.
+    #[sqlx::test(migrations = false)]
+    async fn assignment_or_root_check(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let mut tx = t.db.begin_platform("test: check").await.unwrap();
+        for table in ["job_queue", "job_queue_dead"] {
+            let sql = if table == "job_queue" {
+                "INSERT INTO job_queue (id, tenant_id, kind, payload, run_at, max_attempts, backoff_seconds, \
+                 timeout_seconds, org_node_id, bound_at) VALUES ($1, $2, 'k', '{}', now(), 1, 0, 1, $3, now())"
+            } else {
+                "INSERT INTO job_queue_dead (id, tenant_id, kind, payload, attempts, max_attempts, backoff_seconds, \
+                 timeout_seconds, reason, org_node_id, bound_at) VALUES ($1, $2, 'k', '{}', 1, 1, 0, 1, 'r', $3, now())"
+            };
+            sqlx::query("SAVEPOINT s").execute(tx.conn()).await.unwrap();
+            let refused = sqlx::query(sql)
+                .bind(Uuid::now_v7())
+                .bind(a.id().as_uuid())
+                .bind(n1)
+                .execute(tx.conn())
+                .await;
+            assert!(refused.is_err(), "{table}: node work without an assignment");
+            sqlx::query("ROLLBACK TO SAVEPOINT s").execute(tx.conn()).await.unwrap();
+        }
+        tx.rollback().await.unwrap();
+    }
+
+    /// R7: every transaction of the job binds its node, and R3 runs before the handler.
+    #[sqlx::test(migrations = false)]
+    async fn binds_the_stored_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let assignment = Uuid::now_v7();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::node(n1)).await.unwrap();
+        let context = NodeContext::bound(&mut tx, Some(assignment), None, Fixed::new(None).as_ref())
+            .await
+            .unwrap();
+        t.queue.enqueue(&mut tx, &context, job(1)).await.unwrap();
+        tx.commit().await.unwrap();
+        let check = Fixed::new(None);
+        let handler = Recorder::new(&t, Behavior::Done);
+        let w = Workers::builder(
+            t.db.clone(),
+            t.queue.clone(),
+            settings(1),
+            scopes(std::slice::from_ref(&a)),
+            limit(4),
+        )
+        .handle(KIND, handler.clone())
+        .context_check(check.clone())
+        .build();
+        assert!(w.run_once().await.unwrap());
+        assert_eq!(handler.runs.load(Ordering::SeqCst), 1);
+        assert_eq!(check.seen.lock().unwrap().as_slice(), &[(n1, Some(assignment), n1)]);
+        assert_eq!(t.depth().await, (0, 0));
+    }
+
+    /// R3, R4: a job whose context ended never reaches its handler's `run`; the handler records
+    /// the end, and the job is dead with the reason, its context kept for a replay (R5).
+    #[sqlx::test(migrations = false)]
+    async fn hop_check_before_handler(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let t = TestQueue::provision(pool, connect).await;
+        let a = t.tenant("a").await;
+        let n1 = t.node(&a, None).await;
+        let assignment = Uuid::now_v7();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::node(n1)).await.unwrap();
+        let context = NodeContext::bound(&mut tx, Some(assignment), None, Fixed::new(None).as_ref())
+            .await
+            .unwrap();
+        let id = t.queue.enqueue(&mut tx, &context, job(1)).await.unwrap();
+        tx.commit().await.unwrap();
+        let handler = Recorder::new(&t, Behavior::Done);
+        let w = Workers::builder(
+            t.db.clone(),
+            t.queue.clone(),
+            settings(1),
+            scopes(std::slice::from_ref(&a)),
+            limit(4),
+        )
+        .handle(KIND, handler.clone())
+        .context_check(Fixed::new(Some(EndReason::NodeSuspended)))
+        .build();
+        assert!(w.run_once().await.unwrap());
+        assert_eq!(handler.runs.load(Ordering::SeqCst), 0, "the handler never ran");
+        assert_eq!(
+            handler.given_up(),
+            vec![(id, GiveUp::ContextEnded(EndReason::NodeSuspended))]
+        );
+        assert_eq!(t.depth().await, (0, 1));
+        let mut tx = t.db.begin_platform("test: dead").await.unwrap();
+        let dead = dead::list(&mut tx, &t.queue, 10).await.unwrap();
+        assert_eq!(dead[0].reason, "org-context-ended: node-suspended");
+        // R5: a replay keeps the stored node and assignment, with a new boundAt.
+        assert!(dead::replay(&mut tx, &t.queue, id).await.unwrap());
+        let (node, kept, fresh): (Uuid, Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT org_node_id, org_assignment_id, bound_at > now() - interval '1 minute' FROM job_queue WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!((node, kept, fresh), (n1, Some(assignment), true));
     }
 }

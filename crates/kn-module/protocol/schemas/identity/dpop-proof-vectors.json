@@ -1,0 +1,83 @@
+{
+  "$comment": "DPoP proofs (RFC 9449 §4.3) for kn-dev spec p8/03 R7: kn-identity (oidc::dpop::tests::shared_vectors) and KeltaKit's FixtureIssuer check each case at `now` for `htu` with `maxAgeSeconds`. `jkt` is the key's RFC 7638 thumbprint when the proof is valid, else null. The replay check is not part of a vector.",
+  "now": 1800000000,
+  "htu": "https://auth.example.test/acme/oauth2/token",
+  "maxAgeSeconds": 60,
+  "cases": [
+    {
+      "name": "valid",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.EgH14vd94iUn3MC7O91KtQeSgd13T_l6nJC1OmW7aUVNEVDnHj4snk2yx67SoxJzEOx6HKs80HaEtVIJ7qCY2Q",
+      "jkt": "2yv6ZpzKNMSqMD133BZrbjjerd8UsFLiaUOfUDUUwtw"
+    },
+    {
+      "name": "valid, iat 60 s old",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTc5OTk5OTk0MCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.btQM5dLzN8L_3B1VgIhWPOncHMjpjNBbF3W2cDBhRQkayeKrnsAqkdSQyYIh5FIUHeL4RmwoeAut_YNIjwjm0A",
+      "jkt": "2yv6ZpzKNMSqMD133BZrbjjerd8UsFLiaUOfUDUUwtw"
+    },
+    {
+      "name": "wrong typ",
+      "proof": "eyJ0eXAiOiJqd3QiLCJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6InlPOS0yN3hLYnp3OGxvaHBQbGMxMjdkSnNMUG9IR1Y0Y2tDY3NDVjlRbkkiLCJ5IjoiNFZ2MFMwejlUM0I3VWExOXVndTB4dUNBQ3BBaFVPYmNzdmdaZFZrQUM4VSJ9fQ.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.n6F5b4hIWnID9pauikCI_ZjHSDrHQevSNNu7Briy6-ubQnIln4WQMfeR2UHK1LQtyaOytj1qX6_rM7e7-UzjSw",
+      "jkt": null
+    },
+    {
+      "name": "alg HS256",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkhTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.XdtPubFCO-Ow2dvDHQ3eku_oX0Bvt_iX_ZsctVmVHpSzSzwR06yNo2tEmu8UqC8SlslVPX7RbOlGEmxPZQ7a5g",
+      "jkt": null
+    },
+    {
+      "name": "alg none, no signature",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6Im5vbmUiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJ5TzktMjd4S2J6dzhsb2hwUGxjMTI3ZEpzTFBvSEdWNGNrQ2NzQ1Y5UW5JIiwieSI6IjRWdjBTMHo5VDNCN1VhMTl1Z3UweHVDQUNwQWhVT2Jjc3ZnWmRWa0FDOFUifX0.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.",
+      "jkt": null
+    },
+    {
+      "name": "private jwk",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIiwiZCI6ImRhelVCQS1KX3lKdm56OEhGNWpCLV82b1h1eEZQTVRpZFpENVMyQzFMelUifX0.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.qUT2bzXtn5dgFwYDWSn7Gyo0qwSoCnznE6wli_A-lC34dG37h0fuXw_x28ljPsDSx0HKob3Hsv9Qq3PlCTHqRg",
+      "jkt": null
+    },
+    {
+      "name": "signed by another key",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ._ELfDQg5WTM50TwHYfdQdkst-KLrn9_8twH4JIfGKZXdYQdgwfLgYTlcpo3e08FqK0Z7nAxpp8Y9jSb5FeTp9A",
+      "jkt": null
+    },
+    {
+      "name": "htu with a query",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbj94PTEiLCJpYXQiOjE4MDAwMDAwMDAsImp0aSI6InZlYy0wMTIzNDU2Nzg5YWJjZGVmIn0.83_0INMiH4Pl7M37Pk5Rv2dRLhk-gJ9unWqcTpU31Lc5NRYWKXf7rN3EcIuwPj6N2LhNFXYSsn6uPcQaQXP3eA",
+      "jkt": null
+    },
+    {
+      "name": "htm GET",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL2F1dGguZXhhbXBsZS50ZXN0L2FjbWUvb2F1dGgyL3Rva2VuIiwiaWF0IjoxODAwMDAwMDAwLCJqdGkiOiJ2ZWMtMDEyMzQ1Njc4OWFiY2RlZiJ9.59sQ9KD4vkmtZV23Ea0iMXEIbQT8czR-O9Oe7EAuIhmvJXj4X_qsNlNMpphofHXkiw-JHs-5kZopOS8mI9oADA",
+      "jkt": null
+    },
+    {
+      "name": "iat too old",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTc5OTk5OTkzOSwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.3WzgIJLtpVz-Ky47KmLVyIpu6opkppouMULdDW8IkPRtZdthqwnmpZFAM7eFyG7rNv_f1tngL47x9Ot-TjGdeg",
+      "jkt": null
+    },
+    {
+      "name": "iat too new",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwNiwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYifQ.kYJ460LC7XOwWgoEjF31yR8h51kvQR0_CDvtC4XBa3vGPz5h0BNNqu3Kq69oJxkdAt68ycw3QtC_gTngKKoqNw",
+      "jkt": null
+    },
+    {
+      "name": "jti too short",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoic2hvcnQifQ.C63EgiKXbOovvrTgQWvvEQzEfri3D7SorV_1NirV9E-eEqONX-rnJQwD8SPpk6T910c893WoErc4J_aVed8Ghw",
+      "jkt": null
+    },
+    {
+      "name": "jti too long",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoieHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgifQ.URx3W-MVMbH0tvLi6Tbl_1REa1LWi1uM1qbVezHFK0QiikGIM6hTZtwBF6Z-lhrktIO1HcJTy5_3aTZedJ3EKA",
+      "jkt": null
+    },
+    {
+      "name": "ath at the token endpoint",
+      "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoieU85LTI3eEtienc4bG9ocFBsYzEyN2RKc0xQb0hHVjRja0Njc0NWOVFuSSIsInkiOiI0VnYwUzB6OVQzQjdVYTE5dWd1MHh1Q0FDcEFoVU9iY3N2Z1pkVmtBQzhVIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hdXRoLmV4YW1wbGUudGVzdC9hY21lL29hdXRoMi90b2tlbiIsImlhdCI6MTgwMDAwMDAwMCwianRpIjoidmVjLTAxMjM0NTY3ODlhYmNkZWYiLCJhdGgiOiJhYmMifQ.OelQpZI4Q7Ki_oQq-T4D--atoop8P7SDnuA0-acaCDpW9BaQJRnj7SyUkB6NGEkwoBA_VR24JC-2IpVKp9xz6A",
+      "jkt": null
+    },
+    {
+      "name": "not a JWS",
+      "proof": "not.a.jws",
+      "jkt": null
+    }
+  ]
+}

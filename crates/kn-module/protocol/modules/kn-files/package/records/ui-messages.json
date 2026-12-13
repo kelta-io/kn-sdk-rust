@@ -2,12 +2,6 @@
   "collection": "ui-messages",
   "records": [
     {
-      "key": "module.kn-files.column.actions",
-      "locale": "en",
-      "area": "app",
-      "text": "Actions"
-    },
-    {
       "key": "module.kn-files.column.added",
       "locale": "en",
       "area": "app",
@@ -32,16 +26,10 @@
       "text": "Delete"
     },
     {
-      "key": "module.kn-files.delete.cancel",
-      "locale": "en",
-      "area": "app",
-      "text": "Cancel"
-    },
-    {
       "key": "module.kn-files.delete.confirm",
       "locale": "en",
       "area": "app",
-      "text": "Delete {name}"
+      "text": "Delete this attachment? It cannot be undone."
     },
     {
       "key": "module.kn-files.download",
@@ -56,16 +44,46 @@
       "text": "No files attached."
     },
     {
-      "key": "module.kn-files.error",
+      "key": "module.kn-files.error.ATTACHMENT-LIMIT-REACHED",
       "locale": "en",
       "area": "app",
-      "text": "The request failed. Try again."
+      "text": "This record holds the most attachments it may."
     },
     {
-      "key": "module.kn-files.loading",
+      "key": "module.kn-files.error.ATTACHMENT-PARENT-NOT-EDITABLE",
       "locale": "en",
       "area": "app",
-      "text": "Loading attachments…"
+      "text": "You cannot edit this record."
+    },
+    {
+      "key": "module.kn-files.error.ATTACHMENT-TOO-LARGE",
+      "locale": "en",
+      "area": "app",
+      "text": "This file is larger than the workspace allows."
+    },
+    {
+      "key": "module.kn-files.error.ATTACHMENT-TYPE-NOT-ALLOWED",
+      "locale": "en",
+      "area": "app",
+      "text": "Files of this type cannot be attached."
+    },
+    {
+      "key": "module.kn-files.error.FILES-ACCESS-UNAVAILABLE",
+      "locale": "en",
+      "area": "app",
+      "text": "The record's access could not be checked. Try again."
+    },
+    {
+      "key": "module.kn-files.error.FILES-STORAGE-FULL",
+      "locale": "en",
+      "area": "app",
+      "text": "The workspace's file storage is full."
+    },
+    {
+      "key": "module.kn-files.error.FILES-STORE-UNAVAILABLE",
+      "locale": "en",
+      "area": "app",
+      "text": "The file store is unavailable. Try again later."
     },
     {
       "key": "module.kn-files.title",
@@ -74,28 +92,10 @@
       "text": "Attachments"
     },
     {
-      "key": "module.kn-files.too-large",
-      "locale": "en",
-      "area": "app",
-      "text": "This file is larger than 2 GB, the most a browser can upload here."
-    },
-    {
       "key": "module.kn-files.upload",
       "locale": "en",
       "area": "app",
       "text": "Attach a file"
-    },
-    {
-      "key": "module.kn-files.upload-failed",
-      "locale": "en",
-      "area": "app",
-      "text": "The file could not be uploaded to the file store. Try again."
-    },
-    {
-      "key": "module.kn-files.uploading",
-      "locale": "en",
-      "area": "app",
-      "text": "Uploading {name}…"
     }
   ]
 }

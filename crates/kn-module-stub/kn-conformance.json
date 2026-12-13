@@ -46,6 +46,7 @@
         "type": "record.created",
         "occurredAt": "2026-11-13T12:00:00Z",
         "userId": null,
+        "orgNodeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b00",
         "record": {
           "type": "conformance_stub_items",
           "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b11",
@@ -66,6 +67,7 @@
         "type": "conformance-stub.pinged",
         "occurredAt": "2026-11-13T12:00:00Z",
         "userId": null,
+        "orgNodeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b00",
         "payload": {
           "runId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b13"
         }

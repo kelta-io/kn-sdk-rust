@@ -17,6 +17,36 @@
       "auth": "public"
     },
     {
+      "id": "edge.apple-app-site-association",
+      "base": "root",
+      "tenant": false,
+      "path": "/.well-known/apple-app-site-association",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "handler": "apple-app-site-association"
+      },
+      "auth": "public",
+      "responseHeaders": "cacheable"
+    },
+    {
+      "id": "edge.oauth-protected-resource",
+      "base": "root",
+      "tenant": false,
+      "path": "/.well-known/oauth-protected-resource/**",
+      "methods": [
+        "GET"
+      ],
+      "target": {
+        "handler": "protected-resource-metadata"
+      },
+      "auth": "public",
+      "cors": "public",
+      "responseHeaders": "module"
+    },
+    {
       "id": "edge.internal",
       "base": "root",
       "tenant": false,

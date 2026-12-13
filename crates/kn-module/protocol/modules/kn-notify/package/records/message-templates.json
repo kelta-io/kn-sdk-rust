@@ -382,6 +382,38 @@
       }
     },
     {
+      "key": "user.access_granted",
+      "locale": "en",
+      "name": "Access granted",
+      "subject": "You now have access to {{ nodeName }} in {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You now have access to {{ nodeName }} in {{ tenant.name }}.</p><p>Sign in as you usually do to use it: <a href=\"{{ signInUrl }}\">{{ signInUrl }}</a></p><p>If you did not expect this, tell your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYou now have access to {{ nodeName }} in {{ tenant.name }}.\n\nSign in as you usually do to use it: {{ signInUrl }}\n\nIf you did not expect this, tell your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "nodeName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "signInUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "nodeName",
+          "signInUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.relay_test",
       "locale": "en",
       "name": "Mail settings test",

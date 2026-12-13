@@ -29,6 +29,22 @@
     },
     "ui-theme-tokens.v1": {
       "$defs": {
+        "chart": {
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/palette"
+            },
+            "light": {
+              "$ref": "#/$defs/palette"
+            }
+          },
+          "required": [
+            "light",
+            "dark"
+          ],
+          "type": "object"
+        },
         "color": {
           "description": "A lower-case #rrggbb color.",
           "pattern": "^#[0-9a-f]{6}$",
@@ -55,6 +71,10 @@
             },
             "fg": {
               "$ref": "#/$defs/color"
+            },
+            "info": {
+              "$ref": "#/$defs/color",
+              "description": "The in-progress status tone (kn-dev spec ops/ui-ledger R3). Added after the first catalog, so optional: absent draws the built-in value, and its pairs are checked only when present."
             },
             "input-border": {
               "$ref": "#/$defs/color"
@@ -106,12 +126,206 @@
             "ring"
           ],
           "type": "object"
+        },
+        "fontFamily": {
+          "description": "A platform font stack: `system` (the system UI face), `serif` or `mono`. No web font is loaded, so no `font-src` is needed (spec p2/23).",
+          "enum": [
+            "system",
+            "serif",
+            "mono"
+          ],
+          "type": "string"
+        },
+        "fontSize": {
+          "maximum": 40,
+          "minimum": 10,
+          "type": "integer"
+        },
+        "fontWeight": {
+          "description": "A font weight, 100 to 900 in steps of 100.",
+          "enum": [
+            100,
+            200,
+            300,
+            400,
+            500,
+            600,
+            700,
+            800,
+            900
+          ],
+          "type": "integer"
+        },
+        "palette": {
+          "description": "Eight series colours, in series order.",
+          "items": {
+            "$ref": "#/$defs/color"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "radius": {
+          "maximum": 32,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scale": {
+          "additionalProperties": false,
+          "description": "The type, spacing and radius scale (kn-dev spec ops/ui-portability R35, C6), the same in both modes. All sizes are logical points (CSS px, iOS pt, Android dp). Complete when present: a theme without it uses kn-protocol's `ui/theme-scale-defaults.json`.",
+          "properties": {
+            "radius": {
+              "additionalProperties": false,
+              "description": "Corner radii in logical points.",
+              "properties": {
+                "lg": {
+                  "$ref": "#/$defs/radius"
+                },
+                "md": {
+                  "$ref": "#/$defs/radius"
+                },
+                "none": {
+                  "$ref": "#/$defs/radius"
+                },
+                "sm": {
+                  "$ref": "#/$defs/radius"
+                }
+              },
+              "required": [
+                "none",
+                "sm",
+                "md",
+                "lg"
+              ],
+              "type": "object"
+            },
+            "spacing": {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "description": "The base spacing step in logical points: every padding, gap and margin is a multiple of it.",
+                  "maximum": 8,
+                  "minimum": 2,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "unit"
+              ],
+              "type": "object"
+            },
+            "typography": {
+              "additionalProperties": false,
+              "properties": {
+                "family": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "$ref": "#/$defs/fontFamily"
+                    },
+                    "heading": {
+                      "$ref": "#/$defs/fontFamily"
+                    },
+                    "mono": {
+                      "$ref": "#/$defs/fontFamily"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "heading",
+                    "mono"
+                  ],
+                  "type": "object"
+                },
+                "lineHeight": {
+                  "description": "The body text's line height, a multiple of its size.",
+                  "maximum": 2,
+                  "minimum": 1,
+                  "type": "number"
+                },
+                "size": {
+                  "additionalProperties": false,
+                  "description": "Text sizes in logical points; `sm` is the working text of records and controls, and each step is the utility of its name (`text-sm`, …).",
+                  "properties": {
+                    "2xl": {
+                      "$ref": "#/$defs/fontSize"
+                    },
+                    "base": {
+                      "$ref": "#/$defs/fontSize"
+                    },
+                    "lg": {
+                      "$ref": "#/$defs/fontSize"
+                    },
+                    "sm": {
+                      "$ref": "#/$defs/fontSize"
+                    },
+                    "xl": {
+                      "$ref": "#/$defs/fontSize"
+                    },
+                    "xs": {
+                      "$ref": "#/$defs/fontSize"
+                    }
+                  },
+                  "required": [
+                    "xs",
+                    "sm",
+                    "base",
+                    "lg",
+                    "xl",
+                    "2xl"
+                  ],
+                  "type": "object"
+                },
+                "weight": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bold": {
+                      "$ref": "#/$defs/fontWeight"
+                    },
+                    "medium": {
+                      "$ref": "#/$defs/fontWeight"
+                    },
+                    "regular": {
+                      "$ref": "#/$defs/fontWeight"
+                    },
+                    "semibold": {
+                      "$ref": "#/$defs/fontWeight"
+                    }
+                  },
+                  "required": [
+                    "regular",
+                    "medium",
+                    "semibold",
+                    "bold"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "family",
+                "size",
+                "weight",
+                "lineHeight"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "typography",
+            "spacing",
+            "radius"
+          ],
+          "type": "object"
         }
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
       "additionalProperties": false,
-      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it.",
+      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode; a pair with `tint` (a percent) is a tone on its tint, judged on `fg` mixed that share into `bg` in sRGB, rounded to #rrggbb (CSS `color-mix(in srgb, fg tint%, bg)`, kn-dev spec ops/ui-ledger R4), and a pair whose token a map lacks is not checked: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
       "properties": {
+        "chart": {
+          "$ref": "#/$defs/chart",
+          "description": "The optional chart palette (kn-dev spec p2/43 R34): eight colours per mode, both modes present when given. Absent reads as the built-in palette of `ui/theme-scale-defaults.json`'s `chart`."
+        },
         "dark": {
           "$ref": "#/$defs/colorMap",
           "description": "The dark mode's map."
@@ -119,6 +333,10 @@
         "light": {
           "$ref": "#/$defs/colorMap",
           "description": "The light mode's map."
+        },
+        "scale": {
+          "$ref": "#/$defs/scale",
+          "description": "The optional type, spacing and radius scale; absent reads as the built-in defaults."
         }
       },
       "required": [
@@ -127,6 +345,10 @@
       ],
       "title": "UI theme tokens v1 (the tokens of a ui-themes row)",
       "type": "object",
+      "x-kn-chart-contrast": {
+        "bg": "surface",
+        "min": 3
+      },
       "x-kn-contrast-pairs": [
         {
           "bg": "bg",
@@ -155,6 +377,11 @@
         },
         {
           "bg": "surface",
+          "fg": "muted-fg",
+          "min": 4.5
+        },
+        {
+          "bg": "accent",
           "fg": "muted-fg",
           "min": 4.5
         },
@@ -200,6 +427,40 @@
         },
         {
           "bg": "bg",
+          "fg": "info",
+          "min": 4.5
+        },
+        {
+          "bg": "surface",
+          "fg": "info",
+          "min": 4.5
+        },
+        {
+          "bg": "surface",
+          "fg": "success",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "info",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "warning",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "danger",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "bg",
           "fg": "ring",
           "min": 3
         },
@@ -210,6 +471,11 @@
         },
         {
           "bg": "bg",
+          "fg": "input-border",
+          "min": 3
+        },
+        {
+          "bg": "surface",
           "fg": "input-border",
           "min": 3
         }
@@ -235,8 +501,8 @@
       "x-kn-order": 6
     },
     "density": {
-      "default": "compact",
-      "description": "The density when the caller's ui.density is null.",
+      "default": "normal",
+      "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).",
       "enum": [
         "compact",
         "normal",

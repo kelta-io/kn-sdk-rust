@@ -10,6 +10,9 @@
 //! [`TenantTx::ddl`] opens the one scoped elevation: a [`DdlSession`] that changes the tenant's
 //! data schema through a closed [`DdlOp`] set (spec p1/07 Q4).
 //!
+//! [`TenantTx::lock_org_tree`] takes the tenant's org tree lock (kn-dev spec p9/01 C3), and
+//! [`policy`] holds the one `tenant_isolation` text (spec p9/01 C6).
+//!
 //! [`migrate`] is the migrate job every kn binary with a schema runs (`kn-core migrate`), and
 //! the schema check its `serve` runs at startup. `testing` (feature `testing`) holds the test
 //! databases, the schema conventions check and the RLS-off test double.
@@ -21,6 +24,8 @@ pub mod ddl;
 mod error;
 pub mod migrate;
 mod options;
+mod org_tree;
+pub mod policy;
 mod predicate;
 mod tenant;
 mod tx;
@@ -33,15 +38,17 @@ mod tests;
 
 pub use ddl::{
     ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, ReferenceTarget,
-    SystemColumn, TableKey,
+    SystemColumn, TableKey, UniqueScope,
 };
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
-pub use predicate::{Predicate, TableTenancy, UserTable};
+pub use org_tree::{ORG_TREE_LOCK_CLASS, org_tree_lock_key};
+pub use policy::{ORG_NODE_COLUMN, ORG_NODE_SETTING, ROOT_ROLE, TreeScope, policy_expression};
+pub use predicate::{NodePredicate, Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{
-    CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, PLATFORM_ROLE,
-    PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, Savepoint, SecurityPreparationAuthority,
+    CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, NodeBinding,
+    PLATFORM_ROLE, PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, Savepoint, SecurityPreparationAuthority,
     SecurityPreparingConn, SecurityPreparingTx, TenantConn, TenantTx, TxId, UI_INPUT_LOCK_CLASS, UI_INPUT_LOCK_KEY,
-    ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority, ViewWritePreparation,
+    ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority, ViewWritePreparation, binding_role,
 };

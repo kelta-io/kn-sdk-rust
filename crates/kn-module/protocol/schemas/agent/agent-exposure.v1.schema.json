@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/agent/agent-exposure.v1.schema.json",
+  "title": "x-kn-agent v1",
+  "description": "How an agent does what an OpenAPI operation lets a person do (kn-dev spec p8/04 R2): through a generated `tool` (spec p8/05), the generic `records` tools (spec p5/14, `openapi/core/records.yaml` only), the `config` tools (spec p5/15, `openapi/core/config*.yaml` and `collections.yaml` only), or `never`. `tier` is `read`, `write` (the agent acts directly as the caller) or `plan` (the agent's call drafts a plan; a person's approval applies it). A `never` names its closed `reason` instead of a tier. The JSON:API lint (`scripts/jsonapi-lint.mjs`, rule `agent`) validates every linted operation and every `openapi/modules/*.yaml` operation against it. `gate` (required with a tier), `toolset` and `destructive` are kn-mcp's generator inputs (spec p8/05 C4, C7). `$defs/collection` is the `agent` member of a system collection definition (R7), which core-model checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "expose"
+  ],
+  "properties": {
+    "expose": {
+      "enum": [
+        "tool",
+        "records",
+        "config",
+        "never"
+      ]
+    },
+    "tier": {
+      "$ref": "#/$defs/tier"
+    },
+    "reason": {
+      "$ref": "#/$defs/reason"
+    },
+    "detail": {
+      "$ref": "#/$defs/detail"
+    },
+    "gate": {
+      "$ref": "#/$defs/gate"
+    },
+    "toolset": {
+      "$ref": "#/$defs/toolset"
+    },
+    "destructive": {
+      "type": "boolean",
+      "description": "Only on tier `write` (the lint checks): the operation destroys or overrides data (an MCP `destructiveHint`), overriding kn-mcp's method default (`PATCH` and `DELETE` destructive, `POST` not; kn-dev spec p8/05 C2, C4)."
+    }
+  },
+  "if": {
+    "properties": {
+      "expose": {
+        "const": "never"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "reason"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "tier"
+          ]
+        },
+        {
+          "required": [
+            "gate"
+          ]
+        },
+        {
+          "required": [
+            "toolset"
+          ]
+        },
+        {
+          "required": [
+            "destructive"
+          ]
+        }
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "tier",
+      "gate"
+    ],
+    "not": {
+      "required": [
+        "reason"
+      ]
+    }
+  },
+  "$defs": {
+    "tier": {
+      "description": "`read`; `write`, done directly as the caller; or `plan`, applied by a person's approval (spec p8/04 D-A).",
+      "enum": [
+        "read",
+        "write",
+        "plan"
+      ]
+    },
+    "reason": {
+      "description": "Why there is no agent path (spec p8/04 R4). `secret`: the request or answer carries a secret value. `caller-credential`: the caller's own sign-in material (tokens, password, MFA, consents, federated links, device sessions). `module-principal`: called or written by a module's own principal, never by a person. `public`: no caller. `platform`: a platform-tier operation, or a collection only the platform writes (core, its package, the module host); kn-mcp is tenant-tier. `transport`: the MCP endpoint itself, or the shell's boot reads. `refused`: the platform refuses the operation to a delegated caller, or to every caller; `detail` names the rule (spec p5/01 C11's profile proof, p6/12 C22, a permission that is not delegation-grantable). `human-approval`: the operation is a person's own approval, which no agent gives (spec p5/01 C12). A new reason needs Craig (`refused` and `human-approval`: Craig, 2026-12-01).",
+      "enum": [
+        "secret",
+        "caller-credential",
+        "module-principal",
+        "public",
+        "platform",
+        "transport",
+        "refused",
+        "human-approval"
+      ]
+    },
+    "detail": {
+      "description": "Free text: why the tag is what it is (a compute-only POST's `read`, the writer of a read-only collection).",
+      "type": "string",
+      "minLength": 1
+    },
+    "collection": {
+      "title": "System collection agent tag",
+      "description": "The `agent` member of every system collection definition (spec p8/04 R7, R8): whether an agent reads its rows (`read`) and how it writes them (`direct` as the caller, `plan` for a person to approve, or `never`). `reason` is required when `read` is false or `write` is `never`. A `readOnly` collection never has `write: direct`; unless it is `never` for `module-principal` or `public`, `detail` names who writes it. User collections are not tagged: they are `read: true, write: direct`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "read",
+        "write"
+      ],
+      "properties": {
+        "read": {
+          "type": "boolean"
+        },
+        "write": {
+          "enum": [
+            "direct",
+            "plan",
+            "never"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "read": {
+              "const": true
+            },
+            "write": {
+              "enum": [
+                "direct",
+                "plan"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "reason"
+          ]
+        }
+      ]
+    },
+    "gate": {
+      "description": "The permission a caller's two-sided meet (`GET /api/me/permissions`) must hold for kn-mcp to list the operation's tool (kn-dev spec p8/05 C4). `none`: every caller who reaches kn-mcp (personal routes, routes scoped by participants). `system`: a system permission, a name of core's or a module package's permission catalog (the lint checks). `collection` with `action`: the caller's record action on a collection; `{collection}` is the operation's own `{collection}` path parameter, which kn-mcp turns into an enum of the collections whose action the meet holds. Both members: both must hold. The gate never widens anything: the platform still decides each call.",
+      "oneOf": [
+        {
+          "const": "none"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "system": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "collection": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9_-]*|\\{collection\\})$"
+            },
+            "action": {
+              "enum": [
+                "read",
+                "create",
+                "edit",
+                "delete"
+              ]
+            }
+          },
+          "dependentRequired": {
+            "collection": [
+              "action"
+            ],
+            "action": [
+              "collection"
+            ]
+          }
+        }
+      ]
+    },
+    "toolset": {
+      "description": "The toolset kn-mcp generates the operation's tool in: a name of `schemas/agent/toolsets.json` (the lint checks). Only an operation with a toolset is generated (kn-dev spec p8/05 C7).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    }
+  },
+  "examples": [
+    {
+      "expose": "records",
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
+    },
+    {
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks",
+      "detail": "Compiles the formula and stores nothing."
+    },
+    {
+      "expose": "config",
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
+    },
+    {
+      "expose": "never",
+      "reason": "caller-credential"
+    }
+  ]
+}

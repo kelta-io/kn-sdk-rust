@@ -126,6 +126,7 @@ pub struct Builder {
     key_refresh: Option<KeyRefresh>,
     answer_cache: Option<Arc<dyn AnswerCache>>,
     replay_guard: Option<Arc<dyn ReplayGuard>>,
+    in_flight: Option<crate::router::InFlight>,
 }
 
 /// The shared state of a built module.
@@ -142,6 +143,8 @@ pub(crate) struct State {
     pub api: Arc<Api>,
     pub ready: AtomicBool,
     pub route_caps: Option<kn_routes::module::ModuleRoutesFile>,
+    /// The route calls' in-flight limiter (kn-dev spec p8/21 R11), when the module set one.
+    pub in_flight: Option<crate::router::InFlight>,
 }
 
 /// A built module: its router, its probe router (C8) and, for a native module, its key refresh.
@@ -164,6 +167,7 @@ impl Module {
             key_refresh: None,
             answer_cache: None,
             replay_guard: None,
+            in_flight: None,
         }
     }
 
@@ -259,6 +263,14 @@ impl Builder {
         self
     }
 
+    /// The route calls' in-flight limiter (kn-dev spec p8/21 R11): a route handler takes a slot
+    /// with [`crate::routes::RouteCall::admit`]. Without one, `admit` always grants an unbounded
+    /// slot and the module behaves as before.
+    pub fn in_flight(mut self, limiter: crate::router::InFlight) -> Self {
+        self.in_flight = Some(limiter);
+        self
+    }
+
     /// Checks every registration against the version's declarations and returns the module.
     ///
     /// # Errors
@@ -275,6 +287,7 @@ impl Builder {
             key_refresh,
             answer_cache,
             replay_guard,
+            in_flight,
         } = self;
         let base = match &config.audience {
             Audience::Base(base) => Some(base.as_str()),
@@ -352,6 +365,7 @@ impl Builder {
                 api,
                 ready: AtomicBool::new(false),
                 route_caps,
+                in_flight,
             }),
         };
         if let Some(refresh) = key_refresh {

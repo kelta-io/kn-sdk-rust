@@ -1,24 +1,178 @@
 {
   "protocolVersion": 2,
   "id": "kn-mcp",
-  "version": "1.2.0",
+  "version": "1.16.0",
   "name": "Kelta MCP",
-  "description": "An MCP server for AI agents that act as the signed-in user: record, flow, approval, search and module-action tools and collection resources generated from the caller's view of the tenant, and configuration tools (list, describe, plan, apply, export, seed) for a caller who may customize setup. Its delegated setup grants open, at most, these config types for writing: CUSTOMIZE_APPLICATION: collections, fields, field-types (tenant CUSTOM_ field types), global-picklists, validation-rules, list-views, member-quotas, message-templates, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive; a person activates them); VIEW_SETUP: reading setup, and setting-values, which an agent can never write. A destructive change needs the person's own approval.",
+  "description": "An MCP server for agents acting as the signed-in user: record, flow, approval, search, action, operation, draft and config tools. It writes at most these config types: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, metrics, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive); VIEW_SETUP: none (setting-values never). GENERATE_DOCUMENTS generates; VIEW_CREDENTIALS, VIEW_EMAIL_LOG, KN_FILES__USE, KN_OBSERVABILITY__READ read (no secret); SEND_EMAIL only drafts. Read only: MANAGE_USERS, MANAGE_CONNECTED_APPS, MANAGE_SANDBOXES. Security changes wait for kelta approve. It shows Kelta views that read your data as you, and the saved views and record pages your admins offer; describe_view_components, kn://components read blocks.",
   "tier": "tenant",
   "package": {
     "path": "kn-package.json",
-    "sha256": "cdd97db0ba25ea22141b4114a4369543c958d952587b1a6f7be9a974942480fc"
+    "sha256": "2bd25866c5d40e90cc85efce8de2495d676a6d172782a3ffa700ae4652d52f38"
   },
   "permissions": {
     "delegated": {
       "system": [
         "VIEW_SETUP",
         "CUSTOMIZE_APPLICATION",
-        "MANAGE_WORKFLOWS"
+        "MANAGE_WORKFLOWS",
+        "GENERATE_DOCUMENTS",
+        "VIEW_CREDENTIALS",
+        "VIEW_EMAIL_LOG",
+        "SEND_EMAIL",
+        "KN_FILES__USE",
+        "KN_OBSERVABILITY__READ"
+      ],
+      "readOnlySystem": [
+        "MANAGE_USERS",
+        "MANAGE_CONNECTED_APPS",
+        "MANAGE_SANDBOXES"
+      ],
+      "moduleRoutes": [
+        {
+          "module": "kn-files",
+          "routes": [
+            "attachment",
+            "attachments",
+            "content"
+          ]
+        },
+        {
+          "module": "kn-observability",
+          "routes": [
+            "logs",
+            "metrics-endpoints",
+            "metrics-series",
+            "metrics-summary",
+            "request",
+            "request-span",
+            "request-spans",
+            "requests"
+          ]
+        }
       ],
       "objects": [
         {
+          "collection": "activity-sources",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "apis",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "approval-assignments",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "approval-processes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "approval-requests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "audit-events",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "auth-methods",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "components",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "config-applies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "config-git-pushes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connected-apps",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "credential-tests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "credential-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "credentials",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "document-assets",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "document-templates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "egress-hosts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "email-suppressions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "event-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-types",
           "actions": [
             "read"
           ]
@@ -30,7 +184,247 @@
           ]
         },
         {
+          "collection": "flow-run-steps",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "flow-runs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "flow-signals",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "flow-tools",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "flows",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "global-picklists",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "job-runs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "job-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "list-views",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "member-quotas",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "message-templates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "metrics",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "module-tasks",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "oidc-providers",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-assignments",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-nodes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "permissions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "profile-field-permissions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "profile-object-permissions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "profile-system-permissions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "profiles",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "sandboxes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "scheduled-jobs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "setting-values",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "tenant-module-applies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "tenant-module-dead-letters",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "tenant-modules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "tenants",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "trigger-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-hierarchies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-menus",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-messages",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-routes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-setup-categories",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-slot-assignments",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-themes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-views",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "user-entitlements",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "users",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "validation-rules",
           "actions": [
             "read"
           ]

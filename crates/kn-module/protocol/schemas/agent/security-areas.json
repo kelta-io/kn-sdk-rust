@@ -1,0 +1,71 @@
+{
+  "description": "The security-administration areas (kn-dev spec p8/04 R11, decision D-A): an agent reads them and drafts changes to them as plans, which a person approves. No write operation in an area is tier `write` (it is `plan`, or `never`), and no collection of an area is `write: direct`. An operation is in an area when its file is one of `files` or its path is one of `paths` or under one (`<path>/…`). The JSON:API lint checks the operations; core-model's `security_area_write_is_plan` checks the collections. A new area, or a change to one, needs Craig.",
+  "areas": [
+    {
+      "name": "identity-admin",
+      "files": ["openapi/identity/admin.yaml"],
+      "paths": [],
+      "collections": ["users"]
+    },
+    {
+      "name": "connected-apps",
+      "files": ["openapi/identity/connected-apps.yaml"],
+      "paths": [],
+      "collections": ["connected-apps"]
+    },
+    {
+      "name": "profiles-and-permissions",
+      "files": [],
+      "paths": [],
+      "collections": ["profiles", "permissions", "profile-object-permissions", "profile-field-permissions", "profile-system-permissions"]
+    },
+    {
+      "name": "auth-methods",
+      "files": [],
+      "paths": [],
+      "collections": ["auth-methods"]
+    },
+    {
+      "name": "oidc-providers",
+      "files": ["openapi/core/oidc-provider-discoveries.yaml"],
+      "paths": [],
+      "collections": ["oidc-providers"]
+    },
+    {
+      "name": "credentials",
+      "files": [],
+      "paths": ["/api/credential-tests", "/api/credentials"],
+      "collections": ["credentials"]
+    },
+    {
+      "name": "apis",
+      "files": [],
+      "paths": [],
+      "collections": ["apis"]
+    },
+    {
+      "name": "egress-hosts",
+      "files": [],
+      "paths": [],
+      "collections": ["egress-hosts"]
+    },
+    {
+      "name": "tenant-modules",
+      "files": ["openapi/core/tenant-modules.yaml"],
+      "paths": ["/api/module-versions", "/api/tenant-module-dead-letter-replays", "/api/tenant-module-dead-letters", "/api/tenant-module-health-checks"],
+      "collections": ["tenant-modules", "tenant-module-applies", "tenant-module-dead-letters"]
+    },
+    {
+      "name": "settings",
+      "files": [],
+      "paths": ["/api/admin/setting-values", "/api/admin/settings"],
+      "collections": ["setting-values"]
+    },
+    {
+      "name": "sandboxes",
+      "files": ["openapi/core/sandboxes.yaml"],
+      "paths": [],
+      "collections": ["sandboxes"]
+    }
+  ]
+}

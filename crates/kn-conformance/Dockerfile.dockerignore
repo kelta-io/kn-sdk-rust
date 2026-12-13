@@ -15,6 +15,7 @@
 !kn-observability/
 !kn-files/
 !kn-mcp/
+!kn-ui-core/
 !kn-protocol/
 **/target/
 **/node_modules/

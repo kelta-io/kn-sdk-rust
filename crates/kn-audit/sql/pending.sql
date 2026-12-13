@@ -21,7 +21,7 @@ CREATE INDEX audit_pending_tenant_due ON @audit_pending (tenant_id, next_attempt
 ALTER TABLE @audit_pending ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY @audit_pending FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON @audit_pending FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

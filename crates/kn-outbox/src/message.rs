@@ -59,8 +59,8 @@ impl fmt::Debug for Subject {
 }
 
 /// The headers an emitter stores with a message (`traceparent`, `tracestate`,
-/// `Kelta-Message-Key`). The relay adds `Nats-Msg-Id`, `X-Tenant-Id` and `Kelta-Outbox-Seq`;
-/// those names are refused here.
+/// `Kelta-Message-Key`). The relay adds `Nats-Msg-Id`, `X-Tenant-Id`, `X-Org-Node-Id` and
+/// `Kelta-Outbox-Seq`; those names are refused here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Headers(BTreeMap<String, String>);
 
@@ -197,6 +197,10 @@ pub struct OutboxMessage {
     pub payload: Bytes,
     /// Chooses the partition.
     pub key: PartitionKey,
+    /// The org node a tenant message is about (kn-dev spec p9/06 R37): the envelope's
+    /// `orgNodeId`, stored with the row and published as `X-Org-Node-Id`. `None`: the tenant's
+    /// root. Ignored on a platform event.
+    pub org_node: Option<Uuid>,
 }
 
 impl OutboxMessage {
@@ -208,7 +212,14 @@ impl OutboxMessage {
             headers: Headers::new(),
             payload: payload.into(),
             key,
+            org_node: None,
         }
+    }
+
+    /// The same message about `node` (an envelope's `orgNodeId`); `None`: the tenant's root.
+    #[must_use]
+    pub fn with_org_node(self, node: Option<Uuid>) -> Self {
+        Self { org_node: node, ..self }
     }
 
     /// The same message with `id` (an envelope's `eventId`).
@@ -284,7 +295,15 @@ mod tests {
     fn headers_refuse_relay_names_and_line_breaks() {
         let mut headers = Headers::new();
         headers.insert("traceparent", "00-abc-def-01").unwrap();
-        for name in ["Nats-Msg-Id", "x-tenant-id", "Kelta-Outbox-Seq", "", "a:b", "a b"] {
+        for name in [
+            "Nats-Msg-Id",
+            "x-tenant-id",
+            "X-Org-Node-Id",
+            "Kelta-Outbox-Seq",
+            "",
+            "a:b",
+            "a b",
+        ] {
             assert!(headers.insert(name, "v").is_err(), "{name:?}");
         }
         assert!(headers.insert("tracestate", "a\r\nb").is_err());

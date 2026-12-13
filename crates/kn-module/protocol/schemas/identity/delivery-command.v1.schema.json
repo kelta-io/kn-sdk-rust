@@ -51,6 +51,7 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": { "by": "id", "onDelete": "restrict", "scope": "tenant", "type": "users" },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }
@@ -96,6 +97,7 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": { "by": "id", "onDelete": "restrict", "scope": "tenant", "type": "users" },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }
@@ -255,6 +257,7 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": { "by": "id", "onDelete": "restrict", "scope": "tenant", "type": "users" },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }

@@ -11,6 +11,7 @@ outbox: rls enabled, forced
   column headers jsonb not null
   column payload bytea not null
   column created_at timestamp with time zone not null default now()
+  column org_node_id uuid not null
   constraint outbox_pkey: PRIMARY KEY (partition, seq)
   constraint outbox_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
   index outbox_pkey
@@ -28,6 +29,7 @@ outbox_dead: rls enabled, forced
   column created_at timestamp with time zone not null default now()
   column dead_at timestamp with time zone not null default now()
   column reason text not null
+  column org_node_id uuid not null
   constraint outbox_dead_pkey: PRIMARY KEY (seq)
   constraint outbox_dead_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
   index outbox_dead_pkey

@@ -38,6 +38,42 @@
           "description": "The event's `timestamp`: the request's `occurredAt`, or when core accepted it."
         }
       }
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orgNode"
+      ],
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-nodes"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "description": "The node the event names (kn-dev spec p9/06 R48): the request's `orgNode`, else the tenant's root."
+        }
+      }
     }
   },
   "$defs": {
@@ -118,6 +154,33 @@
                     }
                   },
                   "description": "The flow run that caused the event (C23): one of the tenant's runs, else `400 reference` at `/data/relationships/run`. The event's `correlationId` is that run's root run id, so the chain depth of the flows it starts counts on."
+                },
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  },
+                  "description": "The org-tree node the event is about (kn-dev spec p9/06 R48): one of the tenant's nodes, else `400 reference` at `/data/relationships/orgNode`. The envelope's `orgNodeId` names it; absent, the tenant's root. The install's principal holds a root assignment, so any node of the tenant may be named."
                 }
               }
             }
@@ -156,6 +219,14 @@
       "attributes": {
         "eventType": "acc-billing.invoice-paid",
         "occurredAt": "2026-11-12T10:00:01Z"
+      },
+      "relationships": {
+        "orgNode": {
+          "data": {
+            "type": "org-nodes",
+            "id": "0193f5a2-0000-7000-8000-000000000001"
+          }
+        }
       }
     }
   ]

@@ -27,7 +27,7 @@ mod query;
 
 pub use document::{
     Document, DocumentError, ErrorMeta, ErrorObject, Identifier, Linkage, Relationship, Rendered, Resource, Source,
-    errors, render,
+    errors, render, render_owned,
 };
 pub use links::{LinkBuilder, page_meta};
 pub use negotiate::{Negotiate, Policy, check_accept, check_content_type};

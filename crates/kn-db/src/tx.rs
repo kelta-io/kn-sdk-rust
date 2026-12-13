@@ -15,6 +15,7 @@ use sqlx::{AssertSqlSafe, Describe, Either, Execute, Executor, PgConnection, Pos
 use std::collections::BTreeMap;
 use tokio::time::Instant;
 use tracing::{Instrument as _, Span};
+use uuid::Uuid;
 
 use crate::ddl::DdlSession;
 use crate::error::{DbError, Result};
@@ -42,6 +43,171 @@ pub const PLATFORM_ROLE: &str = "kn_platform";
 
 /// The setting every `tenant_isolation` policy reads.
 pub(crate) const BINDING: &str = "app.current_tenant_id";
+
+/// The node a [`TenantTx`] is bound to (kn-dev spec p9/03 R1, R2): every tenant transaction has
+/// one, so no path forgets it. [`NodeBinding::node`] binds a verified caller's node;
+/// [`NodeBinding::root`] binds the tenant's root (its id is the tenant's, spec p9/01 C2) with a
+/// label, for a path with no verified caller (R38). Each service's scan test lists every call site
+/// of both (`ROOT_BINDINGS`). No `Default` and no public variant.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct NodeBinding(Binding);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    /// The node, the bound assignment (p9/06 R56) and the bound user (p9/07 R14).
+    Node(Uuid, Option<Uuid>, Option<Uuid>),
+    Root(&'static str),
+}
+
+impl NodeBinding {
+    /// A verified caller's node. The tenant's own id is its root: a root binding, without a label.
+    pub fn node(id: Uuid) -> Self {
+        Self(Binding::Node(id, None, None))
+    }
+
+    /// A verified caller's node and the assignment the caller is bound through (kn-dev spec p9/02
+    /// R26): the assertion's `nid` and `aid`, or a hop of work at its node and the assignment the
+    /// work acts through (kn-dev spec p9/06 R1). The transaction carries it for its audit events
+    /// (R56), and below the root the `BEGIN` message sets it in
+    /// [`crate::policy::ASSIGNMENT_SETTING`], which `org_assignment`'s read policy reads so the
+    /// binding sees its own assignment row wherever it sits (R3).
+    pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
+        Self(Binding::Node(id, Some(assignment), None))
+    }
+
+    /// A verified caller's node, with the caller's user (kn-dev spec p9/07 R14): the transaction
+    /// also sets [`crate::policy::USER_SETTING`], which `org_assignment`'s reach policy reads for
+    /// its bound-user branch (a caller sees its own assignments at every node). Nothing else
+    /// reads it, and it is never set on a root binding.
+    pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+        Self::node(id).with_user(user)
+    }
+
+    /// This binding with the caller's user as well (kn-dev spec p9/07 R14), as
+    /// [`NodeBinding::node_of_user`] sets it: a bound caller below the root carries both its
+    /// assignment and its user. A root label's binding has no user and stays as it is.
+    #[must_use]
+    pub fn with_user(self, user: Uuid) -> Self {
+        match self.0 {
+            Binding::Node(id, assignment, _) => Self(Binding::Node(id, assignment, (!user.is_nil()).then_some(user))),
+            Binding::Root(_) => self,
+        }
+    }
+
+    /// The bound user of [`NodeBinding::node_of_user`] and [`NodeBinding::with_user`].
+    pub(crate) fn user(&self) -> Option<Uuid> {
+        match self.0 {
+            Binding::Node(_, _, user) => user,
+            Binding::Root(_) => None,
+        }
+    }
+
+    /// The tenant's root, for a path with no verified caller; `label` names the path.
+    pub fn root(label: &'static str) -> Self {
+        Self(Binding::Root(label))
+    }
+
+    /// The bound assignment, for a [`NodeBinding::assigned`].
+    pub fn assignment(&self) -> Option<Uuid> {
+        match self.0 {
+            Binding::Node(_, assignment, _) => assignment,
+            Binding::Root(_) => None,
+        }
+    }
+
+    /// The root label, for a [`NodeBinding::root`].
+    pub fn label(&self) -> Option<&'static str> {
+        match self.0 {
+            Binding::Root(label) => Some(label),
+            Binding::Node(..) => None,
+        }
+    }
+
+    /// The bound node's id in `tenant`. The nil UUID is never a node.
+    pub(crate) fn resolve(self, tenant: TenantId) -> Result<uuid::Uuid> {
+        match self.0 {
+            Binding::Root(_) => Ok(tenant.as_uuid()),
+            Binding::Node(id, ..) if id.is_nil() => Err(DbError::InvalidTenantId("the nil UUID is not a node")),
+            Binding::Node(id, ..) => Ok(id),
+        }
+    }
+}
+
+impl fmt::Debug for NodeBinding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Binding::Node(id, None, None) => write!(f, "NodeBinding::node({})", id.hyphenated()),
+            Binding::Node(id, Some(assignment), None) => write!(
+                f,
+                "NodeBinding::assigned({}, {})",
+                id.hyphenated(),
+                assignment.hyphenated()
+            ),
+            Binding::Node(id, None, Some(user)) => write!(
+                f,
+                "NodeBinding::node_of_user({}, {})",
+                id.hyphenated(),
+                user.hyphenated()
+            ),
+            Binding::Node(id, Some(assignment), Some(user)) => write!(
+                f,
+                "NodeBinding::assigned({}, {}).with_user({})",
+                id.hyphenated(),
+                assignment.hyphenated(),
+                user.hyphenated()
+            ),
+            Binding::Root(label) => write!(f, "NodeBinding::root({label:?})"),
+        }
+    }
+}
+
+/// The role a binding of `node` in `tenant` runs as (kn-dev spec p9/03 R3): [`crate::policy::ROOT_ROLE`]
+/// exactly when the node is the tenant's root, else the application role (`None`). Decided from
+/// the two ids alone; no caller passes a role.
+pub fn binding_role(tenant: TenantId, node: uuid::Uuid) -> Option<&'static str> {
+    (node == tenant.as_uuid()).then_some(crate::policy::ROOT_ROLE)
+}
+
+/// The statement that puts a transaction bound to `node` back in its bound role (kn-dev spec
+/// p9/03 R4): after a DDL session or a narrowing.
+pub(crate) fn bound_role_statement(tenant: TenantId, node: uuid::Uuid) -> String {
+    match binding_role(tenant, node) {
+        Some(role) => format!("SET LOCAL ROLE {role}"),
+        None => "SET LOCAL ROLE NONE".to_owned(),
+    }
+}
+
+/// The binding's settings: `set_config('app.current_tenant_id', …), set_config('app.current_org_node', …)`,
+/// `set_config('app.current_user_id', …)` for a binding below the root that names its user
+/// (kn-dev spec p9/07 R14), and `set_config('app.current_org_assignment', …)` for one that names
+/// its assignment (kn-dev spec p9/06 R3). Only validated UUIDs are interpolated.
+pub(crate) fn binding_settings(
+    tenant: TenantId,
+    node: uuid::Uuid,
+    user: Option<uuid::Uuid>,
+    assignment: Option<uuid::Uuid>,
+) -> String {
+    let mut settings = format!(
+        "set_config('{BINDING}', '{tenant}', true), set_config('{}', '{}', true)",
+        crate::policy::ORG_NODE_SETTING,
+        node.hyphenated()
+    );
+    if let Some(user) = user.filter(|_| node != tenant.as_uuid()) {
+        settings.push_str(&format!(
+            ", set_config('{}', '{}', true)",
+            crate::policy::USER_SETTING,
+            user.hyphenated()
+        ));
+    }
+    if let Some(assignment) = assignment.filter(|_| node != tenant.as_uuid()) {
+        settings.push_str(&format!(
+            ", set_config('{}', '{}', true)",
+            crate::policy::ASSIGNMENT_SETTING,
+            assignment.hyphenated()
+        ));
+    }
+    settings
+}
 
 /// Identifies one transaction within this process: a counter, never reused while the process
 /// runs. `kn_outbox::commit` uses it to refuse a receipt that another transaction made (spec
@@ -151,14 +317,17 @@ impl Db {
     /// [`TxTimeouts::tenant`] gives for it now.
     ///
     /// One simple-query message, so one round trip:
-    /// `BEGIN; SELECT set_config('app.current_tenant_id', '<tenant>', true), set_config('statement_timeout', …), set_config('idle_in_transaction_session_timeout', …)`.
-    /// Every setting is transaction-local: it ends with the transaction, whatever ends it.
+    /// `BEGIN; SELECT set_config('app.current_tenant_id', '<tenant>', true), set_config('app.current_org_node', '<node>', true), set_config('statement_timeout', …), set_config('idle_in_transaction_session_timeout', …)`,
+    /// then `; SET LOCAL ROLE kn_org_root` exactly when `node` is the tenant's root (kn-dev spec
+    /// p9/03 R1, R3). Every setting is transaction-local: it ends with the transaction, whatever
+    /// ends it.
     #[track_caller]
     pub fn begin_tenant<'db>(
         &'db self,
         scope: &TenantScope,
+        node: NodeBinding,
     ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
-        self.begin_tenant_with(scope, "BEGIN", Location::caller())
+        self.begin_tenant_with(scope, node, "BEGIN", Location::caller())
     }
 
     /// Begins a read snapshot bound to `scope`'s tenant (spec p1/08 C30): `BEGIN ISOLATION LEVEL
@@ -169,9 +338,11 @@ impl Db {
     pub fn begin_tenant_read<'db>(
         &'db self,
         scope: &TenantScope,
+        node: NodeBinding,
     ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
         self.begin_tenant_with(
             scope,
+            node,
             "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
             Location::caller(),
         )
@@ -180,32 +351,45 @@ impl Db {
     fn begin_tenant_with<'db>(
         &'db self,
         scope: &TenantScope,
+        node: NodeBinding,
         begin: &'static str,
         began_at: &'static Location<'static>,
     ) -> impl Future<Output = Result<TenantTx<'db>>> + Send + 'db {
         let scope = scope.clone();
-        let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id());
+        let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id(), root = node.label());
         async move {
+            let bound = node.resolve(scope.id())?;
             let Timeouts {
                 acquire,
                 statement,
                 idle_in_transaction,
             } = self.timeouts.tenant(&scope);
-            // Only validated values are interpolated: a TenantId renders as [0-9a-f-]{36};
-            // `begin` is one of two constants.
-            let sql = format!(
-                "{begin}; SELECT set_config('{BINDING}', '{}', true), \
+            // Only validated values are interpolated: a TenantId and a node render as
+            // [0-9a-f-]{36}; `begin` is one of two constants, the role a constant.
+            let mut sql = format!(
+                "{begin}; SELECT {}, \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
-                scope.id(),
+                binding_settings(scope.id(), bound, node.user(), node.assignment()),
                 millis(statement),
                 millis(idle_in_transaction),
             );
+            if let Some(role) = binding_role(scope.id(), bound) {
+                sql.push_str(&format!("; SET LOCAL ROLE {role}"));
+            }
             let tx = tokio::time::timeout(acquire, begin_detached(&self.pool, sql))
                 .instrument(span.clone())
                 .await
                 .map_err(|_| DbError::PoolTimeout)??;
-            let mut tenant = TenantTx::new(tx, scope, span, began_at, self.options.long_transaction_warning);
+            let mut tenant = TenantTx::new(
+                tx,
+                scope,
+                bound,
+                node.assignment(),
+                span,
+                began_at,
+                self.options.long_transaction_warning,
+            );
             tenant.poisoned.statement_limit = Some(statement);
             Ok(tenant)
         }
@@ -289,16 +473,23 @@ impl Db {
     /// Crate-internal: a transaction bound to a tenant as `kn_platform`, for
     /// [`crate::testing::predicate_only_tx`].
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) async fn begin_tenant_as_platform(&self, scope: &TenantScope) -> Result<TenantTx<'_>> {
+    pub(crate) async fn begin_tenant_as_platform(
+        &self,
+        scope: &TenantScope,
+        node: NodeBinding,
+    ) -> Result<TenantTx<'_>> {
         let span = tracing::info_span!("db.tenant_tx", tenant = %scope.id(), rls = "off");
+        let bound = node.resolve(scope.id())?;
         let sql = format!(
-            "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT set_config('{BINDING}', '{}', true)",
-            scope.id()
+            "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT {}",
+            binding_settings(scope.id(), bound, node.user(), node.assignment())
         );
         let tx = begin_detached(&self.pool, sql).await?;
         Ok(TenantTx::new(
             tx,
             scope.clone(),
+            bound,
+            node.assignment(),
             span,
             Location::caller(),
             self.options.long_transaction_warning,
@@ -323,6 +514,10 @@ pub struct TenantTx<'db> {
     tx: export_snapshot::TenantTransaction,
     id: TxId,
     scope: TenantScope,
+    /// The bound node (kn-dev spec p9/03 R1): the tenant's id for a root binding.
+    node: Uuid,
+    /// The bound assignment of a [`NodeBinding::assigned`] (kn-dev spec p9/06 R56).
+    assignment: Option<Uuid>,
     span: Span,
     /// Set while a [`DdlSession`] is open, and left set when one is dropped unfinished or fails
     /// to open: every later statement and the commit are refused (spec p1/07 Q4).
@@ -356,6 +551,7 @@ impl fmt::Debug for TenantTx<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TenantTx")
             .field("scope", &self.scope)
+            .field("node", &self.node)
             .finish_non_exhaustive()
     }
 }
@@ -364,6 +560,8 @@ impl<'db> TenantTx<'db> {
     fn new(
         tx: Transaction<'static, Postgres>,
         scope: TenantScope,
+        node: Uuid,
+        assignment: Option<Uuid>,
         span: Span,
         began_at: &'static Location<'static>,
         warn_after: Duration,
@@ -373,6 +571,8 @@ impl<'db> TenantTx<'db> {
             id: TxId::next(),
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
+            node,
+            assignment,
             span,
             poisoned: TransactionSecurity::default(),
             bound: None,
@@ -394,6 +594,35 @@ impl<'db> TenantTx<'db> {
     /// The bound tenant and its data schema.
     pub fn scope(&self) -> &TenantScope {
         &self.scope
+    }
+
+    /// The bound node (kn-dev spec p9/03 R2): the tenant's id for a root binding.
+    pub fn node(&self) -> Uuid {
+        self.node
+    }
+
+    /// The bound assignment (kn-dev spec p9/06 R56): the caller's `aid` when the transaction was
+    /// begun with [`NodeBinding::assigned`] (a verified caller, or a hop of work acting through it),
+    /// else `None` (a root label, system work, a guest).
+    pub fn assignment(&self) -> Option<Uuid> {
+        self.assignment
+    }
+
+    /// Whether the bound node is the tenant's root (kn-dev spec p9/03 R2, R3).
+    pub fn is_root(&self) -> bool {
+        self.node == self.scope.id().as_uuid()
+    }
+
+    /// The explicit reach predicate of a non-root binding (kn-dev spec p9/03 R21, C5): `None` at
+    /// the root, which adds no condition (R20). Row-level security stays the guarantee; this
+    /// second, independent filter keeps statements inside the reach when RLS is off.
+    pub fn node_predicate(&self) -> Option<crate::NodePredicate> {
+        (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node))
+    }
+
+    /// The statement that puts this transaction back in its bound role (R4).
+    pub(crate) fn bound_role_statement(&self) -> String {
+        bound_role_statement(self.scope.id(), self.node)
     }
 
     /// The tenant's data schema.
@@ -873,7 +1102,7 @@ async fn before_bounded(
     Ok(())
 }
 
-fn deadline_error() -> sqlx::Error {
+pub(crate) fn deadline_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument("security transaction deadline elapsed".into())
 }
 

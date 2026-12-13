@@ -1,0 +1,78 @@
+error[E0061]: this method takes 2 arguments but 1 argument was supplied
+ --> tests/ui/fail/tenant_tx_without_node.rs:6:18
+  |
+6 |     let _tx = db.begin_tenant(scope).await;
+  |                  ^^^^^^^^^^^^------- argument #2 of type `NodeBinding` is missing
+  |
+note: method defined here
+ --> src/tx.rs
+  |
+  |     pub fn begin_tenant<'db>(
+  |            ^^^^^^^^^^^^
+help: provide the argument
+  |
+6 |     let _tx = db.begin_tenant(scope, /* NodeBinding */).await;
+  |                                    +++++++++++++++++++
+
+error[E0599]: no associated function or constant named `default` found for struct `NodeBinding` in the current scope
+ --> tests/ui/fail/tenant_tx_without_node.rs:7:33
+  |
+7 |     let _default = NodeBinding::default();
+  |                                 ^^^^^^^ associated function or constant not found in `NodeBinding`
+  |
+note: if you're trying to build a new `NodeBinding` consider using one of the following associated functions:
+      NodeBinding::node
+      NodeBinding::assigned
+      NodeBinding::node_of_user
+      NodeBinding::root
+ --> src/tx.rs
+  |
+  |     pub fn node(id: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn root(label: &'static str) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `Node` found for struct `NodeBinding` in the current scope
+ --> tests/ui/fail/tenant_tx_without_node.rs:8:33
+  |
+8 |     let _variant = NodeBinding::Node(uuid::Uuid::nil());
+  |                                 ^^^^ associated function or constant not found in `NodeBinding`
+  |
+note: if you're trying to build a new `NodeBinding` consider using one of the following associated functions:
+      NodeBinding::node
+      NodeBinding::assigned
+      NodeBinding::node_of_user
+      NodeBinding::root
+ --> src/tx.rs
+  |
+  |     pub fn node(id: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn root(label: &'static str) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is an associated function `node` with a similar name
+  |
+8 -     let _variant = NodeBinding::Node(uuid::Uuid::nil());
+8 +     let _variant = NodeBinding::node(uuid::Uuid::nil());
+  |
+
+error[E0277]: the trait bound `NodeBinding: From<uuid::Uuid>` is not satisfied
+ --> tests/ui/fail/tenant_tx_without_node.rs:9:48
+  |
+9 |     let _from: NodeBinding = uuid::Uuid::nil().into();
+  |                                                ^^^^ the trait `From<uuid::Uuid>` is not implemented for `NodeBinding`
+  |
+  = note: required for `uuid::Uuid` to implement `Into<NodeBinding>`

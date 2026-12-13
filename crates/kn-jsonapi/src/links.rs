@@ -65,6 +65,41 @@ impl LinkBuilder {
         format!("{path}?{}", query.join("&"))
     }
 
+    /// The links of a cursor page at `path` (kn-dev spec ops/db-query-load C3): `self` (this
+    /// page's `page[after]`), `first` (`page[after]=`) and, while a next row may exist, `next`
+    /// (`page[after]` the cursor `next`). Each repeats every parameter of `params` but
+    /// `page[after]`, `page[number]` and `page[size]`, in order, then the page. No `last` or
+    /// `prev`: a cursor page counts nothing.
+    pub fn cursor_links<K: AsRef<str>, V: AsRef<str>>(
+        path: &str,
+        params: &[(K, V)],
+        size: u64,
+        next: Option<&str>,
+    ) -> Map<String, Value> {
+        let link = |after: &str| {
+            let mut all: Vec<(&str, String)> = params
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_ref(), "page[after]" | "page[number]" | "page[size]"))
+                .map(|(k, v)| (k.as_ref(), v.as_ref().to_owned()))
+                .collect();
+            all.push(("page[after]", after.to_owned()));
+            all.push(("page[size]", size.to_string()));
+            Value::String(Self::with_query(path, &all))
+        };
+        let current = params
+            .iter()
+            .rev()
+            .find(|(k, _)| k.as_ref() == "page[after]")
+            .map_or("", |(_, v)| v.as_ref());
+        let mut links = Map::new();
+        links.insert("self".into(), link(current));
+        links.insert("first".into(), link(""));
+        if let Some(next) = next {
+            links.insert("next".into(), link(next));
+        }
+        links
+    }
+
     /// The pagination links of a paged collection at `path` (rule 10): `self`, `first`, `last`,
     /// `prev` and `next` (`null` at the ends). Each repeats every parameter of `params` but
     /// `page[number]` and `page[size]`, in order, then the page. `last` of an empty collection
@@ -186,5 +221,28 @@ mod tests {
             page_meta(1, 200, 0, 0, Some(500)),
             json!({"number": 1, "size": 200, "total": 0, "totalPages": 0, "requestedSize": 500, "clamped": true})
         );
+    }
+
+    /// Kn-dev spec ops/db-query-load C3: `self`, `first`, and `next` only while one may exist;
+    /// no `last` or `prev`.
+    #[test]
+    fn cursor_links() {
+        let params = [("sort", "-createdAt"), ("page[after]", "abc"), ("page[size]", "2")];
+        let links = LinkBuilder::cursor_links("/t/api/g", &params, 2, Some("def"));
+        assert_eq!(
+            links["self"],
+            "/t/api/g?sort=-createdAt&page%5Bafter%5D=abc&page%5Bsize%5D=2"
+        );
+        assert_eq!(
+            links["first"],
+            "/t/api/g?sort=-createdAt&page%5Bafter%5D=&page%5Bsize%5D=2"
+        );
+        assert_eq!(
+            links["next"],
+            "/t/api/g?sort=-createdAt&page%5Bafter%5D=def&page%5Bsize%5D=2"
+        );
+        assert!(!links.contains_key("last") && !links.contains_key("prev"));
+        let end = LinkBuilder::cursor_links("/t/api/g", &params, 2, None);
+        assert!(!end.contains_key("next"));
     }
 }

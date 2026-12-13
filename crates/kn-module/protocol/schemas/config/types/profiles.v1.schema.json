@@ -1,8 +1,37 @@
 {
+  "$defs": {
+    "assignable-profiles.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/assignable-profiles.v1.schema.json",
+      "description": "The profiles a binding holding this profile below the tenant's root may grant (kn-dev spec p9/07 R5, R6): 0-100 unique profile names, sorted on write, default empty. Each name is a profile of the tenant; a listed profile cannot be deleted (409 IN_USE) unless the same write or plan drops the name. A service or delegation profile is never listed (400 profileNotAssignable). A grant passes only when the granted profile is listed here, its system permissions are within this profile's and its own list within this one.",
+      "items": {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "profiles"
+        }
+      },
+      "maxItems": 100,
+      "title": "Assignable profiles v1 (profiles.assignableProfiles)",
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "assignableProfiles": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/authz/assignable-profiles.v1.schema.json",
+      "default": [],
+      "description": "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
+      "title": "assignableProfiles",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
     "delegatedDirectActions": {
       "default": false,
       "description": "On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.",
@@ -11,6 +40,13 @@
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
+    },
+    "delegatedReadOnlySystem": {
+      "description": "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
+      "readOnly": true,
+      "title": "delegatedReadOnlySystem",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
     },
     "delegatedUserCollections": {
       "description": "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",

@@ -16,7 +16,7 @@
     },
     "sources": {
       "type": "object",
-      "description": "Reads through the ordinary record API as the signed-in caller.",
+      "description": "Reads as the signed-in caller: through the ordinary record API, or a module's own `GET` route (kn-dev spec p4/16 G1).",
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/source" }
     },
@@ -35,6 +35,13 @@
       "maxLength": 64,
       "not": { "enum": ["prototype", "constructor", "links", "relationships"] },
       "description": "A state, source, action, slot, event, route parameter or formula input name."
+    },
+    "queryName": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\[[a-z][A-Za-z0-9]*\\])?$",
+      "maxLength": 64,
+      "not": { "pattern": "^page(\\[|$)" },
+      "description": "A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`."
     },
     "nodeId": {
       "type": "string",
@@ -163,6 +170,7 @@
       "properties": {
         "$source": { "$ref": "#/$defs/name" },
         "path": {
+          "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A path that stops early is valid; a `module-route` source's answer is the module's and stays unchecked.",
           "type": "array",
           "maxItems": 64,
           "items": {
@@ -252,7 +260,7 @@
     },
     "flowLaunchInput": {
       "type": "object",
-      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13). On run the shell reads the flow (`GET /api/flows?filter[name][eq]=<flow>&fields[flows]=displayName`, which needs `MANAGE_WORKFLOWS`), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`) and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
       "required": ["flow"],
       "dependentRequired": { "collection": ["id"], "id": ["collection"] },
       "additionalProperties": false,
@@ -272,17 +280,106 @@
     },
     "filter": {
       "type": "object",
-      "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string.",
+      "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{\"status\": {\"in\": [\"open\", \"won\"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.",
       "propertyNames": { "$ref": "#/$defs/fieldName" },
       "additionalProperties": {
         "type": "object",
         "minProperties": 1,
         "propertyNames": { "pattern": "^[a-z][a-zA-Z]*$", "maxLength": 32 },
+        "properties": {
+          "in": { "$ref": "#/$defs/listOperand" },
+          "containsAny": { "$ref": "#/$defs/listOperand" },
+          "containsAll": { "$ref": "#/$defs/listOperand" }
+        },
         "additionalProperties": { "$ref": "#/$defs/literalOrBinding" }
       }
     },
+    "listOperand": {
+      "description": "A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid.",
+      "anyOf": [
+        { "$ref": "#/$defs/literalOrBinding" },
+        { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": ["string", "number", "boolean"] } }
+      ]
+    },
     "source": {
-      "oneOf": [{ "$ref": "#/$defs/querySource" }, { "$ref": "#/$defs/recordSource" }]
+      "oneOf": [
+        { "$ref": "#/$defs/querySource" },
+        { "$ref": "#/$defs/recordSource" },
+        { "$ref": "#/$defs/moduleRouteSource" },
+        { "$ref": "#/$defs/aggregateSource" },
+        { "$ref": "#/$defs/metricSource" }
+      ]
+    },
+    "aggregateSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, \"timeBucket needs filter[<field>][gte] and filter[<field>][lt]\" (kn-dev spec p8/11 R3).",
+      "required": ["kind", "collection"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "aggregate" },
+        "collection": { "$ref": "#/$defs/fieldName" },
+        "groupBy": { "$ref": "#/$defs/aggregateFields", "maxItems": 5 },
+        "timeBucket": {
+          "oneOf": [
+            { "enum": ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"] },
+            { "$ref": "#/$defs/binding" }
+          ]
+        },
+        "sumOf": { "$ref": "#/$defs/aggregateFields" },
+        "avgOf": { "$ref": "#/$defs/aggregateFields" },
+        "minOf": { "$ref": "#/$defs/aggregateFields" },
+        "maxOf": { "$ref": "#/$defs/aggregateFields" },
+        "filter": { "$ref": "#/$defs/filter" },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "metricSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.",
+      "required": ["kind", "metric"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "metric" },
+        "metric": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 100, "description": "A metric's `name`, always a literal." },
+        "rangePreset": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
+            { "$ref": "#/$defs/binding" }
+          ],
+          "description": "A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone."
+        },
+        "rangeFrom": {
+          "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "$ref": "#/$defs/binding" }],
+          "description": "The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field."
+        },
+        "rangeTo": {
+          "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "$ref": "#/$defs/binding" }],
+          "description": "The range's exclusive end, as `rangeFrom`."
+        },
+        "timeBucket": {
+          "oneOf": [
+            { "enum": ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"] },
+            { "$ref": "#/$defs/binding" }
+          ]
+        },
+        "groupBy": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" },
+          "description": "Dimension fields the metric declares."
+        },
+        "filter": { "$ref": "#/$defs/filter", "description": "On dimension fields the metric declares; it narrows the metric's own filter." },
+        "compareTo": { "enum": ["previous", "previous-year"] },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "aggregateFields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/fieldName" }
     },
     "querySource": {
       "type": "object",
@@ -300,7 +397,15 @@
           "items": { "type": "string", "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$", "maxLength": 101 }
         },
         "pageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
-        "activation": { "$ref": "#/$defs/activation" }
+        "activation": { "$ref": "#/$defs/activation" },
+        "include": {
+          "type": "array",
+          "description": "Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`.",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" }
+        }
       }
     },
     "recordSource": {
@@ -312,6 +417,32 @@
         "collection": { "$ref": "#/$defs/fieldName" },
         "id": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "$ref": "#/$defs/binding" }] },
         "select": { "$ref": "#/$defs/select" },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "moduleRouteSource": {
+      "type": "object",
+      "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+      "required": ["kind", "module", "route"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "module-route" },
+        "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The id of an installed module." },
+        "route": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$", "description": "The route's `key` in the module's `module-routes.json`." },
+        "params": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/literalOrBinding" },
+          "description": "One value per `*` segment of the route's path, in order."
+        },
+        "query": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": { "$ref": "#/$defs/queryName" },
+          "additionalProperties": { "$ref": "#/$defs/literalOrBinding" },
+          "description": "The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`)."
+        },
+        "pageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "activation": { "$ref": "#/$defs/activation" }
       }
     },

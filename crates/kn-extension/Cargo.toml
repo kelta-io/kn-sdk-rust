@@ -12,7 +12,7 @@ publish.workspace = true
 # Not the workspace's lints: wit-bindgen's output needs `unsafe`, so `unsafe_code` is `deny` here,
 # allowed only on the generated bindings module (CLAUDE.md → Guest crates). Everything else is the
 # workspace's list.
-license = "MIT"
+license = "Apache-2.0"
 [lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

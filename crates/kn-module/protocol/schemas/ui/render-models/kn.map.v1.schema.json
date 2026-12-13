@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.map.v1.schema.json",
+  "title": "kn.map render model v1",
+  "description": "The `model` of a `kn.map` node (kn-dev spec p2/45 R23–R28): the points as a list (always), the captions, and, when the workspace names a tile provider (`ui.map.tile-url` and `ui.map.attribution`), the drawn map placed in the area's CSS pixels. The core never measures: the renderer reports the area's size with `viewport {width, height, scale}` and moves it with `pan {dx, dy}` and `zoom {by, x?, y?}`; the core keeps the view as the node's local state. Other events: `select {key}` (writes `selectState`, centres), `cluster {id}` (zooms into it), `locate` (the `location.locate` effect, only when `locate` is set and the host offers `location`), `openMaps {key}` (an `openExternal` of the web maps link, with no tile provider) and `tilesFailed` (every tile of the view failed: the list shows alone with `kn.map.unavailable`).",
+  "type": "object",
+  "required": ["data", "points", "selected", "notes", "map", "locate"],
+  "additionalProperties": false,
+  "$defs": {
+    "position": {
+      "type": "object",
+      "required": ["left", "top"],
+      "properties": { "left": { "type": "number" }, "top": { "type": "number" } }
+    }
+  },
+  "properties": {
+    "data": { "enum": ["ready", "pending", "error"], "description": "The source's (or the record's) read." },
+    "points": {
+      "type": "array",
+      "description": "The points with a valid location, at most `maxPoints`, in row order.",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "latitude", "longitude", "coordinates", "selected", "mapsUrl"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string" },
+          "label": { "type": "string" },
+          "latitude": { "type": "number" },
+          "longitude": { "type": "number" },
+          "coordinates": { "type": "string", "description": "`blocks.value.geolocation` of the point." },
+          "selected": { "type": "boolean" },
+          "mapsUrl": { "type": ["string", "null"], "description": "With no tile provider: the web's maps link (`openMaps` opens it); null when the map is drawn." }
+        }
+      }
+    },
+    "selected": { "type": ["string", "null"], "description": "The chosen key, when it is one of the points." },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Captions: `kn.map.truncated` (rows past `maxPoints`), `kn.map.missing` (rows without a valid location), `kn.map.unavailable` (the tiles failed)."
+    },
+    "map": {
+      "oneOf": [
+        { "type": "null", "description": "No tile provider, or its tiles failed: the list shows alone." },
+        {
+          "type": "object",
+          "required": ["attribution", "view", "canZoomIn", "canZoomOut", "tiles", "markers", "clusters", "located"],
+          "additionalProperties": false,
+          "properties": {
+            "attribution": { "type": "string" },
+            "view": {
+              "oneOf": [
+                { "type": "null", "description": "Until the renderer reports the area's size." },
+                {
+                  "type": "object",
+                  "required": ["latitude", "longitude", "zoom", "width", "height"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "latitude": { "type": "number" },
+                    "longitude": { "type": "number" },
+                    "zoom": { "type": "integer", "minimum": 1, "maximum": 22 },
+                    "width": { "type": "number" },
+                    "height": { "type": "number" }
+                  }
+                }
+              ]
+            },
+            "canZoomIn": { "type": "boolean" },
+            "canZoomOut": { "type": "boolean" },
+            "tiles": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "required": ["key", "src", "left", "top"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string" },
+                  "src": { "type": "string", "description": "The tile's `https` URL from `ui.map.tile-url`." },
+                  "left": { "type": "number" },
+                  "top": { "type": "number" }
+                }
+              }
+            },
+            "markers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["key", "label", "left", "top", "selected"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string" },
+                  "label": { "type": "string" },
+                  "left": { "type": "number" },
+                  "top": { "type": "number" },
+                  "selected": { "type": "boolean" }
+                }
+              }
+            },
+            "clusters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "count", "left", "top"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string" },
+                  "count": { "type": "integer", "minimum": 2 },
+                  "left": { "type": "number" },
+                  "top": { "type": "number" }
+                }
+              }
+            },
+            "located": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/position" }], "description": "The device's position, after `locate`." }
+          }
+        }
+      ]
+    },
+    "locate": {
+      "oneOf": [
+        { "type": "null", "description": "`locate` is off, or the host offers no `location`." },
+        {
+          "type": "object",
+          "required": ["status", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "status": { "enum": ["idle", "busy", "located", "denied", "timeout", "unavailable"] },
+            "message": { "type": ["string", "null"], "description": "`kn.map.locate-<status>` for a refusal; nothing else changes." }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -263,7 +263,9 @@
         "answer": { "type": "object", "additionalProperties": false, "required": ["kind", "hosts"], "properties": { "kind": { "const": "redirect" }, "hosts": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" } } }, "description": "(kn-dev spec p4/12 C19) Present when the route declares a redirect answer: the hosts the module may send the caller's browser to, which the admin consents to. An upgrade that adds the member or a host widens (`kind: capability`, `file` `module-routes.json`, `pointer` `/routes/<n>/answer`, `before` and `after` the `answer` members, null when absent)." },
         "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" On an acting route (kn-dev spec p5/01 C3), whatever its permission, in place of either: \"This route acts for each signed-in caller: the module uses the caller's own access, limited to the delegated grants above. It never gets more than the caller has.\" Absent otherwise." },
         "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`)." },
-        "requestHeaders": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$" }, "description": "(kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent)." }
+        "oauthResource": { "const": true, "description": "(kn-dev spec p8/07 C1) Present when the route is an OAuth protected resource. The capability's `disclosure` then adds: \"People can connect agents to this route by signing in with OAuth, without a token. Anyone can see that this workspace offers it.\" An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.oauthResource` null, `after.oauthResource` `true`)." },
+        "requestHeaders": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$" }, "description": "(kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent)." },
+        "tree": { "enum": ["self", "reach"], "description": "(kn-dev spec p9/06 R46) Present when the route is opened below the tenant's root (its `module-routes.json` `tree` is `self` or `reach`). The capability's `disclosure` then adds, or is alone: \"This module serves its own data on this route to people bound below the root, scoped by the module.\" An upgrade that opens a route below the root, or moves it from `self` to `reach`, widens (`kind: capability`, `pointer` `/routes/<n>`, `before.tree` the old value or null, `after.tree` the new one); an added route's `after` names its `tree`." }
       }
     },
     "portCapability": {
@@ -329,74 +331,13 @@
         "description": { "type": ["string", "null"], "maxLength": 500, "description": "The provider's `provides[].description` of the port; null without a provider or a description." }
       }
     },
-    "ui": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["sha256", "runs", "components", "disclosure"],
-          "additionalProperties": false,
-          "description": "(kn-dev spec p4/08 C2) A registered version's UI: it runs on the app origin as whoever opens it. Registration is the platform-wide trust decision; this consent is a choice among versions the operator trusts.",
-          "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
-            "runs": { "const": "same-origin" },
-            "components": {
-              "type": "array",
-              "description": "Each `components` item of the package, in key order.",
-              "items": {
-                "type": "object",
-                "required": ["key", "displayName", "placements"],
-                "additionalProperties": false,
-                "properties": {
-                  "key": { "type": "string", "maxLength": 200 },
-                  "displayName": { "type": "string", "maxLength": 200 },
-                  "placements": { "type": "array", "items": { "enum": ["view", "slot", "record-action"] } }
-                }
-              }
-            },
-            "disclosure": {
-              "const": "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.",
-              "description": "What same-origin code can reach, in words (kn-dev spec p4/08 C2, D10). The registration's `meta.disclosure` holds the same sentence."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["sha256", "runs", "components", "disclosure"],
-          "additionalProperties": false,
-          "description": "(kn-dev spec p4/14 C17) A tenant version's UI: each placed block runs in a sandboxed frame on the isolated origin, behind the `ui-bridge.v1` message bridge, never as the person. While isolated UI is off the plan holds the blocker `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`. An upgrade to a version whose UI digest differs sets `sha256` to the new digest and lists a `ui` widening; `runs` never changes inside one upgrade.",
-          "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
-            "runs": { "const": "isolated" },
-            "components": {
-              "type": "array",
-              "description": "Each `components` item of the package, in key order. An isolated version places blocks only, in views and slot assignments (I1, I2).",
-              "items": {
-                "type": "object",
-                "required": ["key", "displayName", "placements"],
-                "additionalProperties": false,
-                "properties": {
-                  "key": { "type": "string", "maxLength": 200 },
-                  "displayName": { "type": "string", "maxLength": 200 },
-                  "placements": { "type": "array", "items": { "enum": ["view", "slot"] } }
-                }
-              }
-            },
-            "disclosure": {
-              "const": "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.",
-              "description": "What isolated code can reach, in words (kn-dev spec p4/14 C17, T6, T11)."
-            }
-          }
-        },
-        { "type": "null" }
-      ]
-    },
     "widening": {
       "type": "object",
       "required": ["kind", "pointer", "before", "after"],
       "additionalProperties": false,
       "description": "One way an upgrade gives the module more than the installed version had (C25).",
       "properties": {
-        "kind": { "enum": ["system", "object", "field", "capability", "egress", "credential", "requires", "ui", "baseUrl", "source"] },
+        "kind": { "enum": ["system", "object", "field", "capability", "egress", "credential", "requires", "baseUrl", "source"] },
         "pointer": { "$ref": "#/$defs/pointer", "description": "Into the new version's manifest, or into `file` when the widening names one." },
         "file": { "const": "module-routes.json", "description": "(kn-dev spec p4/06 C6) Present on a route's widening (`kind: capability`, `pointer` `/routes/<n>` into the new version's `module-routes.json`): an added route, a route that becomes `public`, a changed `permission`, an added method, a changed `kind` or a changed `path`. `before` and `after` hold the members that changed (`before` null for an added route). A removed route or method and a changed `timeoutMs` or `maxBodyBytes` do not widen." },
         "before": { "description": "The installed version's value (null when it had none)." },
@@ -405,7 +346,7 @@
     },
     "consent": {
       "type": "object",
-      "required": ["grants", "capabilities", "egress", "credentials", "requires", "ui", "widened"],
+      "required": ["grants", "capabilities", "egress", "credentials", "requires", "widened"],
       "additionalProperties": false,
       "description": "What the admin consents to, all or nothing (C5; README design call 4).",
       "properties": {
@@ -429,7 +370,6 @@
         },
         "credentials": { "type": "array", "items": { "$ref": "#/$defs/credential" } },
         "requires": { "type": "array", "items": { "$ref": "#/$defs/requirement" } },
-        "ui": { "$ref": "#/$defs/ui" },
         "quotas": {
           "type": "array",
           "minItems": 1,
@@ -443,7 +383,7 @@
           "additionalProperties": false,
           "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them.",
           "properties": {
-            "disclosure": { "const": "This module can submit, read and answer approvals as each caller." },
+            "disclosure": { "const": "This module can submit, read, recall and decide approvals assigned to each caller, as that caller." },
             "system": { "type": "array", "items": { "$ref": "#/$defs/systemGrant" } },
             "objects": { "type": "array", "items": { "$ref": "#/$defs/objectGrant" } },
             "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } },
@@ -685,7 +625,6 @@
             "egress": ["modules.example.com:443"],
             "credentials": [{ "key": "stripe", "type": "api-key", "present": false }],
             "requires": [{ "port": "kn-notify.send", "version": 1, "optional": false, "provider": "kn-notify", "description": "Sends email from your tenant with its message templates." }],
-            "ui": null,
             "widened": []
           },
           "package": {

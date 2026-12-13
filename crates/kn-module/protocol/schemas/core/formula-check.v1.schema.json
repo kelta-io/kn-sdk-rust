@@ -30,7 +30,11 @@
             },
             "values": {
               "type": "object",
-              "description": "Optional caller-supplied sample attributes; no record is fetched."
+              "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+            },
+            "lookups": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json#/properties/lookups",
+              "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
             }
           },
           "required": [
@@ -155,7 +159,11 @@
                 },
                 "values": {
                   "type": "object",
-                  "description": "Optional caller-supplied sample attributes; no record is fetched."
+                  "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+                },
+                "lookups": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json#/properties/lookups",
+                  "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
                 }
               },
               "required": [

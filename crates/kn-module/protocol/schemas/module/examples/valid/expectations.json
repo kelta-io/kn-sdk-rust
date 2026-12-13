@@ -2,9 +2,6 @@
   "minimal": {
     "source": "fetched"
   },
-  "with-ui": {
-    "source": "fetched"
-  },
   "wasm-hook": {
     "source": "fetched"
   },

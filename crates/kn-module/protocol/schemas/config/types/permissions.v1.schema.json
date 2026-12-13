@@ -34,6 +34,14 @@
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 10
     },
+    "delegationReadable": {
+      "default": false,
+      "description": "True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision.",
+      "title": "delegationReadable",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 11
+    },
     "description": {
       "description": "The editor's help text.",
       "maxLength": 500,

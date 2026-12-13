@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.image.v1.schema.json",
+  "title": "kn.image render model v1",
+  "description": "The `model` of a `kn.image` node (kn-dev spec p2/45 R20–R22): where the image comes from and where it stands. The core decides what may load: a `url` only when it is `https` with no user info and at most 2048 characters, so an `http:` URL is never a `src`; an `attachment` through kn-files' `attachment` (GET) and `download-links` (POST) routes the manifest lists, when it is `STORED` and of an image type. A renderer sends `show` when the image is near the view (and again after `expired`, or when a load fails on an expired link); it draws `src` and reports nothing else: a load error is its own fallback.",
+  "type": "object",
+  "required": ["source", "status", "src", "expired", "alt"],
+  "additionalProperties": false,
+  "properties": {
+    "source": { "enum": ["url", "attachment"] },
+    "status": {
+      "enum": ["idle", "loading", "ready", "fallback"],
+      "description": "`idle`: an attachment not asked for yet (the renderer's `show` asks). `loading`: its read or link is in flight. `ready`: `src` may load. `fallback`: nothing loads (an unsafe URL, a missing or non-image attachment, a failed read); the renderer shows its icon and the alt text at the image's size."
+    },
+    "src": { "type": ["string", "null"], "description": "The `https` URL to load: the `url`, or the attachment's download link." },
+    "expired": { "type": "boolean", "description": "The download link's `expiresAt` passed: the next `show` asks for a fresh one." },
+    "alt": { "type": "string", "description": "The alt text; empty when `decorative`." }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.menu-tree.v1.schema.json",
+  "title": "kn.menu-tree render model v1",
+  "description": "The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`, with the read's `error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.",
+  "type": "object",
+  "required": ["data"],
+  "additionalProperties": false,
+  "$defs": {
+    "choice": {
+      "type": "object",
+      "required": ["name", "title"],
+      "additionalProperties": false,
+      "properties": { "name": { "type": "string" }, "title": { "type": "string" } }
+    },
+    "strings": { "type": "array", "items": { "type": "string" } }
+  },
+  "properties": {
+    "data": { "enum": ["pending", "error", "ready"] },
+    "error": {
+      "description": "With `data: error`: the failed row read, as other models' errors are (`status`, `code`, `detail`, `requestId`, or `kind` without an answer); `retryable` when no answer came or it was a `408`, `429` or `5xx`.",
+      "allOf": [
+        { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error" },
+        { "type": "object", "required": ["retryable"], "properties": { "retryable": { "type": "boolean" } } }
+      ]
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "level", "kind", "label", "route", "params", "source", "action", "canMoveUp", "canMoveDown", "canIndent", "canOutdent", "errors"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string" },
+          "level": { "enum": [1, 2] },
+          "kind": { "enum": ["link", "group", "source", "action"] },
+          "label": { "type": ["string", "null"] },
+          "route": { "type": ["string", "null"] },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "value"],
+              "additionalProperties": false,
+              "properties": { "name": { "type": "string" }, "value": { "type": "string" } }
+            }
+          },
+          "source": { "type": ["string", "null"] },
+          "action": { "type": ["string", "null"] },
+          "canMoveUp": { "type": "boolean" },
+          "canMoveDown": { "type": "boolean" },
+          "canIndent": { "type": "boolean" },
+          "canOutdent": { "type": "boolean" },
+          "errors": { "$ref": "#/$defs/strings" }
+        }
+      }
+    },
+    "summary": { "$ref": "#/$defs/strings" },
+    "dirty": { "type": "boolean" },
+    "saving": { "type": "boolean" },
+    "routes": { "type": "array", "items": { "$ref": "#/$defs/choice" } },
+    "collections": { "type": "array", "items": { "$ref": "#/$defs/choice" } },
+    "kinds": { "$ref": "#/$defs/strings" },
+    "sources": { "$ref": "#/$defs/strings" },
+    "actions": { "$ref": "#/$defs/strings" }
+  },
+  "if": { "properties": { "data": { "const": "ready" } } },
+  "then": { "required": ["rows", "summary", "dirty", "saving", "routes", "collections", "kinds", "sources", "actions"] }
+}

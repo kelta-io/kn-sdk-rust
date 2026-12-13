@@ -8,6 +8,7 @@ pub mod module;
 mod pattern;
 pub mod policies;
 mod prefixes;
+pub mod tree;
 mod validate;
 
 use std::collections::BTreeMap;
@@ -119,6 +120,9 @@ impl DeclaredRoute {
             tags: self.tags,
             kind: self.kind,
             acts_for: None,
+            oauth_resource: false,
+            delegated_callers: false,
+            tree: None,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
             forward_credentials: self.forward_credentials,
@@ -171,6 +175,28 @@ pub struct Route {
     /// `required` `http` or `sse` route carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acts_for: Option<ActsFor>,
+    /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1): a module's derived `required`
+    /// acting route whose path holds no wildcard. The edge serves its RFC 9728 metadata, names it
+    /// in every `401`'s challenge and admits on it a resource token for exactly its resource URI
+    /// ([`module::resource_uri`]). Serialized only when `true` (C22), so a document without
+    /// flagged routes loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub oauth_resource: bool,
+    /// `true`: a module's derived `required` `http` route without `actsFor` that admits a
+    /// delegated token on its `GET` (kn-dev spec p8/05 C9, p8/06 R7). Every other method of the
+    /// route, and every route without it, stays `403` to a delegated token. Core admits the call
+    /// only for an install that consented to the route (`permissions.delegated.moduleRoutes`),
+    /// and never forwards the token. Serialized only when `true`, so a document without flagged
+    /// routes loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub delegated_callers: bool,
+    /// A module's derived route's own org-tree scope (kn-dev spec p9/06 R44, R45): `reach`,
+    /// `self`, `root-only` or `public`, as its `module-routes.json` declares it; absent means
+    /// `root-only`. The gates read it only for a module owner with no entry in kn-protocol's
+    /// tree table ([`tree::TreeTable::route_scope`]). Serialized only when declared, so a
+    /// document without it loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<tree::Scope>,
     /// Overrides of the `edge.upstream.*` timeouts.
     #[serde(default, skip_serializing_if = "Timeouts::is_empty")]
     pub timeouts: Timeouts,
@@ -187,6 +213,11 @@ pub struct Route {
     /// The response-header profile (setting `edge.response-headers`).
     #[serde(default = "default_profile")]
     pub response_headers: String,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn default_profile() -> String {
@@ -213,14 +244,6 @@ pub enum Base {
     Root,
     /// The issuer base of spec p1/09a (`KELTA_AUTH_ISSUER_URI`).
     Issuer,
-    /// The isolated host's root (kn-dev spec p4/14 C3): the host of the platform setting
-    /// `edge.isolated-ui.origin`, where a tenant module's UI files are served on an origin of
-    /// their own. A route of this base matches only there, and no route of another base matches
-    /// there. [`validate()`] holds it to one shape: a `core` route, `tenant: true`, methods `GET`
-    /// and `HEAD` only, target `kn-core`, auth `public`, no `forwardCredentials`, cors
-    /// `upstream`, kind `http`, profile `isolated-ui`. A module route is never on this base.
-    #[serde(rename = "isolated-ui")]
-    IsolatedUi,
 }
 
 /// The methods a route may list.
@@ -316,6 +339,10 @@ pub enum Handler {
     /// `robots.txt`: disallow everything.
     #[serde(rename = "robots")]
     Robots,
+    /// `apple-app-site-association` (kn-dev spec p8/02 R51): the platform's Apple app ids as
+    /// universal links and web credentials; `404` with none.
+    #[serde(rename = "apple-app-site-association")]
+    AppleAppSiteAssociation,
     /// `404 NOT_FOUND`: reserves a segment.
     #[serde(rename = "not-found")]
     NotFound,
@@ -324,6 +351,12 @@ pub enum Handler {
     /// one is the route for every later step.
     #[serde(rename = "module-routes")]
     ModuleRoutes,
+    /// RFC 9728 protected-resource metadata (kn-dev spec p8/07 C3): the edge answers it for a
+    /// tenant's resource route from the tenant document as held, never calling an upstream or
+    /// refreshing the document. At most one route, `tenant: false`, `GET` only, auth `public`,
+    /// cors [`Cors::Public`].
+    #[serde(rename = "protected-resource-metadata")]
+    ProtectedResourceMetadata,
 }
 
 /// A route's target.
@@ -431,6 +464,10 @@ pub enum Cors {
     Edge,
     /// The upstream answers CORS itself.
     Upstream,
+    /// (kn-dev spec p8/07 C3) Any origin, no credentials: the edge never refuses the route's CORS
+    /// and answers `Access-Control-Allow-Origin: *`, a preflight included. Only with the
+    /// [`Handler::ProtectedResourceMetadata`] handler.
+    Public,
 }
 
 /// Routes by id, for lookups.
@@ -449,7 +486,7 @@ mod tests {
         RestrictedExpression,
     };
 
-    use crate::{ApiPrefixes, Base, Route, policies, top_level_segments, validate};
+    use crate::{Base, Route, policies};
 
     /// kn-protocol `packages/system-modules/kn-edge/route-policies.cedar`, the platform set.
     const PLATFORM_POLICIES: &str = include_str!("../tests/route-policies.cedar");
@@ -513,130 +550,50 @@ mod tests {
         Authorizer::new().is_authorized(&request, &set, &entities).decision()
     }
 
-    /// kn-dev spec p4/14 C3: core's `core.ui.isolated` row, as its package declares it.
-    fn isolated(extra: serde_json::Value) -> Route {
-        let mut value = serde_json::json!({
-            "id": "core.ui.isolated", "owner": "core", "base": "isolated-ui", "tenant": true,
-            "path": "/module-ui/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
-            "auth": "public", "cors": "upstream", "responseHeaders": "isolated-ui",
-            "forwardCredentials": false
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            value[k] = v.clone();
-        }
-        serde_json::from_value(value).unwrap()
-    }
-
-    fn isolated_reasons(extra: serde_json::Value) -> Vec<String> {
-        validate(&[isolated(extra)], &ApiPrefixes::default())
-            .expect_err("should be refused")
-            .0
-            .into_iter()
-            .map(|p| p.reason)
-            .collect()
-    }
-
+    /// Kn-dev spec p8/07 C3, C22: the metadata handler and `cors: public` parse, a route without
+    /// `oauthResource` loads, and the table takes the handler's route only in its one shape.
     #[test]
-    fn isolated_ui_base_validates() {
-        let route = isolated(serde_json::json!({}));
-        assert_eq!(route.base, Base::IsolatedUi);
-        assert_eq!(serde_json::to_value(route.base).unwrap(), "isolated-ui");
-        validate(std::slice::from_ref(&route), &ApiPrefixes::default()).unwrap();
-        // GET alone is GET and HEAD only too.
-        validate(
-            &[isolated(serde_json::json!({"methods": ["GET"]}))],
-            &ApiPrefixes::default(),
-        )
-        .unwrap();
-
-        // Another base's catch-all (the shell's pages) and an isolated route never conflict:
-        // they match on different hosts.
-        let shell_pages: Route = serde_json::from_value(serde_json::json!({
-            "id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
-            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
-            "responseHeaders": "shell"
+    fn oauth_resource_serialized_only_when_true() {
+        let route: Route = serde_json::from_value(serde_json::json!({
+            "id": "edge.oauth-protected-resource", "owner": "kn-edge", "base": "root", "tenant": false,
+            "path": "/.well-known/oauth-protected-resource/**", "methods": ["GET"],
+            "target": {"handler": "protected-resource-metadata"}, "auth": "public", "cors": "public",
+            "responseHeaders": "module"
         }))
         .unwrap();
-        validate(&[route.clone(), shell_pages], &ApiPrefixes::default()).unwrap();
-        // The isolated base adds no top-level segment: only tenantless root routes do.
-        assert!(top_level_segments(&[route], None).is_empty());
+        assert!(!route.oauth_resource);
+        assert!(serde_json::to_value(&route).unwrap().get("oauthResource").is_none());
+        crate::validate(std::slice::from_ref(&route), crate::ApiPrefixes::contract()).unwrap();
+        // cors public anywhere else, the handler without it, a tenant, a second method or two
+        // such routes are refused.
+        let mut other = route.clone();
+        other.target = crate::Target::Handler(crate::Handler::Robots);
+        assert!(crate::validate(&[other], crate::ApiPrefixes::contract()).is_err());
+        let mut edge_cors = route.clone();
+        edge_cors.cors = crate::Cors::Edge;
+        assert!(crate::validate(&[edge_cors], crate::ApiPrefixes::contract()).is_err());
+        let mut tenant = route.clone();
+        tenant.tenant = true;
+        assert!(crate::validate(&[tenant], crate::ApiPrefixes::contract()).is_err());
+        let mut methods = route.clone();
+        methods.methods = Some(vec![crate::Method::Get, crate::Method::Post]);
+        assert!(crate::validate(&[methods], crate::ApiPrefixes::contract()).is_err());
+        let mut second = route.clone();
+        second.id = "edge.oauth-protected-resource-2".into();
+        second.path = "/.well-known/x/**".into();
+        assert!(crate::validate(&[route, second], crate::ApiPrefixes::contract()).is_err());
+    }
 
-        let cases: [(serde_json::Value, &str); 16] = [
-            (
-                serde_json::json!({"owner": "kn-shell"}),
-                "only core routes can use the isolated-ui base",
-            ),
-            (
-                serde_json::json!({"owner": "module:acc-a"}),
-                "only core routes can use the isolated-ui base",
-            ),
-            (
-                serde_json::json!({"tenant": false, "path": "/module-ui/**"}),
-                "an isolated-ui route needs a tenant",
-            ),
-            (
-                serde_json::json!({"methods": null}),
-                "an isolated-ui route's methods must be GET and HEAD only",
-            ),
-            (
-                serde_json::json!({"methods": ["GET", "POST"]}),
-                "an isolated-ui route's methods must be GET and HEAD only",
-            ),
-            (
-                serde_json::json!({"methods": ["OPTIONS"]}),
-                "an isolated-ui route's methods must be GET and HEAD only",
-            ),
-            (
-                serde_json::json!({"target": {"service": "kn-shell"}}),
-                "an isolated-ui route must target kn-core",
-            ),
-            (
-                serde_json::json!({"target": {"handler": "not-found"}}),
-                "an isolated-ui route must target kn-core",
-            ),
-            (
-                serde_json::json!({"auth": "optional"}),
-                "an isolated-ui route needs auth public",
-            ),
-            (
-                serde_json::json!({"auth": "required"}),
-                "an isolated-ui route needs auth public",
-            ),
-            (
-                serde_json::json!({"forwardCredentials": true}),
-                "an isolated-ui route forwards no credentials",
-            ),
-            (
-                serde_json::json!({"cors": "edge"}),
-                "an isolated-ui route needs cors upstream",
-            ),
-            (
-                serde_json::json!({"kind": "sse"}),
-                "an isolated-ui route's kind must be http",
-            ),
-            (
-                serde_json::json!({"kind": "ws", "methods": ["GET"]}),
-                "an isolated-ui route's kind must be http",
-            ),
-            (
-                serde_json::json!({"responseHeaders": "api"}),
-                "an isolated-ui route's responseHeaders must be isolated-ui",
-            ),
-            (
-                serde_json::json!({"responseHeaders": "module"}),
-                "an isolated-ui route's responseHeaders must be isolated-ui",
-            ),
-        ];
-        for (extra, reason) in cases {
-            let reasons = isolated_reasons(extra.clone());
-            assert!(reasons.iter().any(|r| r == reason), "{extra}: {reasons:?}");
-        }
-        // Guest auth is not public either, and the guest rules still apply.
-        let reasons = isolated_reasons(serde_json::json!({"auth": "guest"}));
-        assert!(
-            reasons.iter().any(|r| r == "an isolated-ui route needs auth public"),
-            "{reasons:?}"
-        );
+    /// kn-dev spec p4/16 C14: there is no `isolated-ui` base; a route that names it does not parse.
+    #[test]
+    fn no_isolated_ui_base() {
+        assert!(serde_json::from_value::<Base>(serde_json::json!("isolated-ui")).is_err());
+        let route = serde_json::from_value::<Route>(serde_json::json!({
+            "id": "core.ui.isolated", "owner": "core", "base": "isolated-ui", "tenant": true,
+            "path": "/module-ui/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "public", "responseHeaders": "api"
+        }));
+        assert!(route.is_err());
     }
 
     #[test]

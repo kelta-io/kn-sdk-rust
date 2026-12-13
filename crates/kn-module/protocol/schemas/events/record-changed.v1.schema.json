@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/record-changed.v1.schema.json",
   "title": "RecordChanged v1 (payload of record.created, record.updated, record.deleted)",
-  "description": "The record-change payload, inside a platform-event.v1 envelope on `kelta.record.changed.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). The subject and stream are internal; kn-core's realtime socket (behind kn-edge, spec p2/02) turns these events into `record.changed` invalidations for clients, and those realtime events are contract (`edge.realtime`). Keys in this order: collectionName, recordId, changeType, data, previousData, changedFields, containsMaskedFields, ownerScoped, then flowRun only on a record tool's write, then approvalRequest only on an approval outcome's write, then via only on a delegated write, then payloadOmitted only when it is true (spec p1/05 → Record-change payload contract). Golden examples per change type: examples/record-changed.*.json.",
+  "description": "The record-change payload, inside a platform-event.v1 envelope on `kelta.record.changed.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). The subject and stream are internal; kn-core's realtime socket (behind kn-edge, spec p2/02) turns these events into `record.changed` invalidations for clients, and those realtime events are contract (`edge.realtime`). Keys in this order: collectionName, recordId, changeType, data, previousData, changedFields, containsMaskedFields, ownerScoped, then flowRun only on a record tool's write, then approvalRequest only on an approval outcome's write, then bulkJob only on a bulk record job's row, then via only on a delegated write, then actorOrgAssignment and actorBoundAt, then previousOrgNodeId only on a move, then payloadOmitted only when it is true (spec p1/05 → Record-change payload contract). Golden examples per change type: examples/record-changed.*.json.",
   "type": "object",
-  "required": ["collectionName", "recordId", "changeType", "changedFields", "containsMaskedFields", "ownerScoped"],
+  "required": ["collectionName", "recordId", "changeType", "changedFields", "containsMaskedFields", "ownerScoped", "actorOrgAssignment", "actorBoundAt"],
   "additionalProperties": false,
   "properties": {
     "collectionName": {
@@ -45,10 +45,28 @@
       "format": "uuid",
       "description": "Present only on a write an approval made (kn-dev spec p3/11 C10, C18): the `approval-requests` id whose submit, decision, recall or cancel wrote it, on the record's outcome update and on the request's and assignments' own rows. The envelope's `userId` is the acting user. Kept when `payloadOmitted`. Spec p3/07 C5 reads it: a record flow started by an approval's change acts as the flow's own `runAs`."
     },
+    "bulkJob": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Present only on a write a bulk record job's row made (kn-dev spec p6/09 C19): the `bulk-jobs` id of the job. The envelope's `userId` is the job's owner and its `correlationId` the job's id. Kept when `payloadOmitted`."
+    },
     "via": {
       "type": "string",
       "format": "uuid",
       "description": "Present only on a write a module made acting for the envelope's `userId` with a delegated token (kn-dev spec p5/01 C17), or one a run or approval answer of a delegated request made (C21): the module install's service principal. The envelope's `userId` stays the caller. Kept when `payloadOmitted`."
+    },
+    "actorOrgAssignment": {
+      "description": "The writer's bound assignment (kn-dev spec p9/06 R11): the user's live assignment covering the write's node, read in the write's transaction; `null` for a system writer (no user acted, or none was live there). A record-triggered run acts through it, and through the flow's `runAs` when it is `null`. Kept when `payloadOmitted`.",
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+    },
+    "actorBoundAt": {
+      "description": "When the write's transaction saw the writer's assignment alive (kn-dev spec p9/06 R2, R11): the database clock of that check, RFC 3339 UTC. A run started from the event carries it as its `boundAt`, so a suspend that commits after it ends the run at its next hop. `null` exactly when `actorOrgAssignment` is. Kept when `payloadOmitted`.",
+      "oneOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }]
+    },
+    "previousOrgNodeId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Present only when the write moved the record (kn-dev spec p9/06 R36): the node it had before. The envelope's `orgNodeId` is the node after the write; a record-triggered run binds that one, never this. Kept when `payloadOmitted`."
     },
     "payloadOmitted": {
       "const": true,
@@ -79,7 +97,9 @@
       "previousData": { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101", "status": "open" },
       "changedFields": ["status"],
       "containsMaskedFields": false,
-      "ownerScoped": false
+      "ownerScoped": false,
+      "actorOrgAssignment": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0d00",
+      "actorBoundAt": "2026-11-01T12:00:01.4Z"
     },
     {
       "collectionName": "orders",
@@ -88,6 +108,8 @@
       "changedFields": ["notes"],
       "containsMaskedFields": false,
       "ownerScoped": false,
+      "actorOrgAssignment": null,
+      "actorBoundAt": null,
       "payloadOmitted": true
     }
   ]

@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.slider-input.v1.schema.json",
+  "title": "kn.slider-input render model v1",
+  "description": "The `model` of a `kn.slider-input` node (kn-dev spec p2/45 R5, R7, R8). `value` is the draft while keys or a drag move it, else the written value (null when there is none); `now` is what `aria-valuenow` shows (`value`, else `min`), `position` its place in the range (0–1). Events: `key {key, rtl}` moves the draft at once and writes it after a 300 ms pause; `drag {value}` moves the draft and `release` writes it once; `change {value}` (the number field) writes at once. Every value is `sliderValue(raw, min, max, step)`, exact in decimal (kn-protocol `ui/conformance/slider/value.json`).",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value",
+        "required",
+        "error",
+        "help",
+        "disabled",
+        "now",
+        "min",
+        "max",
+        "step",
+        "position",
+        "valueText",
+        "showInput",
+        "numberLabel",
+        "marks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "mode": {
+          "enum": [
+            "state",
+            "field"
+          ],
+          "description": "`state`: the view state entry `state` names; `field`: the enclosing form's field `field` names."
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The form's error for the field (a client check or the save's); null in state mode."
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "The `disabled` prop, or the form saving."
+        },
+        "now": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number"
+        },
+        "position": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "valueText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`aria-valuetext`: `now` through the `format` prop (p2/43 R33); null without one."
+        },
+        "showInput": {
+          "type": "boolean"
+        },
+        "numberLabel": {
+          "type": "string",
+          "description": "The number field's accessible name (`kn.slider-input.number`)."
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 11,
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label",
+              "position"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "number"
+              },
+              "label": {
+                "type": "string"
+              },
+              "position": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: the form's definition or record still loading, or a field the caller may not read (`hidden`).",
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: a field the caller may not change on an existing record, shown as its value.",
+      "properties": {
+        "status": {
+          "const": "readOnly"
+        },
+        "mode": {
+          "const": "field"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "prop",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "description": "`VIEW_PROP_INVALID` at `/props/<prop>` (R5): both or neither of `state` and `field`, a `field` outside a `kn.record-form`, or a field of a type the input does not take.",
+      "properties": {
+        "status": {
+          "const": "invalid"
+        },
+        "prop": {
+          "type": "string"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

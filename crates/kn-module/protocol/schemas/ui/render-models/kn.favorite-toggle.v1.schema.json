@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.favorite-toggle.v1.schema.json",
+  "title": "kn.favorite-toggle render model v1",
+  "description": "The `model` of a `kn.favorite-toggle` node (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's `ui-menus` row itself. `shown` is false without a `route` (the renderer draws nothing); `status` is the menu read's; `active` whether the row holds this route and params; `pending` while a write runs; `failed` after one failed (`blocks.favorite.failed`). The renderer sends `toggle`; the label (`blocks.favorite.add` or `.remove`) is its message.",
+  "type": "object",
+  "required": [
+    "shown",
+    "status",
+    "active",
+    "pending",
+    "failed"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "shown": {
+      "type": "boolean"
+    },
+    "status": {
+      "enum": [
+        "none",
+        "pending",
+        "ready",
+        "error"
+      ]
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "pending": {
+      "type": "boolean"
+    },
+    "failed": {
+      "type": "boolean"
+    }
+  }
+}

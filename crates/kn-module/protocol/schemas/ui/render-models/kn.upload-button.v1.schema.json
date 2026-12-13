@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.upload-button.v1.schema.json",
+  "title": "kn.upload-button render model v1",
+  "description": "The `model` of a `kn.upload-button` node (kn-dev spec p4/16 G7, p2/46 R25): the core runs the upload. `shown` is false unless the manifest lists both the `route` and the `complete` route for `POST` (the renderer draws nothing). `busy` while a picked file is created, uploaded and completed (the renderer shows `blocks.upload.uploading` and takes no click). `failure` is the last one: `key` the message key (`blocks.upload.failed`, `blocks.upload.tooLarge`, or the module's `module.<module>.error.<CODE>`; null for a module's own detail) and `text` its words when there are some. `done` names the last uploaded file (`blocks.upload.done` with `{name}`). The renderer sends `pick`; the button's text is the `label` prop.",
+  "type": "object",
+  "required": ["shown", "busy", "failure", "done"],
+  "additionalProperties": false,
+  "properties": {
+    "shown": { "type": "boolean" },
+    "busy": { "type": "boolean" },
+    "failure": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["key", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "key": { "type": ["string", "null"] },
+            "text": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    },
+    "done": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["name", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "text": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    }
+  }
+}

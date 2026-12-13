@@ -65,6 +65,10 @@ pub struct RecordEvent {
     /// `true` when the event was too large for the stream: read the record with the call's token.
     #[serde(default)]
     pub payload_omitted: bool,
+    /// The record's node after the write; a delete names the node it had (kn-dev spec p9/06
+    /// R40, R47). `None` from a platform that does not name it yet.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// A catalog entry's event (kn-protocol `event-delivery.v1` `$defs/catalogEvent`, C14).
@@ -83,6 +87,10 @@ pub struct CatalogEvent {
     /// The payload the entry's `inputSchema` describes.
     #[serde(default)]
     pub payload: Value,
+    /// The node the event is about (kn-dev spec p9/06 R40); `None` from a platform that does not
+    /// name it yet.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// A record in a record event (C14).
@@ -244,6 +252,7 @@ mod tests {
             "type": "record.updated",
             "occurredAt": "2026-11-12T10:00:00.123Z",
             "userId": "0193f59f-0000-7000-8000-000000000001",
+            "orgNodeId": "0193f59f-0000-7000-8000-0000000000aa",
             "record": {"type": "orders", "id": "o-1", "attributes": {"status": "paid"}, "references": {}},
             "change": "updated",
             "changedFields": ["status"],
@@ -284,6 +293,7 @@ mod tests {
             "type": "acc-billing.invoice-paid",
             "occurredAt": "2026-11-12T10:00:01Z",
             "userId": null,
+            "orgNodeId": "0193f59f-0000-7000-8000-0000000000aa",
             "record": {"type": "orders", "id": "o-1"},
             "change": "updated",
             "payload": {"invoice": "INV-17"}

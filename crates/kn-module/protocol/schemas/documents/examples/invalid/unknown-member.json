@@ -1,0 +1,11 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "divider"
+    }
+  ],
+  "source": "#panic()"
+}

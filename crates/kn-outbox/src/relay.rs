@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::error::{OutboxError, Result};
-use crate::headers::{MSG_ID, OUTBOX_SEQ, TENANT_ID};
+use crate::headers::{MSG_ID, ORG_NODE_ID, OUTBOX_SEQ, TENANT_ID};
 use crate::message::Headers;
 use crate::metrics::Metrics;
 use crate::outbox::{Outbox, Queue};
@@ -199,6 +199,7 @@ struct Claimed {
     seq: i64,
     id: Uuid,
     tenant: Option<Uuid>,
+    org_node: Option<Uuid>,
     subject: String,
     headers: Headers,
     payload: Vec<u8>,
@@ -225,6 +226,8 @@ impl Claimed {
         headers.push((MSG_ID.to_owned(), self.id.to_string()));
         if let Some(tenant) = self.tenant {
             headers.push((TENANT_ID.to_owned(), tenant.to_string()));
+            // Kn-dev spec p9/06 R37: the row's node beside its tenant.
+            headers.push((ORG_NODE_ID.to_owned(), self.org_node.unwrap_or(tenant).to_string()));
         }
         headers.push((OUTBOX_SEQ.to_owned(), self.seq.to_string()));
         OutgoingMessage {
@@ -738,6 +741,7 @@ fn claimed_rows(rows: &[sqlx::postgres::PgRow], queue: Queue) -> Result<Vec<Clai
                 seq: r.try_get("seq")?,
                 id: r.try_get("id")?,
                 tenant: r.try_get("tenant_id")?,
+                org_node: r.try_get("org_node_id")?,
                 subject: r.try_get("kind")?,
                 headers: Headers::from_json(&headers),
                 payload: r.try_get("payload")?,
@@ -781,6 +785,7 @@ mod tests {
             seq: 42,
             id: Uuid::now_v7(),
             tenant: Some(tenant),
+            org_node: None,
             subject: "kelta.event.t.topic".into(),
             headers,
             payload: body.clone(),
@@ -792,7 +797,29 @@ mod tests {
         assert_eq!(out.header("Kelta-Message-Key"), Some("t:c"));
         assert_eq!(out.header(MSG_ID), Some(row.id.to_string().as_str()));
         assert_eq!(out.header(TENANT_ID), Some(tenant.to_string().as_str()));
+        // A row without a node of its own is the tenant's root.
+        assert_eq!(out.header(ORG_NODE_ID), Some(tenant.to_string().as_str()));
         assert_eq!(out.header(OUTBOX_SEQ), Some("42"));
+    }
+
+    /// Kn-dev spec p9/06 R37: the relay sets the row's node as `X-Org-Node-Id` beside its tenant.
+    #[test]
+    fn tenant_rows_carry_their_node() {
+        let (tenant, node) = (Uuid::now_v7(), Uuid::now_v7());
+        let row = Claimed {
+            queue: Queue::Tenant,
+            seq: 1,
+            id: Uuid::now_v7(),
+            tenant: Some(tenant),
+            org_node: Some(node),
+            subject: "kelta.record.changed.t.c".into(),
+            headers: Headers::new(),
+            payload: b"{}".to_vec(),
+            created_us: 0,
+        };
+        let out = row.outgoing();
+        assert_eq!(out.header(TENANT_ID), Some(tenant.to_string().as_str()));
+        assert_eq!(out.header(ORG_NODE_ID), Some(node.to_string().as_str()));
     }
 
     #[test]
@@ -802,6 +829,7 @@ mod tests {
             seq: 7,
             id: Uuid::now_v7(),
             tenant: None,
+            org_node: None,
             subject: "kn.config.tiers.changed".into(),
             headers: Headers::new(),
             payload: b"{}".to_vec(),
@@ -809,6 +837,7 @@ mod tests {
         };
         let out = row.outgoing();
         assert_eq!(out.header(TENANT_ID), None);
+        assert_eq!(out.header(ORG_NODE_ID), None);
         assert_eq!(out.header(OUTBOX_SEQ), Some("7"));
     }
 

@@ -23,6 +23,8 @@ pub struct DeadRow {
     pub queue: Queue,
     /// The tenant of a tenant event.
     pub tenant: Option<TenantId>,
+    /// The org node of a tenant event (kn-dev spec p9/06 R37), kept on replay.
+    pub org_node: Option<Uuid>,
     /// The subject.
     pub subject: String,
     /// Its partition.
@@ -62,6 +64,7 @@ pub async fn list_in(tx: &mut PlatformTx<'_>, schema: QueueSchema, limit: i64) -
                     Queue::Tenant
                 },
                 tenant: tenant.map(TenantId::from_uuid).transpose()?,
+                org_node: r.try_get("org_node_id")?,
                 subject: r.try_get("kind")?,
                 partition: r.try_get("partition")?,
                 seq: r.try_get("seq")?,

@@ -1,0 +1,1248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json",
+  "title": "Document template v1",
+  "description": "A `document-templates` item (kn-dev spec p6/12 → The template, The block tree): a root collection, page setup, and a header, body and footer as a closed block tree. The tree is the stored format and the editor's model; the renderer compiles it to Typst, and every text and value reaches Typst as an input, never as source (C19). This schema checks the shape; the save validator (C6) checks paths, field types, formats, conditions, assets, colours and size against the metadata. The config type `document-templates` references this file's `$defs`; a preview's `definition` is one item.",
+  "type": "object",
+  "required": [
+    "key",
+    "label",
+    "collection",
+    "body"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+      "description": "The natural key; a module's keys carry its `<moduleId>.` prefix."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 500
+    },
+    "collection": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 63,
+      "description": "The root collection's name: a collection of kind `data`."
+    },
+    "active": {
+      "type": "boolean",
+      "description": "Only an active template generates; any template previews. Default `false`."
+    },
+    "permission": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "A permission the generator must hold besides `GENERATE_DOCUMENTS`."
+    },
+    "fileName": {
+      "$ref": "#/$defs/fileName"
+    },
+    "locale": {
+      "$ref": "#/$defs/locale"
+    },
+    "timeZone": {
+      "$ref": "#/$defs/timeZone"
+    },
+    "theme": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "A `ui-themes` key whose light colour map the template's tokens name; null: the tenant's `ui.theme.active`."
+    },
+    "page": {
+      "$ref": "#/$defs/page"
+    },
+    "style": {
+      "$ref": "#/$defs/style"
+    },
+    "header": {
+      "$ref": "#/$defs/blocks"
+    },
+    "footer": {
+      "$ref": "#/$defs/blocks"
+    },
+    "firstPage": {
+      "$ref": "#/$defs/firstPage"
+    },
+    "body": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/block"
+      },
+      "description": "At least one block."
+    }
+  },
+  "$defs": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+      "description": "A dot path of field names from the template's root record, or inside a table from the row (kn-dev spec p6/12 C5). A to-one hop is a `LOOKUP` or `MASTER_DETAIL` field; a to-many hop is a relationship's `inverseName`. Depth, include count and field types are checked at save against the collection metadata, not by this schema."
+    },
+    "color": {
+      "description": "A theme colour token of @kn/ui's `COLOR_TOKENS` (the template's theme, light map) or a lower-case `#rrggbb`.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bg",
+            "surface",
+            "muted",
+            "accent",
+            "fg",
+            "muted-fg",
+            "border",
+            "input-border",
+            "primary",
+            "primary-hover",
+            "primary-fg",
+            "danger",
+            "danger-fg",
+            "success",
+            "warning",
+            "info",
+            "ring"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      ]
+    },
+    "marks": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "enum": [
+          "bold",
+          "italic",
+          "underline",
+          "strike"
+        ]
+      },
+      "description": "Text marks."
+    },
+    "align": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end"
+      ],
+      "description": "Horizontal alignment."
+    },
+    "textAlign": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "justify"
+      ],
+      "description": "A paragraph's or heading's alignment."
+    },
+    "format": {
+      "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "style"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "const": "decimal"
+            },
+            "minFractionDigits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "maxFractionDigits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "grouping": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "style"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "const": "percent"
+            },
+            "minFractionDigits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "maxFractionDigits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "grouping": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "style"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "const": "currency"
+            },
+            "display": {
+              "type": "string",
+              "enum": [
+                "symbol",
+                "code",
+                "name"
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$",
+              "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "style"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "type": "string",
+              "enum": [
+                "date",
+                "datetime",
+                "time"
+              ]
+            },
+            "length": {
+              "type": "string",
+              "enum": [
+                "short",
+                "medium",
+                "long",
+                "full"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "style",
+            "true",
+            "false"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "const": "boolean"
+            },
+            "true": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "false": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        }
+      ]
+    },
+    "condition": {
+      "description": "A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "any": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "path",
+            "op"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "in",
+                "isNull",
+                "isNotNull",
+                "contains"
+              ]
+            },
+            "value": {
+              "description": "The operand; absent for `isNull` and `isNotNull`, a list for `in`.",
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "text": {
+      "type": "object",
+      "description": "Static text.",
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "Static text, placed as text and never as markup (C19)."
+        },
+        "marks": {
+          "$ref": "#/$defs/marks"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(https://|mailto:)",
+          "description": "An `https:` or `mailto:` URL only."
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "description": "A record value, formatted (C12).",
+      "required": [
+        "type",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "field"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "format": {
+          "$ref": "#/$defs/format"
+        },
+        "empty": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "The text shown when the value is null."
+        },
+        "marks": {
+          "$ref": "#/$defs/marks"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        }
+      }
+    },
+    "pageNumber": {
+      "type": "object",
+      "description": "The current page's number.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pageNumber"
+        }
+      }
+    },
+    "pageCount": {
+      "type": "object",
+      "description": "The number of pages.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pageCount"
+        }
+      }
+    },
+    "generatedAt": {
+      "type": "object",
+      "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "generatedAt"
+        },
+        "format": {
+          "$ref": "#/$defs/format"
+        }
+      }
+    },
+    "lineBreak": {
+      "type": "object",
+      "description": "A line break.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "lineBreak"
+        }
+      }
+    },
+    "inline": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/field"
+        },
+        {
+          "$ref": "#/$defs/pageNumber"
+        },
+        {
+          "$ref": "#/$defs/pageCount"
+        },
+        {
+          "$ref": "#/$defs/generatedAt"
+        },
+        {
+          "$ref": "#/$defs/lineBreak"
+        }
+      ]
+    },
+    "inlines": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/inline"
+      }
+    },
+    "fileName": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/text"
+          },
+          {
+            "$ref": "#/$defs/field"
+          }
+        ]
+      },
+      "description": "The document's name: text and fields only (kn-dev spec p6/12 C22). Absent: the template's `label` and the record's display value."
+    },
+    "blocks": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    },
+    "headingBlock": {
+      "type": "object",
+      "description": "A heading.",
+      "required": [
+        "type",
+        "level",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "heading"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "content": {
+          "$ref": "#/$defs/inlines"
+        },
+        "align": {
+          "$ref": "#/$defs/textAlign"
+        }
+      }
+    },
+    "paragraphBlock": {
+      "type": "object",
+      "description": "A paragraph.",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "paragraph"
+        },
+        "content": {
+          "$ref": "#/$defs/inlines"
+        },
+        "align": {
+          "$ref": "#/$defs/textAlign"
+        }
+      }
+    },
+    "listBlock": {
+      "type": "object",
+      "description": "A bullet or numbered list of static items.",
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "$ref": "#/$defs/inlines"
+              }
+            }
+          }
+        }
+      }
+    },
+    "fieldsBlock": {
+      "type": "object",
+      "description": "A label and value grid.",
+      "required": [
+        "type",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "fields"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "$ref": "#/$defs/inlines"
+              },
+              "value": {
+                "$ref": "#/$defs/inlines"
+              }
+            }
+          }
+        }
+      }
+    },
+    "tableBlock": {
+      "type": "object",
+      "description": "One row per related record; the header row repeats on every page; footer rows hold root fields such as totals.",
+      "required": [
+        "type",
+        "source",
+        "columns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "description": "A path ending in exactly one to-many hop (C5)."
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "header",
+              "cell"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "header": {
+                "$ref": "#/$defs/inlines"
+              },
+              "cell": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/inlines"
+                  }
+                ],
+                "description": "Paths in a cell start at the row and are to-one only."
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "description": "A fraction (fr) of the table's width; default 1."
+              },
+              "align": {
+                "$ref": "#/$defs/align"
+              }
+            }
+          }
+        },
+        "sort": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "direction"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/path"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "asc",
+                  "desc"
+                ]
+              }
+            }
+          }
+        },
+        "where": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/condition"
+            }
+          ],
+          "description": "A condition on the row; rows that fail it are not shown."
+        },
+        "empty": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inlines"
+            }
+          ],
+          "description": "Shown instead of the rows when there are none."
+        },
+        "footer": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": [
+              "cells"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "cells": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "content"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "$ref": "#/$defs/inlines"
+                    },
+                    "span": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "align": {
+                      "$ref": "#/$defs/align"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "stripes": {
+          "type": "boolean"
+        }
+      }
+    },
+    "columnsBlock": {
+      "type": "object",
+      "description": "Side-by-side blocks.",
+      "required": [
+        "type",
+        "columns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "columns"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "blocks"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "description": "A fraction (fr); default 1."
+              },
+              "blocks": {
+                "$ref": "#/$defs/blocks"
+              }
+            }
+          }
+        },
+        "gap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The gap between columns in millimetres."
+        }
+      }
+    },
+    "imageBlock": {
+      "type": "object",
+      "description": "An image.",
+      "required": [
+        "type",
+        "asset"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+          "description": "A `document-assets` key, checked at save (`reference`).",
+          "x-kn-ref": {
+            "type": "document-assets",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "width": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "mm"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mm": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "description": "Millimetres."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "percent"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "percent": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Percent of the available width."
+                }
+              }
+            }
+          ]
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        }
+      }
+    },
+    "richTextBlock": {
+      "type": "object",
+      "description": "A `RICH_TEXT` field's formatted text (C12).",
+      "required": [
+        "type",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "richText"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "ifBlock": {
+      "type": "object",
+      "description": "One branch, by a condition.",
+      "required": [
+        "type",
+        "when",
+        "then"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "if"
+        },
+        "when": {
+          "$ref": "#/$defs/condition"
+        },
+        "then": {
+          "$ref": "#/$defs/blocks"
+        },
+        "else": {
+          "$ref": "#/$defs/blocks"
+        }
+      }
+    },
+    "spacerBlock": {
+      "type": "object",
+      "description": "Vertical space.",
+      "required": [
+        "type",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "spacer"
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Millimetres."
+        }
+      }
+    },
+    "dividerBlock": {
+      "type": "object",
+      "description": "A horizontal rule.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "divider"
+        }
+      }
+    },
+    "pageBreakBlock": {
+      "type": "object",
+      "description": "A new page.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pageBreak"
+        }
+      }
+    },
+    "block": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/headingBlock"
+        },
+        {
+          "$ref": "#/$defs/paragraphBlock"
+        },
+        {
+          "$ref": "#/$defs/listBlock"
+        },
+        {
+          "$ref": "#/$defs/fieldsBlock"
+        },
+        {
+          "$ref": "#/$defs/tableBlock"
+        },
+        {
+          "$ref": "#/$defs/columnsBlock"
+        },
+        {
+          "$ref": "#/$defs/imageBlock"
+        },
+        {
+          "$ref": "#/$defs/richTextBlock"
+        },
+        {
+          "$ref": "#/$defs/ifBlock"
+        },
+        {
+          "$ref": "#/$defs/spacerBlock"
+        },
+        {
+          "$ref": "#/$defs/dividerBlock"
+        },
+        {
+          "$ref": "#/$defs/pageBreakBlock"
+        }
+      ]
+    },
+    "page": {
+      "type": "object",
+      "description": "Page setup; default A4 portrait with 20 mm margins.",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "description": "A named size or a custom one in millimetres; default A4.",
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "A3",
+                "A4",
+                "A5",
+                "LETTER",
+                "LEGAL"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "type": "number",
+                  "minimum": 50,
+                  "maximum": 1000,
+                  "description": "Millimetres."
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 50,
+                  "maximum": 1000,
+                  "description": "Millimetres."
+                }
+              }
+            }
+          ]
+        },
+        "orientation": {
+          "type": "string",
+          "enum": [
+            "portrait",
+            "landscape"
+          ]
+        },
+        "margin": {
+          "type": "object",
+          "required": [
+            "top",
+            "right",
+            "bottom",
+            "left"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Millimetres."
+            },
+            "right": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Millimetres."
+            },
+            "bottom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Millimetres."
+            },
+            "left": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Millimetres."
+            }
+          }
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "description": "The base text style; default Noto Sans 10 pt in `fg`.",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "type": "string",
+          "enum": [
+            "noto-sans",
+            "noto-serif",
+            "noto-sans-mono"
+          ]
+        },
+        "size": {
+          "type": "number",
+          "minimum": 6,
+          "maximum": 24,
+          "description": "Points."
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "A multiple of the font size."
+        }
+      }
+    },
+    "locale": {
+      "type": "object",
+      "description": "Where the document's locale comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "tenant",
+            "generator",
+            "field",
+            "fixed"
+          ]
+        },
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$",
+          "description": "A locale such as `en_US`."
+        }
+      }
+    },
+    "timeZone": {
+      "type": "object",
+      "description": "Where the document's time zone comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "tenant",
+            "generator",
+            "field",
+            "fixed"
+          ]
+        },
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$",
+          "description": "An IANA zone such as `Europe/Amsterdam`."
+        }
+      }
+    },
+    "firstPage": {
+      "type": "object",
+      "description": "Whether page 1 shows the header and footer; default both `true`.",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "type": "boolean"
+        },
+        "footer": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

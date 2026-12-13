@@ -396,3 +396,98 @@ impl Settings {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use kn_db::TenantId;
+    use kn_nats::config::ConfigChange;
+    use kn_nats::testing::config_delivery;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{SETTING_VALUES, Settings};
+    use crate::model::{Definition, Exposure, Layers, Scope, TenantLayer, TenantValue};
+    use crate::registry::Registry;
+    use crate::testing::StaticLayers;
+
+    const KEY: &str = "ui.brand.name";
+
+    fn layers() -> Layers {
+        Layers {
+            definitions: vec![Definition {
+                key: KEY.into(),
+                label: "Brand".into(),
+                description: String::new(),
+                category: "ui".into(),
+                schema: json!({}),
+                default: json!(null),
+                allowed_scopes: vec![Scope::Tenant, Scope::OrgNode],
+                exposure: Exposure::Client,
+                write_permission: "CUSTOMIZE_APPLICATION".into(),
+                user_editable: false,
+                protected: false,
+                guard: false,
+                local: false,
+                owner: "core".into(),
+            }],
+            ..Layers::default()
+        }
+    }
+
+    fn layer(tenant: TenantId, node: Uuid, value: &str) -> TenantLayer {
+        TenantLayer {
+            tenant_id: tenant.as_uuid(),
+            edition: None,
+            values: vec![TenantValue {
+                scope: Scope::OrgNode,
+                profile_id: None,
+                org_node_id: Some(node),
+                key: KEY.into(),
+                value: json!(value),
+            }],
+        }
+    }
+
+    /// Kn-dev spec p9/08 R8: node values are in the tenant snapshot, keyed by node, and never in
+    /// the layer the snapshot serves other processes.
+    #[tokio::test]
+    async fn node_values_live_in_the_tenant_snapshot() {
+        let tenant = TenantId::from_uuid(Uuid::from_u128(42)).unwrap();
+        let node = Uuid::from_u128(7);
+        let source = Arc::new(StaticLayers::new(layers()));
+        source.set_tenant(tenant, layer(tenant, node, "Acme"));
+        let settings = Settings::new(source.clone(), Registry::default());
+        settings.load().await.unwrap();
+        let view = settings.tenant(tenant).await.unwrap();
+        assert_eq!(view.snapshot().unwrap().node_value(node, KEY), Some(&json!("Acme")));
+        assert_eq!(view.clone().with_nodes(vec![node]).get::<String>(KEY).unwrap(), "Acme");
+        assert_eq!(view.get::<Option<String>>(KEY).unwrap(), None, "no path, no node value");
+        assert!(view.snapshot().unwrap().to_layer(&[]).values.is_empty());
+        // A second view resolves from the same cached snapshot: no second load.
+        settings.tenant(tenant).await.unwrap();
+        assert_eq!(source.tenant_loads(), 1);
+    }
+
+    /// Kn-dev spec p9/08 R8: a node value write drops the tenant's snapshot through its
+    /// `setting-values` `ConfigChanged`, as every value write does (rule 3).
+    #[tokio::test]
+    async fn a_node_value_write_drops_the_snapshot() {
+        let tenant = TenantId::from_uuid(Uuid::from_u128(42)).unwrap();
+        let node = Uuid::from_u128(7);
+        let source = Arc::new(StaticLayers::new(layers()));
+        source.set_tenant(tenant, layer(tenant, node, "Old"));
+        let settings = Settings::new(source.clone(), Registry::default());
+        settings.load().await.unwrap();
+        settings.tenant(tenant).await.unwrap();
+        source.set_tenant(tenant, layer(tenant, node, "New"));
+        let event = config_delivery(SETTING_VALUES, Some(tenant), Uuid::now_v7(), ConfigChange::Updated);
+        settings.apply(&event).await.unwrap();
+        assert!(settings.cached_tenant(tenant).is_none());
+        let view = settings.tenant(tenant).await.unwrap().with_nodes(vec![node]);
+        assert_eq!(view.get::<String>(KEY).unwrap(), "New");
+    }
+}

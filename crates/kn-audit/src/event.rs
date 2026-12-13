@@ -68,6 +68,16 @@ pub struct Actor {
     /// spec p5/01 C18). Absent otherwise, which the schema reads as `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Via>,
+    /// The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root
+    /// (the tenant's id) for every other actor. A tenant event always carries it once enqueued:
+    /// [`crate::enqueue`] fills it from the transaction's binding when the producer left it out.
+    /// Absent on a platform event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node: Option<Uuid>,
+    /// The assignment a user acted through (R56): the binding's `aid`. Absent at a root binding
+    /// with no assignment, for a run and for every actor but a user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_assignment: Option<Uuid>,
 }
 
 /// `actor.via` (kn-dev spec p5/01 C18): the install's service principal that acted for the user.
@@ -97,6 +107,34 @@ impl Actor {
             tenant_id: None,
             login: None,
             via: None,
+            org_node: None,
+            org_assignment: None,
+        }
+    }
+
+    /// This actor at `node`, bound through `assignment` (kn-dev spec p9/06 R56): a producer that
+    /// knows the caller's binding outside a transaction bound to it (kn-identity, kn-files).
+    #[must_use]
+    pub fn at(self, node: Uuid, assignment: Option<Uuid>) -> Self {
+        Self {
+            org_node: Some(node),
+            org_assignment: assignment,
+            ..self
+        }
+    }
+
+    /// Fills the node and assignment the producer left out (R56): a user takes the
+    /// transaction's binding, every other actor the root, with no assignment.
+    pub(crate) fn place(&mut self, tenant: Uuid, node: Uuid, assignment: Option<Uuid>) {
+        if self.org_node.is_some() {
+            return;
+        }
+        if self.actor_type == ActorType::User {
+            self.org_node = Some(node);
+            self.org_assignment = assignment;
+        } else {
+            self.org_node = Some(tenant);
+            self.org_assignment = None;
         }
     }
 
@@ -249,6 +287,10 @@ pub struct AuditEnvelope {
     pub event_type: String,
     /// The tenant; `None` on a platform event.
     pub tenant_id: Option<Uuid>,
+    /// The org node the event is about (kn-dev spec p9/06 R36): `None` exactly on a platform
+    /// event; the tenant's root unless the producer names another. The relay's `X-Org-Node-Id`.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
     /// The request id.
     pub correlation_id: Option<String>,
     /// The actor's id when the actor is a user of the tenant.
@@ -393,12 +435,22 @@ impl AuditEvent {
     }
 
     /// The bytes and headers this event publishes.
+    /// Places the actor of a tenant event (kn-dev spec p9/06 R56); see [`Actor::place`].
+    pub(crate) fn placed(&self, tenant: Uuid, node: Uuid, assignment: Option<Uuid>) -> Self {
+        let mut event = self.clone();
+        event.payload.actor.place(tenant, node, assignment);
+        event
+    }
+
     pub(crate) fn render(&self, tenant: Option<Uuid>, producer: &str) -> Result<Rendered> {
         let actor = &self.payload.actor;
         let envelope = AuditEnvelope {
             event_id: self.id,
             event_type: self.entry.name.to_owned(),
             tenant_id: tenant,
+            // Kn-dev spec p9/06 R36: an audit event names its tenant's root here; the actor's
+            // own node is the payload's (R56).
+            org_node_id: tenant,
             correlation_id: self.correlation_id.clone(),
             user_id: (actor.actor_type == ActorType::User).then_some(actor.user_id).flatten(),
             timestamp: normalized(self.occurred_at),
@@ -423,6 +475,7 @@ impl AuditEvent {
             headers,
             key: partition_key(tenant, self.payload.user),
             body: Bytes::from(body),
+            org_node: envelope.org_node_id,
             digest,
             producer: producer.to_owned(),
             platform_actor,
@@ -438,6 +491,7 @@ pub(crate) struct Rendered {
     pub(crate) headers: Headers,
     pub(crate) key: PartitionKey,
     pub(crate) body: Bytes,
+    pub(crate) org_node: Option<Uuid>,
     pub(crate) digest: Digest,
     pub(crate) producer: String,
     pub(crate) platform_actor: Option<String>,
@@ -448,6 +502,7 @@ impl Rendered {
         OutboxMessage::new(self.subject.clone(), self.body.clone(), self.key)
             .with_id(self.id)
             .with_headers(self.headers.clone())
+            .with_org_node(self.org_node)
     }
 }
 
@@ -613,6 +668,13 @@ fn check_payload(
             }
         }
     }
+    // Kn-dev spec p9/06 R56: a node only on a tenant event, an assignment only beside a user's node.
+    if platform_scope && (actor.org_node.is_some() || actor.org_assignment.is_some()) {
+        return Err("a platform event names no org node or assignment");
+    }
+    if actor.org_assignment.is_some() && (actor.actor_type != ActorType::User || actor.org_node.is_none()) {
+        return Err("only a user actor at a node has an org assignment");
+    }
     if has_platform_actor && (platform_scope || actor.actor_type != ActorType::PlatformAdmin) {
         return Err("only a tenant event with a platform-admin actor has the platform actor header");
     }
@@ -686,6 +748,9 @@ pub fn check_received(
             if scope != "platform" || envelope.tenant_id.is_some() || tenant_header.is_some() {
                 return Err("a platform entry is not on the platform subject");
             }
+            if envelope.org_node_id.is_some() {
+                return Err("a platform entry names no org node");
+            }
         }
         Scope::Tenant => {
             let tenant = envelope.tenant_id.ok_or("a tenant entry has no tenant")?;
@@ -695,6 +760,11 @@ pub fn check_received(
                 .ok_or("missing tenant header")?;
             if parsed != tenant || header != tenant {
                 return Err("subject, header and envelope tenants differ");
+            }
+            // Kn-dev spec p9/06 R36: a tenant event names a node; the consumer compared it with
+            // `X-Org-Node-Id` already.
+            if envelope.org_node_id.is_none() {
+                return Err("a tenant entry names no org node");
             }
         }
     }

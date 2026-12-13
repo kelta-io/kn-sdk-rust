@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/shell-config.v1.schema.json",
   "title": "Shell config v1",
-  "description": "The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.",
+  "description": "The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI`, `KN_SHELL_CLIENT_ID` and `KN_SHELL_NATIVE_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.",
   "type": "object",
   "required": [
     "issuerBase",
@@ -22,6 +22,11 @@
       "pattern": "^[A-Za-z0-9._-]{1,100}$",
       "description": "The OAuth client of the shell; default `kelta-platform`, the seeded SPA client."
     },
+    "nativeClientId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,100}$",
+      "description": "The OAuth client of the native apps (kn-dev spec p8/03 R1), read by the apple renderer before sign-in; default `kelta-native`, the seeded native public client. Optional: an older image omits it, and a reader then uses the default."
+    },
     "version": {
       "type": "string",
       "minLength": 1,
@@ -33,6 +38,7 @@
     {
       "issuerBase": "https://example.com/auth",
       "clientId": "kelta-platform",
+      "nativeClientId": "kelta-native",
       "version": "1.4.0"
     },
     {

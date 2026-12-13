@@ -50,9 +50,13 @@ pub fn catalog_exceptions_in(schema: QueueSchema) -> Vec<Exception> {
             format!("{}.{name}", schema.name())
         }
     };
+    let platform = "a queue row: read and moved by the relay's labelled platform transaction, \
+                    never through a node binding (kn-dev spec p9/03 R12)";
     vec![
         Exception::new(table("outbox"), Convention::Ids, reason("(partition, seq)")),
+        Exception::new(table("outbox"), Convention::TreeScoped, platform),
         Exception::new(table("outbox_dead"), Convention::Ids, reason("seq")),
+        Exception::new(table("outbox_dead"), Convention::TreeScoped, platform),
         Exception::new(table("outbox_partition"), Convention::Ids, reason("partition")),
         Exception::new(table("platform_outbox"), Convention::Ids, reason("(partition, seq)")),
         Exception::new(table("platform_outbox_dead"), Convention::Ids, reason("seq")),
@@ -252,10 +256,14 @@ async fn describe(tx: &mut PlatformTx<'_>, schema: &str) -> Result<String, sqlx:
                     string_agg(a.privilege_type, ', ' ORDER BY a.privilege_type) AS privileges \
              FROM pg_class c, aclexplode(c.relacl) a \
              WHERE c.oid = format('%I.%I', $2::text, $1::text)::regclass AND a.grantee <> c.relowner \
+               AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) <> $3) \
              GROUP BY 1 ORDER BY 1",
         )
         .bind(name)
         .bind(schema)
+        // The root role's grants mirror the app role's (kn-dev spec p9/03 R6), which kn-db's
+        // role contract checks; the shape names the app role's only.
+        .bind(kn_db::policy::ROOT_ROLE)
         .fetch_all(tx.conn())
         .await?
         {

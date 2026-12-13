@@ -42,7 +42,48 @@ mod router;
 mod verify;
 
 pub use call::{Call, RecordRef, RunRef};
-pub use client::{ClientError, CredentialRead, PlatformClient, QuotaRefusal, QuotaUsage, etag_of};
+pub use client::{Answer, ClientError, CredentialRead, PlatformClient, QuotaRefusal, QuotaUsage, etag_of};
 pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
 pub use module::{BuildError, Builder, Module};
 pub use pack::{Packed, VersionFiles};
+pub use router::{Busy, InFlight, InFlightLimits, Slot};
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+    use uuid::Uuid;
+
+    /// Kn-dev spec p9/06 R47: a call's `caller` names the request's node and assignment.
+    #[test]
+    fn caller_exposes_the_node() {
+        let node = Uuid::now_v7();
+        let assignment = Uuid::now_v7();
+        let caller: kn_jose::call::Caller = serde_json::from_value(json!({
+            "sub": Uuid::now_v7(), "user_type": "INTERNAL",
+            "nid": node, "aid": assignment,
+        }))
+        .unwrap();
+        assert_eq!(caller.node(), Some(node));
+        assert_eq!(caller.assignment(), Some(assignment));
+        let unbound: kn_jose::call::Caller =
+            serde_json::from_value(json!({"sub": Uuid::now_v7(), "user_type": "INTERNAL"})).unwrap();
+        assert_eq!((unbound.node(), unbound.assignment()), (None, None));
+    }
+
+    /// Kn-dev spec p9/06 R40, R47: a record event names its node; one without it still parses.
+    #[test]
+    fn record_event_has_org_node() {
+        let node = Uuid::now_v7();
+        let mut event = json!({
+            "id": Uuid::now_v7(), "type": "record.created", "occurredAt": "2026-12-13T10:00:00Z",
+            "userId": null, "record": {"type": "orders", "id": "o-1"}, "change": "created",
+        });
+        let without: crate::events::RecordEvent = serde_json::from_value(event.clone()).unwrap();
+        assert_eq!(without.org_node_id, None);
+        event["orgNodeId"] = json!(node);
+        let with: crate::events::RecordEvent = serde_json::from_value(event).unwrap();
+        assert_eq!(with.org_node_id, Some(node));
+    }
+}

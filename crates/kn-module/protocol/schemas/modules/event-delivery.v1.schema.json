@@ -25,12 +25,13 @@
     "eventType": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
     "common": {
       "type": "object",
-      "required": ["id", "type", "occurredAt", "userId"],
+      "required": ["id", "type", "occurredAt", "userId", "orgNodeId"],
       "properties": {
         "id": { "type": "string", "format": "uuid", "description": "The event's `eventId`." },
         "type": { "$ref": "#/$defs/eventType", "description": "The event's `eventType`: an `event-types` entry." },
         "occurredAt": { "type": "string", "format": "date-time", "description": "The event's `timestamp`." },
-        "userId": { "type": ["string", "null"], "format": "uuid", "description": "Who caused the event; null when the platform did. Never the install's own principal (C7)." }
+        "userId": { "type": ["string", "null"], "format": "uuid", "description": "Who caused the event; null when the platform did. Never the install's own principal (C7)." },
+        "orgNodeId": { "type": "string", "format": "uuid", "description": "The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48)." }
       }
     },
     "values": {
@@ -71,13 +72,14 @@
     "recordEvent": {
       "allOf": [{ "$ref": "#/$defs/common" }],
       "type": "object",
-      "required": ["id", "type", "occurredAt", "userId", "record", "change", "changedFields", "previous", "payloadOmitted"],
+      "required": ["id", "type", "occurredAt", "userId", "orgNodeId", "record", "change", "changedFields", "previous", "payloadOmitted"],
       "additionalProperties": false,
       "properties": {
         "id": true,
         "type": { "enum": ["record.created", "record.updated", "record.deleted"] },
         "occurredAt": true,
         "userId": true,
+        "orgNodeId": true,
         "record": { "$ref": "#/$defs/record" },
         "change": { "enum": ["created", "updated", "deleted"] },
         "changedFields": {
@@ -99,13 +101,14 @@
     "catalogEvent": {
       "allOf": [{ "$ref": "#/$defs/common" }],
       "type": "object",
-      "required": ["id", "type", "occurredAt", "userId", "payload"],
+      "required": ["id", "type", "occurredAt", "userId", "orgNodeId", "payload"],
       "additionalProperties": false,
       "properties": {
         "id": true,
         "type": { "not": { "enum": ["record.created", "record.updated", "record.deleted"] } },
         "occurredAt": true,
         "userId": true,
+        "orgNodeId": true,
         "payload": { "description": "The event's payload, which the entry's `inputSchema` describes." }
       }
     }
@@ -120,6 +123,7 @@
         "type": "record.updated",
         "occurredAt": "2026-11-12T10:00:00.123Z",
         "userId": "0193f59f-0000-7000-8000-000000000001",
+        "orgNodeId": "0193f59f-0000-7000-8000-0000000000e1",
         "record": {
           "type": "orders",
           "id": "0193f59f-0000-7000-8000-0000000000aa",
@@ -143,6 +147,7 @@
         "type": "acc-billing.invoice-paid",
         "occurredAt": "2026-11-12T10:00:01Z",
         "userId": "0193f5a0-0000-7000-8000-000000000002",
+        "orgNodeId": "0193f59e-0000-7000-8000-000000000000",
         "payload": { "invoice": "INV-17", "amount": "42.00" }
       },
       "settings": {},

@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.data-table.v1.schema.json",
+  "title": "kn.data-table render model v1",
+  "description": "The `model` of a `kn.data-table` node (kn-dev spec p4/16 G2, p2/46 R25, R33): where its source stands and, once it answered, its rows (key, cells as raw value, text and tone, chosen), whether rows can be chosen, the row actions' labels, each row's usable actions and a waiting confirmation, and the source's paging. The renderer sends `selectRow {key}`, `loadMore`, `rowAction {key, action}`, `confirmAction` and `cancelAction`; the words (`blocks.dataTable.*`) are its messages.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "data": {
+          "enum": [
+            "pending",
+            "error"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "required": [
+        "data",
+        "rows",
+        "selectable",
+        "actions",
+        "paging",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "const": "ready"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "cells",
+              "selected",
+              "actions"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The row key's text (`rowKey`); null when the row has none. `selectRow` names a row by it."
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "raw",
+                    "text",
+                    "tone"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "raw": {
+                      "description": "The value at the column's path; null when missing."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Plain text: the host's format of the core's spec, or the value as text when its format cannot read it; empty for null."
+                    },
+                    "tone": {
+                      "enum": [
+                        null,
+                        "neutral",
+                        "success",
+                        "warning",
+                        "danger",
+                        "primary"
+                      ],
+                      "description": "A status column's badge tone; null otherwise."
+                    },
+                    "unavailable": {
+                      "const": true,
+                      "description": "Kn-dev spec p8/15 R31: a `reference` column whose relationship has an id but no label; `text` is `blocks.reference.unavailable`."
+                    }
+                  }
+                }
+              },
+              "selected": {
+                "type": "boolean"
+              },
+              "actions": {
+                "type": "array",
+                "description": "The row actions this row can take, by their index in `rowActions` (`rowAction {key, action}` runs one): a `navigate` the row has every param of, a `moduleRoute` the manifest lists for this caller with a value for each `*` of its path. None on a row without a key.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "action",
+                    "label",
+                    "busy",
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "busy": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The last call's failure: the module's message for its code, the detail, or the generic one."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The table has a `select` entry."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "navigate",
+                  "moduleRoute"
+                ]
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "paging": {
+          "type": "object",
+          "required": [
+            "more",
+            "loading",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "more": {
+              "type": "boolean"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "failed": {
+              "type": "boolean"
+            }
+          }
+        },
+        "confirm": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "description",
+                "confirmLabel",
+                "key",
+                "action"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "confirmLabel": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ],
+          "description": "A row action with `confirm` waiting on its question: `confirmAction` runs it, `cancelAction` withdraws it."
+        }
+      }
+    }
+  ]
+}

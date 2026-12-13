@@ -1,0 +1,59 @@
+{
+  "no-body": {
+    "pointer": ""
+  },
+  "empty-body": {
+    "pointer": "/body"
+  },
+  "unknown-member": {
+    "pointer": ""
+  },
+  "unknown-block": {
+    "pointer": "/body/0"
+  },
+  "block-extra-member": {
+    "pointer": "/body/0"
+  },
+  "bad-path": {
+    "pointer": "/body/0/content/0/path"
+  },
+  "javascript-link": {
+    "pointer": "/body/0/content/0/link"
+  },
+  "unknown-color-token": {
+    "pointer": "/body/0/content/0/color"
+  },
+  "heading-level-4": {
+    "pointer": "/body/0/level"
+  },
+  "boolean-format-without-labels": {
+    "pointer": "/body/0/content/0/format"
+  },
+  "page-number-in-file-name": {
+    "pointer": "/fileName/0"
+  },
+  "five-columns": {
+    "pointer": "/body/0/columns"
+  },
+  "custom-size-too-small": {
+    "pointer": "/page/size"
+  },
+  "margin-too-large": {
+    "pointer": "/page/margin/top"
+  },
+  "unknown-font": {
+    "pointer": "/style/font"
+  },
+  "bad-key": {
+    "pointer": "/key"
+  },
+  "unknown-operator": {
+    "pointer": "/body/0/when"
+  },
+  "bad-locale": {
+    "pointer": "/locale/value"
+  },
+  "image-svg-url": {
+    "pointer": "/body/0/asset"
+  }
+}

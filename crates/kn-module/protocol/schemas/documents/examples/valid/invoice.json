@@ -1,0 +1,81 @@
+{
+  "key": "invoice",
+  "label": "Invoice",
+  "description": "The standard invoice.",
+  "collection": "invoices",
+  "active": true,
+  "permission": "ISSUE_INVOICES",
+  "fileName": [
+    { "type": "text", "text": "Invoice " },
+    { "type": "field", "path": "number" }
+  ],
+  "locale": { "source": "field", "field": "customer.locale" },
+  "timeZone": { "source": "fixed", "value": "Europe/Amsterdam" },
+  "theme": null,
+  "page": { "size": "A4", "orientation": "portrait", "margin": { "top": 20, "right": 18, "bottom": 20, "left": 18 } },
+  "style": { "font": "noto-sans", "size": 10, "color": "fg", "lineHeight": 1.3 },
+  "header": [
+    {
+      "type": "columns",
+      "gap": 10,
+      "columns": [
+        { "width": 1, "blocks": [{ "type": "image", "asset": "logo", "width": { "mm": 40 }, "align": "start" }] },
+        { "width": 1, "blocks": [{ "type": "paragraph", "align": "end", "content": [{ "type": "text", "text": "INVOICE", "marks": ["bold"], "color": "primary" }] }] }
+      ]
+    }
+  ],
+  "footer": [
+    {
+      "type": "paragraph",
+      "align": "center",
+      "content": [
+        { "type": "text", "text": "Page " },
+        { "type": "pageNumber" },
+        { "type": "text", "text": " of " },
+        { "type": "pageCount" }
+      ]
+    }
+  ],
+  "firstPage": { "header": true, "footer": true },
+  "body": [
+    { "type": "heading", "level": 1, "content": [{ "type": "text", "text": "Invoice " }, { "type": "field", "path": "number" }] },
+    {
+      "type": "fields",
+      "columns": 2,
+      "rows": [
+        { "label": [{ "type": "text", "text": "Customer" }], "value": [{ "type": "field", "path": "customer.name" }] },
+        { "label": [{ "type": "text", "text": "Date" }], "value": [{ "type": "field", "path": "issuedOn", "format": { "style": "date", "length": "long" } }] },
+        { "label": [{ "type": "text", "text": "Generated" }], "value": [{ "type": "generatedAt", "format": { "style": "datetime", "length": "short" } }] }
+      ]
+    },
+    {
+      "type": "table",
+      "source": "lines",
+      "stripes": true,
+      "columns": [
+        { "header": [{ "type": "text", "text": "Product" }], "cell": [{ "type": "field", "path": "product.name" }], "width": 3 },
+        { "header": [{ "type": "text", "text": "Qty" }], "cell": [{ "type": "field", "path": "quantity" }], "align": "end" },
+        { "header": [{ "type": "text", "text": "Amount" }], "cell": [{ "type": "field", "path": "amount", "format": { "style": "currency", "display": "symbol" } }], "align": "end" }
+      ],
+      "sort": [{ "path": "position", "direction": "asc" }],
+      "where": { "not": { "path": "quantity", "op": "eq", "value": 0 } },
+      "empty": [{ "type": "text", "text": "No lines." }],
+      "footer": [
+        { "cells": [{ "content": [{ "type": "text", "text": "Total" }], "span": 2, "align": "end" }, { "content": [{ "type": "field", "path": "total" }], "align": "end" }] }
+      ]
+    },
+    {
+      "type": "if",
+      "when": { "all": [{ "path": "balance", "op": "eq", "value": 0 }, { "path": "status", "op": "in", "value": ["PAID", "CLOSED"] }] },
+      "then": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Paid", "marks": ["bold"], "color": "#167348" }] }],
+      "else": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Please pay within 30 days." }, { "type": "lineBreak" }, { "type": "text", "text": "Questions?", "link": "mailto:billing@example.com" }] }]
+    },
+    { "type": "richText", "path": "notes" },
+    { "type": "list", "ordered": true, "items": [{ "content": [{ "type": "text", "text": "Pay by bank transfer." }] }] },
+    { "type": "spacer", "height": 5 },
+    { "type": "divider" },
+    { "type": "paragraph", "content": [{ "type": "field", "path": "approved", "format": { "style": "boolean", "true": "Approved", "false": "Not approved" } }] },
+    { "type": "pageBreak" },
+    { "type": "paragraph", "content": [{ "type": "field", "path": "discount", "format": { "style": "percent", "maxFractionDigits": 1 }, "empty": "none" }] }
+  ]
+}

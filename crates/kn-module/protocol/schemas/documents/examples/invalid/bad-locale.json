@@ -1,0 +1,14 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "locale": {
+    "source": "fixed",
+    "value": "en-US"
+  },
+  "body": [
+    {
+      "type": "divider"
+    }
+  ]
+}

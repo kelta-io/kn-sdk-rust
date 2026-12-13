@@ -65,6 +65,7 @@ async fn publish_config(nats: &Nats, tenant: TenantId, collection: &str) -> Uuid
         headers: vec![
             ("Nats-Msg-Id".into(), event.event_id.to_string()),
             ("X-Tenant-Id".into(), tenant.to_string()),
+            ("X-Org-Node-Id".into(), tenant.to_string()),
             ("Kelta-Outbox-Seq".into(), "1".into()),
         ],
         payload: event.to_bytes().unwrap().into(),
@@ -594,6 +595,7 @@ async fn publish_reload(nats: &Nats, collection: &str, tenant: Option<TenantId>)
     ];
     if let Some(tenant) = tenant {
         headers.push(("X-Tenant-Id".to_owned(), tenant.to_string()));
+        headers.push(("X-Org-Node-Id".to_owned(), tenant.to_string()));
     }
     let out = OutgoingMessage {
         subject: msg.subject.as_str().to_owned(),

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/admin-setting-value.v1.schema.json",
   "title": "Admin setting value v1",
-  "description": "The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
+  "description": "The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `org-node` with its `orgNodeId` relationship (kn-dev spec p9/08), `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant, org-node and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
   "type": "object",
   "required": [
     "scope",
@@ -14,6 +14,7 @@
     "scope": {
       "enum": [
         "tenant",
+        "org-node",
         "profile",
         "tier",
         "platform"
@@ -63,12 +64,15 @@
           "$ref": "#"
         },
         "relationships": {
-          "description": "`profileId`, exactly on a `profile` value (spec p2/40 D6).",
+          "description": "`profileId`, exactly on a `profile` value (spec p2/40 D6); `orgNodeId`, exactly on an `org-node` value (kn-dev spec p9/08 R3).",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "profileId": {
               "$ref": "#/$defs/profileRelationship"
+            },
+            "orgNodeId": {
+              "$ref": "#/$defs/orgNodeRelationship"
             }
           }
         },
@@ -112,8 +116,34 @@
         }
       }
     },
+    "orgNodeRelationship": {
+      "description": "The org node of an `org-node` value (kn-dev spec p9/08 R3): a node of the tenant other than its root. Immutable. Missing on an `org-node` value, or sent with another scope: `400 INVALID_PAYLOAD` at `/data/relationships/orgNodeId`; the root: `400` `orgNodeIsRoot`; no node of the tenant: `400` `enum`, both at the same pointer.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-nodes"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
+    },
     "create": {
-      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.",
+      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.",
       "type": "object",
       "required": [
         "data"
@@ -145,6 +175,7 @@
                 "scope": {
                   "enum": [
                     "tenant",
+                    "org-node",
                     "profile",
                     "tier",
                     "platform"
@@ -162,6 +193,9 @@
               "properties": {
                 "profileId": {
                   "$ref": "#/$defs/profileRelationship"
+                },
+                "orgNodeId": {
+                  "$ref": "#/$defs/orgNodeRelationship"
                 }
               }
             }
@@ -193,6 +227,24 @@
                 "data": {
                   "type": "profiles",
                   "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0102"
+                }
+              }
+            }
+          }
+        },
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "ui.brand.name",
+              "scope": "org-node",
+              "value": "Northwind Support"
+            },
+            "relationships": {
+              "orgNodeId": {
+                "data": {
+                  "type": "org-nodes",
+                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
                 }
               }
             }
@@ -250,7 +302,7 @@
       ]
     },
     "list": {
-      "description": "Not paged: one value per key and scope at most.",
+      "description": "Not paged: one value per key and scope (and tier, profile or org node) at most. `filter[orgNodeId]` keeps the values of one node (kn-dev spec p9/08 R5).",
       "allOf": [
         {
           "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"

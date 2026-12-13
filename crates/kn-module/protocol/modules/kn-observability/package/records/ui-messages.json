@@ -26,12 +26,6 @@
       "text": "Latency"
     },
     {
-      "key": "module.kn-observability.chart.legend",
-      "locale": "en",
-      "area": "setup",
-      "text": "Series"
-    },
-    {
       "key": "module.kn-observability.chart.rate-limited",
       "locale": "en",
       "area": "setup",
@@ -170,34 +164,10 @@
       "text": "Trace"
     },
     {
-      "key": "module.kn-observability.detail.request-id",
-      "locale": "en",
-      "area": "setup",
-      "text": "Request id"
-    },
-    {
-      "key": "module.kn-observability.detail.route",
-      "locale": "en",
-      "area": "setup",
-      "text": "Route"
-    },
-    {
-      "key": "module.kn-observability.detail.started",
-      "locale": "en",
-      "area": "setup",
-      "text": "Started"
-    },
-    {
       "key": "module.kn-observability.detail.too-large",
       "locale": "en",
       "area": "setup",
       "text": "This request's trace is too large to show"
-    },
-    {
-      "key": "module.kn-observability.detail.user",
-      "locale": "en",
-      "area": "setup",
-      "text": "User"
     },
     {
       "key": "module.kn-observability.empty",
@@ -206,34 +176,52 @@
       "text": "Nothing in this range"
     },
     {
-      "key": "module.kn-observability.endpoints.no-route",
+      "key": "module.kn-observability.endpoints.title",
       "locale": "en",
       "area": "setup",
-      "text": "(no route)"
+      "text": "Endpoints"
     },
     {
-      "key": "module.kn-observability.endpoints.shown",
+      "key": "module.kn-observability.error.INVALID-FILTER",
       "locale": "en",
       "area": "setup",
-      "text": "{shown} of {total} endpoints"
+      "text": "A filter is not valid"
     },
     {
-      "key": "module.kn-observability.error",
+      "key": "module.kn-observability.error.RANGE-TOO-LONG",
+      "locale": "en",
+      "area": "setup",
+      "text": "The range is longer than the maximum"
+    },
+    {
+      "key": "module.kn-observability.error.REQUEST-NOT-FOUND",
+      "locale": "en",
+      "area": "setup",
+      "text": "This request is not in the tenant's telemetry"
+    },
+    {
+      "key": "module.kn-observability.error.TELEMETRY-ANSWER-TOO-LARGE",
+      "locale": "en",
+      "area": "setup",
+      "text": "The answer is too large; narrow the range or the filters"
+    },
+    {
+      "key": "module.kn-observability.error.TELEMETRY-QUERY-FAILED",
       "locale": "en",
       "area": "setup",
       "text": "The query failed"
+    },
+    {
+      "key": "module.kn-observability.error.TELEMETRY-UNAVAILABLE",
+      "locale": "en",
+      "area": "setup",
+      "text": "Telemetry is unavailable"
     },
     {
       "key": "module.kn-observability.errors.title",
       "locale": "en",
       "area": "setup",
       "text": "Errors"
-    },
-    {
-      "key": "module.kn-observability.filter.any",
-      "locale": "en",
-      "area": "setup",
-      "text": "Any"
     },
     {
       "key": "module.kn-observability.filter.level",
@@ -284,16 +272,16 @@
       "text": "Status"
     },
     {
+      "key": "module.kn-observability.filter.trace-id",
+      "locale": "en",
+      "area": "setup",
+      "text": "Trace id"
+    },
+    {
       "key": "module.kn-observability.filter.user",
       "locale": "en",
       "area": "setup",
       "text": "User"
-    },
-    {
-      "key": "module.kn-observability.loading",
-      "locale": "en",
-      "area": "setup",
-      "text": "Loading"
     },
     {
       "key": "module.kn-observability.logs.title",
@@ -362,16 +350,16 @@
       "text": "Server errors"
     },
     {
-      "key": "module.kn-observability.next",
+      "key": "module.kn-observability.open",
       "locale": "en",
       "area": "setup",
-      "text": "Next page"
+      "text": "Open"
     },
     {
-      "key": "module.kn-observability.not-found",
+      "key": "module.kn-observability.open-requests",
       "locale": "en",
       "area": "setup",
-      "text": "This request is not in the tenant's telemetry"
+      "text": "Requests"
     },
     {
       "key": "module.kn-observability.overview.slowest",
@@ -398,64 +386,10 @@
       "text": "Endpoint performance"
     },
     {
-      "key": "module.kn-observability.range.1h",
-      "locale": "en",
-      "area": "setup",
-      "text": "Last hour"
-    },
-    {
-      "key": "module.kn-observability.range.24h",
-      "locale": "en",
-      "area": "setup",
-      "text": "Last 24 hours"
-    },
-    {
-      "key": "module.kn-observability.range.6h",
-      "locale": "en",
-      "area": "setup",
-      "text": "Last 6 hours"
-    },
-    {
-      "key": "module.kn-observability.range.7d",
-      "locale": "en",
-      "area": "setup",
-      "text": "Last 7 days"
-    },
-    {
-      "key": "module.kn-observability.range.custom",
-      "locale": "en",
-      "area": "setup",
-      "text": "Custom"
-    },
-    {
-      "key": "module.kn-observability.range.from",
-      "locale": "en",
-      "area": "setup",
-      "text": "From"
-    },
-    {
       "key": "module.kn-observability.range.label",
       "locale": "en",
       "area": "setup",
       "text": "Time range"
-    },
-    {
-      "key": "module.kn-observability.range.to",
-      "locale": "en",
-      "area": "setup",
-      "text": "To"
-    },
-    {
-      "key": "module.kn-observability.range.too-long",
-      "locale": "en",
-      "area": "setup",
-      "text": "The range is longer than the maximum of {hours} hours"
-    },
-    {
-      "key": "module.kn-observability.refresh",
-      "locale": "en",
-      "area": "setup",
-      "text": "Refresh"
     },
     {
       "key": "module.kn-observability.request.title",
@@ -470,12 +404,6 @@
       "text": "Request log"
     },
     {
-      "key": "module.kn-observability.sampled",
-      "locale": "en",
-      "area": "setup",
-      "text": "Sampled at {percent} %"
-    },
-    {
       "key": "module.kn-observability.tab.logs",
       "locale": "en",
       "area": "setup",
@@ -486,12 +414,6 @@
       "locale": "en",
       "area": "setup",
       "text": "Spans"
-    },
-    {
-      "key": "module.kn-observability.unavailable",
-      "locale": "en",
-      "area": "setup",
-      "text": "Telemetry is unavailable"
     }
   ]
 }

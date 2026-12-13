@@ -14,6 +14,10 @@ pub enum Scope {
     User,
     /// One profile's value (spec p2/23): part of the tenant snapshot.
     Profile,
+    /// A node's value (kn-dev spec p9/08): part of the tenant snapshot, resolved through the
+    /// caller's node path, nearest first. `rename_all` would say `orgnode`.
+    #[serde(rename = "org-node")]
+    OrgNode,
     /// The tenant's value.
     Tenant,
     /// The value of the tenant's tier.
@@ -28,6 +32,7 @@ impl Scope {
         match self {
             Scope::User => "user",
             Scope::Profile => "profile",
+            Scope::OrgNode => "org-node",
             Scope::Tenant => "tenant",
             Scope::Tier => "tier",
             Scope::Platform => "platform",
@@ -40,8 +45,16 @@ impl Scope {
     }
 }
 
-/// The fixed resolution order, lowest scope first (spec p1/04 → Resolution contract).
-pub const RESOLUTION_ORDER: [Scope; 5] = [Scope::User, Scope::Profile, Scope::Tenant, Scope::Tier, Scope::Platform];
+/// The fixed resolution order, lowest scope first (spec p1/04 → Resolution contract; kn-dev spec
+/// p9/08 R1 puts the node between the profile and the tenant).
+pub const RESOLUTION_ORDER: [Scope; 6] = [
+    Scope::User,
+    Scope::Profile,
+    Scope::OrgNode,
+    Scope::Tenant,
+    Scope::Tier,
+    Scope::Platform,
+];
 
 /// Who may read a setting's effective value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -57,6 +70,40 @@ pub enum Exposure {
 
 /// The permission a tenant-scope write needs when a definition names none.
 pub const DEFAULT_WRITE_PERMISSION: &str = "CUSTOMIZE_APPLICATION";
+
+/// `allowedScopes` without the names this build does not know (kn-dev spec p9/08 C1).
+fn known_scopes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Scope>, D::Error> {
+    #[derive(Deserialize)]
+    enum Named {
+        #[serde(rename = "user")]
+        User,
+        #[serde(rename = "profile")]
+        Profile,
+        #[serde(rename = "org-node")]
+        OrgNode,
+        #[serde(rename = "tenant")]
+        Tenant,
+        #[serde(rename = "tier")]
+        Tier,
+        #[serde(rename = "platform")]
+        Platform,
+        #[serde(other)]
+        Unknown,
+    }
+    let names = Vec::<Named>::deserialize(deserializer)?;
+    Ok(names
+        .into_iter()
+        .filter_map(|name| match name {
+            Named::User => Some(Scope::User),
+            Named::Profile => Some(Scope::Profile),
+            Named::OrgNode => Some(Scope::OrgNode),
+            Named::Tenant => Some(Scope::Tenant),
+            Named::Tier => Some(Scope::Tier),
+            Named::Platform => Some(Scope::Platform),
+            Named::Unknown => None,
+        })
+        .collect())
+}
 
 fn default_write_permission() -> String {
     DEFAULT_WRITE_PERMISSION.to_owned()
@@ -79,7 +126,10 @@ pub struct Definition {
     pub schema: Value,
     /// The effective value when no scope holds one.
     pub default: Value,
-    /// Where values may be stored; order is ignored.
+    /// Where values may be stored; order is ignored. A scope name this build does not know is
+    /// dropped (kn-dev spec p9/08 C1): a process built before a scope existed still loads the
+    /// definitions that name it, during a rolling deploy and after.
+    #[serde(deserialize_with = "known_scopes")]
     pub allowed_scopes: Vec<Scope>,
     /// Who may read the effective value.
     pub exposure: Exposure,
@@ -137,15 +187,20 @@ pub struct PlatformValue {
 }
 
 /// A tenant's stored value (`settings-layers.v1` → `tenantLayer.values`). The wire carries scope
-/// `tenant` only; core's own [`crate::LayerSource`] adds its profile values (spec p2/23).
+/// `tenant` only; core's own [`crate::LayerSource`] adds its profile values (spec p2/23) and its
+/// node values (kn-dev spec p9/08).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TenantValue {
-    /// [`Scope::Tenant`] or [`Scope::Profile`].
+    /// [`Scope::Tenant`], [`Scope::Profile`] or [`Scope::OrgNode`].
     pub scope: Scope,
     /// The profile, exactly when `scope` is [`Scope::Profile`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<Uuid>,
+    /// The node, exactly when `scope` is [`Scope::OrgNode`] (never the root: its values are the
+    /// tenant's, kn-dev spec p9/08 R2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node_id: Option<Uuid>,
     /// The setting key.
     pub key: String,
     /// The stored value; JSON `null` is a value.
@@ -188,4 +243,38 @@ pub fn under_prefixes(key: &str, prefixes: &[String]) -> bool {
 pub fn edition_code(edition: Option<&str>) -> Option<String> {
     let trimmed = edition?.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_uppercase())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec p9/08 C1: the wire name is `org-node`, not `rename_all`'s `orgnode`.
+    #[test]
+    fn org_node_wire_name() {
+        assert_eq!(serde_json::to_value(Scope::OrgNode).unwrap(), json!("org-node"));
+        assert_eq!(
+            serde_json::from_value::<Scope>(json!("org-node")).unwrap(),
+            Scope::OrgNode
+        );
+        assert_eq!(Scope::parse("org-node"), Some(Scope::OrgNode));
+        assert_eq!(Scope::OrgNode.as_str(), "org-node");
+        assert!(serde_json::from_value::<Scope>(json!("orgnode")).is_err());
+    }
+
+    /// Kn-dev spec p9/08 C1: a scope this build does not know is dropped from `allowedScopes`.
+    #[test]
+    fn an_unknown_scope_is_dropped() {
+        let definition: Definition = serde_json::from_value(json!({
+            "key": "a.b", "label": "a", "category": "x", "schema": {}, "default": 1,
+            "allowedScopes": ["tenant", "galaxy", "org-node"], "exposure": "client", "owner": "core"
+        }))
+        .unwrap();
+        assert_eq!(definition.allowed_scopes, vec![Scope::Tenant, Scope::OrgNode]);
+        assert!(definition.allows(Scope::OrgNode));
+    }
 }

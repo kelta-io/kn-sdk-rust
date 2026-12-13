@@ -257,5 +257,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "enum",
     "pointer": "/quotas/0/period"
+  },
+  "ui-code": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "uiCodeRetired",
+    "pointer": "/ui"
   }
 }

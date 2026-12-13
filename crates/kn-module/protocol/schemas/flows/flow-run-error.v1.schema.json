@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
   "title": "Flow run error v1",
-  "description": "The `error` of a failed flow run or step, and the object a catcher writes at its `resultPath` (kn-dev spec p3/03 C5, C6). `name` is what Retry and Catch match: a `fail` state's `error`, a name a tool's catalog entry lists in `errors`, or one of the engine's. An api tool's names (kn-dev spec p6/10 C11), all catchable: `Api.ClientError` (a `4xx` the operation does not accept, but `429`), `Api.RateLimited` (`429`), `Api.ServerError` (a `5xx` not accepted), `Api.UnexpectedStatus` (a `1xx` or `3xx` not accepted; a redirect is never followed), `Api.Unreachable` (no address, no connection, a TLS failure), `Api.DestinationBlocked` (the host is no longer approved, or kn-egress refused the destination), `Api.CredentialUnavailable` (the API's credential is missing, inactive, has no secret, is of another type, is bound elsewhere or cannot be opened; `cause` says which), `Api.ResponseTooLarge` (an answer over `apis.call.max-response-bytes`), `Api.InvalidResponse` (a media type other than JSON or text, JSON that does not parse, invalid UTF-8 text, or a `Content-Encoding` other than `identity`) and `Api.BudgetExceeded` (a step deferred `apis.call.max-deferrals` times by the tenant's call budget); `cause` is the status code or the reason, never a URL, a query, a header value or the answer's text. The engine's names: `States.Timeout` (a task past its timeout, or a signal wait past its `timeoutSeconds`, kn-dev spec p3/08 C11), `States.WaitInvalid` (a wait value read from the run state that is not an integer of at least 0 or a date-time with an offset, a due time past `flows.wait.max-seconds`, or a key that is not a string or an integer; `cause` says which rule, never the value, spec p3/08 C3), `States.TaskFailed` (a tool failure without a name; for a module tool, kn-dev spec p4/04 C5, a status other than `200`, `502`, `503` and `504`, a malformed answer, an output outside the tool's `outputSchema` or an error name the tool does not list, the status or name in `cause`), `Module.Unavailable` (kn-dev spec p4/04 C5: a module action's call was refused at admission, because the install is not active, its breaker is open or it is not installed; or found no connection, a blocked destination, `502`, `503`, `504` or no principal token; or the install holds too many pending tasks; catchable, `cause` says which), `Module.Forbidden` (spec p4/04 C7: the run's identity does not hold the action's `permission`; the module is not called), `States.ParametersInvalid` (resolved parameters outside the tool's `inputSchema`), `States.PathNotFound` (a query that selects nothing), `States.NoChoiceMatched`, `States.ResultTooLarge` (a run state over `flows.run.max-state-bytes`), `States.BranchFailed` (a parallel branch's uncaught error, its name in `cause`), `States.ItemFailed` (more map items failed than `toleratedFailures`), `Flow.Failed` (a subflow's uncaught error, its name in `cause`), `Flow.DepthExceeded` (`flows.run.max-depth`); and the run-level names no catcher takes, nor `States.ALL`: `States.RunTimeout` (the run's `timeoutSeconds`), `Flow.StepLimitExceeded` (`flows.run.max-steps`, counted over the run and its child runs) and `States.Abandoned` (the step's worker stopped on its last attempt, or a wait's resume job could not run); and the names of a run created `FAILED` without input (kn-dev spec p3/09 C8, C10): `Flow.RunAsInactive` (the flow's run-as user was not active when its event came), `Flow.ChainDepthExceeded` (the run would pass `flows.trigger.max-chain-depth`) and, for a record run (kn-dev spec p3/07 C5), `Flow.RunAsRequired` (the change needed the flow's `runAs`, an approval's or an unattributed one, and the flow has none). A run's timeout counts time spent waiting. A cancelled run has no error; a parent that waited for it fails its task with `Flow.Failed` (a subflow) or `States.BranchFailed` / `States.ItemFailed`. `cause` is text without record values: a validation message names the field, not the value. A record tool's refusal (kn-dev spec p3/06 C6) also has `details`, one entry per error object of the record answer: its `code`, its `pointer` (a write's `source.pointer`, `/data/attributes/<field>`) or `parameter` (a query's `source.parameter`, `filter[<field>][<op>]`), and a validation rule's `rule` name; never a value, so a `choice` can branch on a code.",
+  "description": "The `error` of a failed flow run or step, and the object a catcher writes at its `resultPath` (kn-dev spec p3/03 C5, C6). `name` is what Retry and Catch match: a `fail` state's `error`, a name a tool's catalog entry lists in `errors`, or one of the engine's. An api tool's names (kn-dev spec p6/10 C11), all catchable: `Api.ClientError` (a `4xx` the operation does not accept, but `429`), `Api.RateLimited` (`429`), `Api.ServerError` (a `5xx` not accepted), `Api.UnexpectedStatus` (a `1xx` or `3xx` not accepted; a redirect is never followed), `Api.Unreachable` (no address, no connection, a TLS failure), `Api.DestinationBlocked` (the host is no longer approved, or kn-egress refused the destination), `Api.CredentialUnavailable` (the API's credential is missing, inactive, has no secret, is of another type, is bound elsewhere or cannot be opened; `cause` says which), `Api.ResponseTooLarge` (an answer over `apis.call.max-response-bytes`), `Api.InvalidResponse` (a media type other than JSON or text, JSON that does not parse, invalid UTF-8 text, or a `Content-Encoding` other than `identity`) and `Api.BudgetExceeded` (a step deferred `apis.call.max-deferrals` times by the tenant's call budget); `cause` is the status code or the reason, never a URL, a query, a header value or the answer's text. The engine's names: `States.Timeout` (a task past its timeout, or a signal wait past its `timeoutSeconds`, kn-dev spec p3/08 C11), `States.WaitInvalid` (a wait value read from the run state that is not an integer of at least 0 or a date-time with an offset, a due time past `flows.wait.max-seconds`, or a key that is not a string or an integer; `cause` says which rule, never the value, spec p3/08 C3), `States.TaskFailed` (a tool failure without a name; for a module tool, kn-dev spec p4/04 C5, a status other than `200`, `502`, `503` and `504`, a malformed answer, an output outside the tool's `outputSchema` or an error name the tool does not list, the status or name in `cause`), `Module.Unavailable` (kn-dev spec p4/04 C5: a module action's call was refused at admission, because the install is not active, its breaker is open or it is not installed; or found no connection, a blocked destination, `502`, `503`, `504` or no principal token; or the install holds too many pending tasks; catchable, `cause` says which), `Module.Forbidden` (spec p4/04 C7: the run's identity does not hold the action's `permission`; the module is not called), `States.ParametersInvalid` (resolved parameters outside the tool's `inputSchema`), `States.PathNotFound` (a query that selects nothing), `States.NoChoiceMatched`, `States.ResultTooLarge` (a run state over `flows.run.max-state-bytes`), `States.BranchFailed` (a parallel branch's uncaught error, its name in `cause`), `States.ItemFailed` (more map items failed than `toleratedFailures`), `Flow.Failed` (a subflow's uncaught error, its name in `cause`), `Flow.DepthExceeded` (`flows.run.max-depth`); and the run-level names no catcher takes, nor `States.ALL`: `States.RunTimeout` (the run's `timeoutSeconds`), `Flow.StepLimitExceeded` (`flows.run.max-steps`, counted over the run and its child runs) and `States.Abandoned` (the step's worker stopped on its last attempt, or a wait's resume job could not run); and the names of a run created `FAILED` without input (kn-dev spec p3/09 C8, C10): `Flow.RunAsInactive` (the flow's run-as user was not active when its event came), `Flow.ChainDepthExceeded` (the run would pass `flows.trigger.max-chain-depth`) and, for a record run (kn-dev spec p3/07 C5), `Flow.RunAsRequired` (the change needed the flow's `runAs`, an approval's or an unattributed one, and the flow has none). A run's timeout counts time spent waiting. A cancelled run has no error; a parent that waited for it fails its task with `Flow.Failed` (a subflow) or `States.BranchFailed` / `States.ItemFailed`. `cause` is text without record values: a validation message names the field, not the value. A record tool's refusal (kn-dev spec p3/06 C6) also has `details`, one entry per error object of the record answer: its `code`, its `pointer` (a write's `source.pointer`, `/data/attributes/<field>`) or `parameter` (a query's `source.parameter`, `filter[<field>][<op>]`), and a validation rule's `rule` name; never a value, so a `choice` can branch on a code. The run's node (kn-dev spec p9/06): `Flow.OrgContextEnded` (a hop found the run's node context ended; run-level, no catcher takes it), `Flow.RunAsOutOfReach` (the flow's `runAs` user holds no live assignment covering the run's node) and `Flow.ModuleTaskAtNode` (a module task in a run below the root; run-level), each with the `details` object.",
   "type": "object",
   "required": [
     "name"
@@ -18,45 +18,67 @@
       "maxLength": 1000
     },
     "details": {
-      "type": "array",
-      "maxItems": 100,
-      "description": "A record tool's refusal, one entry per error object of the record answer (kn-dev spec p3/06 C6). Absent on every other error.",
-      "items": {
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "type": "string",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$",
-            "description": "The error object's `code`: a constraint code (`required`, `systemMaintained`) or an error code (`VALIDATION_RULE_FAILED`, `UNIQUE_VIOLATION`)."
-          },
-          "pointer": {
-            "type": "string",
-            "pattern": "^(/[^/]*)*$",
-            "maxLength": 300,
-            "description": "The error object's `source.pointer`."
-          },
-          "parameter": {
-            "type": "string",
-            "maxLength": 300,
-            "description": "The error object's `source.parameter`, as the list API names it."
-          },
-          "rule": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "The validation rule's name, for `VALIDATION_RULE_FAILED` and `VALIDATION_RULE_ERROR`."
+      "description": "A record tool's refusal, one entry per error object of the record answer (kn-dev spec p3/06 C6). Absent on every other error, or the tree errors' object (kn-dev spec p9/06). Absent on every other error.",
+      "oneOf": [
+        {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$",
+                "description": "The error object's `code`: a constraint code (`required`, `systemMaintained`) or an error code (`VALIDATION_RULE_FAILED`, `UNIQUE_VIOLATION`)."
+              },
+              "pointer": {
+                "type": "string",
+                "pattern": "^(/[^/]*)*$",
+                "maxLength": 300,
+                "description": "The error object's `source.pointer`."
+              },
+              "parameter": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "The error object's `source.parameter`, as the list API names it."
+              },
+              "rule": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The validation rule's name, for `VALIDATION_RULE_FAILED` and `VALIDATION_RULE_ERROR`."
+              }
+            },
+            "not": {
+              "required": [
+                "pointer",
+                "parameter"
+              ]
+            }
           }
         },
-        "not": {
+        {
+          "type": "object",
+          "description": "The tree errors' facts (kn-dev spec p9/06 R4, R14, R18, R20): `reason` and, for some, `node`. `Flow.OrgContextEnded` names why the run's node context ended (`node-deleted`, `node-suspended`, `assignment-ended`, `out-of-reach`, `mismatch`); `Flow.RunAsOutOfReach` the node and why (`no-assignment`, `not-covered`); `Record.Forbidden` from a record tool below the root `root-collection`.",
           "required": [
-            "pointer",
-            "parameter"
-          ]
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "node": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         }
-      }
+      ]
     }
   },
   "examples": [
@@ -88,6 +110,13 @@
           "rule": "no-big"
         }
       ]
+    },
+    {
+      "name": "Flow.OrgContextEnded",
+      "cause": "the run's org node context ended: node-suspended",
+      "details": {
+        "reason": "node-suspended"
+      }
     }
   ]
 }

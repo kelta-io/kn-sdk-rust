@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.accordion-item.v1.schema.json",
+  "title": "kn.accordion-item render model v1",
+  "description": "The `model` of a `kn.accordion-item` node (kn-dev spec p2/44 R15–R17). A closed item's children are not in the tree.",
+  "type": "object",
+  "required": [
+    "headingLevel",
+    "open",
+    "region"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "open": {
+      "type": "boolean"
+    },
+    "headingLevel": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 6
+    },
+    "region": {
+      "type": "boolean"
+    }
+  }
+}

@@ -2,6 +2,205 @@
   "collection": "ui-views",
   "records": [
     {
+      "name": "kn-observability.endpoint-requests",
+      "displayName": "Endpoint requests",
+      "description": "One endpoint's requests over a time range: the request log filtered by the endpoint's route and method.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "requests": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "requests",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[route]": {
+                "$route": "endpoint"
+              },
+              "filter[method]": {
+                "$route": "method"
+              }
+            },
+            "pageSize": 50
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.requests.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "defaultPreset": "1h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "requests",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "requests",
+              "columns": [
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.time"
+                  },
+                  "path": [
+                    "attributes",
+                    "startedAt"
+                  ],
+                  "format": "datetime"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.method"
+                  },
+                  "path": [
+                    "attributes",
+                    "method"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.path"
+                  },
+                  "path": [
+                    "attributes",
+                    "path"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.route"
+                  },
+                  "path": [
+                    "attributes",
+                    "route"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.status"
+                  },
+                  "path": [
+                    "attributes",
+                    "status"
+                  ],
+                  "format": "status"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.duration"
+                  },
+                  "path": [
+                    "attributes",
+                    "durationMs"
+                  ],
+                  "format": "duration"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.trace"
+                  },
+                  "path": [
+                    "attributes",
+                    "traceId"
+                  ],
+                  "format": "text"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "rowActions": [
+                {
+                  "kind": "navigate",
+                  "label": {
+                    "$message": "module.kn-observability.open"
+                  },
+                  "route": "kn-observability.request",
+                  "params": {
+                    "traceId": [
+                      "attributes",
+                      "traceId"
+                    ]
+                  }
+                }
+              ],
+              "label": {
+                "$message": "module.kn-observability.requests.title"
+              },
+              "empty": "module.kn-observability.empty"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "kn-observability.errors",
       "displayName": "Errors",
       "description": "The tenant's error rate, errors by class and failing endpoints with their status codes over a time range.",
@@ -10,8 +209,87 @@
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "summary": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-summary",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              }
+            }
+          },
+          "serverErrors": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "server-errors"
+            }
+          },
+          "clientErrors": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "client-errors"
+            }
+          },
+          "endpoints": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-endpoints",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "sort": "-errors",
+              "filter[hasErrors]": "true"
+            },
+            "pageSize": 100
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -30,24 +308,204 @@
           {
             "kind": "component",
             "id": "range",
-            "type": "kn-observability.metric-range",
+            "type": "kn.date-range-input",
             "componentVersion": "1.0.0",
-            "props": {},
+            "props": {
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "defaultPreset": "24h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
+              }
+            },
             "slots": {},
             "events": {}
           },
           {
             "kind": "component",
             "id": "summary",
-            "type": "kn-observability.metric-summary",
+            "type": "kn.grid",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "tile-errorRate",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.errorRate"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "errorRate"
+                      ]
+                    },
+                    "format": {
+                      "kind": "percent",
+                      "digits": 2
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-serverErrors",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.serverErrors"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "serverErrors"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-clientErrors",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.clientErrors"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "clientErrors"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-authFailures",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.authFailures"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "authFailures"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-rateLimited",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.rateLimited"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "rateLimited"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-server-errors",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "tiles": [
-                "errorRate",
-                "serverErrors",
-                "clientErrors",
-                "authFailures",
-                "rateLimited"
+              "title": {
+                "$message": "module.kn-observability.chart.server-errors"
+              },
+              "source": "serverErrors",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
               ]
             },
             "slots": {},
@@ -55,30 +513,44 @@
           },
           {
             "kind": "component",
-            "id": "chart-server-errors",
-            "type": "kn-observability.metric-chart",
-            "componentVersion": "1.0.0",
-            "props": {
-              "metric": "server-errors",
-              "kind": "bar",
-              "title": {
-                "$message": "module.kn-observability.chart.server-errors"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
             "id": "chart-client-errors",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "client-errors",
-              "kind": "bar",
               "title": {
                 "$message": "module.kn-observability.chart.client-errors"
-              }
+              },
+              "source": "clientErrors",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -86,12 +558,98 @@
           {
             "kind": "component",
             "id": "endpoints",
-            "type": "kn-observability.endpoint-table",
+            "type": "kn.data-table",
             "componentVersion": "1.0.0",
             "props": {
-              "hasErrors": true,
-              "sort": "-errors",
-              "limit": 100
+              "source": "endpoints",
+              "columns": [
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.route"
+                  },
+                  "path": [
+                    "attributes",
+                    "route"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.method"
+                  },
+                  "path": [
+                    "attributes",
+                    "method"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.requests"
+                  },
+                  "path": [
+                    "attributes",
+                    "requests"
+                  ],
+                  "format": "number"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.errors"
+                  },
+                  "path": [
+                    "attributes",
+                    "serverErrors"
+                  ],
+                  "format": "number"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.error-rate"
+                  },
+                  "path": [
+                    "attributes",
+                    "errorRate"
+                  ],
+                  "format": "number"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.statuses"
+                  },
+                  "path": [
+                    "attributes",
+                    "statuses"
+                  ],
+                  "format": "text"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "rowActions": [
+                {
+                  "kind": "navigate",
+                  "label": {
+                    "$message": "module.kn-observability.open-requests"
+                  },
+                  "route": "kn-observability.endpoint-requests",
+                  "params": {
+                    "method": [
+                      "attributes",
+                      "method"
+                    ],
+                    "endpoint": [
+                      "attributes",
+                      "route"
+                    ]
+                  }
+                }
+              ],
+              "label": {
+                "$message": "module.kn-observability.endpoints.title"
+              },
+              "empty": "module.kn-observability.empty"
             },
             "slots": {},
             "events": {}
@@ -102,14 +660,102 @@
     {
       "name": "kn-observability.logs",
       "displayName": "Logs",
-      "description": "The tenant's log lines over a time range.",
+      "description": "The tenant's log lines over a time range, filtered by level, service, text or trace.",
       "active": true,
       "published": true,
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "level": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "service": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "q": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "traceId": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "logs": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "logs",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[level]": {
+                "$state": "level"
+              },
+              "filter[service]": {
+                "$state": "service"
+              },
+              "filter[q]": {
+                "$state": "q"
+              },
+              "filter[traceId]": {
+                "$state": "traceId"
+              }
+            },
+            "pageSize": 100
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -127,10 +773,171 @@
           },
           {
             "kind": "component",
-            "id": "main",
-            "type": "kn-observability.log-list",
+            "id": "range",
+            "type": "kn.date-range-input",
             "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "defaultPreset": "1h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "filters",
+            "type": "kn.grid",
+            "componentVersion": "1.1.0",
             "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "filter-level",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "level",
+                    "label": {
+                      "$message": "module.kn-observability.filter.level"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-service",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "service",
+                    "label": {
+                      "$message": "module.kn-observability.filter.service"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-q",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "q",
+                    "label": {
+                      "$message": "module.kn-observability.filter.q"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-traceId",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "traceId",
+                    "label": {
+                      "$message": "module.kn-observability.filter.trace-id"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "logs",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "logs",
+              "columns": [
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.timestamp"
+                  },
+                  "path": [
+                    "attributes",
+                    "timestamp"
+                  ],
+                  "format": "datetime"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.level"
+                  },
+                  "path": [
+                    "attributes",
+                    "level"
+                  ],
+                  "format": "status"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.service"
+                  },
+                  "path": [
+                    "attributes",
+                    "service"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.message"
+                  },
+                  "path": [
+                    "attributes",
+                    "message"
+                  ],
+                  "format": "text"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "rowActions": [
+                {
+                  "kind": "navigate",
+                  "label": {
+                    "$message": "module.kn-observability.open"
+                  },
+                  "route": "kn-observability.request",
+                  "params": {
+                    "traceId": [
+                      "attributes",
+                      "traceId"
+                    ]
+                  }
+                }
+              ],
+              "label": {
+                "$message": "module.kn-observability.logs.title"
+              },
+              "empty": "module.kn-observability.empty"
+            },
             "slots": {},
             "events": {}
           }
@@ -146,8 +953,158 @@
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "summary": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-summary",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              }
+            }
+          },
+          "requests": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "requests"
+            }
+          },
+          "latency": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "latency"
+            }
+          },
+          "serverErrors": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "server-errors"
+            }
+          },
+          "clientErrors": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "client-errors"
+            }
+          },
+          "authFailures": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "auth-failures"
+            }
+          },
+          "rateLimited": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "rate-limited"
+            }
+          },
+          "topErrors": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-endpoints",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "sort": "-errors",
+              "filter[hasErrors]": "true"
+            },
+            "pageSize": 5
+          },
+          "slowest": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-endpoints",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "sort": "-p95"
+            },
+            "pageSize": 5
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -166,24 +1123,207 @@
           {
             "kind": "component",
             "id": "range",
-            "type": "kn-observability.metric-range",
+            "type": "kn.date-range-input",
             "componentVersion": "1.0.0",
-            "props": {},
+            "props": {
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "defaultPreset": "24h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
+              }
+            },
             "slots": {},
             "events": {}
           },
           {
             "kind": "component",
             "id": "summary",
-            "type": "kn-observability.metric-summary",
+            "type": "kn.grid",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "tile-requests",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.requests"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "requests"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "up"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-errorRate",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.errorRate"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "errorRate"
+                      ]
+                    },
+                    "format": {
+                      "kind": "percent",
+                      "digits": 2
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-p95",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.p95"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "latencyMs",
+                        "p95"
+                      ]
+                    },
+                    "format": {
+                      "kind": "duration",
+                      "unit": "ms",
+                      "digits": 1
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-authFailures",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.authFailures"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "authFailures"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tile-rateLimited",
+                  "type": "kn.stat",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": {
+                      "$message": "module.kn-observability.metric.rateLimited"
+                    },
+                    "value": {
+                      "$source": "summary",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "rateLimited"
+                      ]
+                    },
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "goodDirection": "down"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "chart-requests",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "tiles": [
-                "requests",
-                "errorRate",
-                "p95",
-                "authFailures",
-                "rateLimited"
+              "title": {
+                "$message": "module.kn-observability.chart.requests"
+              },
+              "source": "requests",
+              "kind": "area",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
               ]
             },
             "slots": {},
@@ -191,30 +1331,45 @@
           },
           {
             "kind": "component",
-            "id": "chart-requests",
-            "type": "kn-observability.metric-chart",
-            "componentVersion": "1.0.0",
-            "props": {
-              "metric": "requests",
-              "kind": "area",
-              "title": {
-                "$message": "module.kn-observability.chart.requests"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
             "id": "chart-latency",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "latency",
-              "kind": "line",
               "title": {
                 "$message": "module.kn-observability.chart.latency"
-              }
+              },
+              "source": "latency",
+              "kind": "line",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "quantile"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "duration",
+                    "unit": "ms",
+                    "digits": 1
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -222,14 +1377,43 @@
           {
             "kind": "component",
             "id": "chart-server-errors",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "server-errors",
-              "kind": "bar",
               "title": {
                 "$message": "module.kn-observability.chart.server-errors"
-              }
+              },
+              "source": "serverErrors",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -237,14 +1421,43 @@
           {
             "kind": "component",
             "id": "chart-client-errors",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "client-errors",
-              "kind": "bar",
               "title": {
                 "$message": "module.kn-observability.chart.client-errors"
-              }
+              },
+              "source": "clientErrors",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -252,14 +1465,43 @@
           {
             "kind": "component",
             "id": "chart-auth-failures",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "auth-failures",
-              "kind": "bar",
               "title": {
                 "$message": "module.kn-observability.chart.auth-failures"
-              }
+              },
+              "source": "authFailures",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -267,14 +1509,43 @@
           {
             "kind": "component",
             "id": "chart-rate-limited",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "rate-limited",
-              "kind": "bar",
               "title": {
                 "$message": "module.kn-observability.chart.rate-limited"
-              }
+              },
+              "source": "rateLimited",
+              "kind": "bar",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "metric"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "number",
+                    "digits": 2
+                  }
+                }
+              ]
             },
             "slots": {},
             "events": {}
@@ -294,12 +1565,98 @@
                 {
                   "kind": "component",
                   "id": "top-errors-table",
-                  "type": "kn-observability.endpoint-table",
+                  "type": "kn.data-table",
                   "componentVersion": "1.0.0",
                   "props": {
-                    "hasErrors": true,
-                    "sort": "-errors",
-                    "limit": 5
+                    "source": "topErrors",
+                    "columns": [
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.route"
+                        },
+                        "path": [
+                          "attributes",
+                          "route"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.method"
+                        },
+                        "path": [
+                          "attributes",
+                          "method"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.requests"
+                        },
+                        "path": [
+                          "attributes",
+                          "requests"
+                        ],
+                        "format": "number"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.errors"
+                        },
+                        "path": [
+                          "attributes",
+                          "serverErrors"
+                        ],
+                        "format": "number"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.error-rate"
+                        },
+                        "path": [
+                          "attributes",
+                          "errorRate"
+                        ],
+                        "format": "number"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.statuses"
+                        },
+                        "path": [
+                          "attributes",
+                          "statuses"
+                        ],
+                        "format": "text"
+                      }
+                    ],
+                    "rowKey": [
+                      "id"
+                    ],
+                    "rowActions": [
+                      {
+                        "kind": "navigate",
+                        "label": {
+                          "$message": "module.kn-observability.open-requests"
+                        },
+                        "route": "kn-observability.endpoint-requests",
+                        "params": {
+                          "method": [
+                            "attributes",
+                            "method"
+                          ],
+                          "endpoint": [
+                            "attributes",
+                            "route"
+                          ]
+                        }
+                      }
+                    ],
+                    "label": {
+                      "$message": "module.kn-observability.endpoints.title"
+                    },
+                    "empty": "module.kn-observability.empty"
                   },
                   "slots": {},
                   "events": {}
@@ -336,11 +1693,112 @@
                 {
                   "kind": "component",
                   "id": "slowest-table",
-                  "type": "kn-observability.endpoint-table",
+                  "type": "kn.data-table",
                   "componentVersion": "1.0.0",
                   "props": {
-                    "sort": "-p95",
-                    "limit": 5
+                    "source": "slowest",
+                    "columns": [
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.route"
+                        },
+                        "path": [
+                          "attributes",
+                          "route"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.method"
+                        },
+                        "path": [
+                          "attributes",
+                          "method"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.requests"
+                        },
+                        "path": [
+                          "attributes",
+                          "requests"
+                        ],
+                        "format": "number"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.avg"
+                        },
+                        "path": [
+                          "attributes",
+                          "latencyMs",
+                          "avg"
+                        ],
+                        "format": "duration"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.p50"
+                        },
+                        "path": [
+                          "attributes",
+                          "latencyMs",
+                          "p50"
+                        ],
+                        "format": "duration"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.p95"
+                        },
+                        "path": [
+                          "attributes",
+                          "latencyMs",
+                          "p95"
+                        ],
+                        "format": "duration"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.p99"
+                        },
+                        "path": [
+                          "attributes",
+                          "latencyMs",
+                          "p99"
+                        ],
+                        "format": "duration"
+                      }
+                    ],
+                    "rowKey": [
+                      "id"
+                    ],
+                    "rowActions": [
+                      {
+                        "kind": "navigate",
+                        "label": {
+                          "$message": "module.kn-observability.open-requests"
+                        },
+                        "route": "kn-observability.endpoint-requests",
+                        "params": {
+                          "method": [
+                            "attributes",
+                            "method"
+                          ],
+                          "endpoint": [
+                            "attributes",
+                            "route"
+                          ]
+                        }
+                      }
+                    ],
+                    "label": {
+                      "$message": "module.kn-observability.endpoints.title"
+                    },
+                    "empty": "module.kn-observability.empty"
                   },
                   "slots": {},
                   "events": {}
@@ -374,8 +1832,59 @@
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "latency": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-series",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[metric]": "latency"
+            }
+          },
+          "endpoints": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "metrics-endpoints",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "sort": "-p95"
+            },
+            "pageSize": 100
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -394,22 +1903,22 @@
           {
             "kind": "component",
             "id": "range",
-            "type": "kn-observability.metric-range",
-            "componentVersion": "1.0.0",
-            "props": {},
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "chart-latency",
-            "type": "kn-observability.metric-chart",
+            "type": "kn.date-range-input",
             "componentVersion": "1.0.0",
             "props": {
-              "metric": "latency",
-              "kind": "line",
-              "title": {
-                "$message": "module.kn-observability.chart.latency"
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "defaultPreset": "24h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
               }
             },
             "slots": {},
@@ -417,12 +1926,158 @@
           },
           {
             "kind": "component",
-            "id": "endpoints",
-            "type": "kn-observability.endpoint-table",
+            "id": "chart-latency",
+            "type": "kn.chart",
             "componentVersion": "1.0.0",
             "props": {
-              "sort": "-p95",
-              "limit": 100
+              "title": {
+                "$message": "module.kn-observability.chart.latency"
+              },
+              "source": "latency",
+              "kind": "line",
+              "rows": [
+                "data"
+              ],
+              "points": [
+                "attributes",
+                "points"
+              ],
+              "x": [
+                "at"
+              ],
+              "xType": "time",
+              "seriesLabel": [
+                "attributes",
+                "quantile"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": {
+                    "$message": "module.kn-observability.chart.values"
+                  },
+                  "format": {
+                    "kind": "duration",
+                    "unit": "ms",
+                    "digits": 1
+                  }
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "endpoints",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "endpoints",
+              "columns": [
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.route"
+                  },
+                  "path": [
+                    "attributes",
+                    "route"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.method"
+                  },
+                  "path": [
+                    "attributes",
+                    "method"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.requests"
+                  },
+                  "path": [
+                    "attributes",
+                    "requests"
+                  ],
+                  "format": "number"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.avg"
+                  },
+                  "path": [
+                    "attributes",
+                    "latencyMs",
+                    "avg"
+                  ],
+                  "format": "duration"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.p50"
+                  },
+                  "path": [
+                    "attributes",
+                    "latencyMs",
+                    "p50"
+                  ],
+                  "format": "duration"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.p95"
+                  },
+                  "path": [
+                    "attributes",
+                    "latencyMs",
+                    "p95"
+                  ],
+                  "format": "duration"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.p99"
+                  },
+                  "path": [
+                    "attributes",
+                    "latencyMs",
+                    "p99"
+                  ],
+                  "format": "duration"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "rowActions": [
+                {
+                  "kind": "navigate",
+                  "label": {
+                    "$message": "module.kn-observability.open-requests"
+                  },
+                  "route": "kn-observability.endpoint-requests",
+                  "params": {
+                    "method": [
+                      "attributes",
+                      "method"
+                    ],
+                    "endpoint": [
+                      "attributes",
+                      "route"
+                    ]
+                  }
+                }
+              ],
+              "label": {
+                "$message": "module.kn-observability.endpoints.title"
+              },
+              "empty": "module.kn-observability.empty"
             },
             "slots": {},
             "events": {}
@@ -433,14 +2088,71 @@
     {
       "name": "kn-observability.request",
       "displayName": "Request",
-      "description": "One request: its spans and its log lines.",
+      "description": "One request: its facts, its spans on one time axis with the chosen span's attributes, and its log lines.",
       "active": true,
       "published": true,
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "span": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "trace": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "request",
+            "params": [
+              {
+                "$route": "traceId"
+              }
+            ],
+            "activation": "control"
+          },
+          "spans": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "request-spans",
+            "params": [
+              {
+                "$route": "traceId"
+              }
+            ]
+          },
+          "span": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "request-span",
+            "params": [
+              {
+                "$route": "traceId"
+              },
+              {
+                "$state": "span"
+              }
+            ]
+          },
+          "logs": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "logs",
+            "query": {
+              "filter[traceId]": {
+                "$route": "traceId"
+              }
+            },
+            "pageSize": 100
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -457,16 +2169,207 @@
             "events": {}
           },
           {
+            "kind": "text",
+            "id": "too-large",
+            "visible": {
+              "$formula": "code = 'TELEMETRY_ANSWER_TOO_LARGE'",
+              "inputs": {
+                "code": {
+                  "$source": "trace",
+                  "path": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            },
+            "value": {
+              "$message": "module.kn-observability.detail.too-large"
+            }
+          },
+          {
             "kind": "component",
-            "id": "main",
-            "type": "kn-observability.request-detail",
+            "id": "facts",
+            "type": "kn.property-list",
             "componentVersion": "1.0.0",
             "props": {
-              "traceId": {
-                "$route": "traceId"
+              "value": {
+                "$source": "trace",
+                "path": [
+                  "data",
+                  "attributes",
+                  "entries",
+                  0
+                ]
+              },
+              "title": {
+                "$message": "module.kn-observability.request.title"
               }
             },
             "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spans-section",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.tab.spans"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "spans",
+                  "type": "kn.interval-tree",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "source": "spans",
+                    "id": [
+                      "id"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentSpanId"
+                    ],
+                    "start": [
+                      "attributes",
+                      "startedAt"
+                    ],
+                    "duration": [
+                      "attributes",
+                      "durationMs"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "select": "span",
+                    "title": {
+                      "$message": "module.kn-observability.tab.spans"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "attributes-section",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.attributes"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "attributes",
+                  "type": "kn.property-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "value": {
+                      "$source": "span",
+                      "path": [
+                        "data",
+                        "attributes",
+                        "attributes"
+                      ]
+                    },
+                    "title": {
+                      "$message": "module.kn-observability.attributes"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "logs-section",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.tab.logs"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "logs",
+                  "type": "kn.data-table",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "source": "logs",
+                    "columns": [
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.timestamp"
+                        },
+                        "path": [
+                          "attributes",
+                          "timestamp"
+                        ],
+                        "format": "datetime"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.level"
+                        },
+                        "path": [
+                          "attributes",
+                          "level"
+                        ],
+                        "format": "status"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.service"
+                        },
+                        "path": [
+                          "attributes",
+                          "service"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-observability.column.message"
+                        },
+                        "path": [
+                          "attributes",
+                          "message"
+                        ],
+                        "format": "text"
+                      }
+                    ],
+                    "rowKey": [
+                      "id"
+                    ],
+                    "label": {
+                      "$message": "module.kn-observability.tab.logs"
+                    },
+                    "empty": "module.kn-observability.empty"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
             "events": {}
           }
         ]
@@ -475,14 +2378,128 @@
     {
       "name": "kn-observability.requests",
       "displayName": "Request log",
-      "description": "The tenant's HTTP requests over a time range.",
+      "description": "The tenant's HTTP requests over a time range, filtered by method, status, path, route, user or request id.",
       "active": true,
       "published": true,
       "area": "setup",
       "definition": {
         "schemaVersion": 1,
-        "state": {},
-        "sources": {},
+        "state": {
+          "rangeFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "rangeTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "method": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "status": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "path": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "route": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "user": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          },
+          "requestId": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "requests": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "requests",
+            "query": {
+              "filter[from]": {
+                "$state": "rangeFrom"
+              },
+              "filter[to]": {
+                "$state": "rangeTo"
+              },
+              "filter[method]": {
+                "$state": "method"
+              },
+              "filter[status]": {
+                "$state": "status"
+              },
+              "filter[path]": {
+                "$state": "path"
+              },
+              "filter[route]": {
+                "$state": "route"
+              },
+              "filter[user]": {
+                "$state": "user"
+              },
+              "filter[requestId]": {
+                "$state": "requestId"
+              }
+            },
+            "pageSize": 50
+          }
+        },
         "actions": {},
         "nodes": [
           {
@@ -500,10 +2517,231 @@
           },
           {
             "kind": "component",
-            "id": "main",
-            "type": "kn-observability.request-list",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "rangeFrom",
+              "toState": "rangeTo",
+              "presets": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "defaultPreset": "1h",
+              "custom": true,
+              "label": {
+                "$message": "module.kn-observability.range.label"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "filters",
+            "type": "kn.grid",
             "componentVersion": "1.1.0",
             "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "filter-method",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "method",
+                    "label": {
+                      "$message": "module.kn-observability.filter.method"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-status",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "status",
+                    "label": {
+                      "$message": "module.kn-observability.filter.status"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-path",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "path",
+                    "label": {
+                      "$message": "module.kn-observability.filter.path"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-route",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "route",
+                    "label": {
+                      "$message": "module.kn-observability.filter.route"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-user",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "user",
+                    "label": {
+                      "$message": "module.kn-observability.filter.user"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-requestId",
+                  "type": "kn.text-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "state": "requestId",
+                    "label": {
+                      "$message": "module.kn-observability.filter.request-id"
+                    },
+                    "maxLength": 200
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "requests",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "requests",
+              "columns": [
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.time"
+                  },
+                  "path": [
+                    "attributes",
+                    "startedAt"
+                  ],
+                  "format": "datetime"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.method"
+                  },
+                  "path": [
+                    "attributes",
+                    "method"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.path"
+                  },
+                  "path": [
+                    "attributes",
+                    "path"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.route"
+                  },
+                  "path": [
+                    "attributes",
+                    "route"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.status"
+                  },
+                  "path": [
+                    "attributes",
+                    "status"
+                  ],
+                  "format": "status"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.duration"
+                  },
+                  "path": [
+                    "attributes",
+                    "durationMs"
+                  ],
+                  "format": "duration"
+                },
+                {
+                  "label": {
+                    "$message": "module.kn-observability.column.trace"
+                  },
+                  "path": [
+                    "attributes",
+                    "traceId"
+                  ],
+                  "format": "text"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "rowActions": [
+                {
+                  "kind": "navigate",
+                  "label": {
+                    "$message": "module.kn-observability.open"
+                  },
+                  "route": "kn-observability.request",
+                  "params": {
+                    "traceId": [
+                      "attributes",
+                      "traceId"
+                    ]
+                  }
+                }
+              ],
+              "label": {
+                "$message": "module.kn-observability.requests.title"
+              },
+              "empty": "module.kn-observability.empty"
+            },
             "slots": {},
             "events": {}
           }

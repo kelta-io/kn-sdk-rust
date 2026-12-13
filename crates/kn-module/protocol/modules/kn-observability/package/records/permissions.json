@@ -9,6 +9,7 @@
       "sortOrder": 10,
       "setupGrade": true,
       "platformOnly": false,
+      "delegationGrantable": true,
       "dataActions": []
     }
   ]

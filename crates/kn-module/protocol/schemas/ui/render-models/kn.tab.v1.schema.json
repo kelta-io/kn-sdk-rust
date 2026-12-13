@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tab.v1.schema.json",
+  "title": "kn.tab render model v1",
+  "description": "The `model` of a `kn.tab` node (kn-dev spec p2/44 R11): whether its panel is the selected one, so mounted.",
+  "type": "object",
+  "required": [
+    "selected"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "selected": {
+      "type": "boolean"
+    }
+  }
+}

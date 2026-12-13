@@ -11,6 +11,7 @@
       "auth": "required",
       "permission": "KN_FILES__USE",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 15000,
       "maxBodyBytes": 16384
     },
@@ -24,6 +25,7 @@
       "auth": "required",
       "permission": "KN_FILES__USE",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 15000,
       "maxBodyBytes": 16384
     },
@@ -48,6 +50,20 @@
       "auth": "required",
       "permission": "KN_FILES__USE",
       "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    },
+    {
+      "key": "content",
+      "path": "/attachments/*/content",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_FILES__USE",
+      "kind": "http",
+      "delegatedCallers": true,
+      "responseMode": "stream",
       "timeoutMs": 15000,
       "maxBodyBytes": 16384
     }

@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.chart.v1.schema.json",
+  "title": "kn.chart render model v1",
+  "description": "The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): where its source stands and, once it answered, the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`: every choice a size would pick from); the geometry (pixels, paths, the cursor) is the renderer's, from its measured size; the words (`blocks.chart.*`) are its messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown).",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "data": {
+          "enum": [
+            "pending",
+            "error"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "required": [
+        "data",
+        "series",
+        "xValues",
+        "truncated",
+        "empty",
+        "summary",
+        "hidden",
+        "xAxis",
+        "yScales"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "const": "ready"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "empty",
+              "values",
+              "raw",
+              "texts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Null for an empty series key: the renderer's `blocks.chart.emptyKey`."
+              },
+              "empty": {
+                "type": "boolean"
+              },
+              "measure": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "key": {},
+              "format": {
+                "type": "object"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "raw": {
+                "type": "array"
+              },
+              "texts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "xValues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "empty",
+              "time",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {},
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "empty": {
+                "type": "boolean"
+              },
+              "time": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Null for an empty key: the renderer's `blocks.chart.emptyKey`."
+              }
+            }
+          }
+        },
+        "truncated": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "series": {
+                  "type": "object",
+                  "required": [
+                    "shown",
+                    "total"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "shown": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "points": {
+                  "type": "object",
+                  "required": [
+                    "shown",
+                    "total"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "shown": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "series",
+                "points"
+              ]
+            }
+          ]
+        },
+        "empty": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "kind",
+            "series",
+            "pointCount",
+            "first",
+            "last"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area"
+              ]
+            },
+            "series": {
+              "type": "array"
+            },
+            "pointCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "first": {},
+            "last": {}
+          }
+        },
+        "hidden": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Series ids the legend hid (p2/43 R19): not drawn and not in the y domain."
+        },
+        "xAxis": {
+          "type": "object",
+          "required": [
+            "bucket",
+            "labels",
+            "steps"
+          ],
+          "additionalProperties": false,
+          "description": "p2/43 R16: `bucket` the answer's `timeBucket`, else the smallest gap between instants (null on a category axis); `labels` one per x value, a time one formatted for the bucket (datetime styles `time`, `monthDay`, `monthYear`, `year`), a category one the x value's text (null for an empty key); `steps` tick index lists finest first: every x value, then each calendar step whose boundaries in the view's zone give two ticks or more. The renderer shows the first that fits its width (one tick per 72 px), else every n-th x value.",
+          "properties": {
+            "bucket": {
+              "enum": [
+                null,
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "yScales": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "description": "For each tick count 2 to 8 in order, the nice step's ticks over the shown series' domain (0 always in it; a stacked bar or area by its positive and negative sums), each value with its label in the first shown series' format. The renderer takes the count its plot height fits (one per 40 px).",
+          "items": {
+            "type": "object",
+            "required": [
+              "count",
+              "min",
+              "max",
+              "ticks"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 8
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "ticks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": "number"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

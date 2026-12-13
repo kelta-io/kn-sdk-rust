@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-drivers.v1.schema.json",
+  "title": "Metric drivers v1 (the metric-drivers resource)",
+  "description": "The answer of `GET /api/metric-definitions/{name}/drivers` (kn-dev spec p8/09 R15): what moved a `count` or `sum` metric between the range and its comparison (`compareTo`, default `previous`). For each declared dimension, up to `query.metrics.max-driver-dimensions` in declared order, the metric is read grouped by that dimension over both ranges in one snapshot; the values are ranked by `abs(delta)` and the top `query.metrics.drivers-top` kept. `total` is `metric-results`' total, with its previous value and delta. Each value is `metric-results`' group for one key of one dimension, plus `share`: its `delta` over the total's `delta`, `null` when the total's is 0. `id` and `links.self` come from the canonical request, as `metric-results`' do. `$defs/document` is the whole answer.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "metric-drivers"},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "attributes": {
+      "type": "object",
+      "required": ["metric", "displayName", "format", "goodDirection", "range", "previousRange", "timeZone", "total", "dimensions"],
+      "additionalProperties": false,
+      "properties": {
+        "metric": {"type": "string", "description": "The metric's name."},
+        "displayName": {"type": "string"},
+        "format": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"},
+        "goodDirection": {"enum": ["up", "down", "none"]},
+        "range": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/range"},
+        "previousRange": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/range"},
+        "timeZone": {"type": "string"},
+        "total": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/value"},
+        "dimensions": {"type": "array", "items": {"$ref": "#/$defs/dimension"}}
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "additionalProperties": false,
+      "properties": {
+        "self": {"type": "string", "description": "`/{slug}/api/metric-definitions/{name}/drivers?…`, the canonical request."}
+      }
+    }
+  },
+  "$defs": {
+    "dimension": {
+      "type": "object",
+      "required": ["field", "label", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {"type": "string"},
+        "label": {"type": "string", "description": "The dimension's resolved label, as `metric-definitions` serves it."},
+        "values": {"type": "array", "items": {"$ref": "#/$defs/driver"}, "description": "Ranked by `abs(delta)`, largest first."}
+      }
+    },
+    "driver": {
+      "type": "object",
+      "required": ["key", "label", "value", "previous", "delta", "deltaRatio", "share"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"type": ["string", "number", "boolean", "null"], "description": "The dimension's value."},
+        "label": {"type": "string", "description": "Its display text, by `metric-results`' label rules."},
+        "value": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/decimal"},
+        "previous": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/decimal"},
+        "delta": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/decimal"},
+        "deltaRatio": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/decimal"},
+        "share": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-result.v1.schema.json#/$defs/decimal"}
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["jsonapi", "data", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {"type": "object", "required": ["version"], "properties": {"version": {"const": "1.1"}}},
+        "data": {"$ref": "#"},
+        "links": {"type": "object", "required": ["self"], "properties": {"self": {"type": "string"}}},
+        "meta": {"type": "object"}
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "metric-drivers",
+      "id": "7a6b5c4d3e2f10a9b8c7d6e5f4a3b2c1",
+      "attributes": {
+        "metric": "open-tickets",
+        "displayName": "Open tickets",
+        "format": {"kind": "integer"},
+        "goodDirection": "down",
+        "range": {"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z", "preset": "last-month"},
+        "previousRange": {"from": "2026-10-01T00:00:00Z", "to": "2026-11-01T00:00:00Z"},
+        "timeZone": "UTC",
+        "total": {"value": "42", "previous": "35", "delta": "7", "deltaRatio": "0.2"},
+        "dimensions": [
+          {
+            "field": "team",
+            "label": "Team",
+            "values": [
+              {"key": "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f71", "label": "Platform", "value": "30", "previous": "20", "delta": "10", "deltaRatio": "0.5", "share": "1.4285714285714286"},
+              {"key": null, "label": "(empty)", "value": "12", "previous": "15", "delta": "-3", "deltaRatio": "-0.2", "share": "-0.4285714285714286"}
+            ]
+          }
+        ]
+      },
+      "links": {"self": "/acme/api/metric-definitions/open-tickets/drivers?compareTo=previous&rangePreset=last-month&timeZone=UTC"}
+    }
+  ]
+}

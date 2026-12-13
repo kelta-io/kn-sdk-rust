@@ -165,6 +165,24 @@ details! {
     "session.ended" => SessionEnded { sessions: u32, grants_revoked: u32 }
     /// `token.reuse-detected`.
     "token.reuse-detected" => TokenReuseDetected { client_id: String, grants_revoked: u32 }
+    /// `token.dpop-mismatch` (kn-dev spec p8/03 R8): a bound family's live token with another
+    /// key's proof; its grant revoked.
+    "token.dpop-mismatch" => TokenDpopMismatch { client_id: String, grants_revoked: u32 }
+    /// `session.assignment-switched` (kn-dev spec p9/02 R22): the client, and the old and new
+    /// assignment ids of the rebound grant.
+    "session.assignment-switched" => SessionAssignmentSwitched {
+        client_id: String,
+        from_assignment: Uuid,
+        to_assignment: Uuid,
+    }
+    /// `device-session.revoked` (kn-dev spec p8/03 R22): `reason` `user` or `admin`.
+    "device-session.revoked" => DeviceSessionRevoked { client_id: String, reason: String }
+    /// `user.signed-out-everywhere` (kn-dev spec p8/03 R23).
+    "user.signed-out-everywhere" => UserSignedOutEverywhere { grants_revoked: u32, sessions_ended: u32, by_admin: bool }
+    /// `device-authorization.approved` (kn-dev spec p8/03 R17).
+    "device-authorization.approved" => DeviceAuthorizationApproved { client_id: String }
+    /// `device-authorization.denied` (kn-dev spec p8/03 R17).
+    "device-authorization.denied" => DeviceAuthorizationDenied { client_id: String }
     /// `password.changed`.
     "password.changed" => PasswordChanged {
         forced: bool,
@@ -318,6 +336,115 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
+    /// type. Never its name or `externalKey`.
+    "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }
+    /// `org-node.moved`: the old and new parents, and the moved subtree's node count.
+    "org-node.moved" => OrgNodeMoved { old_parent_id: Uuid, new_parent_id: Uuid, moved_nodes: i64 }
+    /// `org-node.retyped`: the old and new type names.
+    "org-node.retyped" => OrgNodeRetyped { old_type: String, new_type: String }
+    /// `org-node.status-changed`: the old and new status.
+    "org-node.status-changed" => OrgNodeStatusChanged { old_status: String, new_status: String }
+    /// `org-node.updated`: which of `name`, `description` and `externalKey` changed, never a value.
+    "org-node.updated" => OrgNodeUpdated { fields: Vec<String> }
+    /// `org-node.deleted`: the deleted node's parent and type.
+    "org-node.deleted" => OrgNodeDeleted { parent_id: Uuid, node_type: String }
+    /// `org-assignment.created` (kn-dev spec p9/02 R9): the user, node and profile ids, never a
+    /// name.
+    "org-assignment.created" => OrgAssignmentCreated { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-assignment.updated`: the ids (the new profile), which of `profile` and `status`
+    /// changed, and the status after a status change.
+    "org-assignment.updated" => OrgAssignmentUpdated {
+        user: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        fields: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] status: Option<String>,
+    }
+    /// `org-assignment.deleted`: the removed assignment's ids.
+    "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-node-invitation.sent` (kn-dev spec p9/07 R36): the ids and whether the email had a
+    /// user, never an email or a name.
+    "org-node-invitation.sent" => OrgNodeInvitationSent {
+        invitation: Uuid,
+        binding_node: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        user: Uuid,
+        existing_user: bool,
+    }
+    /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
+    "bulk-job.created" => BulkJobCreated {
+        collection: String,
+        operation: String,
+        format: String,
+        rows_total: u64,
+        file_bytes: u64,
+        dry_run: bool,
+    }
+    /// `bulk-job.cancelled`: the rows processed before the cancel.
+    "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }
+    /// `bulk-job.finished`: `COMPLETED` or `FAILED`; `errorCode` set with `FAILED` only.
+    "bulk-job.finished" => BulkJobFinished {
+        status: String,
+        error_code: Option<String>,
+        rows_succeeded: u64,
+        rows_failed: u64,
+        dry_run: bool,
+    }
+    /// `document.generated` (kn-dev spec p6/12 C36): ids and counts only, never a value or the
+    /// document's name.
+    "document.generated" => DocumentGenerated {
+        template: String,
+        template_version: u64,
+        collection: String,
+        record: Uuid,
+        page_count: u64,
+        byte_size: u64,
+        via: String,
+    }
+    /// `document.downloaded`: the PDF was read.
+    "document.downloaded" => DocumentDownloaded { template: String, collection: String, record: Uuid }
+    /// `document.viewed`: the page images were read, once per reader and window (C27).
+    "document.viewed" => DocumentViewed { template: String, collection: String, record: Uuid }
+    /// `document.deleted`: `caller`, `record-deleted`, `collection-deleted` or `retention`.
+    "document.deleted" => DocumentDeleted { template: String, collection: String, record: Uuid, reason: String }
+    /// `operation-plan.created` (kn-dev spec p8/06 R14): never the body.
+    "operation-plan.created" => OperationPlanCreated { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.withdrawn`.
+    "operation-plan.withdrawn" => OperationPlanWithdrawn { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.expired`.
+    "operation-plan.expired" => OperationPlanExpired { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.reserved`.
+    "operation-plan.reserved" => OperationPlanReserved { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.applied`: the carrying request's status.
+    "operation-plan.applied" => OperationPlanApplied {
+        plan_id: Uuid,
+        operation: String,
+        request_digest: String,
+        basis_digest: Option<String>,
+        status: u16,
+        error_codes: Vec<String>,
+    }
+    /// `operation-plan.failed`: the carrying request's status and at most 20 error codes.
+    "operation-plan.failed" => OperationPlanFailed {
+        plan_id: Uuid,
+        operation: String,
+        request_digest: String,
+        basis_digest: Option<String>,
+        status: u16,
+        error_codes: Vec<String>,
+    }
+    /// `operation-plan.unknown`: a reservation with no outcome in time.
+    "operation-plan.unknown" => OperationPlanUnknown { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `records.ancestor-read` (kn-dev spec p9/06 R57): the collection, the distinct nodes strictly
+    /// below the binding's node the answer reached (sorted, capped at
+    /// `audit.ancestor-reads.max-nodes`), every such node's count and the rows below. No record
+    /// id or value.
+    "records.ancestor-read" => RecordsAncestorRead { collection: String, nodes: Vec<Uuid>, node_count: u64, row_count: u64 }
+    /// `work.org-context-ended` (kn-dev spec p9/06 R4): `flow-run`, `job` or `bulk-job`, the work's
+    /// id, its node and assignment, and R3's reason.
+    "work.org-context-ended" => WorkOrgContextEnded { kind: String, id: Uuid, node: Uuid, assignment: Option<Uuid>, reason: String }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.
@@ -555,27 +682,42 @@ details! {
     "connected-app.grants-revoked" => ConnectedAppGrantsRevoked { app_id: Uuid, reason: String, count: u64 }
     /// `consent.granted` (kn-dev spec p5/09 C13): the stored scopes, the scopes this approval
     /// added and whether `prompt=consent` asked. An approval that adds nothing is coalesced per
-    /// app and user, with `repeats`.
+    /// app and user, with `repeats`. A URL client's (kn-dev spec p8/07 C15) has `appId` null and
+    /// its `clientName`, `clientHost` and `resource`.
     "consent.granted" => ConsentGranted {
-        app_id: Uuid,
+        app_id: Option<Uuid>,
         client_id: String,
         scope: Vec<String>,
         added: Vec<String>,
         prompted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
     /// `consent.denied` (kn-dev spec p5/09 C13): the requested scopes; coalesced per app and user.
     "consent.denied" => ConsentDenied {
-        app_id: Uuid,
+        app_id: Option<Uuid>,
         client_id: String,
         scope: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
     /// `consent.withdrawn` (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the grants it
     /// revoked.
-    "consent.withdrawn" => ConsentWithdrawn { app_id: Uuid, client_id: String, scope: Vec<String>, grants_revoked: u64 }
+    "consent.withdrawn" => ConsentWithdrawn {
+        app_id: Option<Uuid>,
+        client_id: String,
+        scope: Vec<String>,
+        grants_revoked: u64,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
+    }
     /// `files.attachment.created` (kn-dev spec p6/04 → Events): the parent, the size and no type
     /// yet. No name, link, object key or digest.
     "files.attachment.created" => FilesAttachmentCreated {

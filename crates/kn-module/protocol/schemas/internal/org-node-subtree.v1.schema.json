@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/org-node-subtree.v1.schema.json",
+  "title": "Org node subtree v1 (GET /internal/org-nodes/{tenantId}/{id}/subtree)",
+  "description": "A node and every node below it, each with its access cutoff (kn-dev spec p9/02 C7, R30, R34): kn-identity's node rule reads it on `kn.inval.org-node.<nodeId>` and revokes, user by user, every grant bound at one of these nodes at or before that node's cutoff. Read in the tenant's `TenantTx` through the closure table (kn-dev spec p9/01); at most `quota.max-org-nodes` entries. `404` when the node is not the tenant's.",
+  "type": "object",
+  "required": [
+    "nodes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The named node first, then its descendants in id order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "accessCutoffAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accessCutoffAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The node's effective cutoff: the latest `org_node.access_cutoff_at` of the node and its ancestors; null when none was ever stamped."
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "nodes": [
+        {
+          "id": "019a4b2c-3d4e-7f50-8a61-000000000b01",
+          "accessCutoffAt": "2026-12-12T12:00:00Z"
+        },
+        {
+          "id": "019a4b2c-3d4e-7f50-8a61-000000000b02",
+          "accessCutoffAt": "2026-12-12T12:00:00Z"
+        }
+      ]
+    }
+  ]
+}

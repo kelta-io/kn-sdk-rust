@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tag-input.v1.schema.json",
+  "title": "kn.tag-input render model v1",
+  "description": "The `model` of a `kn.tag-input` node (kn-dev spec p2/45 R9–R11). `chips` are the chosen values in the order chosen; `options` what the source offers now (`options`, the field's active picklist options, a `collection` search's ten rows, or none for `free`), filtered by `query` for a local source. Events: `search {text}`, `add {value}`, `remove {value}` and `toggle {value}` (the compact sheet's checklist); a duplicate, a value no option holds (but `free` text of 1–100 characters) and an add at `maxItems` change nothing. `announce` is the polite live region's last text.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value",
+        "required",
+        "error",
+        "help",
+        "disabled",
+        "source",
+        "chips",
+        "options",
+        "query",
+        "search",
+        "maxItems",
+        "full",
+        "maxText",
+        "placeholder",
+        "announce",
+        "sheetTitle",
+        "doneLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "mode": {
+          "enum": [
+            "state",
+            "field"
+          ],
+          "description": "`state`: the view state entry `state` names; `field`: the enclosing form's field `field` names."
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The form's error for the field (a client check or the save's); null in state mode."
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "The `disabled` prop, or the form saving."
+        },
+        "source": {
+          "enum": [
+            "options",
+            "picklist",
+            "collection",
+            "free"
+          ]
+        },
+        "chips": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label",
+              "known",
+              "removeLabel"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string",
+                "description": "The option's label; the raw value when no option holds it (R10)."
+              },
+              "known": {
+                "type": "boolean",
+                "description": "False when the label is the raw value: an inactive option, an unreadable record."
+              },
+              "removeLabel": {
+                "type": "string",
+                "description": "The remove button's name (`kn.tag-input.remove`)."
+              }
+            }
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label",
+              "selected",
+              "disabled"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "selected": {
+                "type": "boolean"
+              },
+              "disabled": {
+                "type": "boolean",
+                "description": "At `maxItems`, an option not chosen cannot be added."
+              }
+            }
+          }
+        },
+        "query": {
+          "type": "string"
+        },
+        "search": {
+          "enum": [
+            "idle",
+            "loading",
+            "ready",
+            "error"
+          ],
+          "description": "A `collection` source's search."
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "full": {
+          "type": "boolean"
+        },
+        "maxText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`kn.tag-input.max` at `maxItems`, else null."
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "announce": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sheetTitle": {
+          "type": "string"
+        },
+        "doneLabel": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: the form's definition or record still loading, or a field the caller may not read (`hidden`).",
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: a field the caller may not change on an existing record, shown as its value.",
+      "properties": {
+        "status": {
+          "const": "readOnly"
+        },
+        "mode": {
+          "const": "field"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "prop",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "description": "`VIEW_PROP_INVALID` at `/props/<prop>` (R5): both or neither of `state` and `field`, a `field` outside a `kn.record-form`, or a field of a type the input does not take.",
+      "properties": {
+        "status": {
+          "const": "invalid"
+        },
+        "prop": {
+          "type": "string"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

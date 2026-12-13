@@ -175,7 +175,12 @@ impl Pipeline {
 
     /// Opens a tenant transaction and reads its `now()` in epoch milliseconds.
     async fn begin(&self) -> (kn_db::TenantTx<'_>, i64) {
-        let mut tx = self.t.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .t
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint")
             .fetch_one(tx.conn())
             .await

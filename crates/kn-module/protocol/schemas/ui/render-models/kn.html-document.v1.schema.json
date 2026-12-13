@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.html-document.v1.schema.json",
+  "title": "kn.html-document render model v1",
+  "description": "The `model` of a `kn.html-document` node (kn-dev spec p4/16 G8, p2/46 R25, R44): `document` is the whole frame document the core built (its CSP, no referrer, the fixed style, the server's sanitized HTML), shown as given in a frame that can do nothing (the web's `sandbox=\"\"`; a native content-only web view, scripts and network off). `blockedImages` counts the parked remote images; the renderer offers Load images (`blocks.htmlDocument.*`) while `imagesLoaded` is false and sends `loadImages`.",
+  "type": "object",
+  "required": [
+    "document",
+    "height",
+    "blockedImages",
+    "imagesLoaded"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "document": {
+      "type": "string"
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 120,
+      "maximum": 2000
+    },
+    "blockedImages": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "imagesLoaded": {
+      "type": "boolean"
+    }
+  }
+}

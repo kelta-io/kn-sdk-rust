@@ -1,0 +1,292 @@
+{
+  "$defs": {
+    "relative-value.v1": {
+      "$defs": {
+        "now": {
+          "additionalProperties": false,
+          "description": "The current instant, moved by a duration that may also have hours, minutes and seconds: `PT0S` now, `-PT6H` six hours ago, `P1DT12H`.",
+          "properties": {
+            "$now": {
+              "maxLength": 60,
+              "pattern": "^-?P(?:(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)(?:T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))?|T(?:[0-9]{1,10}H(?:[0-9]{1,10}M)?(?:[0-9]{1,10}S)?|[0-9]{1,10}M(?:[0-9]{1,10}S)?|[0-9]{1,10}S))$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "$now"
+          ],
+          "type": "object"
+        },
+        "today": {
+          "additionalProperties": false,
+          "description": "Today in the user's time zone, moved by years, months, weeks and days: `P0D` today, `P14D` in two weeks, `-P1M` a month ago.",
+          "properties": {
+            "$today": {
+              "maxLength": 40,
+              "pattern": "^-?P(?:[0-9]{1,6}Y(?:[0-9]{1,6}M)?(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}M(?:[0-9]{1,6}W)?(?:[0-9]{1,6}D)?|[0-9]{1,6}W(?:[0-9]{1,6}D)?|[0-9]{1,6}D)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "$today"
+          ],
+          "type": "object"
+        },
+        "user": {
+          "additionalProperties": false,
+          "description": "The signed-in user's id (kn-dev spec p3/12 D4).",
+          "properties": {
+            "$user": {
+              "const": "id"
+            }
+          },
+          "required": [
+            "$user"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
+      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/user"
+        },
+        {
+          "$ref": "#/$defs/today"
+        },
+        {
+          "$ref": "#/$defs/now"
+        }
+      ],
+      "title": "Relative value v1 (a stored filter's value bound for each reader)"
+    },
+    "ui-hierarchy-levels.v1": {
+      "$defs": {
+        "filter": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/name"
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "neq",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "isnull",
+                "contains",
+                "starts",
+                "ends",
+                "icontains",
+                "istarts",
+                "iends",
+                "ieq",
+                "in"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json"
+                }
+              ],
+              "description": "The operand as the list grammar takes it, or a `relative-value.v1` token bound when the level is read (kn-dev spec p8/18 R13): `{\"$today\": \"P0D\"}`, `{\"$now\": \"-PT6H\"}`, `{\"$user\": \"id\"}`. A string is always a literal, `\"$today\"` included. `ui-hierarchy-rules` checks where a token may stand against the level's collection (`invalidToken` at the value)."
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "type": "object"
+        },
+        "level": {
+          "additionalProperties": false,
+          "properties": {
+            "badge": {
+              "$ref": "#/$defs/name",
+              "description": "A field shown as a badge beside the label."
+            },
+            "collection": {
+              "description": "The level's collection, by name. A collection a tree names cannot be deleted.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "collections"
+              }
+            },
+            "filter": {
+              "description": "Fixed filters every read of the level carries (the list grammar's operators).",
+              "items": {
+                "$ref": "#/$defs/filter"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            "icon": {
+              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-icon": true
+            },
+            "key": {
+              "description": "The level's key, unique in the tree: what a `select` event's `level` and a `parent.level` name.",
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "^[a-z][a-zA-Z0-9]*$",
+              "type": "string"
+            },
+            "label": {
+              "$ref": "#/$defs/name",
+              "description": "The field a node shows as its label."
+            },
+            "open": {
+              "description": "The route a node opens (its id), with `id` and `collection` as its parameters; absent, the record's own page.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "parent": {
+              "additionalProperties": false,
+              "description": "The tie to an earlier level: `field` is this collection's lookup to that level's collection. Absent on the root level.",
+              "properties": {
+                "field": {
+                  "$ref": "#/$defs/name",
+                  "description": "This collection's lookup to the parent level's collection."
+                },
+                "level": {
+                  "description": "An earlier level's key.",
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "pattern": "^[a-z][a-zA-Z0-9]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "level",
+                "field"
+              ],
+              "type": "object"
+            },
+            "recursive": {
+              "$ref": "#/$defs/name",
+              "description": "This collection's hierarchical self lookup: a node of this level may hold nodes of the same level (kn-dev spec p2/42 R11–R13). Its roots are the rows whose lookup is empty (or, with `parent`, empty under the parent node)."
+            },
+            "searchFields": {
+              "description": "The fields server search matches (`icontains`); absent, the label.",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "sort": {
+              "description": "The list grammar's `sort` for the level's children; absent, by label (R2).",
+              "maxLength": 300,
+              "minLength": 1,
+              "pattern": "^[-+]?[a-zA-Z][a-zA-Z0-9_]*(,[-+]?[a-zA-Z][a-zA-Z0-9_]*)*$",
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/name",
+              "description": "A field that holds the node's status: presets filter by it (R8)."
+            }
+          },
+          "required": [
+            "key",
+            "collection",
+            "label"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+      "description": "A tree's levels, root level first (kn-dev spec p2/42 C2). Each level is a collection and, after the first, the lookup that ties it to an earlier level. A level may also recurse on its own hierarchical self lookup. Field names are the list grammar's: a name the collection does not serve answers the level's read `400`. A level carries no join chain, no read-model fields and no status history (C2, C3): a level that should show current rows only uses `filter`, and a status is a field or a formula field.",
+      "items": {
+        "$ref": "#/$defs/level"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "UI hierarchy levels v1 (the levels of a ui-hierarchies row)",
+      "type": "array"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+  "properties": {
+    "description": {
+      "description": "What the tree shows.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The tree's title.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "levels": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+      "description": "The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key.",
+      "title": "levels",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 3
+    },
+    "name": {
+      "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "levels"
+  ],
+  "title": "UI hierarchies",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "ui-hierarchies"
+}

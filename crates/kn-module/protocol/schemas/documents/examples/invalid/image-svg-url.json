@@ -1,0 +1,11 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "image",
+      "asset": "https://example.com/logo.svg"
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.stage-path.v1.schema.json",
+  "title": "kn.stage-path render model v1",
+  "description": "The `model` of a `kn.stage-path` node (kn-dev spec p2/44 R25–R31): `stagePath` (`stage-path/model.json`) of the record in context, and the move.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "loading"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "errorText",
+        "label",
+        "retryLabel",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "error"
+        },
+        "errorText": {
+          "type": "string"
+        },
+        "retryLabel": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "announcement",
+        "busy",
+        "currentIndex",
+        "editable",
+        "errors",
+        "guidance",
+        "label",
+        "moveLabel",
+        "selected",
+        "status",
+        "statusTexts",
+        "stepOf",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "complete",
+                  "current",
+                  "upcoming",
+                  "terminal"
+                ]
+              }
+            }
+          }
+        },
+        "currentIndex": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "selected": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moveLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "stepOf": {
+          "type": "string"
+        },
+        "statusTexts": {
+          "type": "object",
+          "required": [
+            "complete",
+            "current",
+            "terminal",
+            "upcoming"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "complete": {
+              "type": "string"
+            },
+            "current": {
+              "type": "string"
+            },
+            "upcoming": {
+              "type": "string"
+            },
+            "terminal": {
+              "type": "string"
+            }
+          }
+        },
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errors": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "announcement": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  ]
+}

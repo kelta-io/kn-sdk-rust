@@ -16,9 +16,13 @@ job_queue: rls enabled, forced
   column leased_until timestamp with time zone
   column last_error text
   column created_at timestamp with time zone not null default now()
+  column org_node_id uuid not null
+  column org_assignment_id uuid
+  column bound_at timestamp with time zone not null
   constraint job_queue_attempts_check: CHECK ((attempts >= 0))
   constraint job_queue_backoff_seconds_check: CHECK ((backoff_seconds >= 0))
   constraint job_queue_check: CHECK (((lease IS NULL) = (leased_until IS NULL)))
+  constraint job_queue_context_check: CHECK (((org_assignment_id IS NOT NULL) OR (org_node_id = tenant_id)))
   constraint job_queue_max_attempts_check: CHECK ((max_attempts >= 1))
   constraint job_queue_pkey: PRIMARY KEY (id)
   constraint job_queue_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
@@ -42,6 +46,10 @@ job_queue_dead: rls enabled, forced
   column reason text not null
   column created_at timestamp with time zone not null default now()
   column dead_at timestamp with time zone not null default now()
+  column org_node_id uuid not null
+  column org_assignment_id uuid
+  column bound_at timestamp with time zone not null
+  constraint job_queue_dead_context_check: CHECK (((org_assignment_id IS NOT NULL) OR (org_node_id = tenant_id)))
   constraint job_queue_dead_pkey: PRIMARY KEY (id)
   constraint job_queue_dead_tenant_id_fkey: FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE RESTRICT
   constraint job_queue_dead_tenant_id_id_key: UNIQUE (tenant_id, id)

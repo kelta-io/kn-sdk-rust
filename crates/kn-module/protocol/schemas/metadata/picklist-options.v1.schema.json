@@ -16,6 +16,11 @@
       "type": "boolean",
       "default": true
     },
+    "stage": {
+      "type": "boolean",
+      "default": false,
+      "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins."
+    },
     "global": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]*$",
@@ -120,7 +125,26 @@
         },
         "color": {
           "type": "string",
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5)."
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "success",
+            "info",
+            "warning",
+            "danger",
+            "neutral"
+          ],
+          "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
         }
       }
     },

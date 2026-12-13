@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/launchable-flow.v1.schema.json",
+  "title": "Launchable flow v1 (the launchable-flows resource)",
+  "description": "kn-dev spec p8/19 R14, R15: the answers of `GET /{slug}/api/launchable-flows` and `GET /{slug}/api/launchable-flows/{id}`. The flows the caller may launch now: for a `MANAGE_WORKFLOWS` holder every active flow, for any other caller the active `manual` flows whose `launchers.profiles` names their profile. Nothing else of the flow is served: no definition, `runAs`, `launchers`, `trigger` or version. A sparse fieldset (`fields[launchable-flows]`) serves only the attributes it names. `Cache-Control: private, no-store`.",
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "description": "The flow's name: what a view's `flow.launch` and kn-mcp's `run_flow` name."
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "displayName": { "type": "string", "description": "The flow's displayName, else its name: what the confirmation shows." },
+        "description": { "type": ["string", "null"] },
+        "collection": { "type": "string", "description": "The trigger config's collection: the launch names a record of it. Absent when the trigger names none." },
+        "inputSchema": { "type": "object", "description": "The flow's inputSchema. Absent when it has none: a launcher then sends `{}` only." }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "launchable-flows" },
+        "id": { "type": "string", "format": "uuid", "description": "The flow's id: what a launch names as `flow`." },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "links": {
+          "type": "object",
+          "required": ["self"],
+          "additionalProperties": false,
+          "properties": { "self": { "type": "string" } }
+        }
+      }
+    },
+    "listDocument": {
+      "type": "object",
+      "required": ["data", "links"],
+      "properties": {
+        "data": { "type": "array", "items": { "$ref": "#/$defs/resource" } },
+        "links": {
+          "type": "object",
+          "required": ["self", "next"],
+          "properties": {
+            "self": { "type": "string" },
+            "next": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "flowDocument": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": { "$ref": "#/$defs/resource" }
+      }
+    }
+  }
+}

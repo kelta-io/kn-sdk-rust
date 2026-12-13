@@ -14,6 +14,14 @@ sdk-docker-fixtures = { max-threads = 2 }
 filter = 'package(kn-outbox) & test(=lag_p99_at_1k_per_second)'
 threads-required = "num-test-threads"
 
+# Its 64 workers each block for 100 ms slices; beside other tests on a loaded runner, the runtime's
+# I/O polling can wait out a slice, and the requests behind it look like the accept-loop bug it
+# guards against. The test also repeats its burst (process.rs, `ROUNDS`). Mirrors the override
+# in kn-dev's .config/nextest.toml (CI, 2026-12-04: the mirror job lacked it and failed the test).
+[[profile.default.overrides]]
+filter = 'package(kn-service) & test(=process::tests::new_connections_are_accepted_while_handlers_block)'
+threads-required = "num-test-threads"
+
 # The crash suite (#[ignore]d, nightly) kills relays, writers and NATS under load: each scenario
 # runs with no other test beside it.
 [[profile.default.overrides]]

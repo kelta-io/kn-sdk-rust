@@ -11,12 +11,6 @@
   },
   "author": "Example Ltd",
   "baseUrl": "https://modules.example.com/billing/api",
-  "ui": {
-    "manifest": {
-      "path": "ui/ui-manifest.json",
-      "sha256": "9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9"
-    }
-  },
   "actions": [
     {
       "key": "invoice.create",

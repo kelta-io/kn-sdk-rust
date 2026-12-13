@@ -114,6 +114,10 @@
         "patLookup": {
           "type": "boolean"
         },
+        "urlClient": {
+          "type": "boolean",
+          "description": "A URL client's authorization request (kn-dev spec p8/07 C17): a GET or HEAD whose client_id is an https URL, or any POST. Absent is false."
+        },
         "originPath": {
           "type": "string",
           "minLength": 1,
@@ -761,6 +765,7 @@
             "recovering",
             "context",
             "fenced",
+            "credential",
             "stale",
             "clock",
             "window",

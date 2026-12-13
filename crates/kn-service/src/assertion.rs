@@ -113,6 +113,10 @@ pub struct Assertion {
     pub subject: Option<Uuid>,
     /// `amr`: present exactly when `subject` is.
     pub amr: Option<Amr>,
+    /// `nid` and `aid` (kn-dev spec p9/02 R26, C13): the org node and the assignment the
+    /// credential is bound to, present exactly when `subject` is. A service that reads the tree
+    /// takes the caller's profile from this assignment, never from the token.
+    pub binding: Option<Binding>,
     /// `act`: the install's service principal a delegated token acts through (kn-dev spec p5/01
     /// C14); present exactly when `amr` is `delegated`, and never `subject`.
     pub actor: Option<Uuid>,
@@ -125,10 +129,37 @@ pub struct Assertion {
     /// `cpid` for a PAT (an acting module route, kn-dev spec p5/01 C13). `None` on every other
     /// request.
     pub credential: Option<Credential>,
+    /// `rsrc`: the resource URI the edge checked a resource token's audience against (kn-dev
+    /// spec p8/07 C5): present only with `amr` `app` and an access-token credential, on that
+    /// resource route. Core admits such a caller as a delegation source only when it equals the
+    /// route's own resource URI (C6).
+    pub resource: Option<String>,
+    /// `capp`: the connected app's client id an `app` caller's token was issued to, on a route
+    /// tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records the app that
+    /// created it, and each batch checks the app is still active). Present only with `amr` `app`.
+    pub app: Option<String>,
     /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
     pub client_ip: Option<IpAddr>,
+}
+
+/// The org-tree binding of a signed-in request (kn-dev spec p9/02 R26, C13): the assertion's
+/// `nid` (the bound node) and `aid` (the bound assignment). A re-created assignment at the same
+/// node has another id, so `aid` never stands for a removed one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Binding {
+    /// `nid`: the org node of the credential's assignment. The tenant's root has the tenant's id.
+    pub node: Uuid,
+    /// `aid`: the assignment the credential is bound to.
+    pub assignment: Uuid,
+}
+
+impl Binding {
+    /// Whether the binding is at the tenant's root node (whose id is the tenant's, spec p9/01 C2).
+    pub fn is_root(&self, tenant: Uuid) -> bool {
+        self.node == tenant
+    }
 }
 
 /// The credential a request was authenticated with, as the edge saw it (spec p2/02 E10, kn-dev
@@ -450,6 +481,19 @@ impl Verifier {
             (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated")),
         };
 
+        // And `nid` with `aid`, exactly with `sub` (kn-dev spec p9/02 C13): an assertion with a
+        // subject and no binding comes from an edge that predates the org tree and is refused.
+        let binding = match (claims.nid.as_deref(), claims.aid.as_deref(), subject) {
+            (None, None, None) => None,
+            (Some(nid), Some(aid), Some(_)) => {
+                let node = Uuid::try_parse(nid).map_err(|_| AssertionError::Malformed("nid is not a UUID"))?;
+                let assignment = Uuid::try_parse(aid).map_err(|_| AssertionError::Malformed("aid is not a UUID"))?;
+                Some(Binding { node, assignment })
+            }
+            (_, _, Some(_)) => return Err(AssertionError::Malformed("sub needs nid and aid")),
+            (_, _, None) => return Err(AssertionError::Malformed("nid and aid need sub")),
+        };
+
         // 12. Method. 13. Path and query, exactly.
         if claims.htm.as_deref() != Some(method.as_str()) {
             return Err(AssertionError::MethodMismatch);
@@ -459,13 +503,30 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
-        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13): `cexp` with `cjti`
-        // and amr `oidc`, or `cexp` with `cpid` and amr `pat`; anything else is malformed.
+        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13, p8/07 C6): `cexp` with
+        // `cjti` and amr `oidc`, or amr `app` with `rsrc` (a resource token on its route), or
+        // `cexp` with `cpid` and amr `pat`; `rsrc` needs amr `app` and `cjti`; anything else is
+        // malformed.
+        let resource = match claims.rsrc {
+            None => None,
+            Some(rsrc) => {
+                if amr != Some(Amr::App) || claims.cjti.is_none() {
+                    return Err(AssertionError::Malformed("rsrc needs amr app and cjti"));
+                }
+                if !(rsrc.starts_with("https://") || rsrc.starts_with("http://")) || rsrc.len() > 2048 {
+                    return Err(AssertionError::Malformed("rsrc is not a resource URI"));
+                }
+                Some(rsrc)
+            }
+        };
         let credential = match (claims.cexp, claims.cjti, claims.cpid) {
             (None, None, None) => None,
             (Some(expires_at), Some(jti), None) => {
-                if amr != Some(Amr::Oidc) {
-                    return Err(AssertionError::Malformed("cexp and cjti need amr oidc"));
+                let admitted = amr == Some(Amr::Oidc) || (amr == Some(Amr::App) && resource.is_some());
+                if !admitted {
+                    return Err(AssertionError::Malformed(
+                        "cexp and cjti need amr oidc, or amr app with rsrc",
+                    ));
                 }
                 if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
                     return Err(AssertionError::Malformed("cexp or cjti is out of range"));
@@ -485,6 +546,20 @@ impl Verifier {
             _ => return Err(AssertionError::Malformed("cexp goes with exactly one of cjti and cpid")),
         };
 
+        // And `capp`, only with amr `app` (kn-dev spec p6/09 C2): the app's client id.
+        let app = match claims.capp {
+            None => None,
+            Some(capp) => {
+                if amr != Some(Amr::App) {
+                    return Err(AssertionError::Malformed("capp needs amr app"));
+                }
+                if capp.is_empty() || capp.len() > 128 || !capp.bytes().all(|b| b.is_ascii_graphic()) {
+                    return Err(AssertionError::Malformed("capp is not a client id"));
+                }
+                Some(capp)
+            }
+        };
+
         // 15. The client address, when the edge resolved one (spec p2/11 C16).
         let client_ip = match claims.cip.as_deref().map(str::parse::<IpAddr>) {
             None => None,
@@ -492,9 +567,13 @@ impl Verifier {
             Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
         };
 
-        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3).
+        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3), with the
+        // binding's node when there is one (kn-dev spec p9/06 R62).
         let span = tracing::Span::current();
-        kn_telemetry::tenant::record(&span, tenant);
+        match binding {
+            Some(binding) => kn_telemetry::tenant::record_node(&span, tenant, binding.node),
+            None => kn_telemetry::tenant::record(&span, tenant),
+        }
         if let Some(subject) = subject {
             span.record("kn.user.id", tracing::field::display(subject));
         }
@@ -503,10 +582,13 @@ impl Verifier {
             tenant,
             subject,
             amr,
+            binding,
             actor,
             issued_at: iat,
             expires_at: exp,
             credential,
+            resource,
+            app,
             client_ip,
         })
     }
@@ -540,9 +622,13 @@ struct Claims {
     htm: Option<String>,
     htu: Option<String>,
     act: Option<String>,
+    nid: Option<String>,
+    aid: Option<String>,
     cexp: Option<i64>,
     cjti: Option<String>,
     cpid: Option<String>,
+    rsrc: Option<String>,
+    capp: Option<String>,
     cip: Option<String>,
 }
 
@@ -568,12 +654,25 @@ pub mod testing {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{Amr, AssertionKeys, ISSUER, thumbprint};
+    use super::{Amr, AssertionKeys, Binding, ISSUER, thumbprint};
+
+    /// The binding a [`TestSigner`] puts beside a subject unless it was [`TestSigner::bound`]
+    /// (kn-dev spec p9/02 C13): the tenant's root node (whose id is the tenant's) and a stand-in
+    /// assignment id derived from the subject, the same on every call. A service that reads the
+    /// tree (kn-core) binds the real assignment instead.
+    pub fn default_binding(tenant: Uuid, subject: Uuid) -> Binding {
+        Binding {
+            node: tenant,
+            assignment: Uuid::from_u128(subject.as_u128() ^ 0x0000_0000_0000_0000_0000_a55a_a55a_a55a),
+        }
+    }
 
     /// Signs assertions with a random P-256 key.
+    #[derive(Clone)]
     pub struct TestSigner {
         key: SigningKey,
         kid: String,
+        binding: Option<Binding>,
     }
 
     impl Default for TestSigner {
@@ -587,7 +686,41 @@ pub mod testing {
         pub fn new() -> Self {
             let key = SigningKey::generate();
             let kid = thumbprint(&p256::PublicKey::from(key.verifying_key()));
-            Self { key, kid }
+            Self {
+                key,
+                kid,
+                binding: None,
+            }
+        }
+
+        /// This signer (the same key), putting `binding` as `nid` and `aid` beside every subject
+        /// its `for_*` methods sign, in place of [`default_binding`].
+        pub fn bound(&self, binding: Binding) -> Self {
+            Self {
+                binding: Some(binding),
+                ..self.clone()
+            }
+        }
+
+        /// `claims` with `nid` and `aid` added when they carry `sub` and no `nid`, then signed:
+        /// every `for_*` method signs through it. [`TestSigner::sign_claims`] adds nothing.
+        fn sign_request(&self, mut claims: serde_json::Value) -> String {
+            if let Some(object) = claims.as_object_mut()
+                && !object.contains_key("nid")
+                && let Some(subject) = object
+                    .get("sub")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+                && let Some(tenant) = object
+                    .get("tid")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+            {
+                let binding = self.binding.unwrap_or_else(|| default_binding(tenant, subject));
+                object.insert("nid".to_owned(), json!(binding.node.to_string()));
+                object.insert("aid".to_owned(), json!(binding.assignment.to_string()));
+            }
+            self.sign_claims(&claims)
         }
 
         /// The public key as an SPKI `PUBLIC KEY` PEM block, for `KN_ASSERTION_PUBLIC_KEYS`.
@@ -653,7 +786,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// [`TestSigner::for_request`] for `subject` signed in by `amr` (`pat` or `service`
@@ -670,7 +803,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -697,7 +830,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -726,7 +859,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -738,6 +871,67 @@ pub mod testing {
                 "htu": path_and_query,
                 "cexp": pat_expires_at,
                 "cpid": pat_id.to_string(),
+            }))
+        }
+
+        /// A `credential-source` route's assertion by a connected app's user token (kn-dev spec
+        /// p6/09 C2): `amr` `app` with `capp`, the app's client id.
+        pub fn for_request_with_app(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            client_id: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_request(json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "app",
+                "htm": method,
+                "htu": path_and_query,
+                "capp": client_id,
+            }))
+        }
+
+        /// A resource route's assertion by a resource token (kn-dev spec p8/07 C5): `amr` `app`
+        /// with `cexp`, `cjti` and `rsrc`; `token` is the access token's `(exp, jti)`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn for_request_with_resource(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            token: (i64, &str),
+            resource: &str,
+        ) -> String {
+            let (token_expires_at, token_jti) = token;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_request(json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "app",
+                "htm": method,
+                "htu": path_and_query,
+                "cexp": token_expires_at,
+                "cjti": token_jti,
+                "rsrc": resource,
             }))
         }
 
@@ -769,7 +963,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// A valid assertion for a `ws` handshake (spec p2/02 E10): [`TestSigner::for_request`]
@@ -786,7 +980,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -834,9 +1028,15 @@ mod tests {
             "tid": tenant().to_string(),
             "sub": user().to_string(),
             "amr": "pat",
+            "nid": tenant().to_string(),
+            "aid": assignment().to_string(),
             "htm": "GET",
             "htu": PATH,
         })
+    }
+
+    fn assignment() -> Uuid {
+        Uuid::parse_str("0190f0c4-0000-7000-8000-000000000003").unwrap()
     }
 
     fn with(mut claims: Value, key: &str, value: Value) -> Value {
@@ -844,8 +1044,15 @@ mod tests {
         claims
     }
 
+    /// `claims` without `key`; without `sub`, also without its binding (`nid`, `aid`), which
+    /// goes with it (kn-dev spec p9/02 C13).
     fn without(mut claims: Value, key: &str) -> Value {
-        claims.as_object_mut().unwrap().remove(key);
+        let object = claims.as_object_mut().unwrap();
+        object.remove(key);
+        if key == "sub" {
+            object.remove("nid");
+            object.remove("aid");
+        }
         claims
     }
 
@@ -932,11 +1139,17 @@ mod tests {
                 tenant: tenant(),
                 subject: Some(user()),
                 amr: Some(Amr::Pat),
+                binding: Some(Binding {
+                    node: tenant(),
+                    assignment: assignment(),
+                }),
                 actor: None,
                 issued_at: NOW,
                 expires_at: NOW + 30,
                 credential: None,
                 client_ip: None,
+                resource: None,
+                app: None,
             }
         );
     }
@@ -976,6 +1189,132 @@ mod tests {
                 jti: "j-1".to_owned(),
             })
         );
+    }
+
+    /// Kn-dev spec p8/07 C5: a resource token's assertion carries `rsrc`, read back as signed.
+    #[test]
+    fn rsrc_round_trips() {
+        let (signer, verifier) = setup();
+        let uri = "https://kelta.example.com/acme/modules/kn-mcp";
+        let token = signer.for_request_with_resource(AUD, tenant(), user(), "GET", PATH, (NOW + 600, "j-9"), uri);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::App));
+        assert_eq!(assertion.resource.as_deref(), Some(uri));
+        assert_eq!(
+            assertion.credential,
+            Some(Credential::AccessToken {
+                expires_at: NOW + 600,
+                jti: "j-9".to_owned(),
+            })
+        );
+        // Every other assertion has none.
+        let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(plain.resource, None);
+    }
+
+    /// Kn-dev spec p6/09 C2: `capp` is read back as signed, only with `amr` `app`, and is a client
+    /// id; every other assertion has none.
+    #[test]
+    fn capp_needs_app() {
+        let (signer, verifier) = setup();
+        let client = "kca_01jz0000000000000000000000";
+        let token = signer.for_request_with_app(AUD, tenant(), user(), "GET", PATH, client);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(
+            (assertion.amr, assertion.app.as_deref()),
+            (Some(Amr::App), Some(client))
+        );
+        assert_eq!(assertion.credential, None);
+        for amr in ["oidc", "pat", "service"] {
+            let claims = with(with(claims(), "amr", json!(amr)), "capp", json!(client));
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{amr}"
+            );
+        }
+        for capp in [json!(""), json!("a b"), json!("x".repeat(129))] {
+            let claims = with(with(claims(), "amr", json!("app")), "capp", capp.clone());
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{capp}"
+            );
+        }
+        let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(plain.app, None);
+    }
+
+    /// Kn-dev spec p8/07 C5: `rsrc` needs `amr` `app` and `cjti`.
+    #[test]
+    fn rsrc_needs_app_and_cjti() {
+        let (signer, verifier) = setup();
+        let uri = json!("https://kelta.example.com/acme/modules/kn-mcp");
+        let token = |amr: &str| {
+            with(
+                with(
+                    with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)),
+                    "cjti",
+                    json!("j-1"),
+                ),
+                "rsrc",
+                uri.clone(),
+            )
+        };
+        for amr in ["oidc", "pat", "service"] {
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&token(amr)), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{amr}"
+            );
+        }
+        // No cjti.
+        let bare = with(with(claims(), "amr", json!("app")), "rsrc", uri.clone());
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&bare), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+        // Not a URI, or a scheme the edge never writes: it signs only C2's built URI, whose
+        // scheme is lower case, so any other spelling is a malformed assertion, never C6's `403`.
+        for rsrc in ["kn-mcp", "HTTPS://kelta.example.com/acme/modules/kn-mcp"] {
+            let bad = with(token("app"), "rsrc", json!(rsrc));
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&bad), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{rsrc}"
+            );
+        }
+        assert!(verify_at(&verifier, &signer.sign_claims(&token("app")), NOW).is_ok());
+    }
+
+    /// Kn-dev spec p8/07 C6: step 14 admits `cexp` with `cjti` for `amr` `app` only with `rsrc`.
+    #[test]
+    fn step_14_admits_cjti_with_app() {
+        let (signer, verifier) = setup();
+        let app = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&app), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+        let with_resource = with(app, "rsrc", json!("https://kelta.example.com/acme/modules/kn-mcp"));
+        let assertion = verify_at(&verifier, &signer.sign_claims(&with_resource), NOW).unwrap();
+        assert!(matches!(assertion.credential, Some(Credential::AccessToken { .. })));
     }
 
     #[test]
@@ -1210,6 +1549,86 @@ mod tests {
                 Err(AssertionError::Malformed(_))
             ));
         }
+    }
+
+    /// kn-dev spec p9/02 C13, R26: `sub` needs both `nid` and `aid`, and neither comes without
+    /// `sub`; each is a UUID.
+    #[test]
+    fn sub_without_nid_or_aid_is_refused() {
+        let (signer, verifier) = setup();
+        let mut no_nid = claims();
+        no_nid.as_object_mut().unwrap().remove("nid");
+        let mut no_aid = claims();
+        no_aid.as_object_mut().unwrap().remove("aid");
+        let mut neither = claims();
+        neither.as_object_mut().unwrap().remove("nid");
+        neither.as_object_mut().unwrap().remove("aid");
+        let mut anonymous_bound = without(without(claims(), "sub"), "amr");
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("nid".into(), json!(tenant().to_string()));
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("aid".into(), json!(assignment().to_string()));
+        for (refused, reason) in [
+            (no_nid, "sub needs nid and aid"),
+            (no_aid, "sub needs nid and aid"),
+            (neither, "sub needs nid and aid"),
+            (anonymous_bound, "nid and aid need sub"),
+            (with(claims(), "nid", json!("root")), "nid is not a UUID"),
+            (with(claims(), "aid", json!("x")), "aid is not a UUID"),
+        ] {
+            match verify_at(&verifier, &signer.sign_claims(&refused), NOW) {
+                Err(AssertionError::Malformed(said)) => assert_eq!(said, reason, "{refused}"),
+                other => panic!("{refused}: {other:?}"),
+            }
+        }
+        let bound = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(
+            bound.binding,
+            Some(Binding {
+                node: tenant(),
+                assignment: assignment()
+            })
+        );
+        assert!(bound.binding.unwrap().is_root(tenant()));
+    }
+
+    /// The test signer binds every subject: the default binding, or the one it was bound to.
+    #[test]
+    fn the_test_signer_binds_every_subject() {
+        let (signer, verifier) = setup();
+        let path = "/acme/api/x";
+        let read = |token: String| {
+            verifier
+                .verify_at(&headers(&token), &Method::GET, &path.parse().unwrap(), now())
+                .unwrap()
+        };
+        let default = read(signer.for_request(AUD, tenant(), Some(user()), "GET", path));
+        assert_eq!(default.binding, Some(testing::default_binding(tenant(), user())));
+        let anonymous = read(signer.for_request(AUD, tenant(), None, "GET", path));
+        assert_eq!(anonymous.binding, None);
+        let at = Binding {
+            node: user(),
+            assignment: assignment(),
+        };
+        let bound = read(
+            signer
+                .bound(at)
+                .for_request_as(AUD, tenant(), user(), Amr::Pat, "GET", path),
+        );
+        assert_eq!(bound.binding, Some(at));
+    }
+
+    fn now() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .try_into()
+            .unwrap()
     }
 
     #[test]

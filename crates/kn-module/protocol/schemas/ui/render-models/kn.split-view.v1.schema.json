@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.split-view.v1.schema.json",
+  "title": "kn.split-view render model v1",
+  "description": "The `model` of a `kn.split-view` node (kn-dev spec p2/45 R37–R40, p2/46 R48): `selected` (the selection entry names something; with nothing chosen the `detail` slot is empty, so nothing in it reads), and each size class's layout, which the renderer picks by its own width (p2/44 R2): `compact.pane` (the one pane shown), `medium` and `expanded` (`ratio`, the primary's share, and `resizable`). `percent` is the expanded primary's whole percent (the divider's aria-valuenow, `min` 20 to `max` 60): the user's in `ui.layout.split` under `<view>/<node>`, else the `ratio` prop, else 35. `collapsed`: Enter on the divider hid the primary. Events: `back` (writes null), `divider {key}` (ArrowLeft, ArrowRight, Home, End, Enter), `resize {percent}`.",
+  "type": "object",
+  "required": [
+    "selected",
+    "compact",
+    "medium",
+    "expanded",
+    "percent",
+    "min",
+    "max",
+    "collapsed"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "selected": {
+      "type": "boolean"
+    },
+    "compact": {
+      "type": "object",
+      "required": [
+        "pane"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pane": {
+          "enum": [
+            "primary",
+            "detail"
+          ]
+        }
+      }
+    },
+    "medium": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "resizable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 0.6
+        },
+        "resizable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "expanded": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "resizable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 0.6
+        },
+        "resizable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "percent": {
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 60
+    },
+    "min": {
+      "type": "integer"
+    },
+    "max": {
+      "type": "integer"
+    },
+    "collapsed": {
+      "type": "boolean"
+    }
+  }
+}

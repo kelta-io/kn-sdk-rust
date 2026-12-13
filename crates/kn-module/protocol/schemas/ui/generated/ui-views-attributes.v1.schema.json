@@ -47,10 +47,11 @@
       ]
     },
     "definition": {
-      "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
+      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 7
+      "x-kn-order": 9
     },
     "description": {
       "anyOf": [
@@ -76,6 +77,25 @@
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "formFactor": {
+      "anyOf": [
+        {
+          "default": "standard",
+          "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
+          "enum": [
+            "standard",
+            "watch"
+          ],
+          "title": "formFactor",
+          "type": "string",
+          "x-kn-field-type": "STRING",
+          "x-kn-order": 7
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "name": {
       "description": "The natural key a route's target and the generic route name. Immutable.",
       "maxLength": 100,
@@ -86,6 +106,21 @@
       "x-kn-immutable": true,
       "x-kn-order": 0,
       "x-kn-unique": true
+    },
+    "offeredToAgents": {
+      "anyOf": [
+        {
+          "default": false,
+          "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+          "title": "offeredToAgents",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 8
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "published": {
       "anyOf": [

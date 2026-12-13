@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.date-range-input.v1.schema.json",
+  "title": "kn.date-range-input render model v1",
+  "description": "The `model` of a `kn.date-range-input` node (kn-dev spec p2/43 R27–R32, p2/46 R25): the offered presets with their copy and which is chosen, how many are buttons (the rest a menu), the chosen key (`custom` for a hand-set range), whether a hand-set range is allowed, the editor's texts for `from` and `to` in the view's zone, and the hand-set range's problem key. The renderer sends `choose {preset}`, `applyCustom {from, to}` (the editor's texts) and `refresh`; the core resolves, checks and writes every entry in one commit.",
+  "type": "object",
+  "required": [
+    "presets",
+    "inline",
+    "selected",
+    "custom",
+    "granularity",
+    "from",
+    "to",
+    "problem"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "presets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "text",
+          "selected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset's ui-messages copy; null without it (the renderer's `blocks.dateRange.presetKey`)."
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "inline": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "selected": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "custom": {
+      "type": "boolean"
+    },
+    "granularity": {
+      "enum": [
+        "date",
+        "datetime"
+      ]
+    },
+    "from": {
+      "type": "string",
+      "description": "`YYYY-MM-DD`, or the local `YYYY-MM-DDTHH:mm`; empty without a bound."
+    },
+    "to": {
+      "type": "string"
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A message key: `blocks.dateRange.order` after a hand-set range whose from is not before its to."
+    }
+  }
+}

@@ -17,11 +17,11 @@ async fn run(db: &Db, scope: &TenantScope) -> kn_db::Result<()> {
     p.commit().await?;
 
     // A read snapshot: one snapshot for every statement, writes refused by the database.
-    let mut read = db.begin_tenant_read(scope).await?;
+    let mut read = db.begin_tenant_read(scope, kn_db::NodeBinding::root("test")).await?;
     sqlx::query("SELECT 1").execute(read.conn()).await?;
     read.commit().await?;
 
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await?;
     let predicate = tx.tenant_predicate(TableTenancy::Tenant);
     let sql = format!("SELECT name FROM item WHERE {}", predicate.sql(1));
     sqlx::query(sqlx::AssertSqlSafe(sql)).bind(predicate.value()).fetch_all(tx.conn()).await?;

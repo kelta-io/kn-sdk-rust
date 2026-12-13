@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.choice-input.v1.schema.json",
+  "title": "kn.choice-input render model v1",
+  "description": "The `model` of a `kn.choice-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the chosen option's value; `null` while the entry has none. The renderer shows it and sends `change {value}`; it never keeps a value of its own.",
+  "type": "object",
+  "required": ["value"],
+  "additionalProperties": false,
+  "properties": {
+    "value": { "type": ["string", "null"] }
+  }
+}

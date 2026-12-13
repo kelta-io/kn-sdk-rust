@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/renderer-manifest.v1.schema.json",
+  "title": "Renderer manifest v1 (what one renderer implements)",
+  "description": "kn-dev spec ops/ui-portability R13, R14: the component keys one renderer implements per placement, and the `ui-menus` actions it implements. Generated from the renderer's own registries (the web renderer's is kn-shell's `catalog/renderer-web.json`, written by `scripts/catalog.mjs`) and checked by diff. `scripts/ui_portability.py` fails CI unless, for each renderer, the keys a descriptor's `renderers` claims per placement equal the keys of the manifest (equal sets), and the manifest holds every action of `ui-menu-items.v1`'s closed `action` enum. Every list is sorted and unique. Canonical pretty form.",
+  "type": "object",
+  "required": ["renderer", "components", "menuActions"],
+  "additionalProperties": false,
+  "properties": {
+    "renderer": {
+      "enum": ["web", "apple", "android", "desktop", "watch"],
+      "description": "The renderer, as `component.v1`'s `renderers` names it."
+    },
+    "components": {
+      "type": "object",
+      "required": ["record-action", "route", "slot", "view"],
+      "additionalProperties": false,
+      "description": "The keys the renderer draws, by `component.v1` placement.",
+      "properties": {
+        "record-action": { "$ref": "#/$defs/keys" },
+        "route": { "$ref": "#/$defs/keys" },
+        "slot": { "$ref": "#/$defs/keys" },
+        "view": { "$ref": "#/$defs/keys" }
+      }
+    },
+    "menuActions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The `ui-menus` actions the renderer implements: every one of `ui-menu-items.v1`'s closed `action` enum (R11, R14 c)."
+    }
+  },
+  "$defs": {
+    "keys": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      }
+    }
+  },
+  "examples": [
+    {
+      "renderer": "web",
+      "components": {
+        "record-action": ["core.approvals.approve"],
+        "route": ["kn.record-list", "shell.view"],
+        "slot": ["kn.action-button"],
+        "view": ["kn.record-list", "kn.stack"]
+      },
+      "menuActions": ["shell.api-tokens", "shell.density", "shell.sign-out", "shell.switch-assignment", "shell.switch-workspace", "shell.theme-mode"]
+    }
+  ]
+}

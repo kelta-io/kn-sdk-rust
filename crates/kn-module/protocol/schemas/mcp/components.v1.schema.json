@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/components.v1.schema.json",
+  "title": "MCP component catalog v1 (kn-mcp's describe_view_components)",
+  "description": "kn-dev spec p8/17 R4, R5. The root is `describe_view_components`' `structuredContent` and the body of the resources `kn://components` (an index) and `kn://components/{key}` (one descriptor): the blocks of one catalog as the caller sees it. `tenant` is the tenant's `components` rows (a config reader only); `view-app` is the blocks the MCP view app draws. Without `keys` each entry is `$defs/entry`; with `keys` each is `$defs/descriptor`, and an unknown key is one error in `errors`.",
+  "$ref": "#/$defs/document",
+  "$defs": {
+    "document": {
+      "type": "object",
+      "required": ["catalog", "components"],
+      "additionalProperties": false,
+      "properties": {
+        "catalog": { "enum": ["tenant", "view-app"] },
+        "components": {
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/descriptor" }, { "$ref": "#/$defs/entry" }] }
+        },
+        "errors": {
+          "type": "array",
+          "description": "One `COMPONENT_NOT_FOUND` per unknown key, at `/keys/<n>`.",
+          "items": {
+            "type": "object",
+            "required": ["status", "code", "detail", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "status": { "const": "404" },
+              "code": { "const": "COMPONENT_NOT_FOUND" },
+              "detail": { "type": "string" },
+              "source": {
+                "type": "object",
+                "required": ["pointer"],
+                "additionalProperties": false,
+                "properties": { "pointer": { "type": "string", "pattern": "^/keys/[0-9]+$" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "description": "One block of the index.",
+      "required": ["key", "version", "displayName", "description", "placements", "slots", "events", "bindable", "required", "viewApp"],
+      "properties": {
+        "key": { "type": "string" },
+        "version": { "type": "string" },
+        "displayName": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "placements": { "type": "array", "items": { "type": "string" } },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "multiple"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "multiple": { "type": "boolean" } }
+          }
+        },
+        "events": { "type": "array", "items": { "type": "string" } },
+        "bindable": {
+          "type": "array",
+          "description": "JSON pointers into `props` of the props whose schema says `x-kn-bindable: true`, at any depth; `*` stands for any array index or map key.",
+          "items": { "type": "string" }
+        },
+        "required": { "type": "array", "items": { "type": "string" } },
+        "viewApp": { "type": "boolean", "description": "Whether the MCP view app draws the block." },
+        "setup": { "const": true, "description": "A `bundle: setup` block; only the `tenant` catalog lists one." }
+      }
+    },
+    "descriptor": {
+      "description": "One block whole: its index entry, its props schema as stored (with its `x-kn-*` annotations), `stateInit` and `a11y`.",
+      "allOf": [{ "$ref": "#/$defs/entry" }],
+      "required": ["propsSchema", "stateInit", "a11y"],
+      "properties": {
+        "propsSchema": { "type": "object" },
+        "stateInit": {},
+        "a11y": {}
+      }
+    }
+  }
+}

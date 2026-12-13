@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/manifest.v2.schema.json",
   "title": "Module manifest v2 (2.0.0-draft)",
-  "description": "A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.",
+  "description": "A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. A `ui` member is `uiCodeRetired` at `/ui`, also checked before this schema: a module's UI is catalog views in its package, with no UI code (kn-dev spec p4/16 C1). Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.",
   "type": "object",
   "required": ["protocolVersion", "id", "version", "name", "package"],
   "additionalProperties": false,
@@ -25,14 +25,6 @@
       "description": "The module service's `https` base, without userinfo, query or fragment. Required when any capability's runtime is `http` (`baseUrlRequired`). Stored as its WHATWG URL serialization without a trailing `/`: the audience spec p4/02 signs calls for. A wasm-only module has none."
     },
     "package": { "$ref": "#/$defs/pinnedFile", "description": "The package document (`package-document.v1`), relative to the manifest." },
-    "ui": {
-      "type": "object",
-      "required": ["manifest"],
-      "additionalProperties": false,
-      "properties": {
-        "manifest": { "$ref": "#/$defs/pinnedFile", "description": "The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`." }
-      }
-    },
     "wasmComponents": {
       "type": "array",
       "items": { "$ref": "#/$defs/wasmComponent" },
@@ -341,9 +333,16 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `moduleRoutes` (kn-dev spec p8/05 C9, p8/06 R7), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
       "properties": {
         "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "readOnlySystem": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "description": "kn-dev spec p8/06 R3: system permissions the module may use for a caller **for reads only** (a `GET` or `HEAD`, or a compute-only `POST`), never for a write. 0–16 names, each a catalog entry with `delegationReadable: true` and not also in `system`; otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: \"delegated-read\"`. Stored as grant rows of the install's delegation profile with `read_only = true`, filtered by the catalog's `delegationReadable` at every decision. The consent lists them as `{kind: \"readOnlySystem\", permissions, setupGrade}`; the consenting admin must hold each (`CONSENT_EXCEEDS_CALLER`), and adding one widens."
+        },
         "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
         "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
         "userCollections": {
@@ -358,6 +357,27 @@
               "maxItems": 4,
               "uniqueItems": true,
               "items": { "enum": ["read", "create", "edit", "delete"] }
+            }
+          }
+        },
+        "moduleRoutes": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): other modules' routes the module may call for each signed-in caller with a delegated token, `GET` only. Each entry names a module and route keys of its `module-routes.json` that declare `delegatedCallers: true`. Core admits such a call only for an install whose stored delegated grants name the module and key, decides the route's `permission` two-sided (so `system` must also hold it, a `delegationGrantable` permission of that module's catalog, p8/06 §5 Q5), and never forwards the delegated token: the call carries the signed `caller.via`. The consent lists the routes (`{kind: \"moduleRoutes\", routes}`); a route key not named before widens. A name that is not, or no longer, a `delegatedCallers` route of an active install is refused at the call (`403`), not at plan, so the two modules install in any order. Allowed only in `permissions.delegated`, never in `permissions`.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["module", "routes"],
+            "properties": {
+              "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The other module's id." },
+              "routes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$" },
+                "description": "Route keys of that module's `module-routes.json`."
+              }
             }
           }
         },

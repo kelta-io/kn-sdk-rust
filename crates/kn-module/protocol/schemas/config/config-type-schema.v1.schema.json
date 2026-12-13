@@ -111,6 +111,10 @@
       "description": "The field (a lookup to users) that makes an item one user's: an item with a non-null value there is never in a config tree.",
       "$ref": "#/$defs/propertyName"
     },
+    "x-kn-node": {
+      "description": "The field (a lookup to org-nodes) that makes an item one org node's (kn-dev spec p9/08 C14): an item with a non-null value there is data, never in a config tree, an export, a plan or the config graph.",
+      "$ref": "#/$defs/propertyName"
+    },
     "x-kn-grants": {
       "description": "Every item of the type grants access: a plan lists it in its access section and needs consent (spec p2/31 R21).",
       "const": true
@@ -491,6 +495,10 @@
           "description": "A hook fills this attribute: omitted from a file, a plan keeps the stored value (kn-dev spec p2/31 R12).",
           "const": true
         },
+        "x-kn-icon": {
+          "description": "The string is an icon name: a name or alias of kn-protocol `ui/icons/icon-set.json`, or `flag:<code>` with a listed code (kn-dev spec p8/14 R3). kn-core refuses any other name on write with `iconUnknown` at the member's pointer (R4), and `JsonSchemaForm` edits it with `kn.icon-picker` (R13).",
+          "const": true
+        },
         "x-kn-principal-email": {
           "description": "The string is a user's email (kn-dev spec p6/03 C11): a sandbox's copy rebinds one that names no active user of the sandbox to the owner's sandbox user, and the plan lists it in `rebound`.",
           "const": true
@@ -725,7 +733,7 @@
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
+      "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
       "properties": {
         "key": {
           "description": "The setting key: a defined key whose allowedScopes holds scope.",
@@ -734,12 +742,26 @@
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-immutable": true,
-          "x-kn-order": 3,
+          "x-kn-order": 4,
           "x-kn-ref": {
             "by": "key",
             "onDelete": "restrict",
             "scope": "platform",
             "type": "setting-definitions"
+          }
+        },
+        "orgNodeId": {
+          "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).",
+          "title": "orgNodeId",
+          "type": "string",
+          "x-kn-field-type": "LOOKUP",
+          "x-kn-immutable": true,
+          "x-kn-order": 2,
+          "x-kn-ref": {
+            "by": "id",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "org-nodes"
           }
         },
         "profileId": {
@@ -760,6 +782,7 @@
           "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`.",
           "enum": [
             "tenant",
+            "org-node",
             "profile",
             "user"
           ],
@@ -775,7 +798,7 @@
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-immutable": true,
-          "x-kn-order": 2,
+          "x-kn-order": 3,
           "x-kn-ref": {
             "by": "id",
             "onDelete": "restrict",
@@ -787,7 +810,7 @@
           "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
           "title": "value",
           "x-kn-field-type": "JSON",
-          "x-kn-order": 4,
+          "x-kn-order": 5,
           "x-kn-schema-from": {
             "pointer": "/schema",
             "ref": "key"
@@ -807,6 +830,7 @@
         "key"
       ],
       "x-kn-natural-key-separator": ":",
+      "x-kn-node": "orgNodeId",
       "x-kn-package": "core",
       "x-kn-personal": "userId",
       "x-kn-type": "setting-values"

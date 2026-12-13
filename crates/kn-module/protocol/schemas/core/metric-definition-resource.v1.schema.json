@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/metric-definition-resource.v1.schema.json",
+  "title": "Metric definition v1 (the metric-definitions resource)",
+  "description": "One `metric-definitions` resource of `GET /api/metric-definitions` and `GET /api/metric-definitions/{name}` (kn-dev spec p8/09 R7): an active metric the caller may query, decided as the caller (the collection's read, every named field visible under p2/24's field security, a delegated token's meet). It is the caller's readable view of a `metrics` row (`schemas/metadata/metric-definition.v1.schema.json`), not the row: `id` is the metric's `name`, `dimensions` carry resolved labels, `measure` is served with each ratio side's `filter` removed, and the base `filter` is left out, because a filter can hold literal values the caller has no way to list. `$defs/list` is the paged list (sorted by `displayName`, `page[size]` at most 200), `$defs/document` the single read.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "metric-definitions"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 100, "description": "The metric's `name`."},
+    "attributes": {"$ref": "#/$defs/attributes"},
+    "links": {
+      "type": "object",
+      "required": ["self"],
+      "additionalProperties": false,
+      "properties": {
+        "self": {"type": "string", "pattern": "^/[^/]+/api/metric-definitions/[a-z][a-z0-9_-]*$", "description": "`/{slug}/api/metric-definitions/{name}`."}
+      }
+    }
+  },
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["displayName", "description", "synonyms", "collection", "measure", "timeField", "dimensions", "format", "goodDirection", "defaultRange"],
+      "properties": {
+        "displayName": {"type": "string"},
+        "description": {"type": ["string", "null"]},
+        "synonyms": {"type": "array", "items": {"type": "string"}},
+        "collection": {"type": "string", "description": "The measured collection's name."},
+        "measure": {"$ref": "#/$defs/measure"},
+        "timeField": {"type": ["string", "null"], "description": "The date or date-time field the range is over; `null` when the metric takes no range."},
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "field": {"type": "string"},
+              "label": {"type": "string", "description": "The resolved label: the dimension's text, its `$message` key in the caller's locale, or the field's label."}
+            }
+          }
+        },
+        "format": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"},
+        "goodDirection": {"enum": ["up", "down", "none"]},
+        "defaultRange": {"type": ["string", "null"], "description": "A date range preset key; `null` when the metric has no `timeField`."}
+      }
+    },
+    "measure": {
+      "description": "The metric's measure without any filter: a ratio's sides are `{kind, field?}` only.",
+      "oneOf": [
+        {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/simpleMeasure"},
+        {
+          "type": "object",
+          "required": ["kind", "numerator", "denominator"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "ratio"},
+            "numerator": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/simpleMeasure"},
+            "denominator": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/simpleMeasure"}
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "The answer of `GET /api/metric-definitions`: one page of the metrics the caller may query, sorted by `displayName`. `filter[q]` matches `name`, `displayName`, `synonyms` and `description`, case-insensitively.",
+      "allOf": [
+        {"$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"},
+        {"properties": {"data": {"type": "array", "items": {"$ref": "#"}}}}
+      ]
+    },
+    "document": {
+      "description": "The answer of `GET /api/metric-definitions/{name}`.",
+      "allOf": [
+        {"$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"},
+        {"required": ["data"], "properties": {"data": {"$ref": "#"}}}
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "metric-definitions",
+      "id": "open-tickets",
+      "attributes": {
+        "displayName": "Open tickets",
+        "description": "Tickets not yet closed, by the day they were opened.",
+        "synonyms": ["backlog", "open cases"],
+        "collection": "tickets",
+        "measure": {"kind": "count"},
+        "timeField": "createdAt",
+        "dimensions": [{"field": "team", "label": "Team"}, {"field": "priority", "label": "Priority"}],
+        "format": {"kind": "integer"},
+        "goodDirection": "down",
+        "defaultRange": "30d"
+      },
+      "links": {"self": "/acme/api/metric-definitions/open-tickets"}
+    },
+    {
+      "type": "metric-definitions",
+      "id": "win-rate",
+      "attributes": {
+        "displayName": "Win rate",
+        "description": null,
+        "synonyms": [],
+        "collection": "deals",
+        "measure": {"kind": "ratio", "numerator": {"kind": "count"}, "denominator": {"kind": "count"}},
+        "timeField": "closedOn",
+        "dimensions": [{"field": "region", "label": "Region"}],
+        "format": {"kind": "percent", "digits": 1},
+        "goodDirection": "up",
+        "defaultRange": "this-quarter"
+      },
+      "links": {"self": "/acme/api/metric-definitions/win-rate"}
+    }
+  ]
+}

@@ -35,12 +35,6 @@ const RESERVED_AFTER_SLUG: [&str; 2] = ["internal", "actuator"];
 /// The one package whose routes may admit a guest, so a module cannot open itself (spec p2/25).
 const GUEST_OWNER: &str = "core";
 
-/// The one package whose routes may sit on the isolated host (kn-dev spec p4/14 C3).
-const ISOLATED_UI_OWNER: &str = "core";
-
-/// The response-header profile of every `isolated-ui` route (kn-dev spec p4/14 C6).
-const ISOLATED_UI_PROFILE: &str = "isolated-ui";
-
 fn is_id(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=128).contains(&b.len())
@@ -79,8 +73,7 @@ const MAX_BODY_BYTES: u64 = 1_073_741_824;
 /// Checks a whole table (spec p1/10 → Validation): the schema's rules, unique ids, no two
 /// routes a request could match with equal specificity, nothing exposed after a slug under
 /// `internal` or `actuator`, credentials rules, the `ws` rules (spec p2/02 E1), the `guest` rules
-/// (spec p2/25), the `module-routes` handler's rules (kn-dev spec p4/06 C9), the `isolated-ui`
-/// base's rules (kn-dev spec p4/14 C3), and the `/api/`
+/// (spec p2/25), the `module-routes` handler's rules (kn-dev spec p4/06 C9), and the `/api/`
 /// prefixes of other services. Every problem is reported.
 pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused> {
     let mut problems = Vec::new();
@@ -123,6 +116,55 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
                 || route.kind == Kind::Ws)
         {
             one(route, "actsFor is only on a module's required http or sse route".into());
+        }
+        // Kn-dev spec p8/07 C1: only a module's derived required acting route on one URI (no
+        // wildcard) is an OAuth protected resource.
+        if route.oauth_resource
+            && (module::owner_module_id(&route.owner).is_none()
+                || route.auth != Auth::Required
+                || route.acts_for.is_none()
+                || pattern.as_ref().is_none_or(|p| !p.is_literal()))
+        {
+            one(
+                route,
+                "oauthResource is only on a module's required acting route whose path has no wildcard".into(),
+            );
+        }
+        // Kn-dev spec p8/05 C9, p8/06 R7: only a module's derived required http route that does not
+        // act for its caller, and that serves GET, admits a delegated caller.
+        if route.delegated_callers
+            && (module::owner_module_id(&route.owner).is_none()
+                || route.auth != Auth::Required
+                || route.kind != Kind::Http
+                || route.acts_for.is_some()
+                || !route.methods.as_ref().is_some_and(|m| m.contains(&crate::Method::Get)))
+        {
+            one(
+                route,
+                "delegatedCallers is only on a module's required http GET route that does not act for its caller"
+                    .into(),
+            );
+        }
+        // Kn-dev spec p8/07 C3: cors public goes with the protected-resource-metadata handler and
+        // only with it.
+        let metadata = route.target == Target::Handler(Handler::ProtectedResourceMetadata);
+        if (route.cors == Cors::Public) != metadata {
+            one(
+                route,
+                "cors public is exactly the protected-resource-metadata handler's".into(),
+            );
+        }
+        if metadata
+            && (route.tenant
+                || route.auth != Auth::Public
+                || route.methods.as_deref() != Some(&[Method::Get][..])
+                || route.base != Base::Root
+                || !pattern.as_ref().is_some_and(Pattern::has_rest))
+        {
+            one(
+                route,
+                "the protected-resource-metadata handler is a tenantless public GET route on the root base whose path ends with /**".into(),
+            );
         }
         if let Some(permission) = &route.permission {
             if !is_permission(permission) {
@@ -170,47 +212,6 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
             }
             if route.cors != Cors::Edge {
                 one(route, "a ws route needs cors edge".into());
-            }
-        }
-        if route.base == Base::IsolatedUi {
-            // kn-dev spec p4/14 C3: the isolated host serves a tenant module's UI files from
-            // core, readable by anyone, with no credential and the sandbox profile.
-            if route.owner != ISOLATED_UI_OWNER {
-                one(
-                    route,
-                    format!("only {ISOLATED_UI_OWNER} routes can use the isolated-ui base"),
-                );
-            }
-            if !route.tenant {
-                one(route, "an isolated-ui route needs a tenant".into());
-            }
-            if !route
-                .methods
-                .as_deref()
-                .is_some_and(|m| m.iter().all(|m| matches!(m, Method::Get | Method::Head)))
-            {
-                one(route, "an isolated-ui route's methods must be GET and HEAD only".into());
-            }
-            if route.target != Target::Service(Service::Core) {
-                one(route, "an isolated-ui route must target kn-core".into());
-            }
-            if route.auth != Auth::Public {
-                one(route, "an isolated-ui route needs auth public".into());
-            }
-            if route.forward_credentials {
-                one(route, "an isolated-ui route forwards no credentials".into());
-            }
-            if route.cors != Cors::Upstream {
-                one(route, "an isolated-ui route needs cors upstream".into());
-            }
-            if route.kind != Kind::Http {
-                one(route, "an isolated-ui route's kind must be http".into());
-            }
-            if route.response_headers != ISOLATED_UI_PROFILE {
-                one(
-                    route,
-                    format!("an isolated-ui route's responseHeaders must be {ISOLATED_UI_PROFILE}"),
-                );
             }
         }
         if route.target == Target::Handler(Handler::ModuleRoutes) {
@@ -277,6 +278,20 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         .iter()
         .filter(|r| r.target == Target::Handler(Handler::ModuleRoutes))
         .collect();
+    let metadata_handlers: Vec<String> = routes
+        .iter()
+        .filter(|r| r.target == Target::Handler(Handler::ProtectedResourceMetadata))
+        .map(|r| r.id.clone())
+        .collect();
+    if metadata_handlers.len() > 1 {
+        let mut ids = metadata_handlers;
+        ids.sort();
+        problems.push(Problem {
+            routes: ids,
+            reason: "only one route may target the protected-resource-metadata handler".into(),
+        });
+    }
+
     if module_handlers.len() > 1 {
         let mut ids: Vec<String> = module_handlers.iter().map(|r| r.id.clone()).collect();
         ids.sort();

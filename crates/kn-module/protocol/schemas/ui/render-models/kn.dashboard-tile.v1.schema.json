@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.dashboard-tile.v1.schema.json",
+  "title": "kn.dashboard-tile render model v1",
+  "description": "The `model` of a `kn.dashboard-tile` node (kn-dev spec p2/45 R41, R44): its heading `title`, its own or its child's (`title`, else `label`); null when neither names it.",
+  "type": "object",
+  "required": [
+    "title"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

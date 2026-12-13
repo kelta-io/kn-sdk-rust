@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/record-aggregate.v1.schema.json",
   "title": "Record aggregate v1 (the record-aggregates resource)",
-  "description": "The answer of `GET /api/{collection}/_aggregate` (kn-dev spec p2/03 → Aggregate contract): one resource per distinct question. `id` is the lowercase hex of the first 16 bytes of the SHA-256 of `links.self`, the canonical request (parameters sorted by name, each value as parsed, field lists in request order). `groupBy` echoes the grouping fields in request order (`[]` without `groupBy`). `total` is the number of matching rows, the sum of the counts. Each group has `key` (one member per `groupBy` field; `{}` without `groupBy`, when there is exactly one group) and `count`; `sum`, `avg`, `min` and `max` only when the request named them, each with one member per named field. Keys, `sum`, `min` and `max` are rendered as the field's record values are (spec p1/08 → Values; a reference key is the id string); `avg` is a JSON number rounded half-even to `query.aggregate.avg-scale` digits; a measure over only null values is `null`, and a null key is a group of its own. Groups are ordered by `count` descending, then the key values ascending (collation `C`, nulls last). `$defs/document` is the whole answer.",
+  "description": "The answer of `GET /api/{collection}/_aggregate` (kn-dev spec p2/03 → Aggregate contract): one resource per distinct question. `id` is the lowercase hex of the first 16 bytes of the SHA-256 of `links.self`, the canonical request (parameters sorted by name, each value as parsed, field lists in request order). `groupBy` echoes the grouping fields in request order (`[]` without `groupBy`). `total` is the number of matching rows, the sum of the counts. Each group has `key` (one member per `groupBy` field; `{}` without `groupBy`, when there is exactly one group) and `count`; `sum`, `avg`, `min` and `max` only when the request named them, each with one member per named field. Keys, `sum`, `min` and `max` are rendered as the field's record values are (spec p1/08 → Values; a reference key is the id string); `avg` is a JSON number rounded half-even to `query.aggregate.avg-scale` digits; a measure over only null values is `null`, and a null key is a group of its own. Groups are ordered by `count` descending, then the key values ascending (collation `C`, nulls last). With `timeBucket` (kn-dev spec p2/43 R4–R6) the answer is filled (every bucket that overlaps the bounds, once per combination of the other keys that occurs, an empty one with `count` 0 and null measures), groups are ordered by bucket ascending, then by the other keys ascending (collation `C`, nulls last), a bucket's key is its start (an RFC 3339 UTC instant, `YYYY-MM-DD` for a `DATE`), and the attributes gain `timeBucket` (the unit used, never `auto`) and `timeZone` (`null` for a `DATE`). `$defs/document` is the whole answer.",
   "type": "object",
   "required": ["type", "id", "attributes", "relationships", "links"],
   "additionalProperties": false,
@@ -16,7 +16,9 @@
       "properties": {
         "groupBy": { "type": "array", "items": { "type": "string" } },
         "total": { "type": "integer", "minimum": 0 },
-        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } }
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+        "timeBucket": { "enum": ["minute", "hour", "day", "week", "month", "quarter", "year"], "description": "Kn-dev spec p2/43 R6: the unit used; only with `timeBucket`." },
+        "timeZone": { "type": ["string", "null"], "description": "Kn-dev spec p2/43 R2: the zone the buckets were read in, `null` for a `DATE` field; only with `timeBucket`." }
       }
     },
     "relationships": {

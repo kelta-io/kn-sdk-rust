@@ -6,7 +6,7 @@ async fn every_tenant(_tx: &mut PlatformTx<'_>) -> kn_db::Result<()> {
 }
 
 async fn run(db: &Db, scope: &TenantScope) {
-    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
     every_tenant(&mut tx).await.unwrap();
 }
 

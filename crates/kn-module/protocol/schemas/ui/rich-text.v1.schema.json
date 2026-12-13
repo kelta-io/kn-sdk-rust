@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/rich-text.v1.schema.json",
+  "title": "Rich text v1 (a RICH_TEXT field's value)",
+  "description": "A portable rich-text document (kn-dev spec ops/ui-portability R25-R30): what a `RICH_TEXT` field stores and serves, and what every renderer draws natively, never as HTML. Blocks are paragraphs, headings (levels 1 to 3), quotes of paragraphs and lists (at most 4 deep); inlines are texts with marks, links and breaks. The server stores and serves only the canonical form (R26): adjacent texts with equal marks merged, empty texts dropped, marks sorted, adjacent links to one href merged, links without text dropped, no empty paragraph at the end. A write may also send HTML, which kn-core imports into this subset (R28). `rich-text-vectors.json` holds the shared vectors kn-core's `kn-rich-text` and `@kn/blocks` run.",
+  "type": "object",
+  "required": [
+    "type",
+    "version",
+    "children"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "doc"
+    },
+    "version": {
+      "const": 1
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block1"
+      }
+    }
+  },
+  "$defs": {
+    "mark": {
+      "description": "A mark. The canonical form lists a text's marks sorted by name.",
+      "enum": [
+        "bold",
+        "code",
+        "italic",
+        "strike",
+        "underline"
+      ]
+    },
+    "text": {
+      "description": "A run of text and its marks. The text is kept as written: white space is not collapsed.",
+      "type": "object",
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        },
+        "marks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/mark"
+          }
+        }
+      }
+    },
+    "link": {
+      "description": "A link: its texts and an `href`, an `http(s)` URL with a host and no userinfo, or a `mailto:` or `tel:` URL, lower-case scheme, no control character or space, at most 2048 characters. The server checks it on write and again when it writes HTML.",
+      "type": "object",
+      "required": [
+        "type",
+        "href",
+        "children"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "link"
+        },
+        "href": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(?:https?://[^\\u0000- \\u007f@/?#]+(?:[/?#][^\\u0000- \\u007f]*)?|(?:mailto|tel):[^\\u0000- \\u007f]+)$"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "break": {
+      "description": "A line break inside a block.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "break"
+        }
+      }
+    },
+    "inline": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/link"
+        },
+        {
+          "$ref": "#/$defs/break"
+        }
+      ]
+    },
+    "inlines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/inline"
+      }
+    },
+    "paragraph": {
+      "type": "object",
+      "required": [
+        "type",
+        "children"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "paragraph"
+        },
+        "children": {
+          "$ref": "#/$defs/inlines"
+        }
+      }
+    },
+    "heading": {
+      "type": "object",
+      "required": [
+        "type",
+        "level",
+        "children"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "heading"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "children": {
+          "$ref": "#/$defs/inlines"
+        }
+      }
+    },
+    "quote": {
+      "description": "A quote: paragraphs only.",
+      "type": "object",
+      "required": [
+        "type",
+        "children"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "quote"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/paragraph"
+          }
+        }
+      }
+    },
+    "list1": {
+      "description": "A list at nesting depth 1 (lists nest at most 4 deep): at least one item, each its blocks.",
+      "type": "object",
+      "required": [
+        "type",
+        "ordered",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "children"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block2"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "list2": {
+      "description": "A list at nesting depth 2 (lists nest at most 4 deep): at least one item, each its blocks.",
+      "type": "object",
+      "required": [
+        "type",
+        "ordered",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "children"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block3"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "list3": {
+      "description": "A list at nesting depth 3 (lists nest at most 4 deep): at least one item, each its blocks.",
+      "type": "object",
+      "required": [
+        "type",
+        "ordered",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "children"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block4"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "list4": {
+      "description": "A list at nesting depth 4 (lists nest at most 4 deep): at least one item, each its blocks.",
+      "type": "object",
+      "required": [
+        "type",
+        "ordered",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "children"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block5"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "block1": {
+      "description": "A block at the top.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/paragraph"
+        },
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        },
+        {
+          "$ref": "#/$defs/list1"
+        }
+      ]
+    },
+    "block2": {
+      "description": "A block inside a list.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/paragraph"
+        },
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        },
+        {
+          "$ref": "#/$defs/list2"
+        }
+      ]
+    },
+    "block3": {
+      "description": "A block inside 2 lists.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/paragraph"
+        },
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        },
+        {
+          "$ref": "#/$defs/list3"
+        }
+      ]
+    },
+    "block4": {
+      "description": "A block inside 3 lists.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/paragraph"
+        },
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        },
+        {
+          "$ref": "#/$defs/list4"
+        }
+      ]
+    },
+    "block5": {
+      "description": "A block inside 4 lists; no list nests this deep.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/paragraph"
+        },
+        {
+          "$ref": "#/$defs/heading"
+        },
+        {
+          "$ref": "#/$defs/quote"
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "type": "doc",
+      "version": 1,
+      "children": [
+        {
+          "type": "heading",
+          "level": 2,
+          "children": [
+            {
+              "type": "text",
+              "text": "Notes"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Call "
+            },
+            {
+              "type": "text",
+              "text": "before",
+              "marks": [
+                "bold"
+              ]
+            },
+            {
+              "type": "text",
+              "text": " noon: "
+            },
+            {
+              "type": "link",
+              "href": "tel:+15550100",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "office"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            {
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Bring the contract"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

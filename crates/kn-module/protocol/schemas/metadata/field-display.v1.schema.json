@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
+  "title": "Field display v1",
+  "description": "How a field's value shows (kn-dev spec p8/14 R17–R24): a value format, a fixed icon, a value-to-flag binding, ordered display rules and an alignment. A field's `display`; a list view's `columnDisplay` values and a `kn.record-field`'s `display` prop are the same object and override it member by member (`rules` is replaced whole). kn-ui-core decides every displayed value from it, so every renderer draws the same. A field with no `display` shows as it always has. kn-core checks a `format` against the field's type and kind (`formatMismatch`), every icon (`iconUnknown`) and every rule's `when` (`FORMULA_INVALID`) at its pointer.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "description": "The value format (R14). Its kind must fit the field's type (R18); with none the type keeps its built-in output (R19)."
+    },
+    "icon": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "x-kn-icon": true,
+      "description": "A fixed icon of the set drawn before the value (decorative: the text carries the value)."
+    },
+    "valueIcon": {
+      "type": "string",
+      "enum": ["flag"],
+      "description": "STRING, PICKLIST and MULTI_PICKLIST only: read the value (a picklist value's stored value) as an ISO 3166-1 alpha-2 code, case-insensitively, and draw its flag. A picklist value's own icon wins (R21)."
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"$ref": "#/$defs/rule"},
+      "description": "Ordered: the first rule whose `when` is true sets the value's icon and tone (R22). With none true, nothing changes."
+    },
+    "align": {
+      "type": "string",
+      "enum": ["start", "end"],
+      "description": "`end` aligns the value as a number (tabular figures, right in a table); `start` does not."
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when"],
+      "anyOf": [{"required": ["icon"]}, {"required": ["tone"]}],
+      "properties": {
+        "when": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "A BOOLEAN formula over the record (spec p2/16, p8/13's checks). It may not read an encrypted field. `TODAY()` and `NOW()` use the user's zone."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "The icon the value takes while the rule is the first true one."
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["success", "info", "warning", "danger", "neutral"],
+          "description": "The tone the value takes: drawn as a tone badge with its text, never color alone (ops/ui-ledger R5)."
+        }
+      }
+    }
+  },
+  "examples": [
+    {"format": {"kind": "currency", "currency": "EUR", "accounting": true}, "rules": [{"when": "amount < 0", "icon": "arrow-down", "tone": "danger"}], "align": "end"},
+    {"valueIcon": "flag"},
+    {"format": {"kind": "date", "dateForm": "monthDay", "age": false}, "rules": [{"when": "due < TODAY()", "icon": "clock-alert", "tone": "warning"}]}
+  ]
+}

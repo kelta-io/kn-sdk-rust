@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.scan-input.v1.schema.json",
+  "title": "kn.scan-input render model v1",
+  "description": "The `model` of a `kn.scan-input` node (kn-dev spec p2/45 R29–R31). `scanner` says the host offers the `Scanner` port (context `capabilities`), so the scan button shows; `manual` the text field. Events: `submit {text}` (the manual field's Enter) and `scanStart` (the button: the effect `scanner.scan {formats, prompt}`). A text is trimmed and checked against `pattern`: a mismatch sets `error` (`kn.scan-input.mismatch`) and writes nothing; else it is written in one commit, `announce` says `kn.scan-input.scanned`, and the node's `scan` event runs.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value",
+        "required",
+        "error",
+        "help",
+        "disabled",
+        "scanner",
+        "manual",
+        "scanLabel",
+        "scanning",
+        "unavailableText",
+        "announce"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "mode": {
+          "enum": [
+            "state",
+            "field"
+          ],
+          "description": "`state`: the view state entry `state` names; `field`: the enclosing form's field `field` names."
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The form's error for the field (a client check or the save's); null in state mode."
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "The `disabled` prop, or the form saving."
+        },
+        "scanner": {
+          "type": "boolean"
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "scanLabel": {
+          "type": "string"
+        },
+        "scanning": {
+          "type": "boolean"
+        },
+        "unavailableText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`kn.scan-input.unavailable` with `manual: false` and no scanner."
+        },
+        "announce": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: the form's definition or record still loading, or a field the caller may not read (`hidden`).",
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "label",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "Field mode: a field the caller may not change on an existing record, shown as its value.",
+      "properties": {
+        "status": {
+          "const": "readOnly"
+        },
+        "mode": {
+          "const": "field"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "prop",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "description": "`VIEW_PROP_INVALID` at `/props/<prop>` (R5): both or neither of `state` and `field`, a `field` outside a `kn.record-form`, or a field of a type the input does not take.",
+      "properties": {
+        "status": {
+          "const": "invalid"
+        },
+        "prop": {
+          "type": "string"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

@@ -7,32 +7,93 @@
   "$defs": {
     "input": {
       "type": "object",
-      "required": ["to", "templateKey"],
+      "required": [
+        "to",
+        "templateKey"
+      ],
       "additionalProperties": false,
       "description": "The `send` operation's input, closed. A member outside its check is `Notify.Invalid`.",
       "properties": {
-        "to": { "type": "string", "minLength": 3, "maxLength": 254, "description": "One addr-spec, without a display name." },
-        "templateKey": { "$ref": "../notify/message-template.v1.schema.json#/$defs/key", "description": "A `message-templates` key of the tenant; none is `Notify.UnknownTemplate`." },
-        "locale": { "type": "string", "maxLength": 35, "description": "A BCP 47 tag; `_` is read as `-` (`en_US`). Absent: the tenant's `users.locale.default`, then spec p2/07's fallbacks." },
-        "variables": { "type": "object", "description": "The template's variables, checked against the chosen variant's `variables` schema. Absent: `{}`. May carry secrets (a claim or reset link a system caller minted): never logged." },
-        "record": { "$ref": "../notify/email-message.v1.schema.json#/$defs/recordIdentifier", "description": "The record the mail is about, stored as given and not read." }
+        "to": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "One addr-spec, without a display name."
+        },
+        "templateKey": {
+          "$ref": "../notify/message-template.v1.schema.json#/$defs/key",
+          "description": "A `message-templates` key of the tenant; none is `Notify.UnknownTemplate`."
+        },
+        "locale": {
+          "type": "string",
+          "maxLength": 35,
+          "description": "A BCP 47 tag; `_` is read as `-` (`en_US`). Absent: the tenant's `users.locale.default`, then spec p2/07's fallbacks."
+        },
+        "variables": {
+          "type": "object",
+          "description": "The template's variables, checked against the chosen variant's `variables` schema. Absent: `{}`. May carry secrets (a claim or reset link a system caller minted): never logged."
+        },
+        "record": {
+          "$ref": "../notify/email-message.v1.schema.json#/$defs/recordIdentifier",
+          "description": "The record the mail is about, stored as given and not read."
+        },
+        "orgNode": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The org node whose brand and From name the mail wears (kn-dev spec p9/08 R19): only from kn-identity's `Kn-System-Call`, which passes the recipient's default node; any other caller naming it is `Notify.Invalid` at `/input/orgNode` until slice 06 gives module calls their node. Stored as given: an unknown node renders as the root. Absent: the root."
+        }
       }
     },
     "output": {
       "type": "object",
-      "required": ["id", "status", "locale", "replayed"],
+      "required": [
+        "id",
+        "status",
+        "locale",
+        "replayed"
+      ],
       "additionalProperties": false,
       "description": "The queued message (or, on a replay, the first one).",
       "properties": {
-        "id": { "type": "string", "format": "uuid", "description": "The `email-messages` resource's id." },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "The message's status when the call answered." },
-        "locale": { "type": "string", "description": "The locale of the variant that was sent." },
-        "replayed": { "type": "boolean", "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued." }
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The `email-messages` resource's id."
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "SENDING",
+            "SENT",
+            "FAILED",
+            "SUPPRESSED"
+          ],
+          "description": "The message's status when the call answered."
+        },
+        "locale": {
+          "type": "string",
+          "description": "The locale of the variant that was sent."
+        },
+        "replayed": {
+          "type": "boolean",
+          "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued."
+        }
       },
-      "examples": [{ "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "QUEUED", "locale": "en", "replayed": false }]
+      "examples": [
+        {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02",
+          "status": "QUEUED",
+          "locale": "en",
+          "replayed": false
+        }
+      ]
     },
     "errorName": {
-      "enum": ["Notify.UnknownTemplate", "Notify.Invalid", "Notify.LimitExceeded"],
+      "enum": [
+        "Notify.UnknownTemplate",
+        "Notify.Invalid",
+        "Notify.LimitExceeded"
+      ],
       "description": "`Notify.UnknownTemplate`: no variant of `templateKey`. `Notify.Invalid`: a variable, recipient, reserved-name or secret-variable refusal, or a render failure; `cause` the constraint codes at their pointers, never a value. `Notify.LimitExceeded`: past `notify.modules.max-sends-per-hour` (a caller that is not `system`); `cause` the seconds until the oldest counted send leaves the hour."
     }
   },
@@ -41,9 +102,19 @@
       "to": "ada@example.com",
       "templateKey": "user.invite",
       "locale": "en_US",
-      "variables": { "firstName": "Ada", "actionUrl": "https://app.example.com/claim#token", "expiresAt": "2026-11-04T09:00:00Z" },
-      "record": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" }
+      "variables": {
+        "firstName": "Ada",
+        "actionUrl": "https://app.example.com/claim#token",
+        "expiresAt": "2026-11-04T09:00:00Z"
+      },
+      "record": {
+        "type": "users",
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801"
+      }
     },
-    { "to": "ada@example.com", "templateKey": "acc_shop.welcome" }
+    {
+      "to": "ada@example.com",
+      "templateKey": "acc_shop.welcome"
+    }
   ]
 }

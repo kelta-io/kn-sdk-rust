@@ -535,7 +535,11 @@ pub fn errors(status: StatusCode, errors: &[ErrorObject], request: &ErrorMeta<'_
 /// A whole top-level document already built as JSON (a service's own builder), with
 /// `jsonapi` added. Prefer [`Document`].
 pub fn render(status: StatusCode, document: &Value) -> Rendered {
-    let mut document = document.clone();
+    render_owned(status, document.clone())
+}
+
+/// [`render`] of a document the caller gives up, so a large one is not copied.
+pub fn render_owned(status: StatusCode, mut document: Value) -> Rendered {
     if let Value::Object(map) = &mut document {
         map.insert("jsonapi".into(), json!({ "version": VERSION }));
     }

@@ -64,6 +64,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-natural-key-separator` | root | string | joins the parts (always written) |
 | `x-kn-display-field` | root | field name | the label field |
 | `x-kn-personal` | root | field name | an item with a non-null value here is one user's: never in a config tree |
+| `x-kn-node` | root | field name | an item with a non-null value here is one org node's (kn-dev spec p9/08 C14): never in a config tree |
 | `x-kn-order` | property | integer | the field's position in its definition (canonical serialization sorts keys) |
 | `x-kn-field-type` | property | field-type key | the field-types catalog entry |
 | `x-kn-ref` | string property or array items | `{type, by, scope, onDelete}`, optionally `within: "self"` | a reference: the natural key of an item of `type` (`scope: platform`: a platform row); `by: id` stored as its UUID, `by: key` stored as the key; `onDelete` `restrict` (a delete of the target answers `409 IN_USE`) or `cascade`. `within: "self"`: the value is only the last part of the target's key, the referencing item being the rest (a collection naming its own field, `<collection>.<value>`) |
@@ -80,6 +81,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-collection-from` | property with `x-kn-widget` `field-names` or `field-map` | sibling member name | the sibling whose value names the context collection of that widget (kn-dev spec p3/13 C10); without it the context is the form's own (a trigger's collection) |
 | `x-kn-template-from` | property with `x-kn-widget` `template-variables` | sibling member name | the sibling whose value is the template key whose variables the widget generates (kn-dev spec p3/10 C15) |
 | `x-kn-contrast-pairs` | root of `ui-theme-tokens.v1` | `[{fg, bg, min}]` | the token pairs a theme must keep at a WCAG 2.x contrast of at least `min` in each mode (kn-dev spec p2/23); kn-core reads it from the schema, @kn/ui's `CONTRAST_PAIRS` equal it |
+| `x-kn-chart-contrast` | root of `ui-theme-tokens.v1` | `{bg, min}` | the contrast every colour of a theme's optional `chart` palette must reach against that mode's `bg` token (kn-dev spec p2/43 R34, WCAG 1.4.11); kn-core reads it from the schema, @kn/ui's `CHART_MIN_CONTRAST` equals it |
 | `x-kn-check`, `x-kn-placeholder` | setting definition schemas | — | spec p1/04 (unchanged) |
 
 Not keywords, on purpose:

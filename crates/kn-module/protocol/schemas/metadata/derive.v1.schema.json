@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json",
+  "title": "Derived value v1",
+  "description": "A field's derived value (kn-dev spec p8/16): a formula (spec p2/16) over the same record, with named one-hop lookups of a field of the record a reference points to. The server stores the value on create and whenever a write supplies one of its sources, on every write path. A collection definition serves only {editable} to a caller who cannot read one of its sources.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "expression": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1048576,
+      "description": "The formula. It reads the record's fields and the lookups' names; its type must coerce to the field's storage type."
+    },
+    "lookups": {
+      "type": "object",
+      "maxProperties": 10,
+      "description": "Named reads of another record, each an identifier of the expression typed as its target field. A name names no field of the collection.",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 100 },
+      "additionalProperties": { "$ref": "#/$defs/lookup" }
+    },
+    "editable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether a caller may supply the field. A supplied value wins and the field is not derived in that write; false refuses a supplied value (400 computed)."
+    }
+  },
+  "required": ["expression"],
+  "$defs": {
+    "lookup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "A single-valued, non-polymorphic LOOKUP or MASTER_DETAIL field of the collection."
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "An active field of the reference's target collection, a formula field included; never an encrypted one."
+        }
+      },
+      "required": ["reference", "field"]
+    }
+  }
+}

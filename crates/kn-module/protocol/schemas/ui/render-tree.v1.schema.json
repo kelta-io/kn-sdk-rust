@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-tree.v1.schema.json",
+  "title": "Render tree v1",
+  "description": "The shared UI core's output for one view session (kn-dev spec p2/46 R20–R30): nodes by stable id, each with its catalog key, resolved props, a derived model, slots, accessibility and a test id. A renderer draws it and decides no data: no binding, definition, schema or permission reaches it. It crosses every binding as UTF-8 JSON text. No secret, bearer value, grant list or descriptor is ever in a tree (R30).",
+  "type": "object",
+  "required": ["contractVersion", "session", "generation", "view", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "contractVersion": { "const": 1 },
+    "session": { "$ref": "#/$defs/sessionId" },
+    "generation": { "$ref": "#/$defs/generation" },
+    "view": {
+      "type": "object",
+      "required": ["name", "contentHash"],
+      "additionalProperties": false,
+      "description": "The admitted view; both null while the render read is pending or refused.",
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "contentHash": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "root": { "$ref": "#/$defs/root" }
+  },
+  "$defs": {
+    "sessionId": {
+      "type": "string",
+      "pattern": "^s[1-9][0-9]{0,18}$",
+      "description": "A session of one `UiCore`, from a counter (R2: no randomness)."
+    },
+    "generation": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$",
+      "description": "A decimal that grows by one on every root `replace` (R21, R34). A renderer drops a patch of an older generation."
+    },
+    "nodeId": {
+      "type": "string",
+      "pattern": "^(\\$root|[A-Za-z][A-Za-z0-9_-]{0,63}(\\.[A-Za-z0-9_.-]{1,128})?)$",
+      "description": "A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), or `$root`. `.` and `$` are outside the view grammar, so no id collides."
+    },
+    "status": {
+      "enum": ["ready", "pending", "error", "unsupported"],
+      "description": "`pending`: a binding, a `visible` rule or a read the node needs is loading. `error`: see `error`. `unsupported`: an unknown key, another major, an authoring key outside setup, or a key without the session's renderer (R26)."
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "retryable"],
+      "additionalProperties": false,
+      "description": "A node-local failure with no payload and no record data (p2/29 R8). `VIEW_VISIBILITY_FAILED` is drawn hidden: a failed guard never shows its subtree. `retryable` shows Retry, which the renderer sends as the event `$retry`.",
+      "properties": {
+        "code": {
+          "enum": [
+            "VIEW_SOURCE_FAILED",
+            "VIEW_SOURCE_DENIED",
+            "VIEW_PROPS_INVALID",
+            "VIEW_VISIBILITY_FAILED",
+            "VIEW_NOT_FOUND",
+            "VIEW_UNAVAILABLE"
+          ]
+        },
+        "retryable": { "type": "boolean" }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": ["code", "retryable"],
+      "additionalProperties": false,
+      "description": "The last failed action of a ready node's event (p2/29 R12; spec p2/46 R45). `retryable` shows Retry (`$retry` runs the failed action again, then the rest); Cancel is the event `$dismiss`. `message`, when present, is the failure's own copy: `text` the server catalog's text of `key`, else the renderer's own message `fallback` filled with `values` (data shown as text). Without it the renderer shows the code's own copy.",
+      "properties": {
+        "code": { "enum": ["VIEW_STATE_INVALID", "VIEW_ACTION_FAILED", "VIEW_ACTION_UNRESOLVED", "VIEW_ADAPTER_UNAVAILABLE"] },
+        "retryable": { "type": "boolean" },
+        "message": {
+          "type": "object",
+          "required": ["key", "fallback", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "key": { "type": "string" },
+            "text": { "type": "string" },
+            "fallback": { "type": "string" },
+            "values": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "a11y": {
+      "type": "object",
+      "required": ["role", "traits"],
+      "additionalProperties": false,
+      "description": "Built by the core (R28): `role` is the descriptor's `a11y.pattern`; `label` and `value` come from resolved props (`labelFrom`/`valueFrom`, by default `label`, then `title`). Row-level accessibility is in the model.",
+      "properties": {
+        "role": { "type": "string" },
+        "label": { "type": "string" },
+        "value": { "type": "string" },
+        "hint": { "type": "string" },
+        "traits": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "level": { "type": "integer", "minimum": 1 },
+        "setSize": { "type": "integer", "minimum": 0 },
+        "position": { "type": "integer", "minimum": 1 },
+        "expanded": { "type": "boolean" }
+      }
+    },
+    "slots": {
+      "type": "object",
+      "description": "Each slot the node fills, in the descriptor's slot order, children in view order (R27). Empty unless the node is `ready`: a node that is not drawn mounts no child.",
+      "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+    },
+    "node": {
+      "oneOf": [{ "$ref": "#/$defs/component" }, { "$ref": "#/$defs/text" }]
+    },
+    "component": {
+      "type": "object",
+      "required": ["id", "kind", "key", "version", "status", "props", "slots", "events", "busy", "a11y", "testId"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/nodeId" },
+        "kind": { "const": "component" },
+        "key": { "type": "string", "description": "The catalog key, kept when unsupported so the placeholder can name it." },
+        "version": { "type": "string", "description": "The node's `componentVersion`." },
+        "status": { "$ref": "#/$defs/status" },
+        "error": { "$ref": "#/$defs/error" },
+        "props": {
+          "type": "object",
+          "description": "Resolved values only (R24): no `$state`, `$source`, `$route`, `$message` or `$formula`. A binding that resolved to missing drops its prop. Empty unless `ready`."
+        },
+        "model": {
+          "type": "object",
+          "description": "The derived data the key's widget needs (R25), one schema per key in `render-models/<key>.v1.schema.json`. Absent for a key with no derived data and for a node that is not `ready`."
+        },
+        "slots": { "$ref": "#/$defs/slots" },
+        "events": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "description": "The event names the node wires (`node.events` keys), sorted. The runtime events `$retry`, `$dismiss` and `$close` are always accepted where they apply."
+        },
+        "busy": { "type": "boolean", "description": "An action list of this node is running: a second activation does nothing (R29)." },
+        "failure": { "$ref": "#/$defs/failure" },
+        "dialog": {
+          "type": "object",
+          "required": ["title"],
+          "additionalProperties": false,
+          "description": "Present while the node is an open dialog target (`openDialog`): the renderer draws the node in a dialog; closing it sends `$close`. `title` is the node's resolved `title` prop when it is a string, else null (the renderer's default copy).",
+          "properties": { "title": { "type": ["string", "null"] } }
+        },
+        "a11y": { "$ref": "#/$defs/a11y" },
+        "testId": { "type": "string", "description": "`view-node-<id>`; a renderer's inner ids follow the descriptor's `testIds`." }
+      }
+    },
+    "text": {
+      "type": "object",
+      "required": ["id", "kind", "status", "text", "testId"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/nodeId" },
+        "kind": { "const": "text" },
+        "status": { "enum": ["ready", "pending", "error"] },
+        "error": { "$ref": "#/$defs/error" },
+        "text": { "type": "string", "description": "A string, number or boolean value as its text; anything else is empty." },
+        "dialog": { "$ref": "#/$defs/component/properties/dialog" },
+        "testId": { "type": "string" }
+      }
+    },
+    "root": {
+      "type": "object",
+      "required": ["id", "kind", "status", "slots", "model", "testId"],
+      "additionalProperties": false,
+      "description": "The session's root: `pending` while the render read or the control sources load (R37), `error` for a refused render (`VIEW_NOT_FOUND`, `VIEW_UNAVAILABLE`; no detail), else `ready` with the view's top-level nodes in `slots.children`.",
+      "properties": {
+        "id": { "const": "$root" },
+        "kind": { "const": "root" },
+        "status": { "enum": ["ready", "pending", "error"] },
+        "error": { "$ref": "#/$defs/error" },
+        "slots": {
+          "type": "object",
+          "required": ["children"],
+          "additionalProperties": false,
+          "properties": { "children": { "type": "array", "items": { "$ref": "#/$defs/node" } } }
+        },
+        "model": {
+          "type": "object",
+          "required": ["controlErrors"],
+          "additionalProperties": false,
+          "properties": {
+            "controlErrors": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The control sources whose read failed, in source order: each a view-level error with Retry (the event `$retry` on `$root` with payload `{source}`; test id `view-control-<name>-error`)."
+            }
+          }
+        },
+        "testId": { "const": "view-runtime" }
+      }
+    }
+  }
+}

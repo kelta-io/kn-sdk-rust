@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.signature-input.v1.schema.json",
+  "title": "kn.signature-input render model v1",
+  "description": "The `model` of a `kn.signature-input` node (kn-dev spec p2/45 R12–R19): the core holds the strokes and runs the signing (`ink.render`, the kn-files create, the presigned `upload`, the completion, and with `field` the record's `PATCH`). `status`: `noRecord` (no record in context: draw nothing), `saveFirst` (a create form: show `text`, `kn.signature-input.save-first`), `loading`, `error` (`text`: a `field` that is not a JSON field, or the node's own record read failed) or `ready`. `key` and `text` are the status copy. When ready: `canSign` false means read-only (R13: no pad, no Clear, no Sign; the current signature only); `typedAllowed` offers the \"Type your name\" toggle, `typed` is its state and `name` the typed text; `strokes` are the pad's strokes, each a list of `[x, y]` points normalized to 0–1 of the pad (the renderer draws them, and its own stroke in progress); `canSubmit` enables Sign, `canClear` Clear; `busy` with `step` (`rendering`, `creating`, `uploading`, `completing`, `linking`) while signing; `failure` is the last step's (`key` the message key, null for kn-files' own detail; `text` its words); `relink` when the attachment is stored but its link to the record's field is not written yet (Sign writes it again); `current` is the current signature (`attachment` id, `signer` name or null, `date` text, `key` `kn.signature-input.signed-by` or `.signed-on`, `text` \"Signed by <name> on <date>\", `canView` when the caller may ask for its download link: the renderer sends `view`); `conflict` is the node's own record's conflict dialog (only for a `record` prop; the renderer sends `reload`). The renderer sends `stroke`, `clear`, `typed`, `name`, `sign`, `view` and `reload`.",
+  "type": "object",
+  "required": ["status", "key", "text"],
+  "additionalProperties": false,
+  "properties": {
+    "status": { "enum": ["noRecord", "saveFirst", "loading", "error", "ready"] },
+    "key": { "type": ["string", "null"] },
+    "text": { "type": ["string", "null"] },
+    "canSign": { "type": "boolean" },
+    "typedAllowed": { "type": "boolean" },
+    "typed": { "type": "boolean" },
+    "name": { "type": "string" },
+    "strokes": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "minItems": 2, "maxItems": 2 }
+      }
+    },
+    "canSubmit": { "type": "boolean" },
+    "canClear": { "type": "boolean" },
+    "busy": { "type": "boolean" },
+    "step": { "enum": [null, "rendering", "creating", "uploading", "completing", "linking"] },
+    "failure": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["key", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "key": { "type": ["string", "null"] },
+            "text": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    },
+    "relink": { "type": "boolean" },
+    "current": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["attachment", "signer", "date", "key", "text", "canView"],
+          "additionalProperties": false,
+          "properties": {
+            "attachment": { "type": "string" },
+            "signer": { "type": ["string", "null"] },
+            "date": { "type": "string" },
+            "key": { "enum": ["kn.signature-input.signed-by", "kn.signature-input.signed-on"] },
+            "text": { "type": ["string", "null"] },
+            "canView": { "type": "boolean" }
+          }
+        }
+      ]
+    },
+    "conflict": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["title", "description", "reload"],
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": ["string", "null"] },
+            "description": { "type": ["string", "null"] },
+            "reload": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    }
+  }
+}

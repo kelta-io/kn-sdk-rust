@@ -58,6 +58,7 @@
     "x-kn-natural-key-separator": { "type": "string", "minLength": 1, "maxLength": 3 },
     "x-kn-display-field": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
     "x-kn-personal": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
+    "x-kn-node": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/propertyName" },
     "x-kn-grants": { "const": true }
   },
   "dependentRequired": {

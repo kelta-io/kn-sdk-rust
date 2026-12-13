@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json",
   "title": "Edge route registry v1",
-  "description": "The edge's route registry (spec p1/10 → Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, a `ws` route (spec p2/02) has methods exactly GET, a service target, auth `required` and cors `edge`, `guest` auth (spec p2/25) only on a tenant, non-admin, non-`ws` route of the core package with base other than `issuer`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml, at most one `module-routes` handler route, an `isolated-ui` base route (kn-dev spec p4/14 C3) only of the core package, `tenant: true`, methods `GET` and `HEAD` only, target kn-core, auth `public`, no `forwardCredentials`, cors `upstream`, kind `http` and profile `isolated-ui`, `tenant: true` with a path ending in `/**`, and an owner with a colon only as `module:<moduleId>`). A module route of a tenant install (kn-dev spec p4/06 C3) is `$defs.route` too: `kn_routes::module::compile` derives it from `schemas/module/module-routes.v1.schema.json`, with owner `module:<moduleId>`, id `module.<moduleId>.<key>`, target kn-core and the `module` response-header profile, and it reaches the edge in its tenant's document, never in this table.",
+  "description": "The edge's route registry (spec p1/10 → Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, a `ws` route (spec p2/02) has methods exactly GET, a service target, auth `required` and cors `edge`, `guest` auth (spec p2/25) only on a tenant, non-admin, non-`ws` route of the core package with base other than `issuer`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml, at most one `module-routes` handler route, `tenant: true` with a path ending in `/**`, and an owner with a colon only as `module:<moduleId>`). A module route of a tenant install (kn-dev spec p4/06 C3) is `$defs.route` too: `kn_routes::module::compile` derives it from `schemas/module/module-routes.v1.schema.json`, with owner `module:<moduleId>`, id `module.<moduleId>.<key>`, target kn-core and the `module` response-header profile, and it reaches the edge in its tenant's document, never in this table.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -59,56 +59,6 @@
               }
             }
           }
-        },
-        {
-          "if": {
-            "required": [
-              "base"
-            ],
-            "properties": {
-              "base": {
-                "const": "isolated-ui"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "methods",
-              "cors",
-              "responseHeaders"
-            ],
-            "properties": {
-              "tenant": {
-                "const": true
-              },
-              "methods": {
-                "minItems": 1,
-                "items": {
-                  "enum": [
-                    "GET",
-                    "HEAD"
-                  ]
-                }
-              },
-              "target": {
-                "const": {
-                  "service": "kn-core"
-                }
-              },
-              "auth": {
-                "const": "public"
-              },
-              "cors": {
-                "const": "upstream"
-              },
-              "forwardCredentials": {
-                "const": false
-              },
-              "responseHeaders": {
-                "const": "isolated-ui"
-              }
-            }
-          }
         }
       ],
       "additionalProperties": false,
@@ -135,10 +85,9 @@
         "base": {
           "enum": [
             "root",
-            "issuer",
-            "isolated-ui"
+            "issuer"
           ],
-          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. `isolated-ui` (kn-dev spec p4/14 C3): the root of the isolated host, the host and port of the platform setting `edge.isolated-ui.origin`. A route of that base matches only when the request's normalized `Host` is the isolated host, and a route of any other base never matches there: on the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer, every other request is the edge's `404 NOT_FOUND` in the `isolated-ui` profile, and the edge drops `Cookie` and `Authorization` before any step. On every other host an `isolated-ui` route never matches, and a request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`, decided before the route table. While isolated UI is off (the setting empty or refused, or no `isolated-ui` profile in `edge.response-headers`) there is no isolated host. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, methods `GET` and `HEAD`, target `kn-core`, auth `public`, cors `upstream` (core sets `Access-Control-Allow-Origin: *` itself), profile `isolated-ui`, `forwardCredentials: false`; its responses are the only ones whose upstream `Access-Control-Allow-Origin` the edge passes through."
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. (kn-dev spec p4/16 C13 drops spec p4/14's `isolated-ui` base with the isolated host.)"
         },
         "tenant": {
           "type": "boolean",
@@ -198,10 +147,12 @@
                 "handler": {
                   "enum": [
                     "robots",
+                    "apple-app-site-association",
                     "not-found",
-                    "module-routes"
+                    "module-routes",
+                    "protected-resource-metadata"
                   ],
-                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
                 }
               }
             }
@@ -228,7 +179,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`), `credential-source` (kn-dev spec p6/09 C2: the edge signs a PAT's `cexp` and `cpid`, or a connected app token's `capp`, so the service can record the credential that made the request)."
         },
         "kind": {
           "enum": [
@@ -242,6 +193,18 @@
         "actsFor": {
           "const": "caller",
           "description": "kn-dev spec p5/01 C1, C13: only on a route derived from a module's `module-routes.json` (owner `module:<moduleId>`, auth `required`, kind `http` or `sse`). The edge signs the source credential into `Kn-Assertion` (`cexp` with `cjti` for an access token, `cexp` with `cpid` for a PAT), and an acting `sse` route admits a PAT. No other route carries it (kn-routes `validate`)."
+        },
+        "oauthResource": {
+          "const": true,
+          "description": "(kn-dev spec p8/07 C1, C22) Only on a route derived from a module route that declares `oauthResource: true` (owner `module:<moduleId>`, auth `required`, `actsFor` `caller`, a path with no `*` and no `**`): the route is an OAuth protected resource. The edge serves its RFC 9728 metadata, names it in every `401`'s challenge, and admits on it a resource token whose `aud` is exactly its resource URI (C3–C5). Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
+        },
+        "delegatedCallers": {
+          "const": true,
+          "description": "(kn-dev spec p8/05 C9, p8/06 R7) Only on a route derived from a module route that declares `delegatedCallers: true` (owner `module:<moduleId>`, auth `required`, kind `http`, no `actsFor`, methods holding `GET`): the edge admits a delegated token (`amr` `delegated`) on the route's `GET`. Every other method, and every other module route, stays `403` to a delegated token. Core then admits the call only for an install that consented to the route (`permissions.delegated.moduleRoutes`) and never forwards the token. Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
+        },
+        "tree": {
+          "enum": ["reach", "self", "root-only", "public"],
+          "description": "(kn-dev spec p9/06 R44, R45) Only on a route derived from a module route that declares `tree`: the route's own org-tree scope. The edge's tree guard and core's tree gate read it only for an owner `module:<moduleId>` with no entry in kn-protocol's `generated/tree-operations.json` (an out-of-tree module), and admit a binding below the root only for `self`; absent means `root-only`. Serialized only when declared."
         },
         "timeouts": {
           "type": "object",
@@ -282,9 +245,11 @@
         "cors": {
           "enum": [
             "edge",
-            "upstream"
+            "upstream",
+            "public"
           ],
-          "default": "edge"
+          "default": "edge",
+          "description": "Who answers CORS. `public` (kn-dev spec p8/07 C3), allowed only with the handler `protected-resource-metadata`: the edge never refuses the route's CORS and answers `Access-Control-Allow-Origin: *` with no credentials, a preflight included."
         },
         "responseHeaders": {
           "type": "string",
@@ -331,56 +296,6 @@
               }
             }
           }
-        },
-        {
-          "if": {
-            "required": [
-              "base"
-            ],
-            "properties": {
-              "base": {
-                "const": "isolated-ui"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "methods",
-              "cors",
-              "responseHeaders"
-            ],
-            "properties": {
-              "tenant": {
-                "const": true
-              },
-              "methods": {
-                "minItems": 1,
-                "items": {
-                  "enum": [
-                    "GET",
-                    "HEAD"
-                  ]
-                }
-              },
-              "target": {
-                "const": {
-                  "service": "kn-core"
-                }
-              },
-              "auth": {
-                "const": "public"
-              },
-              "cors": {
-                "const": "upstream"
-              },
-              "forwardCredentials": {
-                "const": false
-              },
-              "responseHeaders": {
-                "const": "isolated-ui"
-              }
-            }
-          }
         }
       ],
       "additionalProperties": false,
@@ -401,10 +316,9 @@
         "base": {
           "enum": [
             "root",
-            "issuer",
-            "isolated-ui"
+            "issuer"
           ],
-          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. `isolated-ui` (kn-dev spec p4/14 C3): the root of the isolated host, the host and port of the platform setting `edge.isolated-ui.origin`. A route of that base matches only when the request's normalized `Host` is the isolated host, and a route of any other base never matches there: on the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer, every other request is the edge's `404 NOT_FOUND` in the `isolated-ui` profile, and the edge drops `Cookie` and `Authorization` before any step. On every other host an `isolated-ui` route never matches, and a request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`, decided before the route table. While isolated UI is off (the setting empty or refused, or no `isolated-ui` profile in `edge.response-headers`) there is no isolated host. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, methods `GET` and `HEAD`, target `kn-core`, auth `public`, cors `upstream` (core sets `Access-Control-Allow-Origin: *` itself), profile `isolated-ui`, `forwardCredentials: false`; its responses are the only ones whose upstream `Access-Control-Allow-Origin` the edge passes through."
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a. (kn-dev spec p4/16 C13 drops spec p4/14's `isolated-ui` base with the isolated host.)"
         },
         "tenant": {
           "type": "boolean",
@@ -464,10 +378,12 @@
                 "handler": {
                   "enum": [
                     "robots",
+                    "apple-app-site-association",
                     "not-found",
-                    "module-routes"
+                    "module-routes",
+                    "protected-resource-metadata"
                   ],
-                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
                 }
               }
             }
@@ -494,7 +410,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`), `credential-source` (kn-dev spec p6/09 C2: the edge signs a PAT's `cexp` and `cpid`, or a connected app token's `capp`, so the service can record the credential that made the request)."
         },
         "kind": {
           "enum": [
@@ -544,9 +460,11 @@
         "cors": {
           "enum": [
             "edge",
-            "upstream"
+            "upstream",
+            "public"
           ],
-          "default": "edge"
+          "default": "edge",
+          "description": "Who answers CORS. `public` (kn-dev spec p8/07 C3), allowed only with the handler `protected-resource-metadata`: the edge never refuses the route's CORS and answers `Access-Control-Allow-Origin: *` with no credentials, a preflight included."
         },
         "responseHeaders": {
           "type": "string",
@@ -658,24 +576,6 @@
           "forwardCredentials": true,
           "cors": "upstream",
           "responseHeaders": "identity"
-        },
-        {
-          "id": "core.ui.isolated",
-          "owner": "core",
-          "base": "isolated-ui",
-          "tenant": true,
-          "path": "/module-ui/**",
-          "methods": [
-            "GET",
-            "HEAD"
-          ],
-          "target": {
-            "service": "kn-core"
-          },
-          "auth": "public",
-          "forwardCredentials": false,
-          "cors": "upstream",
-          "responseHeaders": "isolated-ui"
         }
       ]
     }

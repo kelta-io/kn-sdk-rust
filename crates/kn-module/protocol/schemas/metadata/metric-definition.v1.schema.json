@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json",
+  "title": "metrics item v1",
+  "description": "The attributes of a `metrics` row (kn-dev spec p8/09 R1–R6): a config type of the core package with natural key `name` (immutable), read with `VIEW_SETUP` and written with `CUSTOMIZE_APPLICATION`. A metric is a tenant's own definition of one number over one user collection: a measure (R2), an optional base filter (R4), an optional date or date-time `timeField`, the dimensions a query may group and filter by (R3) and the format the number is printed with. `$defs/measure`, `$defs/filter`, `$defs/dimensions` and `$defs/format` are the JSON attributes' own schemas. Every write path runs the write check (R5) against the tenant's metadata as it is: the collection is a user collection, each named field exists with the type its use needs and is not a formula, `sum` and `avg` name a numeric field (`INTEGER`, `FLOAT`, `DECIMAL`, a currency's amount), `min` and `max` also a `DATE` or `DATETIME`, each dimension admits `eq`, there are at most `query.metrics.max-dimensions` of them, `timeField` is a `DATE` or `DATETIME`, the filter parses and type-checks as the list grammar's, and `defaultRange` is a key of `ui/date-range-presets.json`; each failure is `422 METRIC_INVALID` with its `source.pointer`, shown by a plan before any apply. The collection and every field name carry `x-kn-ref` (R6, as `ui/list-view-filters.v1`), so the dependency graph refuses deleting or retyping what a metric uses (`409 IN_USE`). A filter is the admin's definition of the number and may hold literal values a reader cannot list: no reader route serves it (R7).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "displayName", "collection", "measure"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100,
+      "description": "The natural key, unique per tenant: the metric's id on `GET /api/metric-definitions/{name}` and what a view's `metric` source names. Immutable."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "What the number means, for people and agents."
+    },
+    "synonyms": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"type": "string", "minLength": 1, "maxLength": 60},
+      "description": "Other names people use for it (\"backlog\", \"open cases\"); `filter[q]` matches them."
+    },
+    "collection": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "The user collection it measures, by name.",
+      "x-kn-ref": {"type": "collections", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+    },
+    "measure": {"$ref": "#/$defs/measure"},
+    "filter": {"$ref": "#/$defs/filter"},
+    "timeField": {
+      "$ref": "#/$defs/field",
+      "description": "A `DATE` or `DATETIME` field of the collection: the range and the time buckets are over it. Absent: the metric measures every row under its filter and takes no range."
+    },
+    "dimensions": {"$ref": "#/$defs/dimensions"},
+    "format": {"$ref": "#/$defs/format"},
+    "goodDirection": {
+      "enum": ["up", "down", "none"],
+      "default": "up",
+      "description": "Which way of change is good, as `kn.stat`'s `goodDirection`."
+    },
+    "defaultRange": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "maxLength": 32,
+      "default": "30d",
+      "description": "A key of `ui/date-range-presets.json`: the range of a query that names none. Ignored without a `timeField`."
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "An inactive metric is not listed and answers `404 METRIC_NOT_FOUND`; a view naming it still saves."
+    }
+  },
+  "$defs": {
+    "field": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+      "description": "A field of the metric's collection, by name.",
+      "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
+    },
+    "measure": {
+      "description": "What the metric computes per group (R2): a `count`; a `sum`, `avg`, `min` or `max` of a `field`; or a `ratio` of two such measures over the same collection, each with its own optional `filter`. A ratio cannot nest. A ratio's value is exact, `null` when its denominator is 0.",
+      "oneOf": [
+        {"$ref": "#/$defs/simpleMeasure"},
+        {"$ref": "#/$defs/ratioMeasure"}
+      ]
+    },
+    "simpleMeasure": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["count", "sum", "avg", "min", "max"]},
+        "field": {"$ref": "#/$defs/field"}
+      },
+      "allOf": [{"$ref": "#/$defs/fieldRule"}]
+    },
+    "ratioMeasure": {
+      "type": "object",
+      "required": ["kind", "numerator", "denominator"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "ratio"},
+        "numerator": {"$ref": "#/$defs/ratioSide"},
+        "denominator": {"$ref": "#/$defs/ratioSide"}
+      }
+    },
+    "ratioSide": {
+      "type": "object",
+      "description": "One side of a ratio: a non-ratio measure with an optional filter of its own, which narrows the metric's base filter.",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["count", "sum", "avg", "min", "max"]},
+        "field": {"$ref": "#/$defs/field"},
+        "filter": {"$ref": "#/$defs/filter"}
+      },
+      "allOf": [{"$ref": "#/$defs/fieldRule"}]
+    },
+    "fieldRule": {
+      "description": "`count` names no field; every other kind names one.",
+      "if": {"properties": {"kind": {"const": "count"}}, "required": ["kind"]},
+      "then": {"not": {"required": ["field"]}},
+      "else": {"required": ["field"]}
+    },
+    "filter": {
+      "type": "object",
+      "description": "The list grammar's typed filter (kn-dev spec p1/08 R14a), the same JSON as an `aggregate` view source's `filter` (p2/43 R9) with literal values only (R4): field, then operator, then value, all ANDed. No binding, no `$me`, no relative date: a metric's meaning does not depend on who asks or when, and a query can only narrow it. Each field name refers to a field of the collection (`x-kn-ref` on `propertyNames`). A value is config text that readers never see (R7): still never a place for a secret.",
+      "maxProperties": 20,
+      "propertyNames": {"$ref": "#/$defs/field"},
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {
+          "pattern": "^[a-z][a-zA-Z]*$",
+          "maxLength": 32,
+          "description": "A list grammar operator the field's type admits (eq, neq, gt, gte, lt, lte, in, contains, starts, isnull, …)."
+        },
+        "additionalProperties": {
+          "type": ["string", "integer", "boolean", "null"],
+          "description": "The operand as the list request sends it: a list operator's values comma-separated, a decimal as a string."
+        }
+      }
+    },
+    "dimensions": {
+      "type": "array",
+      "description": "The fields a query may group (`groupBy`) and filter (`filter[<dimension>][<op>]`) by (R3), distinct, each admitting `eq` and not a formula; at most `query.metrics.max-dimensions` (default 10, at most 20).",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/dimension"}
+    },
+    "dimension": {
+      "type": "object",
+      "required": ["field"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {"$ref": "#/$defs/field"},
+        "label": {
+          "description": "The dimension's label: text, or a `$message` key of `core.ui-messages`. Absent: the field's label.",
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 255},
+            {
+              "type": "object",
+              "required": ["$message"],
+              "additionalProperties": false,
+              "properties": {
+                "$message": {"type": "string", "maxLength": 120, "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "format": {
+      "description": "How the number is printed (R3): kn-dev spec p2/43 R33's format object. Absent: `{kind: \"percent\"}` for a ratio, else `{kind: \"number\"}`.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+    }
+  },
+  "examples": [
+    {
+      "name": "open-tickets",
+      "displayName": "Open tickets",
+      "description": "Tickets not yet closed, by the day they were opened.",
+      "synonyms": ["backlog", "open cases"],
+      "collection": "tickets",
+      "measure": {"kind": "count"},
+      "filter": {"status": {"neq": "closed"}},
+      "timeField": "createdAt",
+      "dimensions": [{"field": "team"}, {"field": "priority", "label": "Priority"}],
+      "format": {"kind": "integer"},
+      "goodDirection": "down",
+      "defaultRange": "30d",
+      "active": true
+    },
+    {
+      "name": "win-rate",
+      "displayName": "Win rate",
+      "collection": "deals",
+      "measure": {
+        "kind": "ratio",
+        "numerator": {"kind": "count", "filter": {"stage": {"eq": "won"}}},
+        "denominator": {"kind": "count", "filter": {"stage": {"in": "won,lost"}}}
+      },
+      "timeField": "closedOn",
+      "dimensions": [{"field": "region", "label": {"$message": "sales.region"}}],
+      "format": {"kind": "percent", "digits": 1},
+      "goodDirection": "up",
+      "defaultRange": "this-quarter"
+    },
+    {
+      "name": "revenue",
+      "displayName": "Revenue",
+      "collection": "invoices",
+      "measure": {"kind": "sum", "field": "amount"},
+      "filter": {"paid": {"eq": true}},
+      "timeField": "issuedOn",
+      "dimensions": [],
+      "format": {"kind": "currency", "currency": "EUR", "digits": 0}
+    }
+  ]
+}

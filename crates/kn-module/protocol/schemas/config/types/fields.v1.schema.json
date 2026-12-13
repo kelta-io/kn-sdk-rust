@@ -27,6 +27,155 @@
       "title": "Auto-number field definition v1",
       "type": "object"
     },
+    "derive.v1": {
+      "$defs": {
+        "lookup": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "description": "An active field of the reference's target collection, a formula field included; never an encrypted one.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "reference": {
+              "description": "A single-valued, non-polymorphic LOOKUP or MASTER_DETAIL field of the collection.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "reference",
+            "field"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json",
+      "additionalProperties": false,
+      "description": "A field's derived value (kn-dev spec p8/16): a formula (spec p2/16) over the same record, with named one-hop lookups of a field of the record a reference points to. The server stores the value on create and whenever a write supplies one of its sources, on every write path. A collection definition serves only {editable} to a caller who cannot read one of its sources.",
+      "properties": {
+        "editable": {
+          "default": false,
+          "description": "Whether a caller may supply the field. A supplied value wins and the field is not derived in that write; false refuses a supplied value (400 computed).",
+          "type": "boolean"
+        },
+        "expression": {
+          "description": "The formula. It reads the record's fields and the lookups' names; its type must coerce to the field's storage type.",
+          "maxLength": 1048576,
+          "minLength": 1,
+          "type": "string"
+        },
+        "lookups": {
+          "additionalProperties": {
+            "$ref": "#/$defs/lookup"
+          },
+          "description": "Named reads of another record, each an identifier of the expression typed as its target field. A name names no field of the collection.",
+          "maxProperties": 10,
+          "propertyNames": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "title": "Derived value v1",
+      "type": "object"
+    },
+    "field-display.v1": {
+      "$defs": {
+        "rule": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "icon"
+              ]
+            },
+            {
+              "required": [
+                "tone"
+              ]
+            }
+          ],
+          "properties": {
+            "icon": {
+              "description": "The icon the value takes while the rule is the first true one.",
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-icon": true
+            },
+            "tone": {
+              "description": "The tone the value takes: drawn as a tone badge with its text, never color alone (ops/ui-ledger R5).",
+              "enum": [
+                "success",
+                "info",
+                "warning",
+                "danger",
+                "neutral"
+              ],
+              "type": "string"
+            },
+            "when": {
+              "description": "A BOOLEAN formula over the record (spec p2/16, p8/13's checks). It may not read an encrypted field. `TODAY()` and `NOW()` use the user's zone.",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "when"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
+      "additionalProperties": false,
+      "description": "How a field's value shows (kn-dev spec p8/14 R17–R24): a value format, a fixed icon, a value-to-flag binding, ordered display rules and an alignment. A field's `display`; a list view's `columnDisplay` values and a `kn.record-field`'s `display` prop are the same object and override it member by member (`rules` is replaced whole). kn-ui-core decides every displayed value from it, so every renderer draws the same. A field with no `display` shows as it always has. kn-core checks a `format` against the field's type and kind (`formatMismatch`), every icon (`iconUnknown`) and every rule's `when` (`FORMULA_INVALID`) at its pointer.",
+      "properties": {
+        "align": {
+          "description": "`end` aligns the value as a number (tabular figures, right in a table); `start` does not.",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "type": "string"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+          "description": "The value format (R14). Its kind must fit the field's type (R18); with none the type keeps its built-in output (R19)."
+        },
+        "icon": {
+          "description": "A fixed icon of the set drawn before the value (decorative: the text carries the value).",
+          "maxLength": 50,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-icon": true
+        },
+        "rules": {
+          "description": "Ordered: the first rule whose `when` is true sets the value's icon and tone (R22). With none true, nothing changes.",
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "valueIcon": {
+          "description": "STRING, PICKLIST and MULTI_PICKLIST only: read the value (a picklist value's stored value) as an ISO 3166-1 alpha-2 code, case-insensitively, and draw its flag. A picklist value's own icon wins (R21).",
+          "enum": [
+            "flag"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "Field display v1",
+      "type": "object"
+    },
     "formula.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
       "additionalProperties": false,
@@ -68,13 +217,32 @@
               "type": "boolean"
             },
             "color": {
+              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5).",
               "pattern": "^#[0-9a-fA-F]{6}$",
               "type": "string"
+            },
+            "icon": {
+              "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-icon": true
             },
             "label": {
               "description": "Defaults to value.",
               "maxLength": 255,
               "minLength": 1,
+              "type": "string"
+            },
+            "tone": {
+              "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral.",
+              "enum": [
+                "success",
+                "info",
+                "warning",
+                "danger",
+                "neutral"
+              ],
               "type": "string"
             },
             "value": {
@@ -181,6 +349,11 @@
           "default": true,
           "type": "boolean"
         },
+        "stage": {
+          "default": false,
+          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
+          "type": "boolean"
+        },
         "values": {
           "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization.",
           "items": {
@@ -241,16 +414,31 @@
       "description": "An aggregate of a parent's MASTER_DETAIL children, stored on the parent and exact when the child's write commits (kn-dev spec p2/27).",
       "properties": {
         "childCollection": {
-          "description": "An active user collection of the tenant. Immutable after create.",
+          "description": "An active user collection of the tenant. Immutable after create. A config graph edge (kn-dev spec p2/08): the collection cannot be deleted while the rollup names it.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
         },
         "field": {
-          "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT.",
+          "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. A config graph edge to that field of `childCollection`.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "member": "childCollection"
+            }
+          }
         },
         "filter": {
           "description": "Conditions on the child, ANDed.",
@@ -271,10 +459,19 @@
           "type": "string"
         },
         "relationshipField": {
-          "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create.",
+          "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create. A config graph edge to that field of `childCollection`.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "member": "childCollection"
+            }
+          }
         }
       },
       "required": [
@@ -283,6 +480,131 @@
         "function"
       ],
       "title": "Rollup field definition v1",
+      "type": "object"
+    },
+    "value-format.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "properties": {
+        "accounting": {
+          "default": false,
+          "description": "currency only: a negative amount in parentheses, `(€1,234.00)`.",
+          "type": "boolean"
+        },
+        "age": {
+          "default": true,
+          "description": "datetime, date: show the relative age beside the value (ops/ui-ledger R18).",
+          "type": "boolean"
+        },
+        "currency": {
+          "description": "currency only: an ISO 4217 code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "currencyDisplay": {
+          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+          "enum": [
+            "symbol",
+            "narrowSymbol",
+            "code",
+            "name"
+          ],
+          "type": "string"
+        },
+        "dateForm": {
+          "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute).",
+          "enum": [
+            "medium",
+            "full",
+            "time",
+            "monthDay",
+            "monthYear",
+            "year",
+            "weekday"
+          ],
+          "type": "string"
+        },
+        "digits": {
+          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grouping": {
+          "default": true,
+          "description": "number, integer, currency, percent, unit: group the thousands.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+          "enum": [
+            "number",
+            "integer",
+            "percent",
+            "duration",
+            "bytes",
+            "currency",
+            "unit",
+            "datetime",
+            "date",
+            "text"
+          ],
+          "type": "string"
+        },
+        "minDigits": {
+          "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit).",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notation": {
+          "description": "number, integer, currency: `compact` shows `1.2M`.",
+          "enum": [
+            "standard",
+            "compact"
+          ],
+          "type": "string"
+        },
+        "scale": {
+          "default": "fraction",
+          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+          "enum": [
+            "fraction",
+            "points"
+          ],
+          "type": "string"
+        },
+        "signDisplay": {
+          "description": "number, integer, currency, percent, unit: when the sign shows.",
+          "enum": [
+            "auto",
+            "always",
+            "exceptZero",
+            "negative"
+          ],
+          "type": "string"
+        },
+        "unit": {
+          "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one).",
+          "maxLength": 40,
+          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+          "type": "string"
+        },
+        "unitDisplay": {
+          "description": "unit only: `5 kg`, `5kg` or `5 kilograms`.",
+          "enum": [
+            "short",
+            "narrow",
+            "long"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Value format v1",
       "type": "object"
     }
   },
@@ -296,14 +618,23 @@
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 10
+      "x-kn-order": 11
+    },
+    "applicableWhen": {
+      "description": "BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty.",
+      "maxLength": 1048576,
+      "title": "applicableWhen",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5,
+      "x-kn-widget": "formula.boolean"
     },
     "autoNumber": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
       "description": "The format of an auto-number field's numbers.",
       "title": "autoNumber",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 14
+      "x-kn-order": 17
     },
     "cascadeDelete": {
       "default": false,
@@ -312,7 +643,7 @@
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 21
+      "x-kn-order": 24
     },
     "classification": {
       "description": "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
@@ -324,7 +655,7 @@
       "title": "classification",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 29
+      "x-kn-order": 33
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
@@ -348,19 +679,26 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 27
+      "x-kn-order": 31
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
       "title": "constraints",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 15
+      "x-kn-order": 18
     },
     "defaultValue": {
       "description": "Value applied when none is supplied.",
       "title": "defaultValue",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 7
+      "x-kn-order": 8
+    },
+    "derive": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json",
+      "description": "A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.",
+      "title": "derive",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 15
     },
     "description": {
       "description": "One-line explanation of the field, surfaced by the schema endpoint.",
@@ -368,6 +706,13 @@
       "title": "description",
       "type": "string",
       "x-kn-field-type": "STRING",
+      "x-kn-order": 19
+    },
+    "display": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
+      "description": "How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.",
+      "title": "display",
+      "x-kn-field-type": "JSON",
       "x-kn-order": 16
     },
     "displayName": {
@@ -384,7 +729,7 @@
       "title": "encrypted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 28
+      "x-kn-order": 32
     },
     "fieldOrder": {
       "description": "Ordinal position of the field within the collection.",
@@ -394,7 +739,7 @@
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-filled": true,
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "fieldType": {
       "description": "Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA.",
@@ -415,14 +760,22 @@
       "description": "JSON type-specific settings (currency code, formula, rollup, masking).",
       "title": "fieldTypeConfig",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 17
+      "x-kn-order": 20
     },
     "formula": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
       "description": "Nonblank formula source and immutable logical return type; never a stored output.",
       "title": "formula",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 12
+      "x-kn-order": 13
+    },
+    "hierarchical": {
+      "default": false,
+      "description": "Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker.",
+      "title": "hierarchical",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 26
     },
     "immutable": {
       "default": false,
@@ -430,7 +783,7 @@
       "title": "immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 26
+      "x-kn-order": 30
     },
     "indexed": {
       "default": false,
@@ -439,7 +792,7 @@
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 6
+      "x-kn-order": 7
     },
     "inverseName": {
       "description": "Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record.",
@@ -447,7 +800,7 @@
       "title": "inverseName",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 20
+      "x-kn-order": 23
     },
     "name": {
       "description": "API name of the field, as it appears in JSON:API attributes.",
@@ -462,14 +815,14 @@
       "description": "Field-owned options or a shared global source, with optional dependency.",
       "title": "picklist",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "referenceCollectionId": {
       "description": "Id of the collection a relationship field points at.",
       "title": "referenceCollectionId",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
-      "x-kn-order": 22,
+      "x-kn-order": 25,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",
@@ -485,7 +838,7 @@
       "type": "string",
       "x-kn-derived": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "relationshipName": {
       "description": "Human-readable name of the relationship.",
@@ -493,7 +846,7 @@
       "title": "relationshipName",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 19
+      "x-kn-order": 22
     },
     "relationshipType": {
       "description": "LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade).",
@@ -502,7 +855,7 @@
       "type": "string",
       "x-kn-derived": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 18
+      "x-kn-order": 21
     },
     "required": {
       "default": false,
@@ -517,7 +870,7 @@
       "description": "What a rollup field aggregates over its master-detail children.",
       "title": "rollup",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 13
+      "x-kn-order": 14
     },
     "searchable": {
       "default": false,
@@ -525,7 +878,7 @@
       "title": "searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 25
+      "x-kn-order": 29
     },
     "systemMaintained": {
       "default": false,
@@ -533,7 +886,7 @@
       "title": "systemMaintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 24
+      "x-kn-order": 28
     },
     "trackHistory": {
       "default": false,
@@ -541,7 +894,7 @@
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 23
+      "x-kn-order": 27
     },
     "uniqueConstraint": {
       "default": false,
@@ -549,7 +902,7 @@
       "title": "uniqueConstraint",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 5
+      "x-kn-order": 6
     }
   },
   "required": [

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-section.v1.schema.json",
+  "title": "kn.record-section render model v1",
+  "description": "The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`. A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.",
+  "type": "object",
+  "required": [
+    "title",
+    "columns",
+    "shows"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "columns": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "shows": {
+      "type": "boolean"
+    },
+    "tab": {
+      "type": "string"
+    },
+    "collapsed": {
+      "type": "boolean"
+    },
+    "toggleLabel": {
+      "type": "string"
+    },
+    "groupTabs": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/properties/groups/items"
+      }
+    },
+    "groupTab": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

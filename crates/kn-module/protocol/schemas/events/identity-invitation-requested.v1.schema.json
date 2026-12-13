@@ -48,8 +48,10 @@
     "origin": {
       "enum": [
         "RUNTIME_USER",
-        "RUNTIME_FIRST_ADMIN"
-      ]
+        "RUNTIME_FIRST_ADMIN",
+        "NODE_INVITATION"
+      ],
+      "description": "NODE_INVITATION (kn-dev spec p9/07 R22): an invitation to an org node; operationId is the invitation, whose receipt kn-identity reads at GET /internal/tenants/{tenantId}/org-node-invitations/{id}. Every other origin's receipt is the creation receipt."
     },
     "initiator": {
       "oneOf": [

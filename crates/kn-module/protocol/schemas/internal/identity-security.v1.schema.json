@@ -31,6 +31,7 @@
           "required": [
             "tenantId",
             "userId",
+            "orgAssignmentId",
             "credentialKind"
           ],
           "properties": {
@@ -48,8 +49,20 @@
                 "const": "00000000-0000-0000-0000-000000000000"
               }
             },
+            "orgAssignmentId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "description": "The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection."
+            },
             "credentialKind": {
-              "const": "OIDC"
+              "enum": [
+                "OIDC",
+                "PAT"
+              ],
+              "description": "An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding."
             }
           }
         },
@@ -61,7 +74,9 @@
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
             "EMAIL_VERIFICATION",
-            "MFA_RESET"
+            "MFA_RESET",
+            "DEVICE_SESSIONS",
+            "FEDERATED_IDENTITY"
           ]
         },
         "target": {
@@ -118,6 +133,14 @@
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       }
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "description": "The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds."
                     }
                   }
                 },
@@ -164,6 +187,14 @@
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             }
+                          },
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "description": "The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds."
                           }
                         }
                       },
@@ -238,6 +269,7 @@
           "required": [
             "tenantId",
             "userId",
+            "orgAssignmentId",
             "credentialKind"
           ],
           "properties": {
@@ -255,8 +287,20 @@
                 "const": "00000000-0000-0000-0000-000000000000"
               }
             },
+            "orgAssignmentId": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "description": "The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection."
+            },
             "credentialKind": {
-              "const": "OIDC"
+              "enum": [
+                "OIDC",
+                "PAT"
+              ],
+              "description": "An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding."
             }
           }
         },
@@ -268,7 +312,9 @@
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
             "EMAIL_VERIFICATION",
-            "MFA_RESET"
+            "MFA_RESET",
+            "DEVICE_SESSIONS",
+            "FEDERATED_IDENTITY"
           ]
         },
         "target": {
@@ -325,6 +371,14 @@
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       }
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "description": "The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds."
                     }
                   }
                 },
@@ -461,6 +515,14 @@
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             }
+                          },
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "description": "The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds."
                           }
                         }
                       },

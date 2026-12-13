@@ -1,0 +1,17 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "x",
+          "color": "text"
+        }
+      ]
+    }
+  ]
+}

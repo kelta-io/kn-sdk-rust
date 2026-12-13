@@ -1,0 +1,1412 @@
+{
+  "$defs": {
+    "document-template.v1": {
+      "$defs": {
+        "align": {
+          "description": "Horizontal alignment.",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "type": "string"
+        },
+        "block": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/headingBlock"
+            },
+            {
+              "$ref": "#/$defs/paragraphBlock"
+            },
+            {
+              "$ref": "#/$defs/listBlock"
+            },
+            {
+              "$ref": "#/$defs/fieldsBlock"
+            },
+            {
+              "$ref": "#/$defs/tableBlock"
+            },
+            {
+              "$ref": "#/$defs/columnsBlock"
+            },
+            {
+              "$ref": "#/$defs/imageBlock"
+            },
+            {
+              "$ref": "#/$defs/richTextBlock"
+            },
+            {
+              "$ref": "#/$defs/ifBlock"
+            },
+            {
+              "$ref": "#/$defs/spacerBlock"
+            },
+            {
+              "$ref": "#/$defs/dividerBlock"
+            },
+            {
+              "$ref": "#/$defs/pageBreakBlock"
+            }
+          ]
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/block"
+          },
+          "maxItems": 1000,
+          "type": "array"
+        },
+        "color": {
+          "anyOf": [
+            {
+              "enum": [
+                "bg",
+                "surface",
+                "muted",
+                "accent",
+                "fg",
+                "muted-fg",
+                "border",
+                "input-border",
+                "primary",
+                "primary-hover",
+                "primary-fg",
+                "danger",
+                "danger-fg",
+                "success",
+                "warning",
+                "info",
+                "ring"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^#[0-9a-f]{6}$",
+              "type": "string"
+            }
+          ],
+          "description": "A theme colour token of @kn/ui's `COLOR_TOKENS` (the template's theme, light map) or a lower-case `#rrggbb`."
+        },
+        "columnsBlock": {
+          "additionalProperties": false,
+          "description": "Side-by-side blocks.",
+          "properties": {
+            "columns": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "blocks": {
+                    "$ref": "#/$defs/blocks"
+                  },
+                  "width": {
+                    "description": "A fraction (fr); default 1.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "blocks"
+                ],
+                "type": "object"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
+            },
+            "gap": {
+              "description": "The gap between columns in millimetres.",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "type": {
+              "const": "columns"
+            }
+          },
+          "required": [
+            "type",
+            "columns"
+          ],
+          "type": "object"
+        },
+        "condition": {
+          "description": "A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "all": {
+                  "items": {
+                    "$ref": "#/$defs/condition"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "all"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "any": {
+                  "items": {
+                    "$ref": "#/$defs/condition"
+                  },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "any"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "not": {
+                  "$ref": "#/$defs/condition"
+                }
+              },
+              "required": [
+                "not"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "op": {
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "in",
+                    "isNull",
+                    "isNotNull",
+                    "contains"
+                  ],
+                  "type": "string"
+                },
+                "path": {
+                  "$ref": "#/$defs/path"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    {
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "maxItems": 100,
+                      "type": "array"
+                    }
+                  ],
+                  "description": "The operand; absent for `isNull` and `isNotNull`, a list for `in`."
+                }
+              },
+              "required": [
+                "path",
+                "op"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "dividerBlock": {
+          "additionalProperties": false,
+          "description": "A horizontal rule.",
+          "properties": {
+            "type": {
+              "const": "divider"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "field": {
+          "additionalProperties": false,
+          "description": "A record value, formatted (C12).",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "empty": {
+              "description": "The text shown when the value is null.",
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "format": {
+              "$ref": "#/$defs/format"
+            },
+            "marks": {
+              "$ref": "#/$defs/marks"
+            },
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "type": {
+              "const": "field"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        },
+        "fieldsBlock": {
+          "additionalProperties": false,
+          "description": "A label and value grid.",
+          "properties": {
+            "columns": {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "rows": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "$ref": "#/$defs/inlines"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/inlines"
+                  }
+                },
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "type": "object"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "fields"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        "fileName": {
+          "description": "The document's name: text and fields only (kn-dev spec p6/12 C22). Absent: the template's `label` and the record's display value.",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/text"
+              },
+              {
+                "$ref": "#/$defs/field"
+              }
+            ]
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array"
+        },
+        "firstPage": {
+          "additionalProperties": false,
+          "description": "Whether page 1 shows the header and footer; default both `true`.",
+          "properties": {
+            "footer": {
+              "type": "boolean"
+            },
+            "header": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "format": {
+          "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "grouping": {
+                  "type": "boolean"
+                },
+                "maxFractionDigits": {
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "minFractionDigits": {
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "style": {
+                  "const": "decimal"
+                }
+              },
+              "required": [
+                "style"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "grouping": {
+                  "type": "boolean"
+                },
+                "maxFractionDigits": {
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "minFractionDigits": {
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "style": {
+                  "const": "percent"
+                }
+              },
+              "required": [
+                "style"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "currency": {
+                  "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`.",
+                  "pattern": "^[A-Z]{3}$",
+                  "type": "string"
+                },
+                "display": {
+                  "enum": [
+                    "symbol",
+                    "code",
+                    "name"
+                  ],
+                  "type": "string"
+                },
+                "style": {
+                  "const": "currency"
+                }
+              },
+              "required": [
+                "style"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "length": {
+                  "enum": [
+                    "short",
+                    "medium",
+                    "long",
+                    "full"
+                  ],
+                  "type": "string"
+                },
+                "style": {
+                  "enum": [
+                    "date",
+                    "datetime",
+                    "time"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "style"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "false": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "style": {
+                  "const": "boolean"
+                },
+                "true": {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "style",
+                "true",
+                "false"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "generatedAt": {
+          "additionalProperties": false,
+          "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/format"
+            },
+            "type": {
+              "const": "generatedAt"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "headingBlock": {
+          "additionalProperties": false,
+          "description": "A heading.",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/textAlign"
+            },
+            "content": {
+              "$ref": "#/$defs/inlines"
+            },
+            "level": {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "heading"
+            }
+          },
+          "required": [
+            "type",
+            "level",
+            "content"
+          ],
+          "type": "object"
+        },
+        "ifBlock": {
+          "additionalProperties": false,
+          "description": "One branch, by a condition.",
+          "properties": {
+            "else": {
+              "$ref": "#/$defs/blocks"
+            },
+            "then": {
+              "$ref": "#/$defs/blocks"
+            },
+            "type": {
+              "const": "if"
+            },
+            "when": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "type",
+            "when",
+            "then"
+          ],
+          "type": "object"
+        },
+        "imageBlock": {
+          "additionalProperties": false,
+          "description": "An image.",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/align"
+            },
+            "asset": {
+              "description": "A `document-assets` key, checked at save (`reference`).",
+              "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "document-assets"
+              }
+            },
+            "type": {
+              "const": "image"
+            },
+            "width": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "mm": {
+                      "description": "Millimetres.",
+                      "maximum": 1000,
+                      "minimum": 1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "mm"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "percent": {
+                      "description": "Percent of the available width.",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "percent"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "type": "object"
+        },
+        "inline": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/text"
+            },
+            {
+              "$ref": "#/$defs/field"
+            },
+            {
+              "$ref": "#/$defs/pageNumber"
+            },
+            {
+              "$ref": "#/$defs/pageCount"
+            },
+            {
+              "$ref": "#/$defs/generatedAt"
+            },
+            {
+              "$ref": "#/$defs/lineBreak"
+            }
+          ]
+        },
+        "inlines": {
+          "items": {
+            "$ref": "#/$defs/inline"
+          },
+          "maxItems": 1000,
+          "type": "array"
+        },
+        "lineBreak": {
+          "additionalProperties": false,
+          "description": "A line break.",
+          "properties": {
+            "type": {
+              "const": "lineBreak"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "listBlock": {
+          "additionalProperties": false,
+          "description": "A bullet or numbered list of static items.",
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "$ref": "#/$defs/inlines"
+                  }
+                },
+                "required": [
+                  "content"
+                ],
+                "type": "object"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "type": "array"
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "list"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "type": "object"
+        },
+        "locale": {
+          "additionalProperties": false,
+          "description": "Where the document's locale comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/path"
+            },
+            "source": {
+              "enum": [
+                "tenant",
+                "generator",
+                "field",
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "description": "A locale such as `en_US`.",
+              "maxLength": 64,
+              "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "marks": {
+          "description": "Text marks.",
+          "items": {
+            "enum": [
+              "bold",
+              "italic",
+              "underline",
+              "strike"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "page": {
+          "additionalProperties": false,
+          "description": "Page setup; default A4 portrait with 20 mm margins.",
+          "properties": {
+            "margin": {
+              "additionalProperties": false,
+              "properties": {
+                "bottom": {
+                  "description": "Millimetres.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "left": {
+                  "description": "Millimetres.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "right": {
+                  "description": "Millimetres.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "top": {
+                  "description": "Millimetres.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "top",
+                "right",
+                "bottom",
+                "left"
+              ],
+              "type": "object"
+            },
+            "orientation": {
+              "enum": [
+                "portrait",
+                "landscape"
+              ],
+              "type": "string"
+            },
+            "size": {
+              "description": "A named size or a custom one in millimetres; default A4.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "A3",
+                    "A4",
+                    "A5",
+                    "LETTER",
+                    "LEGAL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "height": {
+                      "description": "Millimetres.",
+                      "maximum": 1000,
+                      "minimum": 50,
+                      "type": "number"
+                    },
+                    "width": {
+                      "description": "Millimetres.",
+                      "maximum": 1000,
+                      "minimum": 50,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "pageBreakBlock": {
+          "additionalProperties": false,
+          "description": "A new page.",
+          "properties": {
+            "type": {
+              "const": "pageBreak"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "pageCount": {
+          "additionalProperties": false,
+          "description": "The number of pages.",
+          "properties": {
+            "type": {
+              "const": "pageCount"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "pageNumber": {
+          "additionalProperties": false,
+          "description": "The current page's number.",
+          "properties": {
+            "type": {
+              "const": "pageNumber"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "paragraphBlock": {
+          "additionalProperties": false,
+          "description": "A paragraph.",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/textAlign"
+            },
+            "content": {
+              "$ref": "#/$defs/inlines"
+            },
+            "type": {
+              "const": "paragraph"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "description": "A dot path of field names from the template's root record, or inside a table from the row (kn-dev spec p6/12 C5). A to-one hop is a `LOOKUP` or `MASTER_DETAIL` field; a to-many hop is a relationship's `inverseName`. Depth, include count and field types are checked at save against the collection metadata, not by this schema.",
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+          "type": "string"
+        },
+        "richTextBlock": {
+          "additionalProperties": false,
+          "description": "A `RICH_TEXT` field's formatted text (C12).",
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "type": {
+              "const": "richText"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        },
+        "spacerBlock": {
+          "additionalProperties": false,
+          "description": "Vertical space.",
+          "properties": {
+            "height": {
+              "description": "Millimetres.",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "type": {
+              "const": "spacer"
+            }
+          },
+          "required": [
+            "type",
+            "height"
+          ],
+          "type": "object"
+        },
+        "style": {
+          "additionalProperties": false,
+          "description": "The base text style; default Noto Sans 10 pt in `fg`.",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "font": {
+              "enum": [
+                "noto-sans",
+                "noto-serif",
+                "noto-sans-mono"
+              ],
+              "type": "string"
+            },
+            "lineHeight": {
+              "description": "A multiple of the font size.",
+              "maximum": 2,
+              "minimum": 1,
+              "type": "number"
+            },
+            "size": {
+              "description": "Points.",
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "tableBlock": {
+          "additionalProperties": false,
+          "description": "One row per related record; the header row repeats on every page; footer rows hold root fields such as totals.",
+          "properties": {
+            "columns": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "align": {
+                    "$ref": "#/$defs/align"
+                  },
+                  "cell": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/inlines"
+                      }
+                    ],
+                    "description": "Paths in a cell start at the row and are to-one only."
+                  },
+                  "header": {
+                    "$ref": "#/$defs/inlines"
+                  },
+                  "width": {
+                    "description": "A fraction (fr) of the table's width; default 1.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "header",
+                  "cell"
+                ],
+                "type": "object"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "empty": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/inlines"
+                }
+              ],
+              "description": "Shown instead of the rows when there are none."
+            },
+            "footer": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "cells": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "align": {
+                          "$ref": "#/$defs/align"
+                        },
+                        "content": {
+                          "$ref": "#/$defs/inlines"
+                        },
+                        "span": {
+                          "maximum": 20,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "cells"
+                ],
+                "type": "object"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            "sort": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "direction": {
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "$ref": "#/$defs/path"
+                  }
+                },
+                "required": [
+                  "path",
+                  "direction"
+                ],
+                "type": "object"
+              },
+              "maxItems": 5,
+              "type": "array"
+            },
+            "source": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/path"
+                }
+              ],
+              "description": "A path ending in exactly one to-many hop (C5)."
+            },
+            "stripes": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "table"
+            },
+            "where": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/condition"
+                }
+              ],
+              "description": "A condition on the row; rows that fail it are not shown."
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "columns"
+          ],
+          "type": "object"
+        },
+        "text": {
+          "additionalProperties": false,
+          "description": "Static text.",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "link": {
+              "description": "An `https:` or `mailto:` URL only.",
+              "maxLength": 2048,
+              "pattern": "^(https://|mailto:)",
+              "type": "string"
+            },
+            "marks": {
+              "$ref": "#/$defs/marks"
+            },
+            "text": {
+              "description": "Static text, placed as text and never as markup (C19).",
+              "maxLength": 10000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": {
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        "textAlign": {
+          "description": "A paragraph's or heading's alignment.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "justify"
+          ],
+          "type": "string"
+        },
+        "timeZone": {
+          "additionalProperties": false,
+          "description": "Where the document's time zone comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/path"
+            },
+            "source": {
+              "enum": [
+                "tenant",
+                "generator",
+                "field",
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "description": "An IANA zone such as `Europe/Amsterdam`.",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json",
+      "additionalProperties": false,
+      "description": "A `document-templates` item (kn-dev spec p6/12 → The template, The block tree): a root collection, page setup, and a header, body and footer as a closed block tree. The tree is the stored format and the editor's model; the renderer compiles it to Typst, and every text and value reaches Typst as an input, never as source (C19). This schema checks the shape; the save validator (C6) checks paths, field types, formats, conditions, assets, colours and size against the metadata. The config type `document-templates` references this file's `$defs`; a preview's `definition` is one item.",
+      "properties": {
+        "active": {
+          "description": "Only an active template generates; any template previews. Default `false`.",
+          "type": "boolean"
+        },
+        "body": {
+          "description": "At least one block.",
+          "items": {
+            "$ref": "#/$defs/block"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "type": "array"
+        },
+        "collection": {
+          "description": "The root collection's name: a collection of kind `data`.",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fileName": {
+          "$ref": "#/$defs/fileName"
+        },
+        "firstPage": {
+          "$ref": "#/$defs/firstPage"
+        },
+        "footer": {
+          "$ref": "#/$defs/blocks"
+        },
+        "header": {
+          "$ref": "#/$defs/blocks"
+        },
+        "key": {
+          "description": "The natural key; a module's keys carry its `<moduleId>.` prefix.",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "locale": {
+          "$ref": "#/$defs/locale"
+        },
+        "page": {
+          "$ref": "#/$defs/page"
+        },
+        "permission": {
+          "description": "A permission the generator must hold besides `GENERATE_DOCUMENTS`.",
+          "maxLength": 100,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "theme": {
+          "description": "A `ui-themes` key whose light colour map the template's tokens name; null: the tenant's `ui.theme.active`.",
+          "maxLength": 100,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeZone": {
+          "$ref": "#/$defs/timeZone"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "collection",
+        "body"
+      ],
+      "title": "Document template v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+  "properties": {
+    "active": {
+      "default": false,
+      "description": "Only an active template generates; any template previews.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 4
+    },
+    "body": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/properties/body",
+      "description": "The document's blocks: at least one.",
+      "title": "body",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 15
+    },
+    "collection": {
+      "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
+      "maxLength": 63,
+      "title": "collection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "description": {
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "fileName": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
+      "description": "The document's name: text and fields, no page numbers. Absent: the label and the record's display value.",
+      "title": "fileName",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "firstPage": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/firstPage",
+      "description": "Whether page 1 shows the header and the footer. Absent: both.",
+      "title": "firstPage",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 14
+    },
+    "footer": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+      "description": "Blocks repeated at the bottom of every page.",
+      "title": "footer",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 13
+    },
+    "header": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+      "description": "Blocks repeated at the top of every page.",
+      "title": "header",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
+    "key": {
+      "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
+      "maxLength": 127,
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+      "title": "key",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "label": {
+      "description": "Shown in the template picker, and the default file name's first part.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "label",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "locale": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
+      "description": "Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.",
+      "title": "locale",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "page": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/page",
+      "description": "Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.",
+      "title": "page",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 10
+    },
+    "permission": {
+      "description": "A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.",
+      "maxLength": 100,
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "title": "permission",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "permissions"
+      }
+    },
+    "style": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/style",
+      "description": "Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.",
+      "title": "style",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
+    },
+    "theme": {
+      "description": "The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.",
+      "maxLength": 100,
+      "title": "theme",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "ui-themes"
+      }
+    },
+    "timeZone": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
+      "description": "Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.",
+      "title": "timeZone",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    }
+  },
+  "required": [
+    "key",
+    "label",
+    "collection",
+    "body"
+  ],
+  "title": "Document templates",
+  "type": "object",
+  "x-kn-display-field": "label",
+  "x-kn-natural-key": [
+    "key"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "document-templates"
+}

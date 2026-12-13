@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
+  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
   "properties": {
     "area": {
       "default": "setup",
@@ -15,7 +15,7 @@
       "title": "area",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 2
+      "x-kn-order": 3
     },
     "key": {
       "description": "The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable.",
@@ -37,11 +37,21 @@
       "x-kn-immutable": true,
       "x-kn-order": 1
     },
+    "messageSet": {
+      "description": "The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "title": "messageSet",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 2
+    },
     "text": {
       "description": "Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders).",
       "title": "text",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 3
+      "x-kn-order": 4
     }
   },
   "required": [
@@ -54,7 +64,8 @@
   "x-kn-display-field": "key",
   "x-kn-natural-key": [
     "key",
-    "locale"
+    "locale",
+    "messageSet"
   ],
   "x-kn-natural-key-separator": ":",
   "x-kn-package": "core",

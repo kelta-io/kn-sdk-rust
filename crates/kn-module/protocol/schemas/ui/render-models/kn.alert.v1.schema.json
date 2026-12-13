@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.alert.v1.schema.json",
+  "title": "kn.alert render model v1",
+  "description": "The `model` of a `kn.alert` node (kn-dev spec p2/44 R21–R23): its tone, the role it takes, the words of its icon and close button, and whether it is dismissed (never in a preview).",
+  "type": "object",
+  "required": [
+    "dismissLabel",
+    "dismissed",
+    "dismissible",
+    "role",
+    "tone",
+    "toneLabel"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tone": {
+      "enum": [
+        "info",
+        "success",
+        "warning",
+        "danger"
+      ]
+    },
+    "role": {
+      "enum": [
+        "status",
+        "alert"
+      ]
+    },
+    "toneLabel": {
+      "type": "string"
+    },
+    "dismissible": {
+      "type": "boolean"
+    },
+    "dismissLabel": {
+      "type": "string"
+    },
+    "dismissed": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/oauth-resource.v1.schema.json",
+  "title": "OAuth resource read v1",
+  "description": "Core's answer to kn-identity's `GET /internal/oauth-resources/{tenantId}?resource=<uri>[&caller=<userId>]` (kn-dev spec p8/07 C11, C13, C21; `openapi/internal/modules.yaml`): the resource route a resource URI names in the tenant, read in one `TenantTx`. `404` when the tenant has no `active` install whose served routes hold a route with `oauthResource: true` and that resource URI (kn-sdk-rust `kn_routes::module::resource_uri`). kn-identity reads it at authorize (with `caller`), at every refresh and when it checks a delegation source (without `caller`).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resource", "moduleId", "installId", "principalId", "title", "permission", "callerHolds"],
+  "properties": {
+    "resource": { "type": "string", "pattern": "^https?://", "maxLength": 2048, "description": "The resource URI, as core built it (equal to the request's, normalized)." },
+    "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The installed module." },
+    "installId": { "type": "string", "format": "uuid", "description": "The install (`tenant_module.id`)." },
+    "principalId": { "type": "string", "format": "uuid", "description": "The install's service principal: a delegation grant for this resource must name it as `act.sub` (C21)." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The module's title, for the consent page (C12)." },
+    "permission": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,99}$", "description": "The route's permission." },
+    "callerHolds": { "type": ["boolean", "null"], "description": "With `caller`: whether that user holds `API_ACCESS` and the route's permission (core-authz, the user's effective grants), so kn-identity never asks a user to approve what would be `403`. `null` without `caller`." }
+  },
+  "examples": [
+    {
+      "resource": "https://kelta.example.com/acme/modules/kn-mcp",
+      "moduleId": "kn-mcp",
+      "installId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+      "principalId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+      "title": "Kelta MCP",
+      "permission": "KN_MCP__USE",
+      "callerHolds": true
+    }
+  ]
+}

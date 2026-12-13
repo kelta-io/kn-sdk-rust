@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/agent-view.v1.schema.json",
+  "title": "Agent view v1 (the agent-views and agent-record-pages resources)",
+  "description": "kn-dev spec p8/10 R6–R8, R18: the answers of `GET /{slug}/api/agent-views`, `GET /{slug}/api/agent-views/{name}` and `GET /{slug}/api/agent-record-pages/{collection}`. An agent render is an admitted definition plus the route paths the View links to, decided for this caller (a delegated token on the meet). No record data, credential, grant list or catalog descriptor. `Cache-Control: private, no-store`.",
+  "$defs": {
+    "key": { "$ref": "view.v1.schema.json#/$defs/key" },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the definition's canonical form, as `view-render.v1`."
+    },
+    "params": {
+      "type": "array",
+      "description": "The `$route` keys the definition binds, sorted, unique (R6).",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "routes": {
+      "type": "array",
+      "description": "R18: the name and path of every enabled route of the view's area that the caller's manifest lists, sorted by name. No other member of a route.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "pattern": "^/" }
+        }
+      }
+    },
+    "viewAttributes": {
+      "type": "object",
+      "required": ["contractVersion", "displayName", "description", "area", "viewVersion", "contentHash", "definition", "params", "routes"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "const": 1 },
+        "displayName": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "area": { "enum": ["app", "portal"] },
+        "viewVersion": { "type": "integer", "minimum": 0 },
+        "contentHash": { "$ref": "#/$defs/contentHash" },
+        "definition": { "$ref": "view.v1.schema.json" },
+        "params": { "$ref": "#/$defs/params" },
+        "routes": { "$ref": "#/$defs/routes" }
+      }
+    },
+    "listAttributes": {
+      "type": "object",
+      "required": ["displayName", "description", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "displayName": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "params": { "$ref": "#/$defs/params" }
+      }
+    },
+    "view": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "agent-views" },
+        "id": { "$ref": "#/$defs/key" },
+        "attributes": { "$ref": "#/$defs/viewAttributes" },
+        "links": { "type": "object" }
+      }
+    },
+    "listed": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "agent-views" },
+        "id": { "$ref": "#/$defs/key" },
+        "attributes": { "$ref": "#/$defs/listAttributes" },
+        "links": { "type": "object" }
+      }
+    },
+    "recordPageAttributes": {
+      "type": "object",
+      "required": ["page", "view", "definition", "params", "routes"],
+      "additionalProperties": false,
+      "description": "R8: `page` `assigned` names the winning `detail.page` view with its version and hash; `default` has `view` null and the default page built from the seeded `core.app.record` route's target params.",
+      "properties": {
+        "page": { "enum": ["assigned", "default"] },
+        "view": { "oneOf": [{ "$ref": "#/$defs/key" }, { "type": "null" }] },
+        "viewVersion": { "type": "integer", "minimum": 0 },
+        "contentHash": { "$ref": "#/$defs/contentHash" },
+        "definition": { "$ref": "view.v1.schema.json" },
+        "params": { "const": ["id"] },
+        "routes": { "$ref": "#/$defs/routes" }
+      }
+    },
+    "recordPage": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "agent-record-pages" },
+        "id": { "type": "string", "minLength": 1 },
+        "attributes": { "$ref": "#/$defs/recordPageAttributes" },
+        "links": { "type": "object" }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "required": ["version"],
+      "properties": { "version": { "const": "1.1" } }
+    },
+    "viewDocument": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "$ref": "#/$defs/jsonapi" },
+        "data": { "$ref": "#/$defs/view" },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    },
+    "listDocument": {
+      "type": "object",
+      "required": ["data", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "$ref": "#/$defs/jsonapi" },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/listed" } },
+        "links": {
+          "type": "object",
+          "required": ["self"],
+          "properties": {
+            "self": { "type": "string" },
+            "next": { "type": ["string", "null"], "description": "Present while more offered views follow: the same list with `page[after]` the last `id`." }
+          }
+        },
+        "meta": { "type": "object" }
+      }
+    },
+    "recordPageDocument": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": { "$ref": "#/$defs/jsonapi" },
+        "data": { "$ref": "#/$defs/recordPage" },
+        "links": { "type": "object" },
+        "meta": { "type": "object" }
+      }
+    }
+  }
+}

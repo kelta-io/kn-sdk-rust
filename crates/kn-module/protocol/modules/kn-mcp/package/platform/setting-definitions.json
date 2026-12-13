@@ -1,0 +1,37 @@
+{
+  "resource": "setting-definitions",
+  "records": [
+    {
+      "key": "mcp.max-in-flight",
+      "label": "Most MCP requests at once per process",
+      "description": "The most MCP requests one kn-mcp process runs at once, across every caller (kn-dev spec p8/21 R7). A request over it waits up to mcp.max-in-flight-wait-ms for a slot, then is answered 503 with data.code MCP_BUSY.",
+      "category": "mcp",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "mcp.max-in-flight-wait-ms",
+      "label": "Longest wait for an MCP request slot",
+      "description": "How long, in milliseconds, an MCP request over mcp.max-in-flight waits for a slot before it is answered 503 MCP_BUSY (kn-dev spec p8/21 R7). 0 refuses at once.",
+      "category": "mcp",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    }
+  ]
+}

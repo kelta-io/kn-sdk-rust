@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mine",
+      "path": "/mine",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tree": "public"
+    }
+  ]
+}

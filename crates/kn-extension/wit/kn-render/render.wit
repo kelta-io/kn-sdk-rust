@@ -1,0 +1,123 @@
+package kn:render@1.0.0;
+
+/// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18): one
+/// export and no import at all, not even a types interface, so kn-core instantiates it through an
+/// empty linker. A render is a pure function of its request: the same request gives the same
+/// bytes.
+world renderer {
+    /// A JSON text (RFC 8259, I-JSON).
+    type json = string;
+
+    /// A font the template uses, from kn-core's vendored set (C20).
+    record font {
+        /// `noto-sans`, `noto-serif` or `noto-sans-mono`.
+        family: string,
+        /// The font file's bytes (TrueType or OpenType).
+        data: list<u8>,
+    }
+
+    /// A `document-assets` item the template shows (C9): PNG or JPEG bytes, checked by kn-core.
+    record asset {
+        key: string,
+        /// `image/png` or `image/jpeg`.
+        media-type: string,
+        data: list<u8>,
+    }
+
+    /// A PDF, and page images of its first pages for the viewer (C27).
+    record pdf-options {
+        /// How many pages, from page 1, to rasterize: 0 to 100.
+        viewer-pages: u32,
+        /// 48 to 200; lowered per page so a page stays within 16 megapixels.
+        dpi: u32,
+    }
+
+    /// Page images only, and each field's formatted text, for the editor (Preview).
+    record preview-options {
+        /// 1-based page numbers, at most 10; a number past the last page is left out.
+        pages: list<u32>,
+        dpi: u32,
+    }
+
+    variant output-kind {
+        pdf(pdf-options),
+        preview(preview-options),
+    }
+
+    record request {
+        /// The template item, valid against kn-protocol's `document-template.v1` and kn-core's
+        /// save validator, with every colour token replaced by its theme's light `#rrggbb`, the
+        /// theme's `fg` set as `style.color` when the template sets none, and a `fileName` set
+        /// when the template sets none (its label and the record's display value).
+        template: json,
+        /// The snapshot, shaped by kn-core: `schemas/documents/render-values.v1.schema.json`.
+        values: json,
+        fonts: list<font>,
+        assets: list<asset>,
+        /// The document's locale, `^[a-z]{2,3}(_[A-Z]{2})?$`, already known to be valid.
+        locale: string,
+        /// The document's IANA time zone, for display only: kn-core has already converted
+        /// every date-time in `values` and `now` to it (C14).
+        time-zone: string,
+        /// The generation time as a local date-time with its offset
+        /// (`2026-11-24T10:15:00+01:00`): `generatedAt`, Typst's `today` and the PDF's
+        /// creation date.
+        now: string,
+        output: output-kind,
+    }
+
+    record page {
+        /// 1-based.
+        number: u32,
+        /// Pixels.
+        width: u32,
+        height: u32,
+        /// A PNG image.
+        png: list<u8>,
+    }
+
+    /// The formatted text of one inline, as the renderer placed it.
+    record placed-value {
+        /// The inline's JSON pointer in the template item (`/body/0/content/1`).
+        pointer: string,
+        text: string,
+    }
+
+    enum warning-code {
+        /// Characters the fonts cannot draw, drawn as the missing glyph (C20).
+        missing-glyphs,
+    }
+
+    record warning {
+        code: warning-code,
+        count: u32,
+    }
+
+    record output {
+        /// The PDF; none for a preview.
+        pdf: option<list<u8>>,
+        page-count: u32,
+        pages: list<page>,
+        /// A preview: each `field` inline's text. A PDF: the `fileName` inlines' texts, the
+        /// document's name (C22).
+        values: list<placed-value>,
+        warnings: list<warning>,
+    }
+
+    /// Why a render failed. Closed, and never with text: a Typst diagnostic can quote input
+    /// values (C18).
+    enum error-kind {
+        layout,
+        font,
+        image,
+        trap,
+    }
+
+    record render-error {
+        kind: error-kind,
+        /// The template node's JSON pointer, when the failure has one.
+        pointer: option<string>,
+    }
+
+    export render: func(request: request) -> result<output, render-error>;
+}

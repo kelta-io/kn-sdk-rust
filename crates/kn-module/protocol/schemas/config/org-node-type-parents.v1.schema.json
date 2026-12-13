@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json",
+  "title": "Org node type parents v1 (org-node-types.allowedParents)",
+  "description": "The node types a node of this type may sit under (kn-dev spec p9/01 R2): names of existing org-node-types, each at most once; a type may list itself. The packaged type `root` lists none; every other type lists 1-50. A name that is not a type answers 400 reference at its item; a repeated name 400 uniqueItems at its second occurrence; an empty list on a type other than `root` 400 minItems; a non-empty list on `root` 400 rootTypeHasNoParents. A type another type lists cannot be deleted (409 IN_USE). The pipeline checks these, so the schema itself admits an empty list and does not check repeats.",
+  "type": "array",
+  "maxItems": 50,
+  "items": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9-]{0,62}$",
+    "x-kn-ref": {
+      "type": "org-node-types",
+      "by": "key",
+      "scope": "tenant",
+      "onDelete": "restrict"
+    }
+  },
+  "examples": [
+    [],
+    [
+      "root"
+    ],
+    [
+      "customer",
+      "department"
+    ]
+  ]
+}

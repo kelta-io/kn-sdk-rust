@@ -186,23 +186,30 @@ pub struct TenantSnapshot {
     code: Option<String>,
     values: HashMap<String, Value>,
     profiles: HashMap<Uuid, HashMap<String, Value>>,
+    nodes: HashMap<Uuid, HashMap<String, Value>>,
     pub(crate) epoch: (u64, u64),
 }
 
 impl TenantSnapshot {
-    /// The snapshot of `layer`: its tenant and profile values. A value of any other scope is
-    /// ignored: a user value is never in a snapshot (spec p2/23 C3).
+    /// The snapshot of `layer`: its tenant, profile and node values (kn-dev spec p9/08 R8: keyed
+    /// by `(node, key)`). A value of any other scope is ignored: a user value is never in a
+    /// snapshot (spec p2/23 C3).
     pub fn new(tenant: TenantId, layer: TenantLayer) -> Self {
         let code = edition_code(layer.edition.as_deref());
         let mut values = HashMap::new();
         let mut profiles: HashMap<Uuid, HashMap<String, Value>> = HashMap::new();
+        let mut nodes: HashMap<Uuid, HashMap<String, Value>> = HashMap::new();
         for stored in layer.values {
-            match (stored.scope, stored.profile_id) {
-                (Scope::Tenant, _) => {
+            match (stored.scope, stored.profile_id, stored.org_node_id) {
+                (Scope::Tenant, _, _) => {
                     values.insert(stored.key, stored.value);
                 }
-                (Scope::Profile, Some(profile)) => {
+                (Scope::Profile, Some(profile), _) => {
                     profiles.entry(profile).or_default().insert(stored.key, stored.value);
+                }
+                // The root's id is the tenant's, and its values are the tenant values (R2).
+                (Scope::OrgNode, _, Some(node)) if node != tenant.as_uuid() => {
+                    nodes.entry(node).or_default().insert(stored.key, stored.value);
                 }
                 _ => {}
             }
@@ -213,6 +220,7 @@ impl TenantSnapshot {
             code,
             values,
             profiles,
+            nodes,
             epoch: (0, 0),
         }
     }
@@ -237,8 +245,14 @@ impl TenantSnapshot {
         self.profiles.get(&profile)?.get(key)
     }
 
+    /// The value of `key` at `node` itself, not inherited (kn-dev spec p9/08).
+    pub fn node_value(&self, node: Uuid, key: &str) -> Option<&Value> {
+        self.nodes.get(&node)?.get(key)
+    }
+
     /// The layer this snapshot serves other processes, its tenant values under `prefixes`: the
-    /// edge and kn-identity read no profile value (spec p2/23).
+    /// edge and kn-identity read no profile or node value (spec p2/23; kn-dev spec p9/08 R21:
+    /// node values reach another process only through core's effective route).
     pub fn to_layer(&self, prefixes: &[String]) -> TenantLayer {
         let mut values: Vec<TenantValue> = self
             .values
@@ -247,6 +261,7 @@ impl TenantSnapshot {
             .map(|(key, value)| TenantValue {
                 scope: Scope::Tenant,
                 profile_id: None,
+                org_node_id: None,
                 key: key.clone(),
                 value: value.clone(),
             })

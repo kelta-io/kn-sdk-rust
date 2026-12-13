@@ -28,11 +28,13 @@
         "VIEW_PROP_INVALID",
         "VIEW_PROP_REQUIRED",
         "VIEW_PROP_UNKNOWN",
+        "VIEW_RENDERER_MISSING",
         "VIEW_SETUP_CODE",
         "VIEW_SLOT_INVALID",
         "VIEW_SLOT_UNKNOWN",
         "VIEW_SOURCE_CYCLE",
         "VIEW_SOURCE_INVALID",
+        "VIEW_SOURCE_PATH_INVALID",
         "VIEW_SOURCE_UNRESOLVED",
         "VIEW_STATE_ASSIGNMENT",
         "VIEW_STATE_DEFAULT",
@@ -70,7 +72,12 @@
               "properties": {
                 "definition": { "description": "Any JSON: an unusable one is a diagnostic, not a 400." },
                 "published": { "type": "boolean", "default": false, "description": "Check as publishing would." },
-                "area": { "enum": ["app", "setup"], "default": "app" }
+                "area": { "enum": ["app", "setup"], "default": "app" },
+                "formFactor": {
+                  "enum": ["standard", "watch"],
+                  "default": "standard",
+                  "description": "The `ui-views` row's `formFactor` (kn-dev spec p8/02 W3): `watch` checks every node key against the `watch` renderer instead of `ui.portability.required-renderers`."
+                }
               }
             }
           }

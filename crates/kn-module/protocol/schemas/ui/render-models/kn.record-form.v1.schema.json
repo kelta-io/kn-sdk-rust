@@ -1,0 +1,345 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json",
+  "title": "kn.record-form render model v1",
+  "description": "The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "control": {
+      "type": "object",
+      "required": [
+        "field",
+        "label",
+        "renderer",
+        "value",
+        "error",
+        "required",
+        "help",
+        "disabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "value": {},
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "A non-editable derived field (kn-dev spec p8/16 R20): the renderer shows `value`, the live preview of its derivation, read-only; it is `disabled` and not `required`, and the form never sends it."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "free": {
+          "type": "boolean"
+        },
+        "reference": {
+          "type": "object",
+          "required": [
+            "collection",
+            "selectedLabel",
+            "placeholder",
+            "status",
+            "options"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "selectedLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "idle",
+                "loading",
+                "ready",
+                "error"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/option"
+              }
+            }
+          },
+          "description": "A reference control: the renderer sends `search {field, text}` and shows `options` (the target's display value); `selectedLabel` is the chosen record's."
+        },
+        "writeOnly": {
+          "type": "boolean",
+          "description": "A write-only text field (spec p2/21 R12): the renderer draws a masked input that the browser never fills (`new-password`)."
+        },
+        "keepsBlank": {
+          "type": "boolean",
+          "description": "On an edit, a blank write-only field keeps its stored value: `required` is false and `placeholder` says so (`blocks.form.keepBlank`)."
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "affix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "end": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "description": "Kn-dev spec p8/14 R26: text drawn beside a currency, percent or `unit` control's input: the currency's symbol in the user's locale, `%`, or the unit's short name, each where the locale puts it. The typed text is never reformatted while the user types."
+        },
+        "decimal": {
+          "type": "boolean",
+          "description": "A `number`, `percent`, `integer` or `currency` amount of a decimal-stored field: exact text (a text input with a decimal keypad), never a binary number input."
+        },
+        "hierarchical": {
+          "type": "boolean",
+          "description": "A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search."
+        }
+      },
+      "description": "One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal`, `hierarchical` and `readOnly` are present only when true."
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "error"
+      ]
+    },
+    "loadingText": {
+      "type": "string"
+    },
+    "error": {
+      "allOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
+        },
+        {
+          "type": "object",
+          "required": [
+            "what"
+          ],
+          "properties": {
+            "what": {
+              "enum": [
+                "record",
+                "collection"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "The failed read: `what` is `collection` when the collection's definition failed (or the form names none), `record` when the record's read failed."
+    },
+    "title": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/control"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "title",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": [
+        "title",
+        "detail",
+        "requestId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "saving": {
+      "type": "boolean"
+    },
+    "saveLabel": {
+      "type": "string"
+    },
+    "cancel": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "link"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "link": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "conflict": {
+      "type": "object",
+      "required": [
+        "title",
+        "description",
+        "keepEditing",
+        "reload",
+        "busy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "keepEditing": {
+          "type": "string"
+        },
+        "reload": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        }
+      }
+    },
+    "notices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "On an edit, each field that no longer applies (its `applicableWhen` is false or blank on the form's values, kn-dev spec p8/13 R19) while the stored record holds a value for it, in form order: `text` is `blocks.form.notApplicable` (`{field} no longer applies and will be cleared`). The save sends `null` for each. Present only when not empty."
+    }
+  }
+}

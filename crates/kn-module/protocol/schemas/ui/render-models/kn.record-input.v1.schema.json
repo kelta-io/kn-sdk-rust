@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-input.v1.schema.json",
+  "title": "kn.record-input render model v1",
+  "description": "The `model` of a `kn.record-input` node (kn-dev spec p6/06 C17, p2/46 R25): `value` is the view state entry its `state` prop names, the chosen record's id (`null` while the entry has none); the renderer sends `change {value}` and never keeps a value of its own. `search {text}` reads the collection (`status`, `options`, each labelled by its display fields); `selectedLabel` is the chosen record's label, from the options or a read of the record the entry held at the start, else its id.",
+  "type": "object",
+  "required": [
+    "value",
+    "selectedLabel",
+    "options",
+    "status",
+    "placeholder"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "value": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "selectedLabel": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "idle",
+        "loading",
+        "ready",
+        "error"
+      ]
+    },
+    "placeholder": {
+      "type": "string"
+    }
+  }
+}

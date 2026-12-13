@@ -112,7 +112,7 @@
         },
         "prop": {
           "additionalProperties": false,
-          "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16) and `x-kn-state` (kn-dev spec p6/06 C17). Every x-kn- keyword is an annotation: it never changes what validates.",
+          "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.",
           "properties": {
             "additionalProperties": {
               "anyOf": [
@@ -235,6 +235,10 @@
               "const": true,
               "description": "A view or route may bind the value instead of giving it literally (spec p1/11's `{\"$route\": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only."
             },
+            "x-kn-icon": {
+              "const": true,
+              "description": "The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`."
+            },
             "x-kn-order": {
               "description": "The prop's position in the inspector, from 0.",
               "minimum": 0,
@@ -243,11 +247,22 @@
             "x-kn-ref": {
               "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json#/$defs/ref"
             },
+            "x-kn-source": {
+              "const": true,
+              "description": "The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself."
+            },
             "x-kn-state": {
-              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
+              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
               "enum": [
-                "string"
+                "boolean",
+                "integer",
+                "string",
+                "string-array"
               ]
+            },
+            "x-kn-value-format": {
+              "const": true,
+              "description": "The prop's value is a value format (kn-protocol `schemas/ui/value-format.v1`, kn-dev spec p8/14 R16): a member that does not fit its `kind`, `minDigits` above `digits`, or a `unit` kind's unit that `ui/units.json` does not list is `VIEW_PROP_INVALID` at the member, in kn-core, kn-ui-core and `@kn/blocks`' check. An object prop only."
             },
             "x-kn-widget": {
               "description": "The inspector control to edit the value with (spec p2/08's vocabulary, slice 19's form).",
@@ -317,6 +332,18 @@
         "slot": {
           "additionalProperties": false,
           "properties": {
+            "accepts": {
+              "description": "The component keys a node in this slot may have (kn-dev spec p2/44 R3): a view node of another `type` there is `VIEW_SLOT_INVALID` at its pointer, and the builder's palette offers only these keys for the slot. Absent: any `view` key.",
+              "items": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
             "description": {
               "maxLength": 500,
               "minLength": 1,
@@ -331,6 +358,12 @@
               "maxLength": 100,
               "pattern": "^[a-z][a-zA-Z0-9]*$",
               "type": "string"
+            },
+            "x-kn-design": {
+              "description": "How the builder's canvas draws the slot (kn-dev spec p2/44 R8): `expand-all` shows every child of a block that mounts one at a time (a tab panel, an accordion item), each under its title, so each is a drop zone. An annotation: it never changes what validates.",
+              "enum": [
+                "expand-all"
+              ]
             }
           },
           "required": [
@@ -387,7 +420,124 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json",
       "additionalProperties": false,
-      "description": "The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "bundle": {
+                "const": "setup"
+              }
+            },
+            "required": [
+              "bundle"
+            ]
+          },
+          "then": {
+            "properties": {
+              "surface": {
+                "const": "authoring"
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "surface": {
+                "const": "authoring"
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          },
+          "then": {
+            "properties": {
+              "renderers": {
+                "const": [
+                  "web"
+                ]
+              }
+            },
+            "required": [
+              "renderers"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "placements": {
+                "maxItems": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "renderers": {
+                "const": null
+              },
+              "surface": {
+                "const": null
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "surface": {
+                "enum": [
+                  "runtime",
+                  "authoring"
+                ]
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          },
+          "then": {
+            "properties": {
+              "renderers": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "renderers"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "renderers": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "renderers"
+            ]
+          },
+          "then": {
+            "properties": {
+              "surface": {
+                "enum": [
+                  "runtime",
+                  "authoring"
+                ]
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          }
+        }
+      ],
+      "description": "The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it (see `version`). `surface` and `renderers` (kn-dev spec ops/ui-portability) say who sees a placed component and which renderers draw it. The record API serves an unset optional field as `null` and adds the four audit attributes.",
       "properties": {
         "a11y": {
           "$ref": "#/$defs/a11y"
@@ -402,7 +552,7 @@
           ]
         },
         "bundle": {
-          "description": "`setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`). A view of area `app` may not hold one (`VIEW_SETUP_CODE`, spec p2/41), and the runtime loads it only under a setup route. Absent or null: the shell's own code.",
+          "description": "`setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`), the web loading hint. The runtime loads it only under a setup route. A setup entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent or null: the shell's own code.",
           "enum": [
             "setup",
             null
@@ -471,6 +621,27 @@
         "propsSchema": {
           "$ref": "#/$defs/propsSchema"
         },
+        "renderers": {
+          "contains": {
+            "const": "web"
+          },
+          "description": "The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`, `watch` (the SwiftUI Apple Watch companion, kn-dev spec p8/02 W1). Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`); that setting never holds `watch`, and a view of `formFactor: watch` is checked against `watch` instead (p8/02 W3). Set exactly when `surface` is.",
+          "items": {
+            "enum": [
+              "web",
+              "apple",
+              "android",
+              "desktop",
+              "watch"
+            ]
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
         "slots": {
           "description": "Where the component renders other components; ordered by `name`.",
           "items": {
@@ -478,11 +649,26 @@
           },
           "type": "array"
         },
+        "stateInit": {
+          "description": "(kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version.",
+          "enum": [
+            "date-range",
+            null
+          ]
+        },
+        "surface": {
+          "description": "Who sees the component (kn-dev spec ops/ui-portability R1, C1). `runtime`: an end-user page part, drawn by every renderer in `renderers`. `authoring`: designer or setup code, which runs on web only (and on desktop in the embedded web shell), so `renderers` is exactly `[\"web\"]`; a view of area `app` or `portal`, a route of another area than `setup` and an `app` slot may not name it (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Set exactly when `placements` is not empty (absent or null otherwise); a placed module descriptor may omit it until spec p4/16 removes module components, and reads as `runtime` with `renderers: [\"web\"]`.",
+          "enum": [
+            "runtime",
+            "authoring",
+            null
+          ]
+        },
         "testIds": {
           "$ref": "#/$defs/testIds"
         },
         "version": {
-          "description": "The component's contract version (semver).",
+          "description": "The component's contract version (semver). Any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it: a removal, a newly required prop, a changed `surface` or a removed renderer is a major change, an added renderer a minor one (kn-dev spec ops/ui-portability R5). Setting `surface` and `renderers` on a descriptor that had neither is not a change.",
           "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
           "type": "string"
         }
@@ -834,6 +1020,10 @@
                 "BOOLEAN"
               ]
             },
+            "x-kn-icon": {
+              "const": true,
+              "description": "The string is an icon name: a name or alias of kn-protocol `ui/icons/icon-set.json`, or `flag:<code>` with a listed code (kn-dev spec p8/14 R3). kn-core refuses any other name on write with `iconUnknown` at the member's pointer (R4), and `JsonSchemaForm` edits it with `kn.icon-picker` (R13)."
+            },
             "x-kn-immutable": {
               "const": true
             },
@@ -1172,6 +1362,10 @@
           "minLength": 1,
           "type": "string"
         },
+        "x-kn-node": {
+          "$ref": "#/$defs/propertyName",
+          "description": "The field (a lookup to org-nodes) that makes an item one org node's (kn-dev spec p9/08 C14): an item with a non-null value there is data, never in a config tree, an export, a plan or the config graph."
+        },
         "x-kn-package": {
           "$ref": "#/$defs/packageKey",
           "description": "The package that defines the type (not who made an item: that is the item's provenance)."
@@ -1211,7 +1405,7 @@
       "description": "a11y",
       "title": "a11y",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 14
+      "x-kn-order": 17
     },
     "authorPermission": {
       "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
@@ -1220,10 +1414,10 @@
       "title": "authorPermission",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 15
     },
     "bundle": {
-      "description": "`setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own.",
+      "description": "`setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own.",
       "enum": [
         "setup"
       ],
@@ -1305,6 +1499,13 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
+    "renderers": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/renderers",
+      "description": "The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop`, `watch` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.",
+      "title": "renderers",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 13
+    },
     "slots": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/slots",
       "description": "Where the component renders other components; ordered by `name`.",
@@ -1312,12 +1513,33 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
+    "stateInit": {
+      "description": "The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none.",
+      "enum": [
+        "date-range"
+      ],
+      "title": "stateInit",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 14
+    },
+    "surface": {
+      "description": "`runtime` or `authoring` (kn-dev spec ops/ui-portability R1): who sees a placed component. An `authoring` key may not be named by an app or portal view, a route outside setup or an app slot (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Absent on a code-only entry.",
+      "enum": [
+        "runtime",
+        "authoring"
+      ],
+      "title": "surface",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 12
+    },
     "testIds": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/testIds",
       "description": "testIds",
       "title": "testIds",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 13
+      "x-kn-order": 16
     },
     "version": {
       "description": "The component's contract version (semver).",

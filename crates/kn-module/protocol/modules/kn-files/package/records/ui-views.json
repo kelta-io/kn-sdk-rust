@@ -1,0 +1,245 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "kn-files.attachments",
+      "displayName": "Attachments",
+      "description": "One record's attached files: lists them, attaches a file straight to the platform's file store, downloads one and deletes one. Attach and delete show only when the caller may edit the record. Place it on a collection's record page with a ui-slot-assignments row whose target is this view; it reads the collection and the record id from the record page's route.",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "attachments": {
+            "kind": "module-route",
+            "module": "kn-files",
+            "route": "attachments",
+            "query": {
+              "filter[collection]": {
+                "$route": "collection"
+              },
+              "filter[record]": {
+                "$route": "id"
+              }
+            },
+            "pageSize": 50,
+            "activation": "control"
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "attachments",
+            "type": "kn.section",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-files.title"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "upload",
+                  "type": "kn.upload-button",
+                  "componentVersion": "1.0.0",
+                  "visible": {
+                    "$source": "attachments",
+                    "path": [
+                      "meta",
+                      "editable"
+                    ]
+                  },
+                  "props": {
+                    "module": "kn-files",
+                    "route": "attachments",
+                    "complete": "completions",
+                    "type": "attachments",
+                    "label": {
+                      "$message": "module.kn-files.upload"
+                    },
+                    "attributes": {
+                      "collection": {
+                        "$route": "collection"
+                      },
+                      "record": {
+                        "$route": "id"
+                      }
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "list",
+                  "type": "kn.data-table",
+                  "componentVersion": "1.1.0",
+                  "visible": {
+                    "$source": "attachments",
+                    "path": [
+                      "meta",
+                      "editable"
+                    ]
+                  },
+                  "props": {
+                    "source": "attachments",
+                    "columns": [
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.name"
+                        },
+                        "path": [
+                          "attributes",
+                          "name"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.size"
+                        },
+                        "path": [
+                          "attributes",
+                          "size"
+                        ],
+                        "format": "bytes"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.added"
+                        },
+                        "path": [
+                          "attributes",
+                          "createdAt"
+                        ],
+                        "format": "datetime"
+                      }
+                    ],
+                    "rowActions": [
+                      {
+                        "kind": "moduleRoute",
+                        "label": {
+                          "$message": "module.kn-files.download"
+                        },
+                        "module": "kn-files",
+                        "route": "content",
+                        "params": [
+                          [
+                            "id"
+                          ]
+                        ],
+                        "save": true
+                      },
+                      {
+                        "kind": "moduleRoute",
+                        "label": {
+                          "$message": "module.kn-files.delete"
+                        },
+                        "module": "kn-files",
+                        "route": "attachment",
+                        "method": "DELETE",
+                        "params": [
+                          [
+                            "id"
+                          ]
+                        ],
+                        "confirm": "module.kn-files.delete.confirm"
+                      }
+                    ],
+                    "label": {
+                      "$message": "module.kn-files.title"
+                    },
+                    "empty": "module.kn-files.empty"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "list-read-only",
+                  "type": "kn.data-table",
+                  "componentVersion": "1.1.0",
+                  "visible": {
+                    "$formula": "editable = false",
+                    "inputs": {
+                      "editable": {
+                        "$source": "attachments",
+                        "path": [
+                          "meta",
+                          "editable"
+                        ]
+                      }
+                    }
+                  },
+                  "props": {
+                    "source": "attachments",
+                    "columns": [
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.name"
+                        },
+                        "path": [
+                          "attributes",
+                          "name"
+                        ],
+                        "format": "text"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.size"
+                        },
+                        "path": [
+                          "attributes",
+                          "size"
+                        ],
+                        "format": "bytes"
+                      },
+                      {
+                        "label": {
+                          "$message": "module.kn-files.column.added"
+                        },
+                        "path": [
+                          "attributes",
+                          "createdAt"
+                        ],
+                        "format": "datetime"
+                      }
+                    ],
+                    "rowActions": [
+                      {
+                        "kind": "moduleRoute",
+                        "label": {
+                          "$message": "module.kn-files.download"
+                        },
+                        "module": "kn-files",
+                        "route": "content",
+                        "params": [
+                          [
+                            "id"
+                          ]
+                        ],
+                        "save": true
+                      }
+                    ],
+                    "label": {
+                      "$message": "module.kn-files.title"
+                    },
+                    "empty": "module.kn-files.empty"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

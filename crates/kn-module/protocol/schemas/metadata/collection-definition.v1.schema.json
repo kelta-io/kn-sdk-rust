@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
   "title": "Collection definition v1 (POST /api/collection-definitions)",
-  "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+  "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one. So is the system relationship `orgNode` (kn-dev spec p9/03 R15, R16): every record of the collection sits at an org node, stored in `org_node_id`, and no field may take its name.",
   "type": "object",
   "required": [
     "data"
@@ -50,6 +50,13 @@
         "active": {
           "type": "boolean"
         },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+        },
         "displayField": {
           "type": "string",
           "description": "The name of one of its fields, or an audit field."
@@ -65,7 +72,7 @@
             "array",
             "null"
           ],
-          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
           "items": {
             "type": "object",
             "required": [
@@ -81,9 +88,38 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
               }
             }
           }
+        },
+        "treeScope": {
+          "enum": [
+            "node",
+            "tenant"
+          ],
+          "default": "node",
+          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+        },
+        "treeReads": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "down",
+            "down-and-up",
+            null
+          ],
+          "default": "down",
+          "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
         }
       }
     },
@@ -98,7 +134,7 @@
         "name": {
           "type": "string",
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
         },
         "type": {
           "type": "string",
@@ -115,6 +151,28 @@
         },
         "required": {
           "type": "boolean"
+        },
+        "applicableWhen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1048576,
+          "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
+        },
+        "derive": {
+          "anyOf": [
+            {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json"},
+            {"type": "null"}
+          ],
+          "description": "A derived value (kn-dev spec p8/16): the server stores the formula's result on create and whenever a write supplies one of its sources. Refused on a computed, `systemMaintained`, encrypted, multi-valued or conditional field, on a field with a `default`, and on a system collection's field."
+        },
+        "display": {
+          "anyOf": [
+            {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json"},
+            {"type": "null"}
+          ],
+          "description": "How the field's value is shown (kn-dev spec p8/14 R17): a value format, a fixed icon, a flag from the value and display rules. Served as written; a rule that reads a field the reader cannot read is left out."
         },
         "unique": {
           "type": "boolean"
@@ -269,8 +327,16 @@
                 "account",
                 "code"
               ]
+            },
+            {
+              "fields": [
+                "title"
+              ],
+              "scope": "tenant"
             }
-          ]
+          ],
+          "treeScope": "node",
+          "treeReads": "down"
         }
       }
     }

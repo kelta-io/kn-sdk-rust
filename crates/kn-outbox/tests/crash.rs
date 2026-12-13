@@ -131,7 +131,7 @@ async fn child_writer() {
         let (db, outbox, scope) = (db.clone(), outbox.clone(), scope.clone());
         writers.spawn(async move {
             loop {
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 let msg = event(&scope, &Uuid::now_v7().to_string(), "w:0");
                 sqlx::query("INSERT INTO crash_ledger (id, tenant_id) VALUES ($1, $2)")
                     .bind(msg.id)
@@ -265,7 +265,10 @@ impl Setup {
                     let mut next = locks[record].lock().await;
                     let msg = event(&scope, &format!("r{record}"), &format!("{record}:{}", *next));
                     let id = msg.id;
-                    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+                    let mut tx =
+                        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                            .await
+                            .unwrap();
                     let pending = t.outbox.enqueue(&mut tx, msg).await.unwrap();
                     if f64::from(u32::try_from(random(0..10_000)).unwrap()) < rollback * 10_000.0 {
                         drop(pending);

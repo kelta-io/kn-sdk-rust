@@ -64,6 +64,64 @@ impl Predicate {
     }
 }
 
+/// The explicit reach predicate of a non-root binding (kn-dev spec p9/03 R21, C5):
+/// [`crate::TenantTx::node_predicate`]. Its texts are [`crate::policy::reach_expression`] and
+/// [`crate::policy::point_probe`] with the bound tenant and node as parameters, so the app
+/// predicate and the policy cannot drift (`policy::tests::predicate_and_policy_share_text`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodePredicate {
+    tenant: TenantId,
+    node: Uuid,
+}
+
+impl NodePredicate {
+    pub(crate) fn new(tenant: TenantId, node: Uuid) -> Self {
+        Self { tenant, node }
+    }
+
+    /// The bound tenant.
+    pub fn tenant(&self) -> Uuid {
+        self.tenant.as_uuid()
+    }
+
+    /// The bound node.
+    pub fn node(&self) -> Uuid {
+        self.node
+    }
+
+    fn column(table: Option<&str>) -> String {
+        let column = quote_identifier(crate::policy::ORG_NODE_COLUMN);
+        match table {
+            Some(table) => format!("{}.{column}", quote_identifier(table)),
+            None => column,
+        }
+    }
+
+    /// For sea-query: E2 on `table`'s (alias's) `org_node_id`, with `up` the ancestors too (the
+    /// subquery form, A1: lists above K and every statement that reads many rows).
+    pub fn subquery_on(&self, table: Option<&str>, up: bool) -> Expr {
+        Expr::cust_with_values(
+            crate::policy::reach_expression(&Self::column(table), "$1", "$2", up),
+            [self.tenant(), self.node],
+        )
+    }
+
+    /// For sea-query: E1 on `table`'s `org_node_id`, one closure probe per row (C5: by-id
+    /// statements, the pipeline's point reads).
+    pub fn probe_on(&self, table: Option<&str>, up: bool) -> Expr {
+        Expr::cust_with_values(
+            crate::policy::point_probe(&Self::column(table), "$1", "$2", up),
+            [self.tenant(), self.node],
+        )
+    }
+
+    /// For static SQL: E1 on `column` (a quoted, qualified column), with the tenant at `$<first>`
+    /// and the node at `$<first + 1>`. Bind [`NodePredicate::tenant`] and [`NodePredicate::node`].
+    pub fn probe_sql(&self, column: &str, first: usize, up: bool) -> String {
+        crate::policy::point_probe(column, &format!("${first}"), &format!("${}", first + 1), up)
+    }
+}
+
 /// A table in a tenant's data schema (user collections, slice 07). Only a
 /// [`crate::TenantTx`] makes one ([`crate::TenantTx::user_table`]), so a user table always
 /// carries its tenant's schema and never falls back to `public` (C7).
@@ -112,6 +170,42 @@ mod tests {
     use sea_query::{PostgresQueryBuilder, Query};
 
     use super::*;
+
+    #[test]
+    fn node_predicate_renders_the_policy_text() {
+        let tenant = TenantId::parse("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").unwrap();
+        let node = Uuid::parse_str("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d7").unwrap();
+        let p = NodePredicate::new(tenant, node);
+        let (sql, values) = Query::select()
+            .column(Alias::new("id"))
+            .from_as(Alias::new("item"), Alias::new("t"))
+            .and_where(Expr::col(Alias::new("id")).eq(Uuid::nil()))
+            .and_where(p.subquery_on(Some("t"), false))
+            .build(PostgresQueryBuilder);
+        assert_eq!(
+            sql,
+            r#"SELECT "id" FROM "item" AS "t" WHERE "id" = $1 AND ("t"."org_node_id" IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = $2 AND c.ancestor_id = $3))"#
+        );
+        assert_eq!(values.0.len(), 3);
+        assert_eq!(values.0[1], sea_query::Value::Uuid(Some(tenant.as_uuid())));
+        assert_eq!(values.0[2], sea_query::Value::Uuid(Some(node)));
+        let (sql, values) = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("item"))
+            .and_where(p.probe_on(None, true))
+            .build(PostgresQueryBuilder);
+        assert!(sql.contains(r#"c.descendant_id = "org_node_id")"#), "{sql}");
+        // sea-query binds a repeated parameter once per use.
+        assert!(
+            sql.contains(r#"c.ancestor_id = "org_node_id" AND c.descendant_id = $4"#),
+            "{sql}"
+        );
+        assert_eq!(values.0[3], sea_query::Value::Uuid(Some(node)));
+        assert_eq!(
+            p.probe_sql(r#""r"."org_node_id""#, 3, false),
+            r#"EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = $3 AND c.ancestor_id = $4 AND c.descendant_id = "r"."org_node_id")"#
+        );
+    }
 
     #[test]
     fn tenant_predicate_shapes() {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/principal.v1.schema.json",
   "title": "Principal v1 (GET /internal/principals/{tenantId}/{userId})",
-  "description": "A user as kn-edge's route check and principal cache (slice p1/10) and kn-identity's status checks (slices p1/09a, p1/09b) see it (spec p1/06 \u2192 Internal tenancy API, Q4, Q5). Core reads the user in the tenant's own `TenantTx`; the answer is `404` when the user is missing or the tenant is missing or not routable. `systemPermissions` lists the names the user's profile grants (`granted` true); it never contains `MANAGE_TENANTS` (spec p1/06 C10, finding 15). `platformAdmin` is true exactly when the user holds an effective platform-admin grant, read from `platform_admin` by (tenant id, user id) in a `PlatformTx` (finding 3). `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank (spec p1/09a X1). `statusChangedAt` is the database's `now()` of the write that last changed `status` (a trigger; spec p1/09b X17). A caller that sees a `status` other than `ACTIVE` refuses the user. P2/14: edge binds profileId only from this authenticated tenant/user result. systemPermissions is not authority for current route grants: use the usable matching tenant snapshot. Invalidation epochs guard in-flight principal replies as well as cache insertion; observed profile/status invalidation requires bounded refresh before authorization. platformAdmin remains a separate trusted fact. (kn-dev spec p4/02 C14) A `SERVICE` row, a module install's service principal, answers with `email: null` and `displayName` its module-given name; `retiredAt` is non-null once its install was uninstalled, and such a principal never becomes `ACTIVE` again. `/internal/users/lookup` never matches a `SERVICE` row. A consumer reads `email` as optional. (kn-dev spec p5/01 C6, C8) A `SERVICE` row also answers `tenantModuleId` and `delegationProfileId`.",
+  "description": "A user as kn-edge's route check and principal cache (slice p1/10) and kn-identity's status checks (slices p1/09a, p1/09b) see it (spec p1/06 \u2192 Internal tenancy API, Q4, Q5). Core reads the user in the tenant's own `TenantTx`; the answer is `404` when the user is missing or the tenant is missing or not routable. `systemPermissions` lists the names the user's profile grants (`granted` true); it never contains `MANAGE_TENANTS` (spec p1/06 C10, finding 15). `platformAdmin` is true exactly when the user holds an effective platform-admin grant, read from `platform_admin` by (tenant id, user id) in a `PlatformTx` (finding 3). `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank (spec p1/09a X1). `statusChangedAt` is the database's `now()` of the write that last changed `status` (a trigger; spec p1/09b X17). A caller that sees a `status` other than `ACTIVE` refuses the user. P2/14: edge binds profileId only from this authenticated tenant/user result. systemPermissions is not authority for current route grants: use the usable matching tenant snapshot. Invalidation epochs guard in-flight principal replies as well as cache insertion; observed profile/status invalidation requires bounded refresh before authorization. platformAdmin remains a separate trusted fact. (kn-dev spec p4/02 C14) A `SERVICE` row, a module install's service principal, answers with `email: null` and `displayName` its module-given name; `retiredAt` is non-null once its install was uninstalled, and such a principal never becomes `ACTIVE` again. `/internal/users/lookup` never matches a `SERVICE` row. A consumer reads `email` as optional. (kn-dev spec p5/01 C6, C8) A `SERVICE` row also answers `tenantModuleId` and `delegationProfileId`. (kn-dev spec p9/02 C14, R25, R26) The query parameter `orgAssignment` names the assignment the caller's credential is bound to (the assertion's `aid`), or `root` for the user's root assignment: `profileId`, `profileName` and `systemPermissions` are that assignment's profile's, `platformAdmin` holds only when it is at the tenant's root, and `assignment` describes it (`null` when the id names no assignment of this user). Without `orgAssignment` the answer carries the user's status fields only: `profileId` and `profileName` null, `systemPermissions` empty, `platformAdmin` false and no `assignment`, so a reader that forgets the binding gets nothing rather than the root's permissions.",
   "type": "object",
   "required": [
     "userId",
@@ -114,6 +114,43 @@
     },
     "platformAdmin": {
       "type": "boolean"
+    },
+    "assignment": {
+      "description": "(kn-dev spec p9/02 C14) Only on an answer to `orgAssignment`: the named assignment, or `null` when it is missing or another user's. A caller refuses the credential (`401`) when it is `null`, when `orgNodeId` is not the credential's `org_node`, when `status` is not `ACTIVE`, when `effectivelySuspended` is true, or when the credential was issued at or before `accessCutoffAt` (whole seconds; equal is refused, R34).",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["id", "orgNodeId", "status", "effectivelySuspended", "accessCutoffAt"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "format": "uuid" },
+            "orgNodeId": { "type": "string", "format": "uuid", "description": "The assignment's node; the tenant's root has the tenant's id." },
+            "status": { "enum": ["ACTIVE", "SUSPENDED"] },
+            "effectivelySuspended": { "type": "boolean", "description": "Whether the node or an ancestor is `SUSPENDED` (kn-dev spec p9/01 R14)." },
+            "accessCutoffAt": {
+              "type": ["string", "null"],
+              "format": "date-time",
+              "description": "The assignment's cutoff (kn-dev spec p9/02 R34): the latest of its own `access_cutoff_at` and its node's and every ancestor's; null when none was ever stamped. Never cleared: a resume restores nothing."
+            }
+          }
+        }
+      ]
+    },
+    "readOnlySystemPermissions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Kn-dev spec p8/06 R5(a): only on an answer to `?via=`. The permissions the delegated request holds for reads only (a `GET` or `HEAD`, or a compute-only `POST`): the caller holds each and the install's delegation profile holds it as a read-only grant whose catalog entry is still `delegationReadable`. Never in `systemPermissions`; a write check never passes on one."
+    },
+    "via": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Kn-dev spec p8/06 R5(a): the install's service principal of a `?via=` answer; absent or null otherwise."
     }
   },
   "examples": [
@@ -132,7 +169,14 @@
         "MANAGE_USERS",
         "VIEW_SETUP"
       ],
-      "platformAdmin": true
+      "platformAdmin": true,
+      "assignment": {
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+        "orgNodeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "status": "ACTIVE",
+        "effectivelySuspended": false,
+        "accessCutoffAt": null
+      }
     },
     {
       "userId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0803",

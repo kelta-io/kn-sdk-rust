@@ -2,6 +2,26 @@
   "collection": "ui-routes",
   "records": [
     {
+      "name": "kn-observability.endpoint-requests",
+      "path": "/m/kn-observability/endpoints/:method/:endpoint/requests",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.endpoint-requests"
+      },
+      "title": "Endpoint requests",
+      "description": "One endpoint's requests",
+      "icon": "activity",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 16,
+      "enabled": true
+    },
+    {
       "name": "kn-observability.errors",
       "path": "/m/kn-observability/errors",
       "area": "setup",

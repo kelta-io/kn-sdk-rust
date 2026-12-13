@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-list.v1.schema.json",
+  "title": "kn.related-list render model v1",
+  "description": "The `model` of a `kn.related-list` node (kn-dev spec p2/34 R8): the child records of the nearest detail's record whose `field` names it, with the view's `columns`, sort and `limit`; the same shape as a detail's default related list.",
+  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/relatedList"
+}

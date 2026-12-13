@@ -93,7 +93,11 @@ fn denied(user: Uuid) -> AuditEvent {
 }
 
 async fn pending_count(f: &Fixture) -> i64 {
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_pending")
         .fetch_one(tx.conn())
         .await
@@ -113,12 +117,20 @@ async fn enqueue_writes_envelope_subject_and_key(pool: PgPoolOptions, connect: P
     let user = Uuid::now_v7();
     let event = pat_revoked(Actor::user(user), user);
     let id = event.id();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let receipt = enqueue(&f.queue, &mut tx, event).await.unwrap();
     assert_eq!(receipt.id(), id);
     commit(&f, tx, vec![receipt]).await;
 
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let (lane, producer, version, stored, payload, charged): (String, String, String, Vec<u8>, Vec<u8>, i64) =
         sqlx::query_as(
             "SELECT lane, producer, schema_version, digest, payload, charged_bytes FROM audit_pending WHERE event_id = $1",
@@ -170,7 +182,11 @@ async fn enqueue_writes_envelope_subject_and_key(pool: PgPoolOptions, connect: P
 async fn rollback_leaves_no_pending_record(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect, CapacitySettings::default()).await;
     let user = Uuid::now_v7();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let _ = enqueue(&f.queue, &mut tx, pat_revoked(Actor::user(user), user))
         .await
         .unwrap();
@@ -191,7 +207,11 @@ async fn containment_and_ordinary_split_on_the_actor(pool: PgPoolOptions, connec
         },
         CapacitySettings::default(),
     );
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let own = enqueue(&f.queue, &mut tx, pat_revoked(Actor::user(member), member)).await;
     assert!(matches!(own, Err(AuditError::LaneClosed(Lane::Ordinary))), "{own:?}");
     let receipt = enqueue(&f.queue, &mut tx, pat_revoked(Actor::user(admin), member))
@@ -208,7 +228,11 @@ async fn containment_and_ordinary_split_on_the_actor(pool: PgPoolOptions, connec
         },
         CapacitySettings::default(),
     );
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let closed = enqueue(&f.queue, &mut tx, pat_revoked(Actor::user(admin), member)).await;
     assert!(
         matches!(closed, Err(AuditError::LaneClosed(Lane::Containment))),
@@ -228,7 +252,11 @@ async fn self_acted_events_count_and_others_do_not(pool: PgPoolOptions, connect:
         .capacity()
         .record_levels(f.scope.id().as_uuid(), Levels::default(), settings);
     let (admin, member) = (Uuid::now_v7(), Uuid::now_v7());
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     for _ in 0..2 {
         let _ = enqueue(&f.queue, &mut tx, profile(Actor::user(member), member))
             .await
@@ -258,7 +286,11 @@ async fn session_ended_never_counts(pool: PgPoolOptions, connect: PgConnectOptio
         .capacity()
         .record_levels(f.scope.id().as_uuid(), Levels::default(), settings);
     let member = Uuid::now_v7();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     for _ in 0..4 {
         let _ = enqueue(&f.queue, &mut tx, session_ended(member)).await.unwrap();
     }
@@ -284,7 +316,11 @@ async fn decided_enqueue_skips_a_closed_lane_and_the_member_count(pool: PgPoolOp
         settings,
     );
     assert!(f.queue.decide_attempt(tenant).is_err());
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let event = profile(Actor::user(member), member);
     let receipt = enqueue_decided(&f.queue, &mut tx, event, decided).await.unwrap();
     commit(&f, tx, vec![receipt]).await;
@@ -303,12 +339,129 @@ async fn a_platform_transaction_writes_a_tenant_event(pool: PgPoolOptions, conne
     assert_eq!(pending_count(&f).await, 1);
 }
 
+/// The payload's actor of the pending record `id`.
+async fn pending_actor(f: &Fixture, id: Uuid) -> serde_json::Value {
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM audit_pending WHERE event_id = $1")
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+    body["payload"]["actor"].clone()
+}
+
+/// Kn-dev spec p9/06 R56: a user actor names the transaction's node and assignment; every other
+/// actor, and platform work for a tenant, names the root with no assignment; a producer's own
+/// placement is kept. The writer's check refuses an assignment beside a non-user actor.
+#[sqlx::test(migrations = false)]
+async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect, CapacitySettings::default()).await;
+    let tenant = f.scope.id().as_uuid();
+    let (user, node, assignment, elsewhere) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+    let by_user = pat_revoked(Actor::user(user), user);
+    let by_system = profile(Actor::system(), user);
+    let placed = pat_revoked(Actor::user(user).at(elsewhere, None), user);
+    let ids = [by_user.id(), by_system.id(), placed.id()];
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::assigned(node, assignment))
+            .await
+            .unwrap();
+    let mut pending = Vec::new();
+    for event in [by_user, by_system, placed] {
+        pending.push(enqueue(&f.queue, &mut tx, event).await.unwrap());
+    }
+    commit(&f, tx, pending).await;
+
+    let actor = pending_actor(&f, ids[0]).await;
+    assert_eq!(actor["orgNode"], node.to_string(), "a user acts at the binding's node");
+    assert_eq!(
+        actor["orgAssignment"],
+        assignment.to_string(),
+        "through the binding's assignment"
+    );
+    let actor = pending_actor(&f, ids[1]).await;
+    assert_eq!(actor["orgNode"], tenant.to_string(), "system work acts at the root");
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+    let actor = pending_actor(&f, ids[2]).await;
+    assert_eq!(
+        actor["orgNode"],
+        elsewhere.to_string(),
+        "a producer's own placement is kept"
+    );
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // Platform work for a tenant: the root, whoever the actor is.
+    let event = profile(Actor::user(user), user);
+    let id = event.id();
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    let receipt = enqueue_for(&f.queue, &mut tx, f.scope.id(), event).await.unwrap();
+    f.queue.outbox().commit_platform(tx, vec![receipt]).await.unwrap();
+    let actor = pending_actor(&f, id).await;
+    assert_eq!(actor["orgNode"], tenant.to_string());
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // A root binding without an assignment: the root and none.
+    let event = pat_revoked(Actor::user(user), user);
+    let id = event.id();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let receipt = enqueue(&f.queue, &mut tx, event).await.unwrap();
+    commit(&f, tx, vec![receipt]).await;
+    let actor = pending_actor(&f, id).await;
+    assert_eq!(actor["orgNode"], tenant.to_string());
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // The writer's check: an assignment only beside a user at a node.
+    let mut envelope: crate::AuditEnvelope = serde_json::from_value(serde_json::json!({
+        "eventId": Uuid::now_v7(), "eventType": "user.profile-changed", "tenantId": tenant,
+        "orgNodeId": tenant,
+        "correlationId": null, "userId": null, "timestamp": "2026-12-13T12:00:00.000000Z",
+        "payload": {"actor": {"type": "system", "userId": null, "tenantId": null, "login": null,
+            "orgNode": tenant, "orgAssignment": assignment},
+            "user": user, "target": null, "client": null, "details": {"from": null, "to": "a"}}
+    }))
+    .unwrap();
+    let subject = format!("kn.audit.{tenant}.user.profile-changed");
+    let check = |envelope: &crate::AuditEnvelope| {
+        crate::check_received(
+            envelope,
+            &subject,
+            Some(&tenant.to_string()),
+            Some("kn-core"),
+            Some("audit-event.v1"),
+            None,
+        )
+        .map(|_| ())
+    };
+    assert_eq!(
+        check(&envelope),
+        Err("only a user actor at a node has an org assignment")
+    );
+    envelope.payload.actor.org_assignment = None;
+    assert_eq!(check(&envelope), Ok(()));
+}
+
 #[sqlx::test(migrations = false)]
 async fn intake_takes_the_item_id_stamps_the_edge_and_drops_alone(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect, CapacitySettings::default()).await;
     let user = Uuid::now_v7();
     let id = Uuid::now_v7();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let Intake::Accepted(receipt) = enqueue_intake(&f.queue, &mut tx, id, denied(user)).await.unwrap() else {
         panic!("dropped");
     };
@@ -328,7 +481,11 @@ async fn intake_takes_the_item_id_stamps_the_edge_and_drops_alone(pool: PgPoolOp
             ..StorageState::default()
         },
     );
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let dropped = enqueue_intake(&f.queue, &mut tx, Uuid::now_v7(), denied(user))
         .await
         .unwrap();
@@ -348,7 +505,11 @@ async fn a_closed_event_charges_its_repeats(pool: PgPoolOptions, connect: PgConn
         .observations(6)
         .build()
         .unwrap();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let decided = f.queue.decide_window_close();
     let receipt = enqueue_decided(&f.queue, &mut tx, event, decided).await.unwrap();
     let charged: i64 = sqlx::query_scalar("SELECT charged_bytes FROM audit_pending")
@@ -374,7 +535,11 @@ async fn a_platform_admin_keeps_the_header_and_its_digest(pool: PgPoolOptions, c
         .details(&PatRevoked { reason: "admin".into() })
         .build()
         .unwrap();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let receipt = enqueue(&f.queue, &mut tx, event).await.unwrap();
     let (lane, stored, payload, header): (String, Vec<u8>, Vec<u8>, String) =
         sqlx::query_as("SELECT lane, digest, payload, platform_actor FROM audit_pending")
@@ -543,14 +708,22 @@ async fn enqueued(f: &Fixture) -> Uuid {
     let user = Uuid::now_v7();
     let event = pat_revoked(Actor::user(user), user);
     let id = event.id();
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let receipt = enqueue(&f.queue, &mut tx, event).await.unwrap();
     commit(f, tx, vec![receipt]).await;
     id
 }
 
 async fn queue_rows(f: &Fixture, id: Uuid) -> i64 {
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let rows = sqlx::query_scalar("SELECT count(*) FROM audit_queue.outbox WHERE id = $1")
         .bind(id)
         .fetch_one(tx.conn())
@@ -561,7 +734,11 @@ async fn queue_rows(f: &Fixture, id: Uuid) -> i64 {
 }
 
 async fn make_due(f: &Fixture) {
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query("UPDATE audit_pending SET next_attempt_at = now() - interval '1 second'")
         .execute(tx.conn())
         .await
@@ -621,7 +798,11 @@ async fn a_due_record_republishes_once_with_the_same_id_and_bytes(pool: PgPoolOp
         "the pass moved next_attempt_at in the same transaction"
     );
 
-    let mut tx = f.t.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let (queued, headers): (Vec<u8>, serde_json::Value) =
         sqlx::query_as("SELECT payload, headers FROM audit_queue.outbox WHERE id = $1")
             .bind(id)
@@ -724,11 +905,88 @@ async fn pending_rows_stay_in_their_tenant(pool: PgPoolOptions, connect: PgConne
     let f = fixture(pool, connect, CapacitySettings::default()).await;
     enqueued(&f).await;
     let other = f.t.tenant("other").await;
-    let mut tx = f.t.db.begin_tenant(&other).await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&other, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_pending")
         .fetch_one(tx.conn())
         .await
         .unwrap();
     tx.rollback().await.unwrap();
     assert_eq!(rows, 0);
+}
+
+/// Kn-dev spec p9/03 R38: every `NodeBinding::root` label in kn-audit's non-test sources is
+/// listed with its reason, none is stale, and no source binds a node. Test code's label is
+/// `test`.
+#[test]
+fn root_bindings() {
+    const ROOT_BINDINGS: &[(&str, &str)] = &[(
+        "kn-audit:pending",
+        "the pending pass: one supervised task per source, no verified caller; it sums, deletes and \
+         re-publishes the tenant's audit lanes, which no reach narrows (R38)",
+    )];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs")
+                && !["tests.rs", "testing.rs"].iter().any(|n| path.ends_with(n))
+            {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = text.split("#[cfg(test)]").next().unwrap_or_default().to_owned();
+                files.push((path.strip_prefix(&root).unwrap().display().to_string(), code));
+            }
+        }
+    }
+    assert!(files.len() > 5, "the scan found kn-audit's sources");
+    let needle = ["NodeBinding::", "root(\""].concat();
+    let mut found = std::collections::BTreeSet::new();
+    for (_, code) in &files {
+        for (at, _) in code.match_indices(needle.as_str()) {
+            let rest = &code[at + needle.len()..];
+            if let Some(end) = rest.find('"') {
+                found.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    found.remove("test");
+    let listed: std::collections::BTreeMap<&str, &str> = ROOT_BINDINGS.iter().copied().collect();
+    let unlisted: Vec<&String> = found.iter().filter(|l| !listed.contains_key(l.as_str())).collect();
+    assert!(
+        unlisted.is_empty(),
+        "list these root bindings with a reason (kn-dev spec p9/03 R38): {unlisted:?}"
+    );
+    let stale: Vec<&&str> = listed.keys().filter(|l| !found.contains(**l)).collect();
+    assert!(
+        stale.is_empty(),
+        "these listed root bindings no longer exist: {stale:?}"
+    );
+    // A root binding is only ever a literal label, so the scan sees every one.
+    let opaque = ["NodeBinding::", "root("].concat();
+    let unlabelled: Vec<&String> = files
+        .iter()
+        .filter(|(_, code)| code.matches(opaque.as_str()).count() != code.matches(needle.as_str()).count())
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        unlabelled.is_empty(),
+        "a root binding without a literal label: {unlabelled:?}"
+    );
+    let node = ["NodeBinding::", "node("].concat();
+    let binding_nodes: Vec<&String> = files
+        .iter()
+        .filter(|(_, code)| code.contains(node.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        binding_nodes.is_empty(),
+        "kn-audit binds a node (R38 lists none): {binding_nodes:?}"
+    );
 }

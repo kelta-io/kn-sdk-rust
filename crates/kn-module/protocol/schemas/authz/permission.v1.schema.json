@@ -64,6 +64,11 @@
       "default": true,
       "description": "False: a module's manifest may not list it in `permissions.delegated`, what the module may use for a caller on its acting routes (kn-dev spec p5/01 C2); the plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"delegated\"`). Checked instead of `serviceGrantable` for a delegated grant. Core's catalog seeds it false on every `platformOnly` permission and on each that lets its holder create a credential or a standing authority that outlives the token: `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and `MANAGE_MODULES` (a module that installs modules for a caller would widen its own reach). A module's own rows are delegation-grantable unless they say otherwise. Package data, not a list in code."
     },
+    "delegationReadable": {
+      "type": "boolean",
+      "default": false,
+      "description": "True: a module's manifest may list it in `permissions.delegated.readOnlySystem`, so the module may use it for a caller on reads only (a `GET` or `HEAD`, or a compute-only `POST`), never a write (kn-dev spec p8/06 R3). For a permission that is not `delegationGrantable` because its writes mint a credential or a standing authority, while reading what it guards mints nothing. Core's catalog seeds it true on `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_SANDBOXES` and `MANAGE_EGRESS`. Every decision filters read-only grants by it, so turning it off withholds the grant at the next decision. Package data, not a list in code."
+    },
     "dataActions": {
       "type": "array",
       "default": [],

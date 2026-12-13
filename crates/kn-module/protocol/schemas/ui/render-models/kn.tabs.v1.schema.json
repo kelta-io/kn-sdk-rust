@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tabs.v1.schema.json",
+  "title": "kn.tabs render model v1",
+  "description": "The `model` of a `kn.tabs` node (kn-dev spec p2/44 R10–R13): its visible tabs in order and the selected key (`selectedTab`, `tabs/selection.json`). Only the selected tab's panel is in the tree.",
+  "type": "object",
+  "required": [
+    "selectLabel",
+    "selected",
+    "tabs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tabs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "badge",
+          "icon",
+          "key",
+          "label",
+          "node",
+          "selected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "badge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node": {
+            "type": "string",
+            "description": "The kn.tab node's id."
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "selected": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The selected tab's key; null with no visible tab."
+    },
+    "selectLabel": {
+      "type": "string",
+      "description": "`blocks.tabs.section`: the compact select's label."
+    }
+  }
+}

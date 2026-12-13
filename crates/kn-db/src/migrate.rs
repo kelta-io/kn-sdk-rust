@@ -367,6 +367,7 @@ pub async fn run(
             .await
             .map_err(|source| MigrateError::Migrate { repo: set.repo, source })?;
         protect_history(&mut conn, &table, &app_role).await?;
+        protect_history(&mut conn, &table, crate::policy::ROOT_ROLE).await?;
         let after = applied(&mut conn, &table).await?;
         for (version, description) in after {
             if !before.contains_key(&version) {
@@ -375,6 +376,9 @@ pub async fn run(
             }
         }
     }
+    // Kn-dev spec p9/03 R6: the root role holds exactly the app role's privileges, the default
+    // privileges included, so a root binding reads and writes what any binding does.
+    mirror_app_grants(&mut conn, &app_role).await?;
     sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(MIGRATE_LOCK)
         .execute(&mut conn)
@@ -481,6 +485,7 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
     if let Some(problem) = collation_problem(&shape.database, &shape.collate, &shape.ctype) {
         problems.push(problem);
     }
+    problems.extend(root_role_problems(conn, app).await?);
     if shape.public_owner != PLATFORM_ROLE && shape.public_owner != "pg_database_owner" {
         problems.push(format!(
             "the schema public is owned by {}; it must be owned by {PLATFORM_ROLE} (pg_database_owner)",
@@ -488,6 +493,258 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
         ));
     }
     Ok(problems)
+}
+
+/// What is wrong with the root role `kn_org_root` (kn-dev spec p9/03 R5): it must exist,
+/// `NOLOGIN NOSUPERUSER NOBYPASSRLS`, the app role must be able to `SET ROLE` to it, and it must
+/// not be a member of the app role (the reach policies are `TO` the app role, spike 00 C10).
+async fn root_role_problems(conn: &mut PgConnection, app: &str) -> Result<Vec<String>, sqlx::Error> {
+    let mut problems = root_role_shape_problems(conn, app, crate::policy::ROOT_ROLE).await?;
+    problems.extend(tree_policy_role_problems(conn).await?);
+    Ok(problems)
+}
+
+/// [`root_role_problems`]' checks of the role itself, on the role `root` (always
+/// [`crate::policy::ROOT_ROLE`] outside tests: a cluster role, which a test must not alter). The
+/// root role holds no other role's privileges: a member of the app role would fall under the
+/// reach policies, a member of `kn_platform` would inherit its ownership.
+pub(crate) async fn root_role_shape_problems(
+    conn: &mut PgConnection,
+    app: &str,
+    root: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    type Shape = (bool, bool, bool, bool, bool, bool, bool, bool, Vec<String>);
+    let shape: Option<Shape> = sqlx::query_as(
+        "SELECT o.rolcanlogin, o.rolsuper, o.rolbypassrls, o.rolinherit, o.rolcreaterole, o.rolcreatedb, \
+                pg_has_role(a.oid, o.oid, 'MEMBER'), pg_has_role(o.oid, a.oid, 'MEMBER'), \
+                ARRAY(SELECT m.roleid::regrole::text FROM pg_auth_members m \
+                      WHERE m.member = o.oid AND m.roleid <> a.oid ORDER BY 1) \
+         FROM pg_roles o, pg_roles a WHERE o.rolname = $1 AND a.rolname = session_user",
+    )
+    .bind(root)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let mut problems = Vec::new();
+    let Some((login, superuser, bypassrls, inherit, create_role, create_db, app_member, root_member, other_roles)) =
+        shape
+    else {
+        problems.push(format!(
+            "the role {root} does not exist (CREATE ROLE {root} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB; GRANT {root} TO {app})"
+        ));
+        return Ok(problems);
+    };
+    if login {
+        problems.push(format!("the role {root} can log in; it must be NOLOGIN"));
+    }
+    if superuser {
+        problems.push(format!(
+            "the role {root} is a superuser; row-level security does not apply to it"
+        ));
+    }
+    if bypassrls {
+        problems.push(format!("the role {root} has BYPASSRLS; it must be NOBYPASSRLS"));
+    }
+    // Kn-dev spec p9/03 R5: no other attribute. A NOLOGIN role's INHERIT, CREATEROLE and
+    // CREATEDB reach nothing while it is a member of no role, but the contract is the shape.
+    for (set, attribute) in [
+        (inherit, "INHERIT"),
+        (create_role, "CREATEROLE"),
+        (create_db, "CREATEDB"),
+    ] {
+        if set {
+            problems.push(format!("the role {root} has {attribute}; it must be NO{attribute}"));
+        }
+    }
+    if !app_member {
+        problems.push(format!(
+            "the app role {app} is not a member of {root} (GRANT {root} TO {app})"
+        ));
+    }
+    if root_member {
+        problems.push(format!(
+            "the role {root} is a member of the app role {app}; the reach policies would apply to it"
+        ));
+    }
+    for other in other_roles {
+        problems.push(format!(
+            "the role {root} is a member of {other}; it must hold only the app role's grants (REVOKE {other} FROM {root})"
+        ));
+    }
+    Ok(problems)
+}
+
+/// Kn-dev spec p9/03 R5, R6: where `root`'s privileges differ from the app role's, one entry
+/// each. `serve`'s schema check refuses a database with any: `migrate` mirrors them
+/// ([`mirror_app_grants`]), so a difference is a grant or revoke made since. Not part of
+/// `migrate`'s own role contract, which runs before the migrations and the mirroring.
+pub(crate) async fn root_grant_problems(
+    conn: &mut PgConnection,
+    app: &str,
+    root: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    Ok(grant_differences(conn, app, root)
+        .await?
+        .into_iter()
+        .map(|d| {
+            let (held, lacking) = if d.grant { (app, root) } else { (root, app) };
+            format!(
+                "the role {held} holds {} that {lacking} does not; {root} must hold exactly the app role's privileges (spec p9/03 R6)",
+                d.what
+            )
+        })
+        .collect())
+}
+
+/// One privilege the app role and the root role hold differently: [`GrantDifference::statement`]
+/// mirrors it.
+struct GrantDifference {
+    /// The app role holds it and the root role does not; else the other way round.
+    grant: bool,
+    /// The privilege, for a message: `SELECT on TABLE public.item`, or a default privilege.
+    what: String,
+    /// The `GRANT` or `REVOKE` that gives the root role what the app role holds.
+    statement: String,
+}
+
+/// Every (object, privilege) on which the app role and `root` differ, on every schema, table,
+/// sequence and function outside the system schemas, and every default privilege `kn_platform`
+/// grants. Rendered by the database with `format('%I')`, from catalog names.
+async fn grant_differences(
+    conn: &mut PgConnection,
+    app_role: &str,
+    root: &str,
+) -> Result<Vec<GrantDifference>, sqlx::Error> {
+    // Kinds: r = table (and view), S = sequence, n = schema, f = function.
+    let objects: Vec<(bool, String, String, String)> = sqlx::query_as(
+        "WITH objects AS ( \
+             SELECT 'TABLE' AS kind, format('%I.%I', n.nspname, c.relname) AS name, c.relacl AS acl \
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+              WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname <> 'information_schema' \
+                AND n.nspname NOT LIKE 'pg\\_%' \
+             UNION ALL \
+             SELECT 'SEQUENCE', format('%I.%I', n.nspname, c.relname), c.relacl \
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+              WHERE c.relkind = 'S' AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%' \
+             UNION ALL \
+             SELECT 'SCHEMA', format('%I', n.nspname), n.nspacl FROM pg_namespace n \
+              WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%' \
+             UNION ALL \
+             SELECT 'FUNCTION', format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)), p.proacl \
+               FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
+              WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%' \
+         ), held AS ( \
+             SELECT o.kind, o.name, a.privilege_type AS privilege, pg_get_userbyid(a.grantee)::text AS grantee \
+               FROM objects o, aclexplode(o.acl) a \
+              WHERE o.acl IS NOT NULL AND pg_get_userbyid(a.grantee) IN ($1, $2) \
+         ), app AS (SELECT kind, name, privilege FROM held WHERE grantee = $1), \
+            root AS (SELECT kind, name, privilege FROM held WHERE grantee = $2) \
+         SELECT true, privilege, kind, name FROM (SELECT * FROM app EXCEPT SELECT * FROM root) g \
+         UNION ALL \
+         SELECT false, privilege, kind, name FROM (SELECT * FROM root EXCEPT SELECT * FROM app) r \
+         ORDER BY 4, 3, 2, 1",
+    )
+    .bind(app_role)
+    .bind(root)
+    .fetch_all(&mut *conn)
+    .await?;
+    let role = quote_identifier(root);
+    let mut differences: Vec<GrantDifference> = objects
+        .into_iter()
+        .map(|(grant, privilege, kind, name)| GrantDifference {
+            grant,
+            what: format!("{privilege} on {kind} {name}"),
+            statement: if grant {
+                format!("GRANT {privilege} ON {kind} {name} TO {role}")
+            } else {
+                format!("REVOKE {privilege} ON {kind} {name} FROM {role}")
+            },
+        })
+        .collect();
+    // Default privileges kn_platform grants, per object type.
+    let defaults: Vec<(bool, String, String, String)> = sqlx::query_as(
+        "WITH d AS ( \
+             SELECT CASE d.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' \
+                    WHEN 'f' THEN 'FUNCTIONS' WHEN 'n' THEN 'SCHEMAS' WHEN 'T' THEN 'TYPES' END AS kind, \
+                    d.defaclnamespace AS ns, a.privilege_type AS privilege, \
+                    pg_get_userbyid(a.grantee)::text AS grantee \
+               FROM pg_default_acl d, aclexplode(d.defaclacl) a \
+              WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = $3) \
+                AND pg_get_userbyid(a.grantee) IN ($1, $2) \
+         ), app AS (SELECT kind, ns, privilege FROM d WHERE grantee = $1), \
+            root AS (SELECT kind, ns, privilege FROM d WHERE grantee = $2) \
+         SELECT g.adds, g.privilege, g.kind, \
+                CASE WHEN g.ns = 0 THEN '' ELSE format('IN SCHEMA %I', g.ns::regnamespace::text) END \
+           FROM (SELECT true AS adds, * FROM (SELECT * FROM app EXCEPT SELECT * FROM root) a \
+                 UNION ALL SELECT false, * FROM (SELECT * FROM root EXCEPT SELECT * FROM app) r) g \
+          ORDER BY 4, 3, 2, 1",
+    )
+    .bind(app_role)
+    .bind(root)
+    .bind(PLATFORM_ROLE)
+    .fetch_all(&mut *conn)
+    .await?;
+    differences.extend(defaults.into_iter().map(|(grant, privilege, kind, schema)| {
+        let schema_clause = if schema.is_empty() { String::new() } else { format!(" {schema}") };
+        GrantDifference {
+            grant,
+            what: format!("the default privilege {privilege} on {kind}{schema_clause} of {PLATFORM_ROLE}"),
+            statement: if grant {
+                format!("ALTER DEFAULT PRIVILEGES FOR ROLE {PLATFORM_ROLE}{schema_clause} GRANT {privilege} ON {kind} TO {role}")
+            } else {
+                format!("ALTER DEFAULT PRIVILEGES FOR ROLE {PLATFORM_ROLE}{schema_clause} REVOKE {privilege} ON {kind} FROM {role}")
+            },
+        }
+    }));
+    Ok(differences)
+}
+
+/// Kn-dev spec p9/03 R12a: every tree policy names exactly this session's app role (the
+/// `TO SESSION_USER` ones) or `kn_org_root`. A changed `DATABASE_URL` login would otherwise run
+/// with no reach policy at all.
+pub(crate) async fn tree_policy_role_problems(conn: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+    // Kn-dev spec p9/05 R26: the `root-write` policies name the app role too.
+    let names: Vec<String> = crate::policy::TREE_POLICY_NAMES
+        .iter()
+        .chain(crate::policy::ROOT_WRITE_POLICY_NAMES.iter())
+        .map(|n| (*n).to_owned())
+        .collect();
+    let root_names: Vec<String> = crate::policy::TREE_POLICY_NAMES
+        .iter()
+        .filter(|n| n.starts_with("org_node_root_"))
+        .map(|n| (*n).to_owned())
+        .collect();
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT n.nspname::text, c.relname::text, p.polname::text FROM pg_policy p \
+         JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE p.polname = ANY($1) AND n.nspname NOT LIKE 'pg\\_temp%' \
+           AND p.polroles <> ARRAY[(SELECT oid FROM pg_roles WHERE rolname = \
+               CASE WHEN p.polname = ANY($2) THEN $3 ELSE session_user::text END)]::oid[] \
+         ORDER BY 1, 2, 3",
+    )
+    .bind(&names)
+    .bind(&root_names)
+    .bind(crate::policy::ROOT_ROLE)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(schema, table, policy)| {
+            format!("the tree policy {policy} on {schema}.{table} is not for this session's role (spec p9/03 R12a)")
+        })
+        .collect())
+}
+
+/// Kn-dev spec p9/03 R6: gives `kn_org_root` exactly the app role's privileges, both ways, on
+/// every schema, table, sequence and function outside the system schemas, and the same default
+/// privileges `kn_platform` grants the app role. Runs as `kn_platform` (the owner) at the end of
+/// every `migrate`, so a migration that grants or revokes for the app role is mirrored.
+pub(crate) async fn mirror_app_grants(conn: &mut PgConnection, app_role: &str) -> Result<(), sqlx::Error> {
+    for difference in grant_differences(conn, app_role, crate::policy::ROOT_ROLE).await? {
+        // Rendered from catalog names (format('%I')), the constant roles and catalog privilege
+        // and kind keywords.
+        conn.execute(AssertSqlSafe(difference.statement)).await?;
+    }
+    Ok(())
 }
 
 /// The collation and ctype every kn database has (spec p1/08 X10): byte order, so text sorts and
@@ -585,12 +842,17 @@ pub enum SchemaCheckError {
     /// The database's collation or ctype is not `C` (spec p1/08 X10).
     #[error("{0}")]
     Collation(String),
+    /// The root role or a tree policy's role is wrong (kn-dev spec p9/03 R5, R12a).
+    #[error("role contract: {}", .0.join("; "))]
+    RoleContract(Vec<String>),
     /// The history could not be read.
     #[error(transparent)]
     Db(#[from] DbError),
 }
 
-/// `serve`'s startup check (C16): the database has collation and ctype `C` (spec p1/08 X10),
+/// `serve`'s startup check (C16): the database has collation and ctype `C` (spec p1/08 X10), the
+/// root role, its privileges (exactly the app role's) and every tree policy's role are right
+/// (kn-dev spec p9/03 R5, R6, R12a),
 /// and every embedded migration of `set` is applied with a matching checksum. Versions this binary does not know are fine: a newer release migrated (R19).
 /// `command` is the migrate command the error tells an operator to run.
 pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> Result<(), SchemaCheckError> {
@@ -611,6 +873,20 @@ pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> R
     if let Some(problem) = collation_problem(&database, &collate, &ctype) {
         tx.commit().await?;
         return Err(SchemaCheckError::Collation(problem));
+    }
+    let app: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(tx.raw())
+        .await
+        .map_err(DbError::from)?;
+    let mut roles = root_role_problems(tx.raw(), &app).await.map_err(DbError::from)?;
+    roles.extend(
+        root_grant_problems(tx.raw(), &app, crate::policy::ROOT_ROLE)
+            .await
+            .map_err(DbError::from)?,
+    );
+    if !roles.is_empty() {
+        tx.commit().await?;
+        return Err(SchemaCheckError::RoleContract(roles));
     }
     let applied: BTreeMap<i64, Vec<u8>> = if exists {
         // `table` is `_kn_migrations_<repo>`, checked by Migrations::new.
@@ -650,7 +926,12 @@ pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> R
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
     use super::*;
+    use crate::testing::TestDatabase;
 
     #[test]
     fn failures_collect_then_fail() {
@@ -688,5 +969,362 @@ mod tests {
     #[should_panic(expected = "invalid migrations repo name")]
     fn repo_names_are_checked() {
         let _ = Migrations::new("Core-1", Migrator::DEFAULT);
+    }
+
+    // Kn-dev spec p9/03 R5, R6, R12a: the root role's contract. `kn_org_root` is a cluster role
+    // every test database's app role is granted, so a test never alters it: the shape cases run
+    // on a role of their own, and the grant and policy cases change only this database's ACLs,
+    // policies and its own app role's memberships.
+
+    /// Runs `sql` as the database's superuser.
+    async fn admin(tdb: &TestDatabase, sql: &str) {
+        let mut admin = tdb.admin().await;
+        admin.execute(AssertSqlSafe(sql.to_owned())).await.unwrap();
+        admin.close().await.unwrap();
+    }
+
+    /// This database's own stand-in for `kn_org_root`, shaped as provisioning shapes it and
+    /// granted to the app role.
+    async fn own_root(tdb: &TestDatabase) -> String {
+        // Within 63 bytes, as `testing`'s role names are.
+        let role = format!("{}_root", tdb.name().chars().take(40).collect::<String>());
+        let quoted = quote_identifier(&role);
+        admin(
+            tdb,
+            &format!(
+                "DROP ROLE IF EXISTS {quoted}; \
+                 CREATE ROLE {quoted} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB; \
+                 GRANT {quoted} TO {}",
+                quote_identifier(tdb.app_role())
+            ),
+        )
+        .await;
+        role
+    }
+
+    async fn shape(tdb: &TestDatabase, root: &str) -> Vec<String> {
+        let mut conn = tdb.app_connection().await;
+        let problems = root_role_shape_problems(&mut conn, tdb.app_role(), root).await.unwrap();
+        conn.close().await.unwrap();
+        problems
+    }
+
+    /// `migrate`'s role contract, as the app role.
+    async fn contract(tdb: &TestDatabase) -> Vec<String> {
+        let mut conn = tdb.app_connection().await;
+        let problems = role_contract_problems(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        problems
+    }
+
+    /// `serve`'s schema check on a database with no migration of its own.
+    async fn serve(tdb: &TestDatabase) -> Result<(), SchemaCheckError> {
+        let db = tdb.db();
+        let result = check_schema(&db, &Migrations::new("test", Migrator::DEFAULT), "kn-test migrate").await;
+        db.close().await;
+        result
+    }
+
+    #[track_caller]
+    fn refused(result: Result<(), SchemaCheckError>, expected: &str) {
+        match result {
+            Err(SchemaCheckError::RoleContract(problems)) => {
+                assert!(
+                    problems.iter().any(|p| p.contains(expected)),
+                    "{expected:?} in {problems:?}"
+                );
+            }
+            other => panic!("expected a role contract refusal naming {expected:?}: {other:?}"),
+        }
+    }
+
+    /// A table, created as `migrate` creates one: the app role's grants by the default
+    /// privileges, mirrored to the root role.
+    async fn widget(tdb: &TestDatabase) {
+        tdb.run_as_platform(
+            "DO $$ BEGIN \
+                 EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', session_user); \
+             END $$; \
+             CREATE TABLE widget (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())",
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_root_role_with_bypassrls(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        assert_eq!(
+            contract(&tdb).await,
+            Vec::<String>::new(),
+            "the provisioned shape passes"
+        );
+        let root = own_root(&tdb).await;
+        assert_eq!(shape(&tdb, &root).await, Vec::<String>::new());
+        admin(&tdb, &format!("ALTER ROLE {} BYPASSRLS", quote_identifier(&root))).await;
+        let problems = shape(&tdb, &root).await;
+        assert_eq!(
+            problems,
+            [format!("the role {root} has BYPASSRLS; it must be NOBYPASSRLS")]
+        );
+        admin(
+            &tdb,
+            &format!("ALTER ROLE {} NOBYPASSRLS LOGIN", quote_identifier(&root)),
+        )
+        .await;
+        let problems = shape(&tdb, &root).await;
+        assert_eq!(problems, [format!("the role {root} can log in; it must be NOLOGIN")]);
+        // R5: no other attribute.
+        admin(
+            &tdb,
+            &format!(
+                "ALTER ROLE {} NOLOGIN INHERIT CREATEROLE CREATEDB",
+                quote_identifier(&root)
+            ),
+        )
+        .await;
+        let problems = shape(&tdb, &root).await;
+        assert_eq!(
+            problems,
+            ["INHERIT", "CREATEROLE", "CREATEDB"].map(|a| format!("the role {root} has {a}; it must be NO{a}"))
+        );
+        admin(&tdb, &format!("DROP ROLE {}", quote_identifier(&root))).await;
+        let problems = shape(&tdb, &root).await;
+        assert!(problems[0].contains("does not exist"), "{problems:?}");
+    }
+
+    /// The shape case for a role that is not there; the cluster's `kn_org_root` is never dropped.
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_missing_root_role(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let root = own_root(&tdb).await;
+        admin(&tdb, &format!("DROP ROLE {}", quote_identifier(&root))).await;
+        let app = tdb.app_role();
+        assert_eq!(
+            shape(&tdb, &root).await,
+            [format!(
+                "the role {root} does not exist (CREATE ROLE {root} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB; GRANT {root} TO {app})"
+            )]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_root_role_that_is_a_member_of_the_app_role(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let root = own_root(&tdb).await;
+        let quoted = quote_identifier(&root);
+        let app = tdb.app_role().to_owned();
+        let app_quoted = quote_identifier(&app);
+        // Postgres refuses a membership loop, so the app role cannot also take the root role.
+        admin(
+            &tdb,
+            &format!("REVOKE {quoted} FROM {app_quoted}; GRANT {app_quoted} TO {quoted}"),
+        )
+        .await;
+        let problems = shape(&tdb, &root).await;
+        assert_eq!(
+            problems,
+            [
+                format!("the app role {app} is not a member of {root} (GRANT {root} TO {app})"),
+                format!("the role {root} is a member of the app role {app}; the reach policies would apply to it"),
+            ]
+        );
+        // Any other role's privileges are refused too: kn_platform's would be its ownership.
+        admin(
+            &tdb,
+            &format!(
+                "REVOKE {app_quoted} FROM {quoted}; GRANT {quoted} TO {app_quoted}; GRANT {PLATFORM_ROLE} TO {quoted}"
+            ),
+        )
+        .await;
+        let problems = shape(&tdb, &root).await;
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains(&format!("is a member of {PLATFORM_ROLE}")),
+            "{problems:?}"
+        );
+        admin(&tdb, &format!("DROP ROLE {quoted}")).await;
+    }
+
+    /// The root role lacks what the app role holds: a privilege on an object, a default
+    /// privilege, or the app role's membership in it.
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_root_role_with_missing_grants(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        widget(&tdb).await;
+        serve(&tdb).await.unwrap();
+        let app = quote_identifier(tdb.app_role());
+        admin(&tdb, "REVOKE SELECT ON widget FROM kn_org_root").await;
+        refused(
+            serve(&tdb).await,
+            &format!(
+                "the role {} holds SELECT on TABLE public.widget that kn_org_root does not",
+                tdb.app_role()
+            ),
+        );
+        admin(
+            &tdb,
+            "ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform REVOKE DELETE ON TABLES FROM kn_org_root",
+        )
+        .await;
+        refused(
+            serve(&tdb).await,
+            "the default privilege DELETE on TABLES of kn_platform",
+        );
+        // migrate mirrors them back.
+        tdb.mirror_grants().await;
+        serve(&tdb).await.unwrap();
+
+        admin(&tdb, &format!("REVOKE kn_org_root FROM {app}")).await;
+        refused(
+            serve(&tdb).await,
+            &format!("the app role {} is not a member of kn_org_root", tdb.app_role()),
+        );
+        assert!(
+            contract(&tdb)
+                .await
+                .iter()
+                .any(|p| p.contains("is not a member of kn_org_root")),
+            "migrate refuses it too"
+        );
+        admin(&tdb, &format!("GRANT kn_org_root TO {app}")).await;
+        serve(&tdb).await.unwrap();
+    }
+
+    /// The root role holds what the app role does not: a privilege on an object or a default
+    /// privilege.
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_root_role_with_extra_grants(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        widget(&tdb).await;
+        serve(&tdb).await.unwrap();
+        admin(&tdb, "GRANT TRUNCATE ON widget TO kn_org_root").await;
+        refused(
+            serve(&tdb).await,
+            &format!(
+                "the role kn_org_root holds TRUNCATE on TABLE public.widget that {} does not",
+                tdb.app_role()
+            ),
+        );
+        admin(
+            &tdb,
+            "REVOKE TRUNCATE ON widget FROM kn_org_root; \
+             ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT TRUNCATE ON TABLES TO kn_org_root",
+        )
+        .await;
+        refused(
+            serve(&tdb).await,
+            "the default privilege TRUNCATE on TABLES of kn_platform",
+        );
+        tdb.mirror_grants().await;
+        serve(&tdb).await.unwrap();
+        let mut conn = tdb.app_connection().await;
+        assert!(
+            root_grant_problems(&mut conn, tdb.app_role(), crate::policy::ROOT_ROLE)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        conn.close().await.unwrap();
+    }
+
+    /// `serve` refuses a database whose root role breaks the contract (here: the app role cannot
+    /// take it), as `migrate` does. The test changes only its own app role's membership: a change
+    /// to the cluster's `kn_org_root` itself would reach every test running beside it (the shape
+    /// cases use a role of their own, `own_root`).
+    #[sqlx::test(migrations = false)]
+    async fn serve_refuses_a_bad_root_role(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        serve(&tdb).await.unwrap();
+        let app = tdb.app_role().to_owned();
+        let quoted = quote_identifier(&app);
+        admin(&tdb, &format!("REVOKE kn_org_root FROM {quoted}")).await;
+        refused(
+            serve(&tdb).await,
+            &format!("the app role {app} is not a member of kn_org_root"),
+        );
+        admin(&tdb, &format!("GRANT kn_org_root TO {quoted}")).await;
+        serve(&tdb).await.unwrap();
+    }
+
+    /// A tree policy `TO` a role that is neither this session's app role nor `kn_org_root`, as
+    /// after a `DATABASE_URL` login change. The policy is created as `ReplaceTreePolicies` creates
+    /// it (`TO SESSION_USER`), then moved.
+    async fn tree_policies(tdb: &TestDatabase) {
+        tdb.run_as_platform(
+            "CREATE TABLE tree_widget (id uuid PRIMARY KEY, org_node_id uuid NOT NULL); \
+             ALTER TABLE tree_widget ENABLE ROW LEVEL SECURITY; \
+             CREATE POLICY org_node_reach ON tree_widget AS RESTRICTIVE FOR ALL TO SESSION_USER USING (true); \
+             CREATE POLICY org_node_root_insert ON tree_widget AS RESTRICTIVE FOR INSERT TO kn_org_root WITH CHECK (true)",
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn role_contract_refuses_a_policy_for_another_role(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        tree_policies(&tdb).await;
+        assert_eq!(contract(&tdb).await, Vec::<String>::new());
+        let (other, _) = tdb.create_login_role("other").await;
+        admin(
+            &tdb,
+            &format!(
+                "ALTER POLICY org_node_reach ON tree_widget TO {}",
+                quote_identifier(&other)
+            ),
+        )
+        .await;
+        assert_eq!(
+            contract(&tdb).await,
+            ["the tree policy org_node_reach on public.tree_widget is not for this session's role (spec p9/03 R12a)"]
+        );
+        // A root write check for the app role is as wrong as a reach policy for the root role.
+        admin(
+            &tdb,
+            &format!(
+                "ALTER POLICY org_node_reach ON tree_widget TO {}; \
+                 ALTER POLICY org_node_root_insert ON tree_widget TO {}",
+                quote_identifier(tdb.app_role()),
+                quote_identifier(tdb.app_role())
+            ),
+        )
+        .await;
+        assert_eq!(
+            contract(&tdb).await,
+            [
+                "the tree policy org_node_root_insert on public.tree_widget is not for this session's role (spec p9/03 R12a)"
+            ]
+        );
+        let error = run(&tdb.database(), &[], &[], &DbOptions::default()).await.unwrap_err();
+        assert!(matches!(error, MigrateError::RoleContract(_)), "{error:?}");
+        admin(&tdb, &format!("DROP ROLE {}", quote_identifier(&other))).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn serve_refuses_a_policy_for_another_role(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        tree_policies(&tdb).await;
+        serve(&tdb).await.unwrap();
+        let (other, _) = tdb.create_login_role("other").await;
+        admin(
+            &tdb,
+            &format!(
+                "ALTER POLICY org_node_reach ON tree_widget TO {}",
+                quote_identifier(&other)
+            ),
+        )
+        .await;
+        refused(
+            serve(&tdb).await,
+            "the tree policy org_node_reach on public.tree_widget is not for this session's role",
+        );
+        admin(&tdb, "ALTER POLICY org_node_reach ON tree_widget TO PUBLIC").await;
+        refused(
+            serve(&tdb).await,
+            "the tree policy org_node_reach on public.tree_widget",
+        );
+        admin(&tdb, &format!("DROP ROLE {}", quote_identifier(&other))).await;
     }
 }

@@ -380,9 +380,9 @@ impl<'db> ViewReadPreparation<'db> {
     pub fn conn(&mut self) -> SecurityPreparingConn<'_> {
         self.0.conn()
     }
-    /// Reset to the application role and the exact tenant; the transaction stays read only.
-    pub async fn narrow(self) -> Result<TenantTx<'db>> {
-        self.0.narrow().await
+    /// Reset to the bound role and the exact tenant and node; the transaction stays read only.
+    pub async fn narrow(self, node: NodeBinding) -> Result<TenantTx<'db>> {
+        self.0.narrow(node).await
     }
 }
 
@@ -395,9 +395,18 @@ impl<'db> ViewWritePreparation<'db> {
     pub fn conn(&mut self) -> SecurityPreparingConn<'_> {
         self.0.conn()
     }
-    /// Reset to the application role and the exact tenant, with no DDL and no way back.
-    pub async fn narrow(self) -> Result<TenantTx<'db>> {
-        self.0.narrow().await
+    /// Reset to the bound role and the exact tenant and node, with no DDL and no way back.
+    pub async fn narrow(self, node: NodeBinding) -> Result<TenantTx<'db>> {
+        self.0.narrow(node).await
+    }
+}
+
+/// The narrowing check's seam for tests (kn-dev spec p9/03 R4): the app role the check
+/// compares a node binding's `current_user` with.
+#[cfg(test)]
+impl SecurityPreparingTx<'_> {
+    pub(crate) fn expect_application_role(&mut self, role: &str) {
+        self.application_role = role.to_owned();
     }
 }
 
@@ -539,8 +548,10 @@ impl<'db> SecurityPreparingTx<'db> {
     /// narrowed transaction refuses DDL. An apply preparation is refused: it narrows with
     /// [`Self::narrow_for_apply`], the one narrowing that keeps DDL.
     /// Failure/cancellation drops the owned transaction, never a half-narrowed usable handle.
-    pub async fn narrow(self) -> Result<TenantTx<'db>> {
-        self.narrow_after_reset(std::future::ready(())).await
+    /// `node` is the binding the narrowed transaction carries (kn-dev spec p9/03 S1, R4): the
+    /// node and its role are set together.
+    pub async fn narrow(self, node: NodeBinding) -> Result<TenantTx<'db>> {
+        self.narrow_after_reset(node, std::future::ready(())).await
     }
 
     /// Consume a [`SecurityPreparationAuthority::begin_apply`] preparation, exactly as
@@ -549,25 +560,35 @@ impl<'db> SecurityPreparingTx<'db> {
     /// [`TenantTx::ddl`] itself: no new role, the session's closed `DdlOp` set on the
     /// transaction's own data schema, and any other program is refused. `lock_timeout` becomes
     /// the tenant statement limit, as in [`Self::narrow`].
-    pub async fn narrow_for_apply(self) -> Result<TenantTx<'db>> {
+    pub async fn narrow_for_apply(self, node: NodeBinding) -> Result<TenantTx<'db>> {
         if self.program != Program::Apply {
             return Err(DbError::SecurityBoundary("only an apply preparation keeps DDL"));
         }
-        self.reset_to_tenant(std::future::ready(()), false).await
+        self.reset_to_tenant(node, std::future::ready(()), false).await
     }
 
     // Private barrier seam: unit tests pause the real transition after role reset. No
     // operator/test endpoint or cross-crate completion flag is exposed.
-    pub(crate) async fn narrow_after_reset(self, after_reset: impl Future<Output = ()>) -> Result<TenantTx<'db>> {
+    pub(crate) async fn narrow_after_reset(
+        self,
+        node: NodeBinding,
+        after_reset: impl Future<Output = ()>,
+    ) -> Result<TenantTx<'db>> {
         if self.program == Program::Apply {
             return Err(DbError::SecurityBoundary(
                 "an apply preparation narrows with narrow_for_apply",
             ));
         }
-        self.reset_to_tenant(after_reset, true).await
+        self.reset_to_tenant(node, after_reset, true).await
     }
 
-    async fn reset_to_tenant(mut self, after_reset: impl Future<Output = ()>, no_ddl: bool) -> Result<TenantTx<'db>> {
+    async fn reset_to_tenant(
+        mut self,
+        node: NodeBinding,
+        after_reset: impl Future<Output = ()>,
+        no_ddl: bool,
+    ) -> Result<TenantTx<'db>> {
+        let bound = node.resolve(self.target.id())?;
         if !self.tx.security.has(self.target.id()) || self.tx.security.failed() {
             return Err(DbError::SecurityBoundary("preparation is incomplete or unusable"));
         }
@@ -581,13 +602,14 @@ impl<'db> SecurityPreparingTx<'db> {
         // only the fully validated reset below can clear it.
         self.tx.security.failed = true;
         let sql = format!(
-            "SET LOCAL ROLE NONE; SELECT \
-            set_config('app.current_tenant_id', '{}', true), \
+            "{}; SELECT \
+            {}, \
             set_config('statement_timeout', '{}', true), \
             set_config('idle_in_transaction_session_timeout', '{}', true), \
             set_config('lock_timeout', '{}', true), \
             set_config('search_path', 'pg_catalog, public', true), set_config('row_security', 'on', true)",
-            self.target.id(),
+            crate::tx::bound_role_statement(self.target.id(), bound),
+            crate::tx::binding_settings(self.target.id(), bound, node.user(), node.assignment()),
             millis(self.tenant_limits.statement.min(remaining)),
             millis(self.tenant_limits.idle_in_transaction.min(remaining)),
             millis(self.tenant_limits.statement.min(remaining))
@@ -598,13 +620,16 @@ impl<'db> SecurityPreparingTx<'db> {
             Ok::<_, sqlx::Error>(())
         })
         .await?;
-        let (role, isolation, read_only, binding): (String, String, String, String) = bounded(Some(deadline),
-            sqlx::query_as("SELECT current_user::text, current_setting('transaction_isolation'), current_setting('transaction_read_only'), current_setting('app.current_tenant_id')")
+        let (role, isolation, read_only, binding, node_setting): (String, String, String, String, String) = bounded(Some(deadline),
+            sqlx::query_as("SELECT current_user::text, current_setting('transaction_isolation'), current_setting('transaction_read_only'), current_setting('app.current_tenant_id'), current_setting('app.current_org_node')")
                 .fetch_one(&mut *self.tx.tx)).await?;
-        if role != self.application_role
+        // Kn-dev spec p9/03 R4: the bound role, `kn_org_root` for a root binding.
+        let expected_role = crate::tx::binding_role(self.target.id(), bound).unwrap_or(&self.application_role);
+        if role != expected_role
             || isolation != "read committed"
             || read_only != self.program.read_only()
             || binding != self.target.id().to_string()
+            || node_setting != bound.hyphenated().to_string()
         {
             return Err(DbError::SecurityBoundary("role or scope reset verification failed"));
         }
@@ -623,6 +648,8 @@ impl<'db> SecurityPreparingTx<'db> {
             tx: export_snapshot::TenantTransaction::Sqlx(tx),
             id,
             scope: self.target,
+            node: bound,
+            assignment: node.assignment(),
             span,
             poisoned: security,
             bound: None,

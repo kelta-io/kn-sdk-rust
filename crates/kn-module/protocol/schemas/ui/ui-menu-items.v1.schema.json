@@ -52,7 +52,7 @@
       "properties": {
         "key": { "$ref": "#/$defs/key", "description": "Test ids and diffs. Stored keys match ^[a-zA-Z0-9_-]{1,100}$; the manifest's expanded keys add `<source key>.<route or collection name>`." },
         "label": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Plain text. Required on a group, absent on a source." },
-        "icon": { "type": "string", "maxLength": 50, "description": "A name of the catalog's icon set. Absent on a source." },
+        "icon": { "type": "string", "maxLength": 50, "x-kn-icon": true, "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source." },
         "areas": {
           "type": "array",
           "description": "Show the item only in these areas (`portal`: the portal's app chrome, kn-dev spec p5/10). Absent on a source.",
@@ -90,7 +90,7 @@
           "description": "Expanded per caller in the manifest. setup-categories is top level only."
         },
         "action": {
-          "enum": ["shell.switch-workspace", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
+          "enum": ["shell.switch-workspace", "shell.switch-assignment", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
           "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change."
         }
       },

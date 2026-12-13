@@ -108,6 +108,8 @@ impl AuditQueue {
         producer: &str,
     ) -> Result<PendingReceipt> {
         let tenant = tx.tenant();
+        // Kn-dev spec p9/06 R56: the actor's node and assignment are the transaction's binding.
+        let event = &event.placed(tenant.as_uuid(), tx.node(), tx.assignment());
         let rendered = event.render(Some(tenant.as_uuid()), producer)?;
         let receipt = self.outbox.enqueue(tx, rendered.message()).await?;
         let record = NewPending {
@@ -147,6 +149,8 @@ pub async fn enqueue_for(
     event: AuditEvent,
 ) -> Result<PendingReceipt> {
     let lane = queue.admit(tenant.as_uuid(), &event)?;
+    // Kn-dev spec p9/06 R56: platform work for a tenant acts at its root.
+    let event = event.placed(tenant.as_uuid(), tenant.as_uuid(), None);
     let rendered = event.render(Some(tenant.as_uuid()), queue.producer)?;
     let receipt = queue
         .outbox

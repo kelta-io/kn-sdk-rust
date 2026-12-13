@@ -120,7 +120,7 @@
   },
   "$defs": {
     "create": {
-      "description": "The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.",
+      "description": "The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). A token acts as one org assignment of its owner (kn-dev spec p9/02 R24): the self-service mint takes the caller's binding, the admin mint the `orgAssignment` relationship. Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.",
       "type": "object",
       "required": [
         "data"
@@ -151,6 +151,37 @@
                 "expiresAt": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "description": "(kn-dev spec p9/02 R24) Only the admin route reads it; the self-service mint takes the caller's own binding and ignores it.",
+              "properties": {
+                "orgAssignment": {
+                  "type": "object",
+                  "description": "The live org assignment of the owner the token acts as; default the owner's root assignment. Anything else answers `400` `reference` at `/data/relationships/orgAssignment`.",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "org-assignments"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

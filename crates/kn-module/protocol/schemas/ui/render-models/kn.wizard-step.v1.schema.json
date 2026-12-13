@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.wizard-step.v1.schema.json",
+  "title": "kn.wizard-step render model v1",
+  "description": "The `model` of a `kn.wizard-step` 2.0.0 node (kn-dev spec p2/45 R35): its place among its wizard's visible steps (`index` from 0, null when it does not show) of `count`. Only the current step is projected.",
+  "type": "object",
+  "required": [
+    "index",
+    "count"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "index": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

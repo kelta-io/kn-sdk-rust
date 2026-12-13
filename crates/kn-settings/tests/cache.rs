@@ -62,6 +62,7 @@ fn tenant_layer(tenant: TenantId, value: Value) -> TenantLayer {
         values: vec![TenantValue {
             scope: Scope::Tenant,
             profile_id: None,
+            org_node_id: None,
             key: KEY.into(),
             value,
         }],

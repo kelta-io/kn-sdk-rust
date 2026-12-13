@@ -123,7 +123,7 @@
     {
       "key": "notify.from.name",
       "label": "From name",
-      "description": "The display name of the From address; a tenant may set its own. Null: the address alone.",
+      "description": "The display name of the From address; a tenant may set its own, and an org node its own (kn-dev spec p9/08 R20: read at the message's node at each attempt). Null: the address alone.",
       "category": "email",
       "schema": {
         "type": [
@@ -136,7 +136,8 @@
       "default": null,
       "allowedScopes": [
         "platform",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin"
     },
@@ -661,6 +662,72 @@
         "maximum": 604800
       },
       "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.push.enabled",
+      "label": "Push notifications",
+      "description": "Whether this workspace sends push notifications to its users' devices (kn-dev spec p8/02 R53, Q6). Off: a push send answers 409 PUSH_DISABLED and nothing is sent; devices stay registered. Each user still decides through the device's own prompt.",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.push.apns.production-url",
+      "label": "APNs production endpoint",
+      "description": "The APNs provider API kn-notify sends a production device's push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",
+      "category": "notify",
+      "schema": {
+        "type": "string",
+        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+        "maxLength": 255
+      },
+      "default": "https://api.push.apple.com",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.push.apns.sandbox-url",
+      "label": "APNs sandbox endpoint",
+      "description": "The APNs provider API kn-notify sends a development build's (sandbox) push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",
+      "category": "notify",
+      "schema": {
+        "type": "string",
+        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+        "maxLength": 255
+      },
+      "default": "https://api.sandbox.push.apple.com",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.push.apns.timeout-ms",
+      "label": "APNs request timeout",
+      "description": "The deadline of one APNs request, connection included (kn-dev spec p8/02 R52, rule 8). Past it the attempt is retried with the delivery backoff.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 10000,
       "allowedScopes": [
         "platform"
       ],

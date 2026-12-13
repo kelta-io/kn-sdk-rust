@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
+  "title": "Column display v1",
+  "description": "A list view's `columnDisplay` (kn-dev spec p8/14 R24): per column, a field display that overrides the field's own member by member (`rules` whole). Each key is one of the view's `columns` (`400 columnUnknown` at `/data/attributes/columnDisplay/<key>`); each value is checked as a field's `display` is, against the column's field.",
+  "type": "object",
+  "maxProperties": 50,
+  "propertyNames": {"minLength": 1, "maxLength": 200},
+  "additionalProperties": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json"}
+}

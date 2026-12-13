@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-control.v1.schema.json",
+  "title": "kn.record-control render model v1",
+  "description": "The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record; a non-editable derived field on a create and an edit, with its live preview, kn-dev spec p8/16 R20); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "hidden",
+            "notApplicable"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "unknown"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "field",
+        "label",
+        "span",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "readOnly"
+        },
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "span": {
+          "type": "integer"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "field",
+        "label",
+        "renderer",
+        "value",
+        "error",
+        "required",
+        "help",
+        "disabled",
+        "span"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "value": {},
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/option"
+          }
+        },
+        "free": {
+          "type": "boolean"
+        },
+        "reference": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/reference"
+        },
+        "status": {
+          "const": "ready"
+        },
+        "span": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "writeOnly": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/writeOnly"
+        },
+        "keepsBlank": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/keepsBlank"
+        },
+        "placeholder": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/placeholder"
+        },
+        "affix": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/affix"
+        },
+        "decimal": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/decimal"
+        },
+        "hierarchical": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/hierarchical"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "heading",
+      "level": 4,
+      "content": []
+    }
+  ]
+}

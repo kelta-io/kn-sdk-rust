@@ -65,8 +65,9 @@ fn render(name: &'static str, p: &str) -> Statements {
         name,
         enqueue: s(format!(
             "INSERT INTO {p}job_queue (id, tenant_id, kind, payload, run_at, max_attempts, \
-                                       backoff_seconds, timeout_seconds) \
-             VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5::float8), $6, $7, $8)"
+                                       backoff_seconds, timeout_seconds, org_node_id, org_assignment_id, bound_at) \
+             VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5::float8), $6, $7, $8, $9, $10, \
+                     to_timestamp(($11::bigint)::float8 / 1000000))"
         )),
         // One claimer at a time per queue: the running counts it reads stay true until it
         // commits, so the per-tenant limit is exact across replicas.
@@ -88,10 +89,12 @@ fn render(name: &'static str, p: &str) -> Statements {
                                      attempts = attempts + 1 \
              WHERE id = (SELECT id FROM {p}job_queue WHERE tenant_id = $1 AND {CLAIMABLE} \
                          ORDER BY run_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) \
-             RETURNING tenant_id, id"
+             RETURNING tenant_id, id, org_node_id, org_assignment_id"
         )),
         load: s(format!(
             "SELECT kind, payload, attempts, max_attempts, backoff_seconds, timeout_seconds, last_error, \
+                    org_node_id, org_assignment_id, \
+                    (extract(epoch FROM bound_at) * 1000000)::bigint AS bound_us, \
                     (extract(epoch FROM run_at) * 1000000)::bigint AS run_us, \
                     (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
              FROM {p}job_queue WHERE id = $1 AND tenant_id = $2 AND lease = $3"
@@ -116,11 +119,13 @@ fn render(name: &'static str, p: &str) -> Statements {
         move_dead: s(format!(
             "WITH moved AS (DELETE FROM {p}job_queue WHERE id = $1 AND lease = $2 \
                             RETURNING id, tenant_id, kind, payload, attempts, max_attempts, backoff_seconds, \
-                                      timeout_seconds, last_error, created_at) \
+                                      timeout_seconds, last_error, created_at, org_node_id, org_assignment_id, \
+                                      bound_at) \
              INSERT INTO {p}job_queue_dead (id, tenant_id, kind, payload, attempts, max_attempts, \
-                                            backoff_seconds, timeout_seconds, last_error, created_at, reason) \
+                                            backoff_seconds, timeout_seconds, last_error, created_at, reason, \
+                                            org_node_id, org_assignment_id, bound_at) \
              SELECT id, tenant_id, kind, payload, attempts, max_attempts, backoff_seconds, timeout_seconds, \
-                    last_error, created_at, $3 FROM moved"
+                    last_error, created_at, $3, org_node_id, org_assignment_id, bound_at FROM moved"
         )),
         dead_list: s(format!(
             "SELECT id, tenant_id, kind, attempts, max_attempts, last_error, reason, \
@@ -131,11 +136,12 @@ fn render(name: &'static str, p: &str) -> Statements {
         dead_replay: s(format!(
             "WITH moved AS (DELETE FROM {p}job_queue_dead WHERE id = $1 \
                             RETURNING id, tenant_id, kind, payload, max_attempts, backoff_seconds, \
-                                      timeout_seconds, last_error, created_at) \
+                                      timeout_seconds, last_error, created_at, org_node_id, org_assignment_id) \
              INSERT INTO {p}job_queue (id, tenant_id, kind, payload, run_at, max_attempts, backoff_seconds, \
-                                       timeout_seconds, last_error, created_at) \
+                                       timeout_seconds, last_error, created_at, org_node_id, org_assignment_id, \
+                                       bound_at) \
              SELECT id, tenant_id, kind, payload, now(), max_attempts, backoff_seconds, timeout_seconds, \
-                    last_error, created_at FROM moved"
+                    last_error, created_at, org_node_id, org_assignment_id, now() FROM moved"
         )),
         dead_discard: s(format!("DELETE FROM {p}job_queue_dead WHERE id = $1")),
         depth: s(format!(

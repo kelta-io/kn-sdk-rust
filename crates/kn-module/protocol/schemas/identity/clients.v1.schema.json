@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/clients.v1.schema.json",
   "title": "identity.clients",
-  "description": "The value of the platform setting `identity.clients` (spec p1/09a → Clients): the relying parties of every tenant issuer. This schema is the setting definition's `schema` (packages/system-modules/kn-identity/platform/setting-definitions.json); its value check `x-kn-check: oidc-clients`, which core runs on every write and kn-identity's reader runs again, adds the rules a schema cannot say: unique `clientId`s; at least one `redirectUris` entry for `exact` and `origin-tenant-callback`; `requirePkce` true for a public client; redirect and post-logout URIs absolute, `https` (`http` only on a loopback host: `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`), without fragment, userinfo or `*`; `accessTokenTtlSeconds` at most 3600 with `refreshTokens` (86400 otherwise, fixed by the edge's check 8a); `exact` post-logout rule needs a `postLogoutRedirectUris` entry; `refreshTokenCookie` needs `refreshTokens` and a public client; `tokenEndpointAuthMethods` only on a confidential client. A confidential client's secret is set with `kn identity-client-secret`, never here. `apiAccess` gives the client's access tokens `aud` `I/api` (else `I/userinfo`).",
+  "description": "The value of the platform setting `identity.clients` (spec p1/09a → Clients): the relying parties of every tenant issuer. This schema is the setting definition's `schema` (packages/system-modules/kn-identity/platform/setting-definitions.json); its value check `x-kn-check: oidc-clients`, which core runs on every write and kn-identity's reader runs again, adds the rules a schema cannot say: unique `clientId`s; at least one `redirectUris` entry for `exact` and `origin-tenant-callback`; `requirePkce` true for a public client; redirect and post-logout URIs absolute, `https` (`http` only on a loopback host: `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`), without fragment, userinfo or `*`; `accessTokenTtlSeconds` at most 3600 with `refreshTokens` (86400 otherwise, fixed by the edge's check 8a); `exact` post-logout rule needs a `postLogoutRedirectUris` entry; `refreshTokenCookie` needs `refreshTokens` and a public client; `tokenEndpointAuthMethods` only on a confidential client. `native-app-scheme` needs a public client with `requireDpop`, `refreshTokens`, no `refreshTokenCookie` and no `redirectUris`; `deviceGrant` needs a public client with `requireDpop` and `refreshTokens`; `requireDpop` needs a public client; `browserSessionBound: false` needs `requireDpop` (kn-dev spec p8/03 R2; the `allOf` below says them too). A confidential client's secret is set with `kn identity-client-secret`, never here. `apiAccess` gives the client's access tokens `aud` `I/api` (else `I/userinfo`).",
   "type": "array",
   "maxItems": 64,
   "items": {
@@ -51,8 +51,10 @@
         "enum": [
           "exact",
           "origin-tenant-callback",
-          "loopback-tenant-callback"
-        ]
+          "loopback-tenant-callback",
+          "native-app-scheme"
+        ],
+        "description": "`native-app-scheme` (kn-dev spec p8/03 R3): a redirect URI is exactly `<app scheme>:/{slug}/auth/callback` (RFC 8252 §7.1), where the app schemes are the bundle ids of `native.apple.app-ids` and the package names of `native.android.app-ids`, lower-cased."
       },
       "redirectUris": {
         "type": "array",
@@ -103,7 +105,9 @@
             "tenant_id",
             "profile_id",
             "user_type",
-            "profile_name"
+            "profile_name",
+            "org_node",
+            "org_assignment"
           ]
         }
       },
@@ -132,8 +136,127 @@
       "firstParty": {
         "type": "boolean",
         "description": "The platform's own client (kn-dev spec p5/01 C8 (11)): an unnarrowed access token of it (`apiAccess`, and a scope of `openid`, `profile` and `email` only) may be the source of a delegated token. Default false; seeded true for `kelta-platform` and `kelta-cli`. `kn-module-host` is reserved and never a client."
+      },
+      "requireDpop": {
+        "type": "boolean",
+        "description": "Code redemption and every refresh need a DPoP proof (RFC 9449) by the key the authorization request named in `dpop_jkt` (kn-dev spec p8/03 R4–R8). Public clients only. Default false."
+      },
+      "deviceGrant": {
+        "type": "boolean",
+        "description": "The client may use the device authorization grant (RFC 8628, kn-dev spec p8/03 R16–R19). Needs a public client with `requireDpop` and `refreshTokens`. Default false."
+      },
+      "browserSessionBound": {
+        "type": "boolean",
+        "description": "A grant records the browser session its code came from, so end-session ends it (kn-dev spec p8/03 R11). Default true; false needs `requireDpop`."
       }
-    }
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "redirectRule": {
+              "const": "native-app-scheme"
+            }
+          },
+          "required": [
+            "redirectRule"
+          ]
+        },
+        "then": {
+          "properties": {
+            "type": {
+              "const": "public"
+            },
+            "requireDpop": {
+              "const": true
+            },
+            "refreshTokens": {
+              "const": true
+            },
+            "refreshTokenCookie": {
+              "const": false
+            },
+            "redirectUris": {
+              "maxItems": 0
+            }
+          },
+          "required": [
+            "requireDpop",
+            "refreshTokens"
+          ]
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "deviceGrant": {
+              "const": true
+            }
+          },
+          "required": [
+            "deviceGrant"
+          ]
+        },
+        "then": {
+          "properties": {
+            "type": {
+              "const": "public"
+            },
+            "requireDpop": {
+              "const": true
+            },
+            "refreshTokens": {
+              "const": true
+            }
+          },
+          "required": [
+            "requireDpop",
+            "refreshTokens"
+          ]
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "requireDpop": {
+              "const": true
+            }
+          },
+          "required": [
+            "requireDpop"
+          ]
+        },
+        "then": {
+          "properties": {
+            "type": {
+              "const": "public"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "browserSessionBound": {
+              "const": false
+            }
+          },
+          "required": [
+            "browserSessionBound"
+          ]
+        },
+        "then": {
+          "properties": {
+            "requireDpop": {
+              "const": true
+            }
+          },
+          "required": [
+            "requireDpop"
+          ]
+        }
+      }
+    ]
   },
   "examples": [
     [

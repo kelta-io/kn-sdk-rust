@@ -66,12 +66,13 @@
       "maxItems": 3
     },
     "brand": {
-      "description": "The tenant's brand for its mail (kn-dev spec p5/02 C17): the tenant-scope active theme's light logo, only when it is https, has no userinfo and its origin is in the effective edge.image-origins, and its light primary color. Each member null when unset or not allowed. kn-notify re-checks both before they reach the render context as tenant.brand, and drops a failing value to null. Absent from a core older than p5/02: kn-notify then renders with both null.",
+      "description": "The tenant's brand for its mail (kn-dev spec p5/02 C17): the active theme's light logo at the tenant, or at the `orgNode` the read names (kn-dev spec p9/08 R18), only when it is https, has no userinfo and its origin is in the effective edge.image-origins, and its light primary color. Each member null when unset or not allowed. kn-notify re-checks both before they reach the render context as tenant.brand, and drops a failing value to null. Absent from a core older than p5/02: kn-notify then renders with both null. `name` (kn-dev spec p9/08 R18): the effective `ui.brand.name` at that node, null when unset; kn-notify adds it to the render context as tenant.brand.name.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "logoUrl",
-        "primaryColor"
+        "primaryColor",
+        "name"
       ],
       "properties": {
         "logoUrl": {
@@ -87,6 +88,13 @@
             "null"
           ],
           "pattern": "^#[0-9a-f]{6}$"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
         }
       }
     }

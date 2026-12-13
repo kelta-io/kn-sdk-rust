@@ -13,42 +13,137 @@
     },
     "input": {
       "type": "object",
-      "required": ["to", "templateKey"],
+      "required": [
+        "to",
+        "templateKey"
+      ],
       "additionalProperties": false,
       "description": "The `send` operation's input, closed: version 1's members plus the six header members.",
       "properties": {
-        "to": { "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/to" },
-        "templateKey": { "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/templateKey" },
-        "locale": { "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/locale" },
-        "variables": { "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/variables" },
-        "record": { "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/record" },
-        "replyTo": { "type": "string", "minLength": 3, "maxLength": 254, "description": "The `Reply-To`: one addr-spec, without a display name." },
-        "fromName": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$", "description": "The From display name for this message, in place of `notify.from.name`: 1–100 characters, no control character." },
-        "fromAddress": { "type": "string", "minLength": 3, "maxLength": 254, "description": "The From and envelope sender: one addr-spec in the domain of the tenant's own relay's `notify.relay.from-address` (see the root description). Absent: the relay's From address." },
-        "inReplyTo": { "$ref": "#/$defs/msgId", "description": "The `In-Reply-To`: one msg-id." },
-        "references": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/msgId" }, "description": "The `References`: 1–20 msg-ids, at most 998 characters joined by single spaces (kn-notify checks the joined length)." },
-        "autoSubmitted": { "enum": ["auto-generated", "auto-replied", "no"], "default": "auto-generated", "description": "The `Auto-Submitted` header: `auto-generated` (the default, every version 1 mail's), `auto-replied`, or `no` (a human's mail: no `Auto-Submitted` header)." }
+        "to": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/to"
+        },
+        "templateKey": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/templateKey"
+        },
+        "locale": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/locale"
+        },
+        "variables": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/variables"
+        },
+        "record": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/record"
+        },
+        "replyTo": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "The `Reply-To`: one addr-spec, without a display name."
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "The From display name for this message, in place of `notify.from.name`: 1–100 characters, no control character."
+        },
+        "fromAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "The From and envelope sender: one addr-spec in the domain of the tenant's own relay's `notify.relay.from-address` (see the root description). Absent: the relay's From address."
+        },
+        "inReplyTo": {
+          "$ref": "#/$defs/msgId",
+          "description": "The `In-Reply-To`: one msg-id."
+        },
+        "references": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/msgId"
+          },
+          "description": "The `References`: 1–20 msg-ids, at most 998 characters joined by single spaces (kn-notify checks the joined length)."
+        },
+        "autoSubmitted": {
+          "enum": [
+            "auto-generated",
+            "auto-replied",
+            "no"
+          ],
+          "default": "auto-generated",
+          "description": "The `Auto-Submitted` header: `auto-generated` (the default, every version 1 mail's), `auto-replied`, or `no` (a human's mail: no `Auto-Submitted` header)."
+        },
+        "orgNode": {
+          "$ref": "kn-notify.send.v1.schema.json#/$defs/input/properties/orgNode"
+        }
       }
     },
     "output": {
       "type": "object",
-      "required": ["id", "status", "locale", "replayed", "messageId"],
+      "required": [
+        "id",
+        "status",
+        "locale",
+        "replayed",
+        "messageId"
+      ],
       "additionalProperties": false,
       "description": "The queued message (or, on a replay, the first one): version 1's output plus `messageId`.",
       "properties": {
-        "id": { "type": "string", "format": "uuid", "description": "The `email-messages` resource's id." },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED", "SUPPRESSED"], "description": "The message's status when the call answered." },
-        "locale": { "type": "string", "description": "The locale of the variant that was sent." },
-        "replayed": { "type": "boolean", "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued." },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The `email-messages` resource's id."
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "SENDING",
+            "SENT",
+            "FAILED",
+            "SUPPRESSED"
+          ],
+          "description": "The message's status when the call answered."
+        },
+        "locale": {
+          "type": "string",
+          "description": "The locale of the variant that was sent."
+        },
+        "replayed": {
+          "type": "boolean",
+          "description": "True when the `Idempotency-Key` named an earlier message: nothing new was queued."
+        },
         "messageId": {
-          "oneOf": [{ "$ref": "#/$defs/msgId" }, { "type": "null" }],
+          "oneOf": [
+            {
+              "$ref": "#/$defs/msgId"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "The `Message-ID` header value the mail is sent with, angle brackets included: `<{id}@{From domain}>`, fixed when the message is queued (the From domain is `fromAddress`'s, else the relay's From address then in effect) and used by every attempt. Null when the tenant had no From address when the message was queued (its attempts then fail `RELAY_NOT_CONFIGURED`, or derive the id if one is set by then), and on a replay of a message queued before version 2."
         }
       },
-      "examples": [{ "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "QUEUED", "locale": "en", "replayed": false, "messageId": "<019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02@support.example.com>" }]
+      "examples": [
+        {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02",
+          "status": "QUEUED",
+          "locale": "en",
+          "replayed": false,
+          "messageId": "<019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02@support.example.com>"
+        }
+      ]
     },
     "errorName": {
-      "enum": ["Notify.UnknownTemplate", "Notify.Invalid", "Notify.LimitExceeded"],
+      "enum": [
+        "Notify.UnknownTemplate",
+        "Notify.Invalid",
+        "Notify.LimitExceeded"
+      ],
       "description": "Version 1's names. `Notify.Invalid` also covers a header member outside its grammar (`cause` the code at its pointer) and a `fromAddress` the tenant may not send from (`cause` `tenantRelay at /fromAddress`)."
     }
   },
@@ -56,15 +151,29 @@
     {
       "to": "ada@example.com",
       "templateKey": "kn_support.reply",
-      "variables": { "body": "Thanks, we fixed it.", "subject": "Re: Login fails", "mailboxName": "Support", "agentName": "Grace" },
-      "record": { "type": "kn_support_threads", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901" },
+      "variables": {
+        "body": "Thanks, we fixed it.",
+        "subject": "Re: Login fails",
+        "mailboxName": "Support",
+        "agentName": "Grace"
+      },
+      "record": {
+        "type": "kn_support_threads",
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901"
+      },
       "replyTo": "support+r.k1f9q2@reply.example.com",
       "fromName": "Example Support",
       "fromAddress": "support@example.com",
       "inReplyTo": "<CAF1x2y3@mail.example.net>",
-      "references": ["<0a1b2c@mail.example.net>", "<CAF1x2y3@mail.example.net>"],
+      "references": [
+        "<0a1b2c@mail.example.net>",
+        "<CAF1x2y3@mail.example.net>"
+      ],
       "autoSubmitted": "no"
     },
-    { "to": "ada@example.com", "templateKey": "acc_shop.welcome" }
+    {
+      "to": "ada@example.com",
+      "templateKey": "acc_shop.welcome"
+    }
   ]
 }

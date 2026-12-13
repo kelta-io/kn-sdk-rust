@@ -10,12 +10,22 @@
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "aliases": {
       "description": "Input names accepted for this key.",
       "title": "aliases",
       "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
+    "codec": {
+      "description": "On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values.",
+      "enum": [
+        "rich-text"
+      ],
+      "title": "codec",
+      "type": "string",
+      "x-kn-field-type": "STRING",
       "x-kn-order": 11
     },
     "companions": {
@@ -54,7 +64,7 @@
       "title": "formatter",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 14
+      "x-kn-order": 15
     },
     "key": {
       "description": "The catalog key a field's type names.",
@@ -70,7 +80,7 @@
       "description": "Masking default.",
       "title": "masking",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "platformDerived": {
       "default": false,
@@ -90,7 +100,7 @@
       "title": "relationship",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "renderer": {
       "description": "UI control key.",
@@ -98,7 +108,7 @@
       "title": "renderer",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 13
+      "x-kn-order": 14
     },
     "schema": {
       "description": "On a json type: a JSON Schema every value meets.",
@@ -116,7 +126,7 @@
       "title": "search",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "storageConfig": {
       "description": "Storage parameters: maxLength, bits, precision, scale, dimension, many.",

@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.timeline.v1.schema.json",
+  "title": "kn.timeline render model v1",
+  "description": "The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode the web draws the record's activity itself.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "label",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "activity"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "data",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "source"
+        },
+        "data": {
+          "enum": [
+            "pending",
+            "error"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "data",
+        "empty",
+        "emptyText",
+        "groups",
+        "label",
+        "mode",
+        "more",
+        "moreLabel",
+        "selectable",
+        "selected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "source"
+        },
+        "data": {
+          "const": "ready"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "day",
+              "entries",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "day": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "time",
+                    "allDay",
+                    "timeText",
+                    "relative",
+                    "toneLabel"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "allDay": {
+                      "type": "boolean"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detail": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "actor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "icon": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tone": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "timeText": {
+                      "type": "string"
+                    },
+                    "relative": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "toneLabel": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "object",
+          "required": [
+            "invalid",
+            "remaining"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "remaining": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "invalid": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "label": {
+          "type": "string"
+        },
+        "empty": {
+          "type": "boolean"
+        },
+        "emptyText": {
+          "type": "string"
+        },
+        "moreLabel": {
+          "type": "string"
+        },
+        "selectable": {
+          "type": "boolean"
+        },
+        "selected": {}
+      }
+    }
+  ]
+}

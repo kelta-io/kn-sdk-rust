@@ -1,5 +1,15 @@
 {
   "$defs": {
+    "Codec": {
+      "description": "A value codec.",
+      "oneOf": [
+        {
+          "const": "rich-text",
+          "description": "A `rich-text.v1` document (kn-protocol `schemas/ui/rich-text.v1.schema.json`); a written\nstring is HTML, imported into the document's subset.",
+          "type": "string"
+        }
+      ]
+    },
     "Companion": {
       "additionalProperties": false,
       "description": "A value a field type stores in its own column beside the field's value (spec p2/05 → Companion\ncontract): column `<column>_<suffix>`, served as the attribute `<field>_<suffix>`.",
@@ -592,12 +602,13 @@
       "aliases": [
         "rich_text"
       ],
-      "description": "Formatted text, stored as HTML.",
+      "codec": "rich-text",
+      "description": "Formatted text: a rich-text.v1 document. A write may send HTML, imported into the document's subset.",
       "displayName": "Rich Text",
       "key": "RICH_TEXT",
       "renderer": "rich_text",
       "search": "fulltext",
-      "storageType": "text"
+      "storageType": "json"
     },
     {
       "active": true,
@@ -717,6 +728,17 @@
         "array",
         "null"
       ]
+    },
+    "codec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Codec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "On a `json` entry without `schema`: the value codec that imports, checks, serves and\ngives the text of its values (kn-dev spec ops/ui-portability R27, R29)."
     },
     "companions": {
       "description": "Extra columns a field of the type stores beside its value, each served as its own\nattribute (spec p2/05 → Companion contract).",
@@ -843,6 +865,9 @@
       ]
     },
     "properties": {
+      "codec": {
+        "type": "null"
+      },
       "companions": {
         "maxItems": 0,
         "type": [

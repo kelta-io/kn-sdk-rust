@@ -46,7 +46,7 @@ REVOKE ALL ON FUNCTION kn_pinned_tenant() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION kn_pinned_tenant() TO PUBLIC;
 
 CREATE POLICY tenant_isolation ON tenant FOR ALL
-    USING (id = COALESCE((SELECT kn_pinned_tenant()),
-                         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (id = COALESCE((SELECT kn_pinned_tenant()),
-                              NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (id = (SELECT COALESCE(kn_pinned_tenant(),
+                         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (id = (SELECT COALESCE(kn_pinned_tenant(),
+                              NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

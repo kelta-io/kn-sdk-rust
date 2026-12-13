@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.progress.v1.schema.json",
+  "title": "kn.progress render model v1",
+  "description": "The `model` of a `kn.progress` node (kn-dev spec p2/44 R37–R39): `progressModel` (`progress/model.json`) and its texts.",
+  "type": "object",
+  "required": [
+    "fraction",
+    "invalidText",
+    "max",
+    "min",
+    "state",
+    "tone",
+    "toneText",
+    "value",
+    "valueText"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "state": {
+      "enum": [
+        "determinate",
+        "indeterminate",
+        "invalid"
+      ]
+    },
+    "fraction": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "0–1, exact decimal text with at most 12 fractional digits; null unless determinate."
+    },
+    "tone": {
+      "enum": [
+        "neutral",
+        "info",
+        "success",
+        "warning",
+        "danger"
+      ]
+    },
+    "valueText": {
+      "type": "string",
+      "description": "The format's text, else the percent; `—` when invalid, empty when indeterminate."
+    },
+    "toneText": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "`blocks.progress.tone.<tone>` for warning and danger."
+    },
+    "invalidText": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "min": {},
+    "max": {},
+    "value": {
+      "description": "The value when determinate, else null."
+    }
+  }
+}

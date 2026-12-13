@@ -20,6 +20,14 @@
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "fanOut": {
+      "default": false,
+      "description": "Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22).",
+      "title": "fanOut",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 10
+    },
     "key": {
       "description": "The type's key: a scheduled job's jobType.",
       "maxLength": 100,
@@ -79,7 +87,7 @@
       "title": "since",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "timeoutSeconds": {
       "description": "How long a run may take; a scheduled job may lower it.",

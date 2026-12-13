@@ -328,11 +328,35 @@ impl TestDatabase {
 
     /// Runs `sql` as `migrate` does: the app role after `SET ROLE kn_platform`. Objects it
     /// creates belong to `kn_platform`, and `session_user` is the app role.
+    ///
+    /// Then gives `kn_org_root` the app role's privileges, as `migrate` does after its migrations
+    /// (kn-dev spec p9/03 R6): a root binding runs as that role.
     pub async fn run_as_platform(&self, sql: &str) {
         let mut conn = self.app_connection().await;
         let sql = format!("SET ROLE {PLATFORM_ROLE}; {sql}");
         setup(conn.execute(AssertSqlSafe(sql)).await, "run SQL as kn_platform");
+        self.mirror_grants_on(&mut conn).await;
         setup(conn.close().await, "close");
+    }
+
+    /// Gives `kn_org_root` exactly the app role's privileges (kn-dev spec p9/03 R6), for a test
+    /// that created objects outside [`TestDatabase::run_as_platform`] and `migrate`.
+    pub async fn mirror_grants(&self) {
+        let mut conn = self.app_connection().await;
+        self.mirror_grants_on(&mut conn).await;
+        setup(conn.close().await, "close");
+    }
+
+    async fn mirror_grants_on(&self, conn: &mut PgConnection) {
+        setup(
+            conn.execute(AssertSqlSafe(format!("SET ROLE {PLATFORM_ROLE}"))).await,
+            "become kn_platform",
+        );
+        setup(
+            crate::migrate::mirror_app_grants(conn, &self.app_role).await,
+            "mirror the app role's grants to kn_org_root",
+        );
+        setup(conn.execute("RESET ROLE").await, "reset role");
     }
 
     /// A plain connection as the app role, for probes that must run outside a transaction.
@@ -400,13 +424,24 @@ async fn require_c_collation(admin: &mut PgConnection, database: &str) {
     );
 }
 
-/// Creates the app role (LOGIN NOINHERIT, member of `kn_platform`) and gives `kn_platform` the
-/// database.
+/// Creates the app role (LOGIN NOINHERIT, member of `kn_platform` and of `kn_org_root`) and gives
+/// `kn_platform` the database. The cluster's `kn_org_root` is created here when it is missing
+/// (kn-dev spec p9/03 R5: `scripts/test-db.sh` and CI's test services create it too). Every test
+/// database runs this at once on a shared cluster: the role is altered only when it is not yet
+/// `NOINHERIT`, and a concurrent alter of the same role (`tuple concurrently updated`) is another
+/// test's, which made the same change.
 async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, password: &str) {
+    let root = crate::policy::ROOT_ROLE;
     let sql = format!(
-        "DROP ROLE IF EXISTS {role}; \
+        "DO $$ BEGIN CREATE ROLE {root} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB; \
+         EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; \
+         DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{root}' AND rolinherit) \
+         THEN ALTER ROLE {root} NOINHERIT; END IF; \
+         EXCEPTION WHEN internal_error THEN NULL; END $$; \
+         DROP ROLE IF EXISTS {role}; \
          CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{password}'; \
          GRANT {PLATFORM_ROLE} TO {role}; \
+         GRANT {root} TO {role}; \
          ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
         role = quote_identifier(role),
         db = quote_identifier(database),
@@ -415,7 +450,7 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
 }
 
 /// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
-const TEMPLATE_REVISION: u32 = 1;
+const TEMPLATE_REVISION: u32 = 2;
 
 fn template_digest(fingerprint: &str) -> [u8; 32] {
     Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()
@@ -480,12 +515,75 @@ fn database_from_url(url: &str) -> Database {
 /// The RLS-off test double (§6): a transaction bound to `scope`'s tenant, but running as
 /// `kn_platform`, so row-level security does not apply and only the explicit tenant predicate
 /// isolates. Every repository test runs once normally and once under this.
-pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<TenantTx<'db>> {
-    db.begin_tenant_as_platform(scope).await
+///
+/// `node` is the transaction's node (kn-dev spec p9/03 C1): with a non-root node only the explicit
+/// reach predicate ([`TenantTx::node_predicate`]) keeps its statements inside the reach (R21).
+pub async fn predicate_only_tx<'db>(
+    db: &'db Db,
+    scope: &TenantScope,
+    node: crate::NodeBinding,
+) -> Result<TenantTx<'db>> {
+    db.begin_tenant_as_platform(scope, node).await
+}
+
+/// The `tenant_isolation` expression on `column` as it was before kn-dev spec p9/01 C6: the pin
+/// alone in a subquery, so the binding was read per row beside a second policy. Only for tests of
+/// the rewrite (`rewrite_tenant_isolation`, kn-core's step `rewrite-tenant-isolation`).
+pub fn legacy_policy_expression(column: &str) -> String {
+    format!(
+        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
+         NULLIF(current_setting('{}', true), '')::uuid))",
+        crate::tx::BINDING
+    )
+}
+
+/// Puts `schema.table`'s `tenant_isolation` policy back in the form before C6
+/// ([`legacy_policy_expression`] on `tenant_id`), as a tenant provisioned before it has. `conn`
+/// must own the table or be a superuser ([`TestDatabase::admin`]).
+pub async fn write_legacy_policy(
+    conn: &mut PgConnection,
+    schema: &str,
+    table: &str,
+) -> std::result::Result<(), sqlx::Error> {
+    let old = legacy_policy_expression("tenant_id");
+    let statement = format!(
+        "ALTER POLICY tenant_isolation ON {}.{} USING {old} WITH CHECK {old}",
+        quote_identifier(schema),
+        quote_identifier(table)
+    );
+    conn.execute(AssertSqlSafe(statement)).await.map(|_| ())
+}
+
+/// [`crate::policy_expression`] on `column` as this server deparses it (`pg_policies.qual`), from
+/// a policy on a scratch temp table in a transaction that is rolled back. `None` when
+/// `kn_pinned_tenant()` is missing.
+pub async fn deparsed_policy(
+    conn: &mut PgConnection,
+    column: &str,
+) -> std::result::Result<Option<String>, sqlx::Error> {
+    check_identifier("column", column, &[]).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+    let mut tx = conn.begin().await?;
+    let expression = policy_expression(column);
+    let probe = format!(
+        "CREATE TEMP TABLE kn_deparse_probe ({column} uuid) ON COMMIT DROP; \
+         CREATE POLICY probe ON pg_temp.kn_deparse_probe USING {expression} WITH CHECK {expression}"
+    );
+    let found = if (&mut *tx).execute(AssertSqlSafe(probe)).await.is_ok() {
+        sqlx::query_scalar(
+            "SELECT pg_get_expr(polqual, polrelid) FROM pg_policy \
+             WHERE polrelid = 'pg_temp.kn_deparse_probe'::regclass",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
+    };
+    tx.rollback().await?;
+    Ok(found)
 }
 
 /// A schema convention [`check_catalog`] checks, numbered as in spec p1/02 → Schema
-/// conventions (5 and 8 are not catalog checks).
+/// conventions (5 is not a catalog check; 8 is kn-dev spec p9/03's tree convention).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Convention {
     /// 1: `uuid` keys with no default.
@@ -502,6 +600,11 @@ pub enum Convention {
     Types,
     /// 7: snake_case, no `kn_` / `kelta_` prefix.
     Names,
+    /// 8 (kn-dev spec p9/03 R12): a tenant table is tree-scoped: `org_node_id uuid NOT NULL`, its
+    /// node-order index `no_<t>` and exactly one tree policy set (with `ck_<t>_root` for a
+    /// `tenant` set), or a `root-write` table (kn-dev spec p9/05 R26: no `org_node_id`, no tree
+    /// policy, and exactly the three `org_root_write_*` policies), or an exception says why not.
+    TreeScoped,
 }
 
 impl Convention {
@@ -514,6 +617,7 @@ impl Convention {
             Convention::OnePolicyForm => 4,
             Convention::Types => 6,
             Convention::Names => 7,
+            Convention::TreeScoped => 8,
         }
     }
 }
@@ -632,7 +736,7 @@ struct Table {
     policies: Vec<Policy>,
 }
 
-/// Checks every table in `schemas` against schema conventions 1–4, 6 and 7 and names every
+/// Checks every table in `schemas` against schema conventions 1–4, 6, 7 and 8 and names every
 /// violation, except those `exceptions` waive. A table in `public` is named by its name, a table
 /// in another schema (a tenant's data schema, spec p1/07 Q7) by `<schema>.<table>`, in
 /// violations and exceptions alike. Run it on a migrated test database with the repo's own
@@ -648,6 +752,17 @@ pub async fn check_catalog(
         tables.extend(setup(read_catalog(tx, schema).await, "read the catalog"));
     }
     let expected = setup(expected_policies(tx).await, "deparse the contract policy");
+    let tree_forms = setup(
+        crate::policy::tree_policy_forms(tx.raw()).await,
+        "deparse the tree policies",
+    );
+    let mut trees = BTreeMap::new();
+    for name in tables.keys() {
+        trees.insert(
+            name.clone(),
+            setup(read_tree(tx, name).await, "read a table's tree policies"),
+        );
+    }
     // Every table of any schema with a tenant_id column: a parent outside `schemas` counts too.
     let tenant_tables: BTreeSet<String> = setup(tenant_tables(tx).await, "list the tenant tables");
     let tenant_tables: BTreeSet<&str> = tenant_tables.iter().map(String::as_str).collect();
@@ -693,6 +808,9 @@ pub async fn check_catalog(
             // keeps the `public` rule.
             let data_schema_tenant = name.split_once('.').and_then(|(schema, _)| schema_tenant(schema));
             check_tenant_table(table, data_schema_tenant, &tenant_tables, &mut violation);
+            if let Some(tree) = trees.get(name) {
+                check_tree(name, table, tree, &tree_forms, &mut violation);
+            }
         }
     }
     let mut found = waive(found, exceptions);
@@ -739,6 +857,181 @@ fn waive(found: Vec<Violation>, exceptions: &[Exception]) -> Vec<Violation> {
     kept
 }
 
+/// A table's tree facts: its tree policies, its `root-write` policies and whether `no_<t>` is the
+/// node-order index.
+struct Tree {
+    policies: Vec<crate::policy::PolicyForm>,
+    root_write: Vec<crate::policy::PolicyForm>,
+    node_order: bool,
+}
+
+async fn read_tree(tx: &mut PlatformTx<'_>, qualified_name: &str) -> std::result::Result<Tree, sqlx::Error> {
+    let (schema, table) = qualified_name.split_once('.').unwrap_or(("public", qualified_name));
+    let conn = tx.raw();
+    let oid: Option<i64> = sqlx::query_scalar(
+        "SELECT c.oid::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND c.relname = $2",
+    )
+    .bind(schema)
+    .bind(table)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(oid) = oid.and_then(|o| u32::try_from(o).ok()) else {
+        return Ok(Tree {
+            policies: Vec::new(),
+            root_write: Vec::new(),
+            node_order: false,
+        });
+    };
+    let policies = crate::policy::read_tree_policies(&mut *conn, oid).await?;
+    let root_write = crate::policy::read_policies(&mut *conn, oid, &crate::policy::ROOT_WRITE_POLICY_NAMES).await?;
+    let columns: Option<Vec<String>> = sqlx::query_scalar(
+        "SELECT ARRAY(SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY u(n, o) \
+                JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n ORDER BY u.o) \
+         FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid \
+         WHERE i.indrelid = $1::oid AND x.relname = $2",
+    )
+    .bind(i64::from(oid))
+    .bind(crate::ddl::names::node_order(table))
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(Tree {
+        policies,
+        root_write,
+        node_order: columns.is_some_and(|c| c == crate::ddl::NODE_ORDER_COLUMNS),
+    })
+}
+
+/// Convention 8 (kn-dev spec p9/03 R12).
+fn check_tree(
+    name: &str,
+    table: &Table,
+    tree: &Tree,
+    forms: &[(crate::TreeScope, Vec<crate::policy::PolicyForm>)],
+    violation: &mut impl FnMut(Convention, String),
+) {
+    if !tree.root_write.is_empty() {
+        return check_root_write(table, tree, forms, violation);
+    }
+    let column = crate::policy::ORG_NODE_COLUMN;
+    match table.columns.iter().find(|c| c.name == column) {
+        Some(c) if c.data_type == "uuid" && c.not_null && c.default.is_none() => {}
+        Some(c) => violation(
+            Convention::TreeScoped,
+            format!(
+                "{column} is {} (default {:?}); it must be uuid NOT NULL with no default",
+                c.data_type, c.default
+            ),
+        ),
+        None => violation(Convention::TreeScoped, format!("has no {column} uuid NOT NULL")),
+    }
+    let bare = name.rsplit('.').next().unwrap_or(name);
+    if !tree.node_order {
+        violation(
+            Convention::TreeScoped,
+            format!(
+                "has no node-order index {} on (tenant_id, org_node_id, created_at, id)",
+                crate::ddl::names::node_order(bare)
+            ),
+        );
+    }
+    match crate::policy::tree_scope_of(&tree.policies, forms) {
+        None if tree.policies.is_empty() => violation(
+            Convention::TreeScoped,
+            "has no tree policies (org_node_reach and the root write checks, or a tenant set)".into(),
+        ),
+        None => violation(
+            Convention::TreeScoped,
+            format!(
+                "its tree policies ({}) are not one tree set (spec p9/03 R7–R10)",
+                tree.policies
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+        Some(crate::TreeScope::Tenant) => {
+            let check = crate::ddl::names::root_check(bare);
+            if !table.keys.iter().any(|k| k.kind == 'c' && k.name == check) {
+                violation(Convention::TreeScoped, format!("a tenant-scoped table has no {check}"));
+            }
+        }
+        Some(_) => {}
+    }
+}
+
+/// Convention 8 for a `root-write` table (kn-dev spec p9/05 R26): no `org_node_id`, no tree
+/// policy, and exactly the three `org_root_write_*` policies, restrictive, on the application role
+/// (the role the probe's `org_node_reach` names), with one expression: `false`, or one column `IS
+/// NOT NULL`.
+fn check_root_write(
+    table: &Table,
+    tree: &Tree,
+    forms: &[(crate::TreeScope, Vec<crate::policy::PolicyForm>)],
+    violation: &mut impl FnMut(Convention, String),
+) {
+    let column = crate::policy::ORG_NODE_COLUMN;
+    if table.columns.iter().any(|c| c.name == column) {
+        violation(Convention::TreeScoped, format!("a root-write table has {column}"));
+    }
+    if !tree.policies.is_empty() {
+        violation(
+            Convention::TreeScoped,
+            "a root-write table has tree policies beside its root-write set".into(),
+        );
+    }
+    let app_roles = forms
+        .iter()
+        .find(|(scope, _)| *scope == crate::TreeScope::Node { up: false })
+        .and_then(|(_, set)| set.iter().find(|p| p.name == "org_node_reach"))
+        .map(|p| p.roles.clone());
+    let names: Vec<&str> = tree.root_write.iter().map(|p| p.name.as_str()).collect();
+    let rule = tree
+        .root_write
+        .iter()
+        .find_map(|p| p.check.clone().or_else(|| p.using.clone()));
+    let rule_ok = rule.as_deref().is_some_and(|rule| {
+        rule == crate::policy::root_write_rule(None)
+            || table
+                .columns
+                .iter()
+                .any(|c| rule == crate::policy::root_write_rule(Some(&c.name)))
+    });
+    let shaped = names == crate::policy::ROOT_WRITE_POLICY_NAMES
+        && rule_ok
+        && tree.root_write.iter().all(|p| {
+            let (using, check) = match p.name.as_str() {
+                "org_root_write_insert" => (false, true),
+                "org_root_write_update" => (true, true),
+                _ => (true, false),
+            };
+            let command = match p.name.as_str() {
+                "org_root_write_insert" => "a",
+                "org_root_write_update" => "w",
+                _ => "d",
+            };
+            p.restrictive
+                && p.command == command
+                && app_roles.as_ref() == Some(&p.roles)
+                && p.using.is_some() == using
+                && p.check.is_some() == check
+                && [&p.using, &p.check]
+                    .into_iter()
+                    .flatten()
+                    .all(|e| Some(e) == rule.as_ref())
+        });
+    if !shaped {
+        violation(
+            Convention::TreeScoped,
+            format!(
+                "its root-write policies ({}) are not the root-write set (kn-dev spec p9/05 R26)",
+                names.join(", ")
+            ),
+        );
+    }
+}
+
 fn check_policy(
     table: &Table,
     column: &str,
@@ -749,7 +1042,13 @@ fn check_policy(
         violation(Convention::OnePolicyForm, "has no tenant_isolation policy".into());
         return;
     };
-    for other in table.policies.iter().filter(|p| p.name != "tenant_isolation") {
+    // Kn-dev spec p9/03 C11: the tree policies sit beside tenant_isolation; convention 8 judges
+    // them.
+    for other in table.policies.iter().filter(|p| {
+        p.name != "tenant_isolation"
+            && !crate::policy::TREE_POLICY_NAMES.contains(&p.name.as_str())
+            && !crate::policy::ROOT_WRITE_POLICY_NAMES.contains(&p.name.as_str())
+    }) {
         violation(
             Convention::OnePolicyForm,
             format!("has policy {}; a tenant table has only tenant_isolation", other.name),

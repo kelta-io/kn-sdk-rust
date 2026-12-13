@@ -4,7 +4,7 @@
   "title": "User lookup v1 (POST /internal/users/lookup, /internal/users/{userId}/logins, /internal/users/{userId}/email-verifications)",
   "description": "Sign-in's view of a user (spec p1/06 → Internal tenancy API, R19, C14, C20; spec p1/09a X1; spec p1/09b X17). The answer: the one user of `tenantId` whose email equals the normalized login (trimmed, lower-cased) or, failing that, whose username equals it ignoring case. Only an `ACTIVE`, non-`SERVICE` user of a routable tenant matches; anything else is `404`. `displayName` is `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank. `profileName` is null when the user has no profile. `firstName` and `lastName` are null when blank; `updatedAt` is the user's last change. Userinfo's `given_name`, `family_name` and `updated_at` come from them (spec p1/09a → Claims). `$defs/request` is the lookup body; `$defs/login` the body of `POST /internal/users/{userId}/logins`; `$defs/emailVerification` the body of `POST /internal/users/{userId}/email-verifications` (kn-dev spec p5/03 C9).",
   "type": "object",
-  "required": ["userId", "email", "profileId", "profileName", "userType", "displayName", "firstName", "lastName", "updatedAt", "statusChangedAt"],
+  "required": ["userId", "email", "profileId", "profileName", "userType", "displayName", "firstName", "lastName", "updatedAt", "statusChangedAt", "assignments"],
   "additionalProperties": false,
   "properties": {
     "userId": { "type": "string", "format": "uuid" },
@@ -18,7 +18,27 @@
     "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION", "ANONYMIZED"], "description": "(kn-dev spec p5/03) Only in the answer of a lookup with `anyStatus: true`." },
     "updatedAt": { "type": "string", "format": "date-time" },
     "statusChangedAt": { "type": "string", "format": "date-time" },
-    "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set, as the principal's `emailVerified`. Optional for readers of earlier answers." }
+    "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set, as the principal's `emailVerified`. Optional for readers of earlier answers." },
+    "assignments": {
+      "type": "array",
+      "maxItems": 10000,
+      "description": "(kn-dev spec p9/02 R11, R12, R33) The user's live assignments (`status` `ACTIVE`, the node not effectively suspended; the user is `ACTIVE` or the lookup would not match), ordered by `lastUsedAt` (most recent first, never used last), then `orgNodeName`, then `id`. kn-identity picks the grant's binding from them and judges the profile-keyed MFA and sign-in method rules on the picked one's `profileName`. `profileId` and `profileName` above stay the root assignment's (the projection, C2).",
+      "items": {
+        "type": "object",
+        "required": ["id", "orgNodeId", "orgNodeName", "orgNodeTypeDisplayName", "profileId", "profileName", "lastUsedAt", "createdAt"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "orgNodeId": { "type": "string", "format": "uuid", "description": "The tenant's root has the tenant's id." },
+          "orgNodeName": { "type": "string", "minLength": 1 },
+          "orgNodeTypeDisplayName": { "type": "string", "minLength": 1, "description": "The node type's `displayName` (`org-node-types`)." },
+          "profileId": { "type": "string", "format": "uuid" },
+          "profileName": { "type": "string", "minLength": 1 },
+          "lastUsedAt": { "type": ["string", "null"], "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
   },
   "$defs": {
     "request": {
@@ -60,7 +80,19 @@
       "firstName": "Ada",
       "lastName": "Lovelace",
       "updatedAt": "2026-11-01T09:30:00.123456Z",
-      "statusChangedAt": "2026-11-01T09:30:00.123456Z"
+      "statusChangedAt": "2026-11-01T09:30:00.123456Z",
+      "assignments": [
+        {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+          "orgNodeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+          "orgNodeName": "Acme",
+          "orgNodeTypeDisplayName": "Root",
+          "profileId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802",
+          "profileName": "Standard User",
+          "lastUsedAt": "2026-11-02T08:00:00Z",
+          "createdAt": "2026-11-01T09:30:00.123456Z"
+        }
+      ]
     }
   ]
 }

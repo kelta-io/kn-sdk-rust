@@ -33,6 +33,10 @@ use uuid::Uuid;
 /// The attribute that names a signal's tenant (kn-protocol `docs/telemetry.md`).
 pub const ATTRIBUTE: &str = "kn.tenant.id";
 
+/// The attribute that names the org-tree node a signal's work was bound to (kn-dev spec p9/06
+/// R62): exported only beside [`ATTRIBUTE`], written only by [`record_node`].
+pub const NODE_ATTRIBUTE: &str = "kn.org_node.id";
+
 /// The Loki and Prometheus form of [`ATTRIBUTE`] (dots become underscores): Loki's label and
 /// the span metrics' label (kn-protocol `docs/telemetry.md`); stripped as well.
 pub const LOKI_ATTRIBUTE: &str = "kn_tenant_id";
@@ -71,6 +75,9 @@ impl Tenancy {
 #[derive(Clone, Copy, Debug, Default)]
 struct SpanTenancy {
     tenancy: Tenancy,
+    /// The node the work is bound to (kn-dev spec p9/06 R62), kept like the tenant: inherited,
+    /// and conflicted when a second node is recorded.
+    node: Tenancy,
     /// The OpenTelemetry ids, once the span started and was sampled.
     otel: Option<(TraceId, SpanId)>,
 }
@@ -79,18 +86,18 @@ struct SpanTenancy {
 /// the span ends.
 #[derive(Debug, Default)]
 pub(crate) struct Stamps {
-    spans: Mutex<HashMap<SpanId, Tenancy>>,
+    spans: Mutex<HashMap<SpanId, (Tenancy, Tenancy)>>,
 }
 
 impl Stamps {
-    fn set(&self, span: SpanId, tenancy: Tenancy) {
+    fn set(&self, span: SpanId, tenancy: Tenancy, node: Tenancy) {
         self.spans
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(span, tenancy);
+            .insert(span, (tenancy, node));
     }
 
-    fn take(&self, span: SpanId) -> Tenancy {
+    fn take(&self, span: SpanId) -> (Tenancy, Tenancy) {
         self.spans
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -157,11 +164,15 @@ where
         } else {
             ctx.lookup_current()
         };
-        let tenancy = parent
-            .and_then(|parent| parent.extensions().get::<SpanTenancy>().map(|t| t.tenancy))
+        let (tenancy, node) = parent
+            .and_then(|parent| parent.extensions().get::<SpanTenancy>().map(|t| (t.tenancy, t.node)))
             .unwrap_or_default();
         if let Some(span) = ctx.span(id) {
-            span.extensions_mut().insert(SpanTenancy { tenancy, otel: None });
+            span.extensions_mut().insert(SpanTenancy {
+                tenancy,
+                node,
+                otel: None,
+            });
         }
     }
 
@@ -182,15 +193,15 @@ where
             return;
         }
         let ids = (span_context.trace_id(), span_context.span_id());
-        let tenancy = {
+        let (tenancy, node) = {
             let mut extensions = span.extensions_mut();
             let Some(state) = extensions.get_mut::<SpanTenancy>() else {
                 return;
             };
             state.otel = Some(ids);
-            state.tenancy
+            (state.tenancy, state.node)
         };
-        self.stamps.set(ids.1, tenancy);
+        self.stamps.set(ids.1, tenancy, node);
     }
 }
 
@@ -225,6 +236,27 @@ where
 /// parent (`set_remote_parent`, `OpenTelemetrySpanExt::set_parent`) **before** this call: a
 /// started span takes no parent.
 pub fn record(span: &Span, tenant: Uuid) {
+    stamp(span, tenant, None);
+}
+
+/// [`record`], and the org-tree node the span's work is bound to (kn-dev spec p9/06 R62): a
+/// verified assertion's `nid`, a module call's `caller.nid`, a claimed job's binding. The node is
+/// inherited like the tenant and exported as [`NODE_ATTRIBUTE`] beside the tenant only; a second,
+/// different node in one span exports none.
+pub fn record_node(span: &Span, tenant: Uuid, node: Uuid) {
+    stamp(span, tenant, Some(node));
+}
+
+/// Merges `recorded` into `before`: the first value is kept, a different one conflicts.
+fn merged(before: Tenancy, recorded: Uuid) -> Tenancy {
+    match before {
+        Tenancy::None => Tenancy::Tenant(recorded),
+        Tenancy::Tenant(existing) if existing == recorded => before,
+        Tenancy::Tenant(_) | Tenancy::Conflicted => Tenancy::Conflicted,
+    }
+}
+
+fn stamp(span: &Span, tenant: Uuid, node: Option<Uuid>) {
     let conflict = span
         .with_subscriber(|(id, dispatch)| {
             let layer = dispatch.downcast_ref::<TenantLayer>()?;
@@ -234,11 +266,10 @@ pub fn record(span: &Span, tenant: Uuid) {
                 let mut extensions = data.extensions_mut();
                 let state = extensions.get_mut::<SpanTenancy>()?;
                 let before = state.tenancy;
-                state.tenancy = match before {
-                    Tenancy::None => Tenancy::Tenant(tenant),
-                    Tenancy::Tenant(existing) if existing == tenant => before,
-                    Tenancy::Tenant(_) | Tenancy::Conflicted => Tenancy::Conflicted,
-                };
+                state.tenancy = merged(before, tenant);
+                if let Some(node) = node {
+                    state.node = merged(state.node, node);
+                }
                 (before, state.tenancy, state.otel)
             };
             // A span never entered yet (the edge's entry span) has no ids: start its context
@@ -256,7 +287,12 @@ pub fn record(span: &Span, tenant: Uuid) {
                 Some(ids)
             });
             if let Some((_, span_id)) = otel {
-                layer.stamps.set(span_id, after);
+                let node = data
+                    .extensions()
+                    .get::<SpanTenancy>()
+                    .map(|t| t.node)
+                    .unwrap_or_default();
+                layer.stamps.set(span_id, after, node);
             }
             match (before, after) {
                 (Tenancy::Tenant(existing), Tenancy::Conflicted) => Some(Some(existing)),
@@ -317,7 +353,11 @@ impl<P> TenantSpanProcessor<P> {
 
 /// Removes every attribute a span or record must not carry unless this module put it there.
 pub(crate) fn is_reserved(key: &str) -> bool {
-    key == ATTRIBUTE || key == LOKI_ATTRIBUTE || key == VISIBLE_ATTRIBUTE || key == VISIBLE_FIELD
+    key == ATTRIBUTE
+        || key == LOKI_ATTRIBUTE
+        || key == NODE_ATTRIBUTE
+        || key == VISIBLE_ATTRIBUTE
+        || key == VISIBLE_FIELD
 }
 
 /// `kn.entry`: the edge's entry span marker. Like the tenant, it is never a resource attribute.
@@ -352,8 +392,12 @@ impl<P: SpanProcessor> SpanProcessor for TenantSpanProcessor<P> {
 
     fn on_end(&self, mut span: SpanData) {
         span.attributes.retain(|kv| !is_reserved(kv.key.as_str()));
-        if let Some(tenant) = self.stamps.take(span.span_context.span_id()).tenant() {
+        let (tenancy, node) = self.stamps.take(span.span_context.span_id());
+        if let Some(tenant) = tenancy.tenant() {
             span.attributes.push(KeyValue::new(ATTRIBUTE, tenant.to_string()));
+            if let Some(node) = node.tenant() {
+                span.attributes.push(KeyValue::new(NODE_ATTRIBUTE, node.to_string()));
+            }
         }
         self.inner.on_end(span);
     }
@@ -526,6 +570,46 @@ pub(crate) mod tests {
         for name in ["root", "child", "grandchild"] {
             assert_eq!(tenant_of(&exporter, name), Some(a().to_string()), "{name}");
         }
+    }
+
+    fn node_of(exporter: &InMemorySpanExporter, name: &str) -> Option<String> {
+        let spans = exporter.get_finished_spans().unwrap();
+        let span = spans.iter().find(|s| s.name == name).unwrap();
+        span.attributes
+            .iter()
+            .find(|kv| kv.key.as_str() == NODE_ATTRIBUTE)
+            .map(|kv| kv.value.to_string())
+    }
+
+    /// Kn-dev spec p9/06 R62: `record_node` stamps the node beside the tenant, inherited; a
+    /// span with only a tenant carries no node, a second node exports none, and a field written
+    /// any other way is stripped.
+    #[test]
+    fn stamps_org_node() {
+        let (subscriber, exporter, _provider) = traced();
+        let node = Uuid::from_u128(0xc);
+        tracing::subscriber::with_default(subscriber, || {
+            let plain = tracing::info_span!("plain", "kn.org_node.id" = "forged");
+            record(&plain, a());
+            plain.in_scope(|| {});
+            let root = tracing::info_span!("root");
+            record_node(&root, a(), node);
+            root.in_scope(|| {
+                let child = tracing::info_span!("child");
+                child.in_scope(|| {});
+                let other = tracing::info_span!("other");
+                record_node(&other, a(), Uuid::from_u128(0xd));
+                other.in_scope(|| {});
+            });
+        });
+        assert_eq!(tenant_of(&exporter, "plain"), Some(a().to_string()));
+        assert_eq!(node_of(&exporter, "plain"), None);
+        for name in ["root", "child"] {
+            assert_eq!(tenant_of(&exporter, name), Some(a().to_string()), "{name}");
+            assert_eq!(node_of(&exporter, name), Some(node.to_string()), "{name}");
+        }
+        assert_eq!(tenant_of(&exporter, "other"), Some(a().to_string()));
+        assert_eq!(node_of(&exporter, "other"), None, "two nodes export none");
     }
 
     #[test]

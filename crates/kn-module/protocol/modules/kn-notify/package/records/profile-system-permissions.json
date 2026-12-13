@@ -12,6 +12,10 @@
     {
       "profileId": "System Administrator",
       "permissionName": "MANAGE_EMAIL_RELAY"
+    },
+    {
+      "profileId": "System Administrator",
+      "permissionName": "SEND_PUSH"
     }
   ]
 }

@@ -2,8 +2,11 @@
 //! principal, with the call's token (or a task's, C12).
 //!
 //! A [`PlatformClient`] borrows the call it came from, so the token is never kept past the call
-//! (spec p4/02 M13). It sends the token only to `{api_base}/{tenant_slug}/api/…`, follows no
-//! redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
+//! (spec p4/02 M13). It sends the token only to `api_base`'s origin, below `{tenant_slug}/`
+//! (`/api/…`, with [`PlatformClient::request_path`] the issuer base, kn-dev spec p8/06 R18, and
+//! with [`PlatformClient::module_get`] and [`PlatformClient::module_bytes`] another module's
+//! route, `GET` only, kn-dev spec p8/05 C9),
+//! follows no redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
 //! `api_timeout` and the call's remaining time (a task's client: the task's `expiresAt`).
 
 use std::sync::Arc;
@@ -77,12 +80,42 @@ pub(crate) struct Outbound {
     pub(crate) headers: HeaderMap,
     pub(crate) body: Option<Vec<u8>>,
     pub(crate) timeout: Duration,
+    /// The most bytes of the answer read: [`MAX_ANSWER_BYTES`], or less for
+    /// [`PlatformClient::module_bytes`] (kn-dev spec p8/05 C5).
+    pub(crate) max_body: usize,
 }
 
 /// One answer: the status and at most [`MAX_ANSWER_BYTES`] of body.
 pub(crate) struct Inbound {
     pub(crate) status: StatusCode,
+    pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
+}
+
+/// The `2xx` answer of [`PlatformClient::module_bytes`] (kn-dev spec p8/05 C5): its bytes and its
+/// `Content-Type` exactly as the platform sent it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleBytes {
+    /// `Content-Type`, as sent; `None` without one.
+    pub content_type: Option<String>,
+    /// The body, at most the call's bound.
+    pub body: Bytes,
+}
+
+/// One answer of [`PlatformClient::request_answer`] (kn-dev spec p8/08 R15a): the status, the
+/// three headers a UI core's answer admits, and the body, whatever the status.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    /// The status, `2xx` or not.
+    pub status: StatusCode,
+    /// `ETag`.
+    pub etag: Option<String>,
+    /// `Location`.
+    pub location: Option<String>,
+    /// `Content-Type`.
+    pub content_type: Option<String>,
+    /// The body parsed as JSON; `None` when it is empty or not JSON.
+    pub body: Option<Value>,
 }
 
 /// Sends a request within its timeout, following no redirect and capping the answer.
@@ -110,23 +143,23 @@ async fn exchange(client: reqwest::Client, request: Outbound) -> Result<Inbound,
     if let Some(body) = request.body {
         builder = builder.body(body);
     }
+    let max_body = request.max_body.min(MAX_ANSWER_BYTES);
     let mut response = builder.send().await.map_err(transport_error)?;
     let status = response.status();
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
-    {
+    let headers = response.headers().clone();
+    if response.content_length().is_some_and(|length| length > max_body as u64) {
         return Err(ClientError::TooLarge);
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+        if body.len() + chunk.len() > max_body {
             return Err(ClientError::TooLarge);
         }
         body.extend_from_slice(&chunk);
     }
     Ok(Inbound {
         status,
+        headers,
         body: Bytes::from(body),
     })
 }
@@ -321,6 +354,37 @@ impl PlatformClient<'_> {
         body: Option<Vec<u8>>,
         if_match: Option<&str>,
     ) -> Result<Inbound, ClientError> {
+        let inbound = self.exchange(method, url, body, if_match).await?;
+        if inbound.status.is_success() {
+            Ok(inbound)
+        } else {
+            Err(api_error(&inbound))
+        }
+    }
+
+    /// One request with the token, `Accept`, `traceparent` and an optional `If-Match`, whatever
+    /// the answer's status. The caller sets no other header.
+    async fn exchange(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+    ) -> Result<Inbound, ClientError> {
+        self.exchange_with(method, url, body, if_match, JSON_API, MAX_ANSWER_BYTES)
+            .await
+    }
+
+    /// [`Self::exchange`] with its `Accept` and the most bytes of the answer read.
+    async fn exchange_with(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+        accept: &'static str,
+        max_body: usize,
+    ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
             return Err(ClientError::Timeout);
@@ -330,7 +394,7 @@ impl PlatformClient<'_> {
             .map_err(|_| ClientError::Request("the token is not a header value".into()))?;
         authorization.set_sensitive(true);
         headers.insert(http::header::AUTHORIZATION, authorization);
-        headers.insert(http::header::ACCEPT, HeaderValue::from_static(JSON_API));
+        headers.insert(http::header::ACCEPT, HeaderValue::from_static(accept));
         if body.is_some() {
             headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
         }
@@ -342,8 +406,7 @@ impl PlatformClient<'_> {
                 .map_err(|_| ClientError::Request("the ETag is not a header value".into()))?;
             headers.insert(http::header::IF_MATCH, value);
         }
-        let inbound = self
-            .api
+        self.api
             .transport
             .send(Outbound {
                 method,
@@ -351,13 +414,9 @@ impl PlatformClient<'_> {
                 headers,
                 body,
                 timeout,
+                max_body,
             })
-            .await?;
-        if inbound.status.is_success() {
-            Ok(inbound)
-        } else {
-            Err(api_error(&inbound))
-        }
+            .await
     }
 
     async fn document(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Value, ClientError> {
@@ -390,6 +449,171 @@ impl PlatformClient<'_> {
             .transpose()
             .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
         self.document(method, url, body).await
+    }
+
+    /// `method` of `{api_base}/{tenant_slug}{path}` with `query` and an optional JSON:API `body`:
+    /// the answer's document, [`Value::Null`] for an empty `2xx` (kn-dev spec p8/06 R18). Unlike
+    /// [`Self::request`] it reaches the whole tenant base, not only `/api/`: kn-identity's
+    /// JSON:API routes live on the issuer base (`/{slug}/connected-app-grants`).
+    ///
+    /// `path` is the part after the slug, already percent-encoded (`/connected-app-grants`,
+    /// `/api/contacts/c-1`). It is refused before any request ([`ClientError::Request`]) unless it
+    /// is absolute (one leading `/`), every segment is non-empty and none is `.` or `..` (also
+    /// percent-encoded, `%2e`), no segment holds an encoded `/` or `\` (`%2F`, `%5C`), it has no
+    /// `\`, `?`, `#` or control character, and it does not begin with `/modules/` (no module route
+    /// is open to delegated use, p8/06 R7). The token goes only to `api_base`'s origin, and no
+    /// redirect is followed (C24).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn request_path(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&Value>,
+    ) -> Result<Value, ClientError> {
+        let mut url = self.slug_url(path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
+        self.document(method, url, body).await
+    }
+
+    /// `GET {api_base}/{tenant_slug}/modules/{module}{path}` with `query`: the answer's JSON:API
+    /// document (kn-dev spec p8/05 C5, C9; p8/06 R7, R18). The one way a module reaches another
+    /// module's route with the call's token, and only with `GET`: the platform admits a delegated
+    /// token on the `GET` of a `delegatedCallers` route its install consented to, and never
+    /// forwards it. `module` is a module id; `path` is below the module's prefix, already
+    /// percent-encoded, and meets [`Self::request_path`]'s rules (`""` or absolute, no dot
+    /// segment, no encoded separator, no `\`, `?`, `#` or control character). Anything else is
+    /// refused before any request ([`ClientError::Request`]). Which modules and routes a caller
+    /// may name is the caller's to decide (kn-mcp names only the operations its contract lists).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn module_get(&self, module: &str, path: &str, query: &[(String, String)]) -> Result<Value, ClientError> {
+        let url = self.module_url(module, path, query)?;
+        self.document(Method::GET, url, None).await
+    }
+
+    /// [`Self::module_get`] of a route whose `2xx` answer is not JSON (a file's bytes, kn-dev spec
+    /// p8/05 C5): the bytes and the answer's `Content-Type` exactly. It sends `Accept: */*`,
+    /// refuses a `Content-Length` over `max_bytes` before it reads the body, and stops reading at
+    /// `max_bytes` ([`ClientError::TooLarge`] either way). A non-`2xx` answer is
+    /// [`ClientError::Api`], as for every call.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn module_bytes(
+        &self,
+        module: &str,
+        path: &str,
+        query: &[(String, String)],
+        max_bytes: usize,
+    ) -> Result<ModuleBytes, ClientError> {
+        let url = self.module_url(module, path, query)?;
+        let inbound = self
+            .exchange_with(Method::GET, url, None, None, "*/*", max_bytes)
+            .await?;
+        if !inbound.status.is_success() {
+            return Err(api_error(&inbound));
+        }
+        let content_type = inbound
+            .headers
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        Ok(ModuleBytes {
+            content_type,
+            body: inbound.body,
+        })
+    }
+
+    /// `{api_base}/{tenant_slug}/modules/{module}{path}?{query}`, checked as [`Self::module_get`]
+    /// says.
+    fn module_url(&self, module: &str, path: &str, query: &[(String, String)]) -> Result<Url, ClientError> {
+        if !kn_jose::call::is_module_id(module) {
+            return Err(ClientError::Request("the module is not a module id".into()));
+        }
+        if !path.is_empty() {
+            check_segments(path)?;
+        }
+        let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
+            .pop_if_empty()
+            .push(self.tenant_slug)
+            .push("modules")
+            .push(module);
+        let prefix = url.path().to_owned();
+        url.set_path(&format!("{prefix}{path}"));
+        if url.origin() != self.origin()? || !url.path().starts_with(&prefix) {
+            return Err(ClientError::Request("the path leaves the module's prefix".into()));
+        }
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Ok(url)
+    }
+
+    /// `{api_base}/{tenant_slug}{path}` for a `path` that [`check_slug_path`] accepts, on
+    /// `api_base`'s origin and below the slug.
+    fn slug_url(&self, path: &str) -> Result<Url, ClientError> {
+        check_slug_path(path)?;
+        let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
+            .pop_if_empty()
+            .push(self.tenant_slug);
+        let prefix = format!("{}/", url.path());
+        url.set_path(&format!("{}{path}", url.path()));
+        if url.origin() != self.origin()? || !url.path().starts_with(&prefix) {
+            return Err(ClientError::Request("the path leaves the tenant base".into()));
+        }
+        Ok(url)
+    }
+
+    /// `method` of `/api/{segments…}` with `query`, as [`Self::request`] sends it (the same
+    /// confinement, timeout and token), answering the status, `ETag`, `Location`, `Content-Type`
+    /// and the body for every status (kn-dev spec p8/08 R15, R15a): a `4xx` or `5xx` is an
+    /// [`Answer`], not [`ClientError::Api`]. It takes no header: the client sets them all.
+    ///
+    /// # Errors
+    /// [`ClientError`] when there is no answer (timeout, transport, the answer cap).
+    pub async fn request_answer(
+        &self,
+        method: Method,
+        segments: &[&str],
+        query: &[(String, String)],
+    ) -> Result<Answer, ClientError> {
+        let mut url = self.url(segments)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let inbound = self.exchange(method, url, None, None).await?;
+        let header = |name: http::header::HeaderName| {
+            inbound
+                .headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        Ok(Answer {
+            status: inbound.status,
+            etag: header(http::header::ETAG),
+            location: header(http::header::LOCATION),
+            content_type: header(http::header::CONTENT_TYPE),
+            body: if inbound.body.is_empty() {
+                None
+            } else {
+                serde_json::from_slice(&inbound.body).ok()
+            },
+        })
     }
 
     /// `GET /api/{collection}/{id}`: the answer's document.
@@ -586,7 +810,8 @@ impl PlatformClient<'_> {
         self.publish(Event::new(event_type, payload)).await
     }
 
-    /// `POST /api/module-events` (spec p4/05 C22, C23): the event's id. Without [`Event::id`],
+    /// `POST /api/module-events` (spec p4/05 C22, C23; kn-dev spec p9/06 R48: at the node
+    /// [`Event::org_node`] names, else the root): the event's id. Without [`Event::id`],
     /// `data.id` is [`event_id`] of the call's `Idempotency-Key` and the event type (none on a
     /// task's client: the platform then makes one); the `run` relationship is the call's `runId`
     /// unless the event names another or none.
@@ -614,11 +839,21 @@ impl PlatformClient<'_> {
             data.insert("id".into(), Value::String(id.to_string()));
         }
         data.insert("attributes".into(), Value::Object(attributes));
+        let mut relationships = Map::new();
         if let Some(run) = run {
-            data.insert(
-                "relationships".into(),
-                json!({"run": {"data": {"type": "flow-runs", "id": run.to_string()}}}),
+            relationships.insert(
+                "run".into(),
+                json!({"data": {"type": "flow-runs", "id": run.to_string()}}),
             );
+        }
+        if let Some(node) = event.org_node {
+            relationships.insert(
+                "orgNode".into(),
+                json!({"data": {"type": "org-nodes", "id": node.to_string()}}),
+            );
+        }
+        if !relationships.is_empty() {
+            data.insert("relationships".into(), Value::Object(relationships));
         }
         let body = json!({ "data": data });
         let url = self.url(&["module-events"])?;
@@ -774,6 +1009,42 @@ pub(crate) fn object<T: Serialize + ?Sized>(value: &T, what: &str) -> Result<Map
     }
 }
 
+/// The rules a [`PlatformClient::request_path`] path meets before any request (kn-dev spec p8/06
+/// R18): [`check_segments`], and no module route (only [`PlatformClient::module_get`] and
+/// [`PlatformClient::module_bytes`] reach one, `GET` only, kn-dev spec p8/05 C9).
+fn check_slug_path(path: &str) -> Result<(), ClientError> {
+    check_segments(path)?;
+    if path.strip_prefix('/').and_then(|rest| rest.split('/').next()) == Some("modules") {
+        return Err(ClientError::Request("the path is refused: a module route".into()));
+    }
+    Ok(())
+}
+
+/// An absolute path whose every segment is non-empty, not `.` or `..` (also percent-encoded), and
+/// holds no encoded `/` or `\`, with no `\`, `?`, `#` or control character.
+fn check_segments(path: &str) -> Result<(), ClientError> {
+    let refuse = |why: &str| Err(ClientError::Request(format!("the path is refused: {why}")));
+    let Some(rest) = path.strip_prefix('/') else {
+        return refuse("not absolute");
+    };
+    if path.chars().any(|c| c.is_control() || matches!(c, '\\' | '?' | '#')) {
+        return refuse("a backslash, query, fragment or control character");
+    }
+    for segment in rest.split('/') {
+        let decoded = percent_encoding::percent_decode_str(segment).decode_utf8_lossy();
+        if segment.is_empty() {
+            return refuse("an empty segment");
+        }
+        if decoded == "." || decoded == ".." {
+            return refuse("a dot segment");
+        }
+        if decoded.contains(['/', '\\']) || decoded.chars().any(char::is_control) {
+            return refuse("an encoded separator or control character");
+        }
+    }
+    Ok(())
+}
+
 fn to_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, ClientError> {
     serde_json::to_vec(value).map_err(|_| ClientError::Request("the body is not JSON".into()))
 }
@@ -907,6 +1178,7 @@ pub struct Event {
     id: Option<Uuid>,
     occurred_at: Option<Timestamp>,
     run: RunLink,
+    org_node: Option<Uuid>,
 }
 
 impl Event {
@@ -919,7 +1191,15 @@ impl Event {
             id: None,
             occurred_at: None,
             run: RunLink::Call,
+            org_node: None,
         }
+    }
+
+    /// The node the event is about, sent as the `orgNode` relationship (kn-dev spec p9/06 R47,
+    /// R48); `None`, the default, is the tenant's root.
+    pub fn org_node(mut self, node: Option<Uuid>) -> Self {
+        self.org_node = node;
+        self
     }
 
     /// The event's id, instead of the default.
@@ -1270,6 +1550,7 @@ pub(crate) mod fake {
                 let (status, body) = answer?;
                 Ok(Inbound {
                     status: StatusCode::from_u16(status).unwrap(),
+                    headers: HeaderMap::new(),
                     body: if body.is_null() {
                         Bytes::new()
                     } else {
@@ -1604,6 +1885,104 @@ mod tests {
         assert_eq!(uris, ["/acme/api/orders/redirect", "/acme/api/orders/big"]);
     }
 
+    /// Kn-dev spec p8/08 R15a: `request_answer` answers the status and exactly `ETag`,
+    /// `Location` and `Content-Type`, with the parsed body; the client sets the token and
+    /// `Accept` itself.
+    #[tokio::test]
+    async fn request_answer_returns_status_and_headers() {
+        let (base, requests) = serve(Arc::new(|_| {
+            (
+                StatusCode::OK,
+                [
+                    (http::header::CONTENT_TYPE, JSON_API),
+                    (http::header::ETAG, "\"dGFn\""),
+                    (http::header::LOCATION, "/acme/api/orders/1"),
+                    (http::header::CACHE_CONTROL, "no-store"),
+                ],
+                json!({"data": {"type": "orders", "id": "1"}}).to_string(),
+            )
+                .into_response()
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client
+            .request_answer(
+                Method::GET,
+                &["orders", "1"],
+                &[("fields[orders]".into(), "name".into())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            Answer {
+                status: StatusCode::OK,
+                etag: Some("\"dGFn\"".into()),
+                location: Some("/acme/api/orders/1".into()),
+                content_type: Some(JSON_API.into()),
+                body: Some(json!({"data": {"type": "orders", "id": "1"}})),
+            }
+        );
+        let seen = requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].uri, "/acme/api/orders/1?fields%5Borders%5D=name");
+        assert_eq!(seen[0].headers.get("authorization").unwrap(), "Bearer t");
+        assert_eq!(seen[0].headers.get("accept").unwrap(), JSON_API);
+    }
+
+    /// Kn-dev spec p8/08 R15a: `request`'s confinement holds: the path is under
+    /// `/{slug}/api/`, each segment is encoded once, and a redirect is answered, never followed.
+    #[tokio::test]
+    async fn request_answer_keeps_request_confinement() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("redirect") {
+                (StatusCode::FOUND, [(http::header::LOCATION, "/elsewhere")]).into_response()
+            } else {
+                jsonapi(200, json!({"data": null}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let encoded = client
+            .request_answer(Method::GET, &["orders", "a/b ?#"], &[])
+            .await
+            .unwrap();
+        assert_eq!(encoded.status, StatusCode::OK);
+        let redirect = client
+            .request_answer(Method::GET, &["orders", "redirect"], &[])
+            .await
+            .unwrap();
+        assert_eq!(redirect.status, StatusCode::FOUND);
+        assert_eq!(redirect.location.as_deref(), Some("/elsewhere"));
+        assert_eq!(redirect.body, None);
+        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        assert_eq!(uris, ["/acme/api/orders/a%2Fb%20%3F%23", "/acme/api/orders/redirect"]);
+    }
+
+    /// Kn-dev spec p8/08 R15a: a `4xx` is an [`Answer`] with its status and body, unlike
+    /// `request`'s [`ClientError::Api`]; a call past its deadline is still an error.
+    #[tokio::test]
+    async fn request_answer_returns_a_non_2xx_answer() {
+        let (base, _) = serve(Arc::new(|_| {
+            jsonapi(404, json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]}))
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client.request_answer(Method::GET, &["orders", "9"], &[]).await.unwrap();
+        assert_eq!(answer.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            answer.body,
+            Some(json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]}))
+        );
+        assert!(matches!(
+            client.request(Method::GET, &["orders", "9"], &[], None).await,
+            Err(ClientError::Api { status, .. }) if status == StatusCode::NOT_FOUND
+        ));
+    }
+
     /// C24: the token is never in a `Debug` or an error; it goes only as `Authorization`, with
     /// the JSON:API media types and `traceparent`.
     #[tokio::test]
@@ -1710,6 +2089,21 @@ mod tests {
             seen[2].body.pointer("/data/relationships/run/data/id"),
             Some(&json!(other_run.to_string()))
         );
+        // Kn-dev spec p9/06 R48: a named node is the `orgNode` relationship.
+        let node = Uuid::from_u128(11);
+        client
+            .publish(
+                Event::new("acc.paid", json!({}))
+                    .run(RunLink::None)
+                    .org_node(Some(node)),
+            )
+            .await
+            .unwrap();
+        let seen = fake.seen();
+        assert_eq!(
+            seen[3].body.pointer("/data/relationships"),
+            Some(&json!({"orgNode": {"data": {"type": "org-nodes", "id": node.to_string()}}}))
+        );
     }
 
     /// C24: a port call's `idempotencyKey` defaults to the call's `Idempotency-Key`.
@@ -1761,6 +2155,288 @@ mod tests {
         );
         assert_eq!(seen[1].body.pointer("/data/attributes/timeoutMs"), Some(&json!(500)));
         assert!(client.port_call("acc-crm.lookup", "find", &json!([1])).await.is_err());
+    }
+
+    fn refused(result: Result<Value, ClientError>) -> bool {
+        matches!(result, Err(ClientError::Request(_)))
+    }
+
+    /// p8/06 R18: the delegated token goes only to `api_base`'s origin; a path that names
+    /// another host (absolute URL, scheme-relative, backslash) is refused before any request.
+    #[tokio::test]
+    async fn token_only_to_the_api_base_origin() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(api(&base), Some("t-delegated"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in [
+            "https://evil.example/acme/connected-app-grants",
+            "evil.example/connected-app-grants",
+            "//evil.example/connected-app-grants",
+            "/\\evil.example/connected-app-grants",
+            "\\\\evil.example/x",
+            "/connected-app-grants?x=1",
+            "/connected-app-grants#x",
+            "",
+        ] {
+            assert!(
+                refused(client.request_path(Method::GET, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+        client
+            .request_path(Method::GET, "/connected-app-grants", &[], None)
+            .await
+            .unwrap();
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
+            "Bearer t-delegated"
+        );
+        let host = base.strip_prefix("http://").unwrap();
+        assert_eq!(requests[0].headers.get(http::header::HOST).unwrap(), host);
+    }
+
+    /// p8/06 R18: a `.` or `..` segment, plain or percent-encoded, and an encoded `/` or `\` are
+    /// refused before any request.
+    #[tokio::test]
+    async fn no_dot_segments() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in [
+            "/../other/api/contacts",
+            "/api/../../other",
+            "/./connected-app-grants",
+            "/api/contacts/..",
+            "/%2e%2e/other",
+            "/%2E%2E/other",
+            "/.%2e/other",
+            "/%2e/connected-app-grants",
+            "/api/contacts%2F..%2F..%2Fother",
+            "/api/contacts%2f1",
+            "/api/contacts%5C1",
+            "/api/contacts%5c1",
+            "/api//contacts",
+            "/",
+            "/api/contacts/",
+            "/api/contacts\n",
+            "/api/contacts%00",
+        ] {
+            assert!(
+                refused(client.request_path(Method::GET, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+    }
+
+    /// p8/06 R18: a path under `/{slug}/` reaches the issuer base as well as `/api/`, with its
+    /// query; the platform's redirect is an answer, never followed (C24).
+    #[tokio::test]
+    async fn issuer_paths_reach_the_slug() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("moved") {
+                (StatusCode::FOUND, [(http::header::LOCATION, "https://evil.example/")]).into_response()
+            } else {
+                jsonapi(200, json!({"data": []}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        client
+            .request_path(
+                Method::GET,
+                "/connected-app-grants",
+                &[("filter[clientId]".into(), "c 1".into())],
+                None,
+            )
+            .await
+            .unwrap();
+        client
+            .request_path(Method::GET, "/user-delivery-work/op-1", &[], None)
+            .await
+            .unwrap();
+        client
+            .request_path(Method::GET, "/api/contacts/c%201", &[], None)
+            .await
+            .unwrap();
+        let moved = client.request_path(Method::GET, "/moved", &[], None).await.unwrap_err();
+        assert!(matches!(moved, ClientError::Api { status, .. } if status == StatusCode::FOUND));
+        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        assert_eq!(
+            uris,
+            [
+                "/acme/connected-app-grants?filter%5BclientId%5D=c+1",
+                "/acme/user-delivery-work/op-1",
+                "/acme/api/contacts/c%201",
+                "/acme/moved",
+            ]
+        );
+    }
+
+    /// p8/06 R18: `request_path` never reaches a module route; only `module_get` and
+    /// `module_bytes` do, `GET` only (R7, p8/05 C9). Every `/{slug}/modules/…` path is refused
+    /// before any request.
+    #[tokio::test]
+    async fn unlisted_module_path_refused() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in ["/modules/acc-crm/routes/x", "/modules", "/modules/"] {
+            assert!(
+                refused(client.request_path(Method::POST, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+        client
+            .request_path(Method::GET, "/api/modules-catalog", &[], None)
+            .await
+            .unwrap();
+    }
+
+    /// p8/05 C9, p8/06 R7: `module_get` sends `GET` with the call's token to
+    /// `/{slug}/modules/{module}{path}` on the API origin, with its query.
+    #[tokio::test]
+    async fn module_route_needs_get() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(api(&base), Some("t-delegated"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client
+            .module_get(
+                "kn-files",
+                "/attachments",
+                &[("filter[record]".into(), "contacts/c 1".into())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer, json!({"data": []}));
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(
+            requests[0].uri,
+            "/acme/modules/kn-files/attachments?filter%5Brecord%5D=contacts%2Fc+1"
+        );
+        assert_eq!(
+            requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
+            "Bearer t-delegated"
+        );
+    }
+
+    /// p8/05 C9: no other method reaches a module route, and a module id or path that breaks the
+    /// rules is refused before any request.
+    #[tokio::test]
+    async fn module_route_refuses_other_methods() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for method in [Method::POST, Method::PATCH, Method::PUT, Method::DELETE] {
+            assert!(
+                refused(
+                    client
+                        .request_path(method.clone(), "/modules/kn-files/attachments", &[], None)
+                        .await
+                ),
+                "{method}"
+            );
+        }
+        for (module, path) in [
+            ("Kn-Files", "/attachments"),
+            ("kn-files/../core", "/attachments"),
+            ("", "/attachments"),
+            ("kn-files", "attachments"),
+            ("kn-files", "/../../api/contacts"),
+            ("kn-files", "/%2e%2e/x"),
+            ("kn-files", "/a%2Fb"),
+            ("kn-files", "//evil.example/x"),
+            ("kn-files", "/a?b"),
+            ("kn-files", "/a#b"),
+            ("kn-files", "/a/"),
+        ] {
+            assert!(refused(client.module_get(module, path, &[]).await), "{module} {path}");
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+    }
+
+    fn bytes_answer(body: &'static [u8], content_type: &'static str) -> axum::response::Response {
+        (StatusCode::OK, [(http::header::CONTENT_TYPE, content_type)], body).into_response()
+    }
+
+    /// p8/05 C5: a `Content-Length` over the bound is refused before the body is read.
+    #[tokio::test]
+    async fn bytes_refuses_a_long_content_length() {
+        let (base, _) = serve(Arc::new(|_| bytes_answer(&[7; 64], "image/png"))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let long = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 63)
+            .await;
+        assert!(matches!(long, Err(ClientError::TooLarge)), "{long:?}");
+        let fits = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 64)
+            .await
+            .unwrap();
+        assert_eq!(fits.body.len(), 64);
+    }
+
+    /// p8/05 C5: an answer without a `Content-Length` stops at the bound.
+    #[tokio::test]
+    async fn bytes_stops_at_the_bound() {
+        let (base, _) = serve(Arc::new(|_| {
+            let chunks =
+                futures::stream::iter((0..8).map(|_| Ok::<_, std::io::Error>(bytes::Bytes::from_static(&[1; 32]))));
+            (
+                StatusCode::OK,
+                [(http::header::CONTENT_TYPE, "application/octet-stream")],
+                axum::body::Body::from_stream(chunks),
+            )
+                .into_response()
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let stopped = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 100)
+            .await;
+        assert!(matches!(stopped, Err(ClientError::TooLarge)), "{stopped:?}");
+        let all = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 256)
+            .await
+            .unwrap();
+        assert_eq!(all.body.len(), 256);
+    }
+
+    /// p8/05 C5: the bytes come back with the answer's `Content-Type` exactly, `Accept: */*`
+    /// sent; an error answer is an API error.
+    #[tokio::test]
+    async fn bytes_keeps_content_type() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.ends_with("/missing/content") {
+                jsonapi(404, json!({"errors": [{"status": "404", "code": "not_found"}]}))
+            } else {
+                bytes_answer(b"%PDF-1.7", "application/pdf; name=\"a b.pdf\"")
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let file = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 1024)
+            .await
+            .unwrap();
+        assert_eq!(file.content_type.as_deref(), Some("application/pdf; name=\"a b.pdf\""));
+        assert_eq!(&file.body[..], b"%PDF-1.7");
+        let missing = client
+            .module_bytes("kn-files", "/attachments/missing/content", &[], 1024)
+            .await;
+        assert!(matches!(missing, Err(ClientError::Api { status, .. }) if status == StatusCode::NOT_FOUND));
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests[0].headers.get(http::header::ACCEPT).unwrap(), "*/*");
+        assert_eq!(requests[0].uri, "/acme/modules/kn-files/attachments/a1/content");
     }
 
     /// C24: a list follows `links.next` on the platform's origin and refuses another origin.

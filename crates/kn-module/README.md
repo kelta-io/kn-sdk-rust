@@ -62,21 +62,21 @@ A version's sources are a directory:
 - `kn-module.src.json`: the manifest (`manifest.v2`) without digests;
 - `package/**`: the metadata package (tool rows, job types, collections, `module-routes.json`,
   `module-settings.json`, …);
-- `ui/**`: the UI bundle, optional (`.js` and `.json` only, spec p4/08 C4);
+- no `ui/**`: a module's UI is catalog views in `package/**`; the packer refuses a `ui/`
+  directory or a manifest `ui` member (`INVALID_MANIFEST`, `uiCodeRetired`, kn-dev spec p4/16);
 - `wasm/**`: wasm components and JavaScript bundles named by `wasmComponents[].path`, optional
   (spec p4/11).
 
 The packer (`kn_module::pack::pack`, also the binary `kn-module-pack <src> <out>`) builds the
 package document `kn-package.json` (RFC 8785 canonical, byte for byte what kn-protocol's builder
-makes), fills `package.sha256`, `ui.manifest.sha256` and each `wasmComponents[].sha256`, and
+makes), fills `package.sha256` and each `wasmComponents[].sha256`, and
 refuses what the platform would refuse: the manifest schema and its cross-references, the reserved
-ids, `module-routes.json` (`kn_routes::module::check`), `module-settings.json`, the UI file types
-and digests. `check_manifest(manifest, Source::Fetched)` gives the answer a tenant admin's fetch
+ids, `module-routes.json` (`kn_routes::module::check`), `module-settings.json` and the digests. `check_manifest(manifest, Source::Fetched)` gives the answer a tenant admin's fetch
 would.
 
 A service packs at startup with its own base URL, so the manifest it serves names the base it
 verifies against. It serves the version files unauthenticated: `/.well-known/kn-module.json`,
-the package document, `/ui/**` and `/wasm/**`, with fixed types and `Cache-Control: no-cache`.
+the package document and `/wasm/**`, with fixed types and `Cache-Control: no-cache`.
 Nothing else is unauthenticated.
 
 ## Configuration (C4)
@@ -150,7 +150,23 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
   settings. A route that answers with a page the browser must open declares
   `answer: {kind: "redirect", hosts: […]}` in `module-routes.json` and answers a JSON:API document
   with `data.attributes.url` on one of those hosts; the platform checks it.
+  A download answers `RouteAnswer::stream(status, content_type, content_length, body)` (a byte
+  stream with its exact length; `.header(...)` adds `Content-Disposition`) on a `GET` route that
+  declares `responseMode: "stream"`; a body that runs over or short of the length aborts.
 - **Health** `health(f)`: default `200 {"status": "ok"}`.
+
+### Bounding work in flight (kn-dev spec p8/21 R11)
+
+A module that must shed load before it runs out of memory gives the builder an `InFlight`
+limiter: `builder.in_flight(InFlight::new(receiver))`, where `receiver` is a
+`watch::Receiver<InFlightLimits>` your `ConfigChanged` handler writes (rule 3: the limits change
+only there). `InFlightLimits` holds a per-process bound, a per-caller bound and how long a call
+waits for a process slot. In a route handler, `call.admit(per_caller, |busy| body)` takes a slot:
+the caller is the assertion's tenant and `sub`; past the per-caller bound it answers `429` at
+once, past the process bound and its wait `503`, both with `Retry-After: 1` and the body your
+closure gives for the `Busy` reason. Hold the returned `Slot` for the work's life: for an `sse`
+route, `slot.hold(stream)` frees it when the stream ends or the client drops it. A module that
+sets no limiter gets `Slot::unbounded()`, so nothing changes. kn-mcp is the first user.
 
 ## Calling the platform (C24)
 
@@ -161,7 +177,20 @@ a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attri
 kn-dev spec p6/02 C21), `read_credential` / `read_credential_as` (the secret) and `read_credential_full` (its `properties` too, kn-dev spec p6/05 C20),
 `publish_event`, `port_call`, `consume_quota` (one of the version's declared `quotas[]`; a
 `409 QUOTA_EXCEEDED` consumed nothing, and `QuotaRefusal::of` gives its `limit` and `used`, kn-dev
-spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
+spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. `request`
+(`method` of `/{slug}/api/{segments…}`, each segment percent-encoded) and `request_path` (`method`
+of `/{slug}{path}` for a percent-encoded `path` such as `/connected-app-grants`: the whole tenant
+base, kn-identity's issuer routes too, kn-dev spec p8/06 R18) send one request, no paging. The
+token goes only to `KN_MODULE_API_BASE`'s origin and no redirect is followed; `request_path`
+refuses before any request a path that is not absolute, has an empty, `.` or `..` segment (also
+`%2e`), an encoded `/` or `\` (`%2F`, `%5C`), a `\`, `?`, `#` or control character, or begins with
+`/modules/`. `module_get(module, path, query)` and `module_bytes(module, path, query, max_bytes)`
+send a `GET` to another module's route, `/{slug}/modules/{module}{path}` (kn-dev spec p8/05 C9,
+p8/06 R7): JSON:API for `module_get`, any body for `module_bytes` (`ModuleBytes {content_type,
+body}`, read up to `max_bytes`, a longer answer refused). They send only `GET`, check the module
+id and the path like `request_path`, and the platform admits a delegated token only on a route
+that declares `delegatedCallers` and that the calling install consented to
+(`permissions.delegated.moduleRoutes`). The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
 call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_MS` and the call's.

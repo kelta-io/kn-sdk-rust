@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/record-version.v1.schema.json",
   "title": "record-versions resource v1 (one version of a record)",
-  "description": "One version of a record (spec p1/03 → History contract for a `config` collection, spec p2/30 for a tracked user collection), as `GET /api/{collection}/{id}/_history`, `GET /api/{collection}/{id}/_history/{version}` and `GET /api/{collection}/_history` serve it: a JSON:API resource of type `record-versions` whose `id` is the version row's id, random and not time-ordered. The foreign keys are relationships (spec p2/40 A15): `collection` (`collections`), `record` (the record's type) and `changedBy` (`users`, `null` for a platform write, spec p1/03 C27), and on a version a flow's record tool wrote, `flowRun` (`flow-runs`, kn-dev spec p3/06 C11), and on one an approval outcome wrote, `approvalRequest` (`approval-requests`, kn-dev spec p3/11 C10). On a user collection a version's author and time are field values (spec p2/30 C10): the `createdAt` attribute and the `changedBy` relationship are absent when the caller may not read `updatedAt` and `updatedBy` (`createdAt` and `createdBy` for version 1), and absent differs from `changedBy` `data: null`. `links.self` is `/{slug}/api/<collection>/<id>/_history/<versionNumber>`. `$defs/document` and `$defs/list` are the two answers.",
+  "description": "One version of a record (spec p1/03 → History contract for a `config` collection, spec p2/30 for a tracked user collection), as `GET /api/{collection}/{id}/_history`, `GET /api/{collection}/{id}/_history/{version}` and `GET /api/{collection}/_history` serve it: a JSON:API resource of type `record-versions` whose `id` is the version row's id, random and not time-ordered. The foreign keys are relationships (spec p2/40 A15): `collection` (`collections`), `record` (the record's type) and `changedBy` (`users`, `null` for a platform write, spec p1/03 C27), and on a version a flow's record tool wrote, `flowRun` (`flow-runs`, kn-dev spec p3/06 C11), and on one an approval outcome wrote, `approvalRequest` (`approval-requests`, kn-dev spec p3/11 C10), and on one a bulk record job's row wrote, `bulkJob` (`bulk-jobs`, kn-dev spec p6/09 C19). On a user collection a version's author and time are field values (spec p2/30 C10): the `createdAt` attribute and the `changedBy` relationship are absent when the caller may not read `updatedAt` and `updatedBy` (`createdAt` and `createdBy` for version 1), and absent differs from `changedBy` `data: null`. `links.self` is `/{slug}/api/<collection>/<id>/_history/<versionNumber>`. `$defs/document` and `$defs/list` are the two answers.",
   "type": "object",
   "required": [
     "type",
@@ -50,9 +50,10 @@
             "SYSTEM",
             "IMPORT",
             "APPLY",
-            "APPROVAL"
+            "APPROVAL",
+            "BULK"
           ],
-          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship)."
+          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship), `BULK` a bulk record job's row as the job's owner (kn-dev spec p6/09 C19, with the `bulkJob` relationship)."
         },
         "applyId": {
           "type": [
@@ -177,6 +178,19 @@
           ],
           "additionalProperties": false,
           "description": "Present only on a version an approval outcome wrote (`changeSource` `APPROVAL`, kn-dev spec p3/11 C10): the request (type `approval-requests`) whose submit, decision or recall wrote it; `changedBy` is the acting user (the submitter, the deciding approver or the recalling user). Shown with `changedBy`, so absent when `changedBy` is.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "bulkJob": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "Present only on a version a bulk record job's row wrote (`changeSource` `BULK`, kn-dev spec p6/09 C19): the job (type `bulk-jobs`); `changedBy` is the job's owner. The job may since have been deleted: the relationship keeps its id (C14).",
           "properties": {
             "data": {
               "$ref": "#/$defs/identifier"

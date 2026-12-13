@@ -37,6 +37,8 @@ pub enum Source<'a> {
     User(Uuid),
     /// The value of the user's profile.
     Profile(Uuid),
+    /// The value of a node of the caller's path: the nearest that holds one (kn-dev spec p9/08).
+    OrgNode(Uuid),
     /// The tenant's value.
     Tenant(TenantId),
     /// The value of the tenant's tier.
@@ -53,6 +55,7 @@ impl Source<'_> {
         match self {
             Source::User(_) => Scope::User.as_str(),
             Source::Profile(_) => Scope::Profile.as_str(),
+            Source::OrgNode(_) => Scope::OrgNode.as_str(),
             Source::Tenant(_) => Scope::Tenant.as_str(),
             Source::Tier(_) => Scope::Tier.as_str(),
             Source::Platform => Scope::Platform.as_str(),
@@ -60,11 +63,11 @@ impl Source<'_> {
         }
     }
 
-    /// The scope id as the API shows it: a user, profile or tenant id, a tier code or `platform`;
-    /// `None` for the default.
+    /// The scope id as the API shows it: a user, profile, node or tenant id, a tier code or
+    /// `platform`; `None` for the default.
     pub fn scope_id(&self) -> Option<String> {
         match self {
-            Source::User(id) | Source::Profile(id) => Some(id.to_string()),
+            Source::User(id) | Source::Profile(id) | Source::OrgNode(id) => Some(id.to_string()),
             Source::Tenant(t) => Some(t.to_string()),
             Source::Tier(t) => Some(t.code.clone()),
             Source::Platform => Some(Scope::Platform.as_str().to_owned()),
@@ -89,6 +92,20 @@ impl From<Source<'_>> for SourceDoc {
         Self {
             scope: source.scope(),
             scope_id: source.scope_id(),
+        }
+    }
+}
+
+impl SourceDoc {
+    /// The source as a caller's own read shows it (`/api/me/**`, kn-dev spec p9/08 R10): a value
+    /// from a node names no node, so a caller never learns an ancestor's id.
+    pub fn own(source: Source<'_>) -> Self {
+        Self {
+            scope: source.scope(),
+            scope_id: match source {
+                Source::OrgNode(_) => None,
+                other => other.scope_id(),
+            },
         }
     }
 }
@@ -127,6 +144,7 @@ pub struct View {
     registry: Arc<Registry>,
     tenant: Option<Arc<TenantSnapshot>>,
     profile: Option<Uuid>,
+    nodes: Arc<[Uuid]>,
     user: Option<(Uuid, Arc<HashMap<String, Value>>)>,
 }
 
@@ -137,6 +155,7 @@ impl View {
             registry,
             tenant,
             profile: None,
+            nodes: Arc::from([]),
             user: None,
         }
     }
@@ -146,6 +165,22 @@ impl View {
     pub fn with_profile(mut self, profile: Option<Uuid>) -> Self {
         self.profile = profile;
         self
+    }
+
+    /// This view at a node (kn-dev spec p9/08 R1, C4): `path` is the node and its ancestors below
+    /// the root, nearest first, read in the request's transaction (nothing caches it). An empty
+    /// path (a root binding, a module's principal, a platform job) skips the node step. The
+    /// tenant's own id (the root) is never part of a path and is dropped if given.
+    #[must_use]
+    pub fn with_nodes(mut self, path: Vec<Uuid>) -> Self {
+        let root = self.tenant().map(|t| t.as_uuid());
+        self.nodes = path.into_iter().filter(|node| Some(*node) != root).collect();
+        self
+    }
+
+    /// The node path this view resolves through, nearest first.
+    pub fn nodes(&self) -> &[Uuid] {
+        &self.nodes
     }
 
     /// This view for `user`, whose own `values` the caller read in the request's transaction
@@ -223,6 +258,15 @@ impl View {
                         source: Source::Profile(profile),
                     })
             }
+            Scope::OrgNode => {
+                let snapshot = self.tenant.as_ref()?;
+                self.nodes.iter().find_map(|node| {
+                    snapshot.node_value(*node, key).map(|value| Effective {
+                        value,
+                        source: Source::OrgNode(*node),
+                    })
+                })
+            }
             Scope::Tenant => {
                 let snapshot = self.tenant.as_ref()?;
                 snapshot.value(key).map(|value| Effective {
@@ -256,9 +300,26 @@ impl View {
             if !definition.allows(scope) {
                 continue;
             }
+            if scope == Scope::OrgNode {
+                // One entry per node of the path, nearest first (kn-dev spec p9/08 R5).
+                let Some(snapshot) = self.tenant.as_ref() else {
+                    continue;
+                };
+                for node in self.nodes.iter() {
+                    let value = snapshot.node_value(*node, key).cloned();
+                    chain.push(ChainEntry {
+                        scope: scope.as_str(),
+                        scope_id: Some(node.to_string()),
+                        set: Some(value.is_some()),
+                        value,
+                    });
+                }
+                continue;
+            }
             let scope_id = match scope {
                 Scope::User => self.user.as_ref().map(|(user, _)| user.to_string()),
                 Scope::Profile => self.profile.filter(|_| self.tenant.is_some()).map(|p| p.to_string()),
+                Scope::OrgNode => None,
                 Scope::Tenant => self.tenant().map(|t| t.to_string()),
                 Scope::Tier => self.tier().map(|t| t.code.clone()),
                 Scope::Platform => Some(Scope::Platform.as_str().to_owned()),
@@ -420,6 +481,7 @@ mod tests {
                         .map(|(k, v)| TenantValue {
                             scope: Scope::Tenant,
                             profile_id: None,
+                            org_node_id: None,
                             key: (*k).into(),
                             value: v.clone(),
                         })
@@ -509,6 +571,7 @@ mod tests {
         layer.values.push(TenantValue {
             scope: Scope::Profile,
             profile_id: Some(profile),
+            org_node_id: None,
             key: key.into(),
             value: json!(60),
         });
@@ -550,6 +613,142 @@ mod tests {
         );
     }
 
+    /// A view of `key` (every scope but user allowed) with a tenant value, a profile value of
+    /// profile 21 and node values at nodes 31 (`a`) and 32 (`b`), node 32 the child of 31.
+    fn noded(key: &str) -> View {
+        let scopes = [
+            Scope::Platform,
+            Scope::Tier,
+            Scope::Tenant,
+            Scope::OrgNode,
+            Scope::Profile,
+        ];
+        let base = view(
+            vec![definition(key, &scopes, json!("d"))],
+            &[],
+            &[],
+            Some(("FREE", &[(key, json!("tenant"))])),
+        );
+        let snapshot = base.snapshot().unwrap();
+        let mut layer = snapshot.to_layer(&[]);
+        let stored = |scope, profile_id, org_node_id, value: &str| TenantValue {
+            scope,
+            profile_id,
+            org_node_id,
+            key: key.into(),
+            value: json!(value),
+        };
+        layer
+            .values
+            .push(stored(Scope::Profile, Some(Uuid::from_u128(21)), None, "profile"));
+        layer
+            .values
+            .push(stored(Scope::OrgNode, None, Some(Uuid::from_u128(31)), "a"));
+        layer
+            .values
+            .push(stored(Scope::OrgNode, None, Some(Uuid::from_u128(32)), "b"));
+        // A node value naming the root is not a node value (kn-dev spec p9/08 R2).
+        layer
+            .values
+            .push(stored(Scope::OrgNode, None, Some(snapshot.tenant().as_uuid()), "root"));
+        View::new(
+            Arc::new(base.registry().clone()),
+            Some(Arc::new(TenantSnapshot::new(snapshot.tenant(), layer))),
+        )
+    }
+
+    /// Kn-dev spec p9/08 R1, C3: user, profile, org-node, tenant.
+    #[test]
+    fn org_node_sits_between_profile_and_tenant() {
+        let key = "ui.brand.name";
+        let (a, b) = (Uuid::from_u128(31), Uuid::from_u128(32));
+        let base = noded(key);
+        let at_a = base.clone().with_nodes(vec![a]);
+        let effective = at_a.effective(key).unwrap();
+        assert_eq!(effective.value, &json!("a"));
+        assert_eq!(effective.source, Source::OrgNode(a));
+        assert_eq!(effective.source.scope(), "org-node");
+        assert_eq!(effective.source.scope_id(), Some(a.to_string()));
+        assert_eq!(SourceDoc::own(effective.source).scope_id, None, "/api/me names no node");
+        let with_profile = at_a.clone().with_profile(Some(Uuid::from_u128(21)));
+        assert_eq!(
+            with_profile.effective(key).unwrap().source,
+            Source::Profile(Uuid::from_u128(21))
+        );
+        let chain: Vec<(&str, Option<String>)> = with_profile
+            .with_nodes(vec![b, a])
+            .chain(key)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.scope, e.scope_id))
+            .collect();
+        assert_eq!(
+            chain.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            [
+                "profile", "org-node", "org-node", "tenant", "tier", "platform", "default"
+            ]
+        );
+        assert_eq!(chain[1].1, Some(b.to_string()), "nearest first");
+        assert_eq!(chain[2].1, Some(a.to_string()));
+    }
+
+    /// Kn-dev spec p9/08 R1: the first node of the path that holds a value wins.
+    #[test]
+    fn the_nearest_node_wins() {
+        let key = "ui.brand.name";
+        let (a, b, below) = (Uuid::from_u128(31), Uuid::from_u128(32), Uuid::from_u128(33));
+        let base = noded(key);
+        let deep = base.clone().with_nodes(vec![below, b, a]);
+        let effective = deep.effective(key).unwrap();
+        assert_eq!(effective.source, Source::OrgNode(b));
+        assert_eq!(effective.value, &json!("b"));
+        let skipping = base.clone().with_nodes(vec![below, a]);
+        assert_eq!(skipping.effective(key).unwrap().source, Source::OrgNode(a));
+        let sibling = base.with_nodes(vec![Uuid::from_u128(40)]);
+        let sibling = sibling.effective(key).unwrap();
+        assert_eq!(sibling.source.scope(), "tenant", "another subtree's values never apply");
+    }
+
+    /// Kn-dev spec p9/08 R1, R2: no path (a root binding, a module, a platform job) resolves as
+    /// before; the root in a path is dropped, and a definition without `org-node` skips the step.
+    #[test]
+    fn no_path_resolves_as_before() {
+        let key = "ui.brand.name";
+        let base = noded(key);
+        assert_eq!(base.effective(key).unwrap().value, &json!("tenant"));
+        let tenant = base.tenant().unwrap().as_uuid();
+        let rooted = base.clone().with_nodes(vec![tenant]);
+        assert!(rooted.nodes().is_empty());
+        assert_eq!(rooted.effective(key).unwrap().value, &json!("tenant"));
+        assert!(!rooted.chain(key).unwrap().iter().any(|e| e.scope == "org-node"));
+
+        let narrow = view(
+            vec![definition(key, &ALL, json!("d"))],
+            &[],
+            &[],
+            Some(("FREE", &[(key, json!("tenant"))])),
+        );
+        let mut layer = narrow.snapshot().unwrap().to_layer(&[]);
+        layer.values.push(TenantValue {
+            scope: Scope::OrgNode,
+            profile_id: None,
+            org_node_id: Some(Uuid::from_u128(31)),
+            key: key.into(),
+            value: json!("a"),
+        });
+        let tenant = narrow.snapshot().unwrap().tenant();
+        let narrow = View::new(
+            Arc::new(narrow.registry().clone()),
+            Some(Arc::new(TenantSnapshot::new(tenant, layer))),
+        )
+        .with_nodes(vec![Uuid::from_u128(31)]);
+        assert_eq!(
+            narrow.effective(key).unwrap().value,
+            &json!("tenant"),
+            "org-node not allowed"
+        );
+    }
+
     /// A definition narrows the walk at the lower scopes too.
     #[test]
     fn a_user_value_of_a_scope_not_allowed_is_ignored() {
@@ -566,6 +765,7 @@ mod tests {
         let value = |scope, profile_id| TenantValue {
             scope,
             profile_id,
+            org_node_id: None,
             key: "a.b".into(),
             value: json!(1),
         };

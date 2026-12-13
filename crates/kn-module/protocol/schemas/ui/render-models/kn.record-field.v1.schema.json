@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-field.v1.schema.json",
+  "title": "kn.record-field render model v1",
+  "description": "The `model` of a `kn.record-field` node (kn-dev spec p2/34 R6, p2/46 R27): one field of the nearest `kn.record-detail`'s record, with the view's `label`, `span` and `help`; `readOnly` only narrows. `noRecord` outside a detail, `loading` until its record is read, `hidden` when the caller may not read the field, `unknown` (with `errorText`) when the collection has no such field. The inline edit's events are sent on this node and carried out by the detail.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "noRecord",
+            "loading",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "unknown"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "field",
+        "label",
+        "value",
+        "editable",
+        "span",
+        "help"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "editLabel": {
+          "type": "string"
+        },
+        "editing": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/field/properties/editing"
+        },
+        "status": {
+          "const": "ready"
+        },
+        "span": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  ]
+}

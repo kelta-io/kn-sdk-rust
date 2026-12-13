@@ -1,0 +1,28 @@
+{
+  "root": {
+    "type": "record",
+    "fields": {
+      "number": { "type": "integer", "value": "1042" },
+      "issuedOn": { "type": "date", "value": "2026-11-24" },
+      "approvedAt": { "type": "datetime", "value": "2026-11-24T10:15:00+01:00" },
+      "total": { "type": "currency", "value": "1234.50", "currency": "EUR" },
+      "discount": null,
+      "approved": { "type": "boolean", "value": true },
+      "status": { "type": "picklist", "value": ["Paid"], "codes": ["paid"] },
+      "notes": {
+        "type": "richText",
+        "value": [
+          { "type": "paragraph", "content": [{ "type": "text", "text": "Thanks ", "marks": ["bold"] }, { "type": "link", "href": "https://example.com", "content": [{ "type": "text", "text": "site" }] }] },
+          { "type": "list", "ordered": false, "items": [[{ "type": "paragraph", "content": [{ "type": "text", "text": "#pagebreak()" }] }]] }
+        ]
+      },
+      "customer": { "type": "record", "fields": { "name": { "type": "text", "value": "Acme" } } },
+      "lines": {
+        "type": "list",
+        "items": [
+          { "type": "record", "fields": { "quantity": { "type": "decimal", "value": "2" }, "product": null } }
+        ]
+      }
+    }
+  }
+}

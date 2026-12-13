@@ -1,0 +1,24 @@
+{
+  "description": "kn-dev spec p8/07 C2: the resource URI of a resource route and the one inbound normalization. `build`: `kn_routes::module::resource_uri(base, slug, moduleId, path)` gives `uri` (the scheme and host lower case, no default port, no trailing `/`; a route path of `/` adds nothing). `match`: `kn_routes::module::normalize_resource(input)` removes exactly one trailing `/`, and the result is compared with `canonical` by simple string comparison; nothing else is normalized. kn-sdk-rust, kn-edge and kn-identity run these vectors.",
+  "build": [
+    { "base": "https://kelta.example.com", "slug": "acme", "moduleId": "kn-mcp", "path": "/", "uri": "https://kelta.example.com/acme/modules/kn-mcp" },
+    { "base": "https://kelta.example.com/", "slug": "acme", "moduleId": "kn-mcp", "path": "/", "uri": "https://kelta.example.com/acme/modules/kn-mcp" },
+    { "base": "https://Kelta.Example.COM", "slug": "acme", "moduleId": "kn-mcp", "path": "/mcp", "uri": "https://kelta.example.com/acme/modules/kn-mcp/mcp" },
+    { "base": "HTTPS://kelta.example.com:443", "slug": "acme", "moduleId": "acc-tools", "path": "/a/b", "uri": "https://kelta.example.com/acme/modules/acc-tools/a/b" },
+    { "base": "https://kelta.example.com:8443", "slug": "acme", "moduleId": "kn-mcp", "path": "/", "uri": "https://kelta.example.com:8443/acme/modules/kn-mcp" },
+    { "base": "http://localhost:8080", "slug": "acme", "moduleId": "kn-mcp", "path": "/", "uri": "http://localhost:8080/acme/modules/kn-mcp" },
+    { "base": "http://localhost:80", "slug": "acme", "moduleId": "kn-mcp", "path": "/", "uri": "http://localhost/acme/modules/kn-mcp" }
+  ],
+  "match": [
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp", "matches": true, "why": "exact" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp/", "matches": true, "why": "one trailing slash is removed" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp//", "matches": false, "why": "only one trailing slash is removed" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://KELTA.example.com/acme/modules/kn-mcp", "matches": false, "why": "an upper-case host is not normalized" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com:443/acme/modules/kn-mcp", "matches": false, "why": "a default port is not normalized" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/./kn-mcp", "matches": false, "why": "a dot segment is not normalized" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp?x=1", "matches": false, "why": "a query never matches" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp#f", "matches": false, "why": "a fragment never matches" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/ACME/modules/kn-mcp", "matches": false, "why": "the path is case-sensitive" },
+    { "canonical": "https://kelta.example.com/acme/modules/kn-mcp", "input": "https://kelta.example.com/acme/modules/kn-mcp/mcp", "matches": false, "why": "another route" }
+  ]
+}

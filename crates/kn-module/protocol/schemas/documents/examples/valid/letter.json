@@ -1,0 +1,13 @@
+{
+  "key": "kn-sales.letter",
+  "label": "Letter",
+  "collection": "contacts",
+  "page": { "size": { "width": 216, "height": 279 }, "orientation": "landscape" },
+  "style": { "font": "noto-serif" },
+  "locale": { "source": "generator" },
+  "timeZone": { "source": "tenant" },
+  "body": [
+    { "type": "paragraph", "content": [{ "type": "text", "text": "Dear " }, { "type": "field", "path": "firstName", "empty": "customer" }, { "type": "text", "text": "," }] },
+    { "type": "paragraph", "align": "justify", "content": [{ "type": "text", "text": "#pagebreak() and *this* stay text." }] }
+  ]
+}

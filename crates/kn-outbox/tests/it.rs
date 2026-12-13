@@ -168,7 +168,10 @@ fn key_in(partition: i16, salt: &str) -> String {
 }
 
 async fn write(t: &TestOutbox, scope: &TenantScope, msg: OutboxMessage) -> OutboxReceipt {
-    let mut tx = t.db.begin_tenant(scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = t.outbox.enqueue(&mut tx, msg).await.unwrap();
     t.outbox.commit(tx, vec![pending]).await.unwrap().remove(0)
 }
@@ -226,7 +229,10 @@ async fn rollback_leaves_no_row(pool: PgPoolOptions, connect: PgConnectOptions) 
     let fake = Arc::new(Fake::default());
     let relay = run(relay_with(&t, fake.clone(), fast()));
 
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let _pending = t.outbox.enqueue(&mut tx, message("kn.test.a", "k", "x")).await.unwrap();
     tx.rollback().await.unwrap();
     let mut tx = t.db.begin_platform("test: rolled back").await.unwrap();
@@ -247,8 +253,14 @@ async fn rollback_leaves_no_row(pool: PgPoolOptions, connect: PgConnectOptions) 
 async fn commit_refuses_foreign_pending(pool: PgPoolOptions, connect: PgConnectOptions) {
     let t = TestOutbox::provision(pool, connect).await;
     let scope = t.tenant("acme").await;
-    let mut first = t.db.begin_tenant(&scope).await.unwrap();
-    let mut second = t.db.begin_tenant(&scope).await.unwrap();
+    let mut first =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let mut second =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let foreign = t
         .outbox
         .enqueue(&mut first, message("kn.test.a", "k", "1"))
@@ -290,7 +302,10 @@ async fn tenant_tx_cannot_enqueue_for_other_tenant(pool: PgPoolOptions, connect:
     assert_eq!(receipt.queue(), Queue::Tenant);
 
     // And row-level security refuses a row for another tenant even through raw SQL.
-    let mut tx = t.db.begin_tenant(&acme).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&acme, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = sqlx::query(
         "INSERT INTO outbox (partition, id, tenant_id, kind, headers, payload) \
          VALUES (0, $1, $2, 'kn.test.a', '{}'::jsonb, 'x')",
@@ -305,7 +320,10 @@ async fn tenant_tx_cannot_enqueue_for_other_tenant(pool: PgPoolOptions, connect:
 
     // A tenant sees only its own rows.
     write(&t, &globex, message("kn.test.a", "k", "y")).await;
-    let mut tx = t.db.begin_tenant(&acme).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&acme, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox")
         .fetch_one(tx.conn())
         .await
@@ -342,7 +360,10 @@ async fn tenant_tx_cannot_reach_platform_queue(pool: PgPoolOptions, connect: PgC
     let acme = t.tenant("acme").await;
     write_platform(&t, EventScope::Platform, message("kn.test.b", "k", "2")).await;
 
-    let mut tx = t.db.begin_tenant(&acme).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&acme, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_outbox")
         .fetch_one(tx.conn())
         .await
@@ -468,7 +489,10 @@ async fn queue_tables_in_another_schema(pool: PgPoolOptions, connect: PgConnectO
     // Enqueue goes to the module's queues only, tenant and platform alike.
     let fake = Arc::new(Fake::default());
     fake.state.lock().unwrap().too_big.insert("kn.test.big".to_owned());
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = vec![
         module.enqueue(&mut tx, message("kn.test.a", "k", "a")).await.unwrap(),
         module
@@ -565,7 +589,10 @@ async fn poll_picks_up_rows_from_another_process(pool: PgPoolOptions, connect: P
     ));
     // Another process: its own outbox handle, whose commits never wake this relay.
     let other = kn_outbox::Outbox::connect(&t.db).await.unwrap();
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = other.enqueue(&mut tx, message("kn.test.a", "k", "x")).await.unwrap();
     other.commit(tx, vec![pending]).await.unwrap();
     until("the polling relay", Duration::from_secs(2), || fake.count() == 1).await;
@@ -912,10 +939,12 @@ async fn platform_event_has_no_tenant(pool: PgPoolOptions, connect: PgConnectOpt
     relay.stop().await;
     let stored = last_message(&nats, "KN_CONFIG", &subject).await;
     assert_eq!(header(&stored, "X-Tenant-Id"), None);
+    assert_eq!(header(&stored, "X-Org-Node-Id"), None);
     let body: serde_json::Value = serde_json::from_slice(&stored.payload).unwrap();
     assert_eq!(body["tenantId"], serde_json::Value::Null);
+    assert_eq!(body["orgNodeId"], serde_json::Value::Null);
     assert_eq!(
-        kn_nats::check_tenant(&KN_CONFIG, &subject, None, &stored.payload),
+        kn_nats::check_tenant(&KN_CONFIG, &subject, None, None, &stored.payload),
         Verdict::Accept(Owner::Platform)
     );
 }
@@ -1034,7 +1063,10 @@ async fn ten_thousand_writes_no_drop(pool: PgPoolOptions, connect: PgConnectOpti
         let (t, scope, subject) = (t.clone(), scope.clone(), subject.clone());
         writers.spawn(async move {
             for _ in 0..100 {
-                let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+                let mut tx =
+                    t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                 let mut pending = Vec::new();
                 for _ in 0..10 {
                     let record = Uuid::now_v7().to_string();
@@ -1286,7 +1318,10 @@ async fn startup_barrier_does_not_mistake_allocated_sequences_for_commit_order(
 ) {
     let t = TestOutbox::provision(pool, connect).await;
     let scope = t.tenant("acme").await;
-    let mut low_tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut low_tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let low = t
         .outbox
         .enqueue(&mut low_tx, message("kn.test.low.uncommitted", "low", "l"))
@@ -1408,7 +1443,10 @@ async fn commit_wakes_both_relays(pool: PgPoolOptions, connect: PgConnectOptions
             PartitionKey::new(["a"]),
         )
     };
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let first = t.outbox.enqueue(&mut tx, msg("kn.record.created.a")).await.unwrap();
     let second = audit.enqueue(&mut tx, msg("kn.audit.a.b")).await.unwrap();
     let receipts = kn_outbox::Outbox::commit_all(tx, vec![(&t.outbox, vec![first]), (&audit, vec![second])])
@@ -1440,7 +1478,10 @@ async fn a_plain_commit_wakes_the_relay_of_each_receipt(pool: PgPoolOptions, con
 
     let subject = Subject::new("kn.audit.a.b").unwrap();
     let msg = OutboxMessage::new(subject, Bytes::from_static(b"{}"), PartitionKey::new(["a"]));
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = audit.enqueue(&mut tx, msg).await.unwrap();
     // A write pipeline commits through its own outbox, whatever its hooks enqueued.
     t.outbox.commit(tx, vec![pending]).await.unwrap();
@@ -1471,4 +1512,77 @@ async fn oldest_age_reads_the_oldest_head_of_both_tables(pool: PgPoolOptions, co
         .unwrap();
     tx.commit().await.unwrap();
     assert!(relay.oldest_age().await.unwrap().unwrap() >= Duration::from_secs(3599));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kn-dev spec p9/06 R5, R37: the row's org node
+// ---------------------------------------------------------------------------------------------
+
+/// R37: the relay sets `X-Org-Node-Id` from the row's node beside `X-Tenant-Id`; a message that
+/// names none is the tenant's root, and a platform row has neither header.
+#[sqlx::test(migrations = false)]
+async fn relay_sets_org_node_header(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let tenant = scope.id().as_uuid();
+    let node = Uuid::now_v7();
+    let fake = Arc::new(Fake::default());
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    write(&t, &scope, message("kn.test.node", "k", "a").with_org_node(Some(node))).await;
+    write(&t, &scope, message("kn.test.root", "k", "b")).await;
+    write_platform(
+        &t,
+        EventScope::Platform,
+        message("kn.test.platform", "k", "c").with_org_node(Some(node)),
+    )
+    .await;
+    until("three published", Duration::from_secs(5), || fake.count() == 3).await;
+    relay.stop().await;
+    let sent = fake.sent();
+    let of = |subject: &str| sent.iter().find(|m| m.subject == subject).unwrap().clone();
+    let at_node = of("kn.test.node");
+    assert_eq!(at_node.header("X-Tenant-Id"), Some(tenant.to_string().as_str()));
+    assert_eq!(at_node.header("X-Org-Node-Id"), Some(node.to_string().as_str()));
+    assert_eq!(
+        of("kn.test.root").header("X-Org-Node-Id"),
+        Some(tenant.to_string().as_str())
+    );
+    let platform = of("kn.test.platform");
+    assert_eq!(platform.header("X-Tenant-Id"), None);
+    assert_eq!(platform.header("X-Org-Node-Id"), None);
+}
+
+/// R5, R37: a row moved to `outbox_dead` keeps its node, and a replay restores it, so the replayed
+/// message names the same node and never falls back to the root.
+#[sqlx::test(migrations = false)]
+async fn dead_replay_keeps_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let node = Uuid::now_v7();
+    let fake = Arc::new(Fake::default());
+    fake.state.lock().unwrap().too_big.insert("kn.test.big".to_owned());
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    let big = write(&t, &scope, message("kn.test.big", "k", "big").with_org_node(Some(node))).await;
+    until_async("dead", Duration::from_secs(5), || async {
+        let mut tx = t.db.begin_platform("test: dead rows").await.unwrap();
+        let n = dead::list(&mut tx, 10).await.unwrap().len();
+        tx.rollback().await.unwrap();
+        n == 1
+    })
+    .await;
+    relay.stop().await;
+    let mut tx = t.db.begin_platform("test: dead rows").await.unwrap();
+    let rows = dead::list(&mut tx, 10).await.unwrap();
+    assert_eq!(rows[0].id, big.id());
+    assert_eq!(rows[0].org_node, Some(node));
+    assert!(dead::replay(&mut tx, big.id()).await.unwrap());
+    tx.commit().await.unwrap();
+
+    fake.state.lock().unwrap().too_big.clear();
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    until("replayed", Duration::from_secs(5), || fake.count() == 1).await;
+    relay.stop().await;
+    let sent = fake.sent();
+    assert_eq!(sent[0].id, big.id());
+    assert_eq!(sent[0].header("X-Org-Node-Id"), Some(node.to_string().as_str()));
 }

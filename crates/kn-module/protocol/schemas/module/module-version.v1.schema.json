@@ -19,6 +19,7 @@
     "meta": { "type": "object" }
   },
   "$defs": {
+    "retiredManifest": { "type": "object", "required": ["protocolVersion", "id", "version", "name", "package", "ui"], "description": "A retired version's stored manifest (kn-dev spec p4/16 C6): `manifest.v2` as it was before slice p4/16 dropped `ui`, kept as stored. Read only: no source takes one." },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "file": {
       "type": "object",
@@ -71,12 +72,12 @@
         "baseUrl": { "type": ["string", "null"], "maxLength": 2048, "description": "The manifest's `baseUrl`, normalized (WHATWG serialization, no trailing `/`); null when it has none." },
         "manifestSha256": { "$ref": "#/$defs/sha256" },
         "packageSha256": { "$ref": "#/$defs/sha256" },
-        "uiSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The UI manifest's digest; null without a UI bundle." },
+        "uiSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The UI manifest's digest; null without a UI bundle. Non-null only on a retired version (kn-dev spec p4/16 C6): one stored before module UI code was retired, which plans `MODULE_UI_RETIRED` and installs no UI." },
         "bytes": { "type": "integer", "minimum": 0, "description": "The sum of `files[].bytes`." },
         "files": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/file" }, "description": "Every file the version pins, the manifest first. Two fetches are the same version exactly when every digest is equal." },
         "withdrawn": { "type": "boolean", "description": "Only ever `true` for a platform version. A withdrawn version leaves `/api/module-versions`' list and stays readable by id." },
         "createdAt": { "type": "string", "format": "date-time" },
-        "manifest": { "$ref": "manifest.v2.schema.json", "description": "The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read." },
+        "manifest": { "anyOf": [{ "$ref": "manifest.v2.schema.json" }, { "$ref": "#/$defs/retiredManifest" }], "description": "The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read." },
         "package": { "$ref": "package-document.v1.schema.json", "description": "The stored package document (kn-dev spec p4/01 C8), as fetched (kn-dev spec p4/09 C14). Only on a single read (`GET /api/module-versions/{id}`, `GET /api/admin/module-versions/{id}`) whose `fields[module-versions]` names it; a list that names it is `400 INVALID_QUERY` at `fields[module-versions]`, since one document is up to `modules.package.max-bytes`." }
       }
     },

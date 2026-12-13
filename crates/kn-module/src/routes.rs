@@ -172,6 +172,7 @@ pub struct RouteCall {
     body: Bytes,
     route: RouteClaim,
     headers: RouteHeaders,
+    in_flight: Option<crate::router::InFlight>,
 }
 
 impl RouteCall {
@@ -241,7 +242,37 @@ impl RouteCall {
             body: input.body.clone(),
             route: input.route.clone(),
             headers,
+            in_flight: input.in_flight.clone(),
         }
+    }
+
+    /// A slot of the module's in-flight limiter (kn-dev spec p8/21 R11) for this call's caller
+    /// (its verified tenant and `caller.sub`; a public call has no per-caller bound), bounded per
+    /// caller by `per_caller` when given, else by the limiter's own bound. Take it once the call
+    /// is known to need one, and keep it with [`crate::Slot::hold`] for as long as the answer
+    /// runs. A module without a limiter always gets [`crate::Slot::unbounded`].
+    ///
+    /// # Errors
+    /// The refusal: [`crate::Busy::status`] (`429` or `503`), `Retry-After: 1`, and the JSON body
+    /// `refuse` makes for that reason.
+    pub async fn admit(
+        &self,
+        per_caller: Option<usize>,
+        refuse: impl FnOnce(crate::Busy) -> serde_json::Value,
+    ) -> Result<crate::Slot, Box<RouteAnswer>> {
+        let Some(limiter) = &self.in_flight else {
+            return Ok(crate::Slot::unbounded());
+        };
+        let caller = match (self.context().tenant_id(), self.caller()) {
+            (Some(tenant), Some(caller)) => Some((tenant, caller.sub)),
+            _ => None,
+        };
+        limiter.acquire(caller, per_caller).await.map_err(|busy| {
+            Box::new(
+                RouteAnswer::json(busy.status(), &refuse(busy))
+                    .header(header::RETRY_AFTER, HeaderValue::from_static("1")),
+            )
+        })
     }
 
     /// The request's method.
@@ -363,18 +394,77 @@ impl RouteCall {
 /// An `http` route's answer (kn-dev spec p4/10 C17). The SDK refuses, as the author's bug
 /// (`500`), a `1xx` or `3xx`, a media type spec p4/06 C16 never passes (HTML, XML, SVG,
 /// JavaScript, CSS, and `text/event-stream` off an `sse` route), and any `Content-Encoding`.
+///
+/// The body is bytes ([`RouteAnswer::new`]) or, on a route whose `responseMode` is `stream`
+/// (kn-dev spec p4/16), a stream of a declared length ([`RouteAnswer::stream`]).
 #[derive(Clone, Debug)]
 pub struct RouteAnswer {
     /// The status.
     pub status: StatusCode,
     /// `Content-Type`: required with a non-empty body.
     pub content_type: Option<String>,
-    /// The body.
+    /// The body; empty for a streamed answer.
     pub body: Bytes,
     /// `Content-Disposition` (core forces `attachment` on most types, keeping `filename`).
     pub content_disposition: Option<String>,
     /// Other headers: core passes on only `Content-Language` and `Retry-After`.
     pub headers: HeaderMap,
+    /// The streamed body, when [`RouteAnswer::stream`] made the answer.
+    stream: Option<RouteStream>,
+}
+
+/// The body of a streamed answer and its declared length. It is sent once: a clone of the answer
+/// shares it, and the second send finds it taken.
+#[derive(Clone)]
+struct RouteStream {
+    length: u64,
+    body: Arc<std::sync::Mutex<Option<StreamBody>>>,
+}
+
+type StreamBody = std::pin::Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static>>;
+
+impl fmt::Debug for RouteStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RouteStream")
+            .field("length", &self.length)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `body` cut to exactly `length` bytes: a body that yields more, or ends with fewer, ends with an
+/// error instead, so the connection aborts and the caller sees a failed transfer, never a short
+/// or long file (kn-dev spec p4/16).
+fn exact_length(body: StreamBody, length: u64) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send {
+    let state = Some((body, 0u64));
+    futures::stream::unfold(state, move |state| async move {
+        let (mut body, sent) = state?;
+        match body.next().await {
+            Some(Ok(chunk)) => {
+                let total = sent.saturating_add(chunk.len() as u64);
+                if total > length {
+                    tracing::error!(declared = length, "a streamed route answer overran its Content-Length");
+                    let error = std::io::Error::other("the body is longer than its Content-Length");
+                    Some((Err(error), None))
+                } else {
+                    Some((Ok(chunk), Some((body, total))))
+                }
+            }
+            Some(Err(error)) => Some((Err(error), None)),
+            None if sent < length => {
+                tracing::error!(
+                    declared = length,
+                    sent,
+                    "a streamed route answer ended before its Content-Length"
+                );
+                let error = std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "the body is shorter than its Content-Length",
+                );
+                Some((Err(error), None))
+            }
+            None => None,
+        }
+    })
 }
 
 impl RouteAnswer {
@@ -386,7 +476,42 @@ impl RouteAnswer {
             body: body.into(),
             content_disposition: None,
             headers: HeaderMap::new(),
+            stream: None,
         }
+    }
+
+    /// `status` with `body` streamed as `content_type` (kn-dev spec p4/16), for a route whose
+    /// `responseMode` is `stream`: sent with `Content-Length: content_length` and never collected.
+    /// A body that yields more or fewer bytes ends with an error, which aborts the connection.
+    /// The same type and encoding rules hold as for [`RouteAnswer::new`].
+    pub fn stream<S>(status: StatusCode, content_type: impl Into<String>, content_length: u64, body: S) -> Self
+    where
+        S: Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
+    {
+        Self {
+            status,
+            content_type: Some(content_type.into()),
+            body: Bytes::new(),
+            content_disposition: None,
+            headers: HeaderMap::new(),
+            stream: Some(RouteStream {
+                length: content_length,
+                body: Arc::new(std::sync::Mutex::new(Some(Box::pin(body)))),
+            }),
+        }
+    }
+
+    /// The answer with one more header: `Content-Disposition` sets
+    /// [`RouteAnswer::content_disposition`], any other name is appended to
+    /// [`RouteAnswer::headers`] (core passes on only `Content-Language` and `Retry-After`).
+    #[must_use]
+    pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        if name == header::CONTENT_DISPOSITION {
+            self.content_disposition = value.to_str().ok().map(str::to_owned);
+        } else {
+            self.headers.append(name, value);
+        }
+        self
     }
 
     /// `status` with no body.
@@ -397,6 +522,7 @@ impl RouteAnswer {
             body: Bytes::new(),
             content_disposition: None,
             headers: HeaderMap::new(),
+            stream: None,
         }
     }
 
@@ -432,7 +558,38 @@ impl RouteAnswer {
         if !self.body.is_empty() && self.content_type.is_none() {
             return Err("a body without a Content-Type");
         }
-        let mut response = Response::new(Body::from(self.body));
+        let mut length = None;
+        let body = match self.stream {
+            None => Body::from(self.body),
+            Some(stream) => {
+                if sse {
+                    return Err("a streamed answer off an http route");
+                }
+                if !self.body.is_empty() {
+                    return Err("a streamed answer with a bytes body too");
+                }
+                if self.content_type.is_none() {
+                    return Err("a streamed body without a Content-Type");
+                }
+                if matches!(self.status, StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT) {
+                    return Err("a streamed body on a status that has none");
+                }
+                let taken = stream
+                    .body
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                    .ok_or("a streamed answer sent twice")?;
+                length = Some(stream.length);
+                Body::from_stream(exact_length(taken, stream.length))
+            }
+        };
+        let mut response = Response::new(body);
+        if let Some(length) = length {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+        }
         *response.status_mut() = self.status;
         if let Some(content_type) = self.content_type {
             let essence = essence(&content_type);
@@ -645,6 +802,7 @@ struct RouteInput {
     public: bool,
     timeout: Option<Duration>,
     keepalive: Duration,
+    in_flight: Option<crate::router::InFlight>,
 }
 
 impl RouteInput {
@@ -663,6 +821,7 @@ impl RouteInput {
         let timeout = Some(Duration::from_millis(declared.timeout_ms));
         Some(Self {
             keepalive: incoming.state.config.sse_keepalive,
+            in_flight: incoming.state.in_flight.clone(),
             ctx: incoming.ctx,
             parts: incoming.parts,
             body: incoming.body,
@@ -814,10 +973,14 @@ mod tests {
             access,
             kind,
             acts_for: false,
+            oauth_resource: false,
+            delegated_callers: false,
             request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,
             answer: None,
+            response_mode: kn_routes::module::ResponseMode::Buffered,
+            tree: None,
         }
     }
 
@@ -854,6 +1017,7 @@ mod tests {
             public,
             timeout: Some(Duration::from_secs(10)),
             keepalive: Duration::from_secs(30),
+            in_flight: None,
         }
     }
 
@@ -981,6 +1145,115 @@ mod tests {
         }
     }
 
+    async fn streamed(answer: RouteAnswer) -> Response {
+        let parts = request(Method::GET, "/routes/x", &[]);
+        let answer = Arc::new(std::sync::Mutex::new(Some(answer)));
+        http_call(input(parts, b"", false, Some("token")), &move |_call| {
+            let answer = answer.lock().unwrap().take().unwrap();
+            async move { answer }
+        })
+        .await
+    }
+
+    fn chunks(parts: &[&'static [u8]]) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+        futures::stream::iter(parts.iter().map(|p| Ok(Bytes::from_static(p))).collect::<Vec<_>>())
+    }
+
+    /// Kn-dev spec p4/16: a streamed answer is sent with its `Content-Length` and never collected;
+    /// `.header` keeps working; the type and encoding rules hold.
+    #[tokio::test]
+    async fn stream_answer_sends_its_length() {
+        let answer = RouteAnswer::stream(StatusCode::OK, "application/octet-stream", 6, chunks(&[b"abc", b"def"]))
+            .header(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_static("attachment; filename=\"a.bin\""),
+            )
+            .header(header::CONTENT_LANGUAGE, HeaderValue::from_static("en"));
+        assert_eq!(
+            answer.content_disposition.as_deref(),
+            Some("attachment; filename=\"a.bin\"")
+        );
+        let response = streamed(answer).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "6");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"a.bin\""
+        );
+        assert_eq!(response.headers()[header::CONTENT_LANGUAGE], "en");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[..], b"abcdef");
+
+        // The same rules as a bytes answer.
+        for content_type in ["text/html", "text/event-stream", "image/svg+xml"] {
+            let answer = RouteAnswer::stream(StatusCode::OK, content_type, 1, chunks(&[b"x"]));
+            assert_eq!(
+                streamed(answer).await.status(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{content_type}"
+            );
+        }
+        let encoded = RouteAnswer::stream(StatusCode::OK, "application/octet-stream", 1, chunks(&[b"x"]))
+            .header(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert_eq!(streamed(encoded).await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let framed = RouteAnswer::stream(StatusCode::OK, "application/octet-stream", 1, chunks(&[b"x"]))
+            .header(header::CONTENT_LENGTH, HeaderValue::from_static("1"));
+        assert_eq!(streamed(framed).await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let none = RouteAnswer::stream(StatusCode::NO_CONTENT, "application/octet-stream", 0, chunks(&[]));
+        assert_eq!(streamed(none).await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        // A clone shares the one body: the second send is refused.
+        let answer = RouteAnswer::stream(StatusCode::OK, "application/octet-stream", 1, chunks(&[b"x"]));
+        let copy = answer.clone();
+        assert_eq!(streamed(answer).await.status(), StatusCode::OK);
+        assert_eq!(streamed(copy).await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// Kn-dev spec p4/16: a body longer or shorter than its declared length ends with an error,
+    /// never a clean short end; an error of the body passes on.
+    #[tokio::test]
+    async fn stream_answer_aborts_on_a_wrong_length() {
+        for (declared, parts) in [
+            (5, &[b"abc".as_slice(), b"def".as_slice()][..]),
+            (7, &[b"abc".as_slice(), b"def".as_slice()][..]),
+            (2, &[b"abc".as_slice()][..]),
+            (1, &[][..]),
+        ] {
+            let body = futures::stream::iter(parts.iter().map(|p| Ok(Bytes::copy_from_slice(p))).collect::<Vec<_>>());
+            let response = streamed(RouteAnswer::stream(
+                StatusCode::OK,
+                "application/octet-stream",
+                declared,
+                body,
+            ))
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let mut body = response.into_body().into_data_stream();
+            let mut sent = 0u64;
+            let mut failed = false;
+            while let Some(chunk) = body.next().await {
+                match chunk {
+                    Ok(chunk) => sent += chunk.len() as u64,
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            assert!(failed, "{declared}: ended cleanly");
+            assert!(sent <= declared, "{declared}: sent {sent}");
+        }
+        let broken = futures::stream::iter([Ok(Bytes::from_static(b"ab")), Err(std::io::Error::other("store gone"))]);
+        let response = streamed(RouteAnswer::stream(
+            StatusCode::OK,
+            "application/octet-stream",
+            4,
+            broken,
+        ))
+        .await;
+        assert!(axum::body::to_bytes(response.into_body(), usize::MAX).await.is_err());
+    }
+
     /// C17: `1xx`, `3xx`, refused media types and any `Content-Encoding` are the author's bug.
     #[tokio::test]
     async fn refused_answer_types_and_encodings() {
@@ -1097,6 +1370,7 @@ mod tests {
                 public: false,
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
+                in_flight: None,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1131,6 +1405,7 @@ mod tests {
                 public: false,
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
+                in_flight: None,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1175,6 +1450,7 @@ mod tests {
                     public: false,
                     timeout: Some(Duration::from_secs(10)),
                     keepalive: Duration::from_secs(30),
+                    in_flight: None,
                 },
                 kind,
             )

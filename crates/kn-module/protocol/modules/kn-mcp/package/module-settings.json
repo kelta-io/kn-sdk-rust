@@ -59,7 +59,7 @@
     {
       "key": "instructions",
       "displayName": "Agent instructions",
-      "description": "What initialize tells the agent; empty uses the packaged instructions.",
+      "description": "What initialize and server/discover tell the agent; empty uses the packaged instructions.",
       "schema": {
         "type": [
           "string",
@@ -80,6 +80,108 @@
         "maximum": 1000
       },
       "default": 200
+    },
+    {
+      "key": "operation-toolsets",
+      "displayName": "Operation toolsets",
+      "description": "The toolsets whose tools named after API operations the catalog lists (kn-dev spec p8/05 C7; admin, the security reads and draft tools, p8/06 R17); [] lists none. The kn://docs/operations resource names each toolset.",
+      "schema": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "records",
+            "config",
+            "approvals",
+            "flows",
+            "documents",
+            "checks",
+            "me",
+            "files",
+            "metrics",
+            "admin"
+          ]
+        },
+        "uniqueItems": true,
+        "maxItems": 10
+      },
+      "default": [
+        "records",
+        "config",
+        "approvals",
+        "flows",
+        "documents",
+        "checks",
+        "me",
+        "files",
+        "metrics",
+        "admin"
+      ]
+    },
+    {
+      "key": "max-operation-tools",
+      "displayName": "Most operation tools",
+      "description": "The most tools named after API operations in one catalog, in toolset order, then by name; 0 lists none.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 100
+    },
+    {
+      "key": "max-view-bytes",
+      "displayName": "Largest view definition",
+      "description": "The most bytes of one view definition show_view checks (kn-dev spec p8/08 R3); a larger one is the tool error INVALID_ARGUMENT.",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 262144
+      },
+      "default": 65536
+    },
+    {
+      "key": "max-listed-views",
+      "displayName": "Most saved views show_view lists",
+      "description": "The most offered saved views show_view names in its input (kn-dev spec p8/10 R9); more are reached by name only. 0 turns show_view's saved-view input off.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 50
+    },
+    {
+      "key": "list-ttl-ms",
+      "displayName": "How long an agent may reuse a list",
+      "description": "How long an agent may reuse a list or a read resource (tools, resources, templates, resource contents) before asking again, in milliseconds (kn-dev spec p8/12 C7); 0 asks every time.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600000
+      },
+      "default": 60000
+    },
+    {
+      "key": "max-in-flight-per-caller",
+      "displayName": "Most requests at once per person",
+      "description": "The most MCP requests one person of this tenant runs at once on one kn-mcp process (kn-dev spec p8/21 R6); one more is answered 429 with data.code MCP_BUSY_CALLER and Retry-After.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 8
+    },
+    {
+      "key": "max-view-relays-in-flight",
+      "displayName": "Most view reads at once",
+      "description": "The most reads one open view sends at once (kn-dev spec p8/21 R3, R9); the view queues the rest. Never above max-in-flight-per-caller.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 4
     }
   ]
 }

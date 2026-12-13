@@ -21,6 +21,10 @@
         "null"
       ]
     },
+    "assignableProfiles": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/authz/assignable-profiles.v1.schema.json",
+      "description": "The profiles a binding below the root holding this profile may grant (kn-dev spec p9/07 R5): names, sorted on write; default empty."
+    },
     "isSystem": {
       "type": "boolean",
       "default": false,

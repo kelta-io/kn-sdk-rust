@@ -48,7 +48,9 @@ fn the_packages_routes_validate_together() {
     let routes = package_routes();
     validate(&routes, &ApiPrefixes::default()).unwrap();
     let segments: Vec<String> = top_level_segments(&routes, None).into_iter().collect();
-    assert_eq!(segments, ["actuator", "api", "internal", "robots.txt"]);
+    // kn-edge's .well-known routes: the association file (kn-dev spec p8/02) and the protected-
+    // resource metadata (kn-dev spec p8/07 C3).
+    assert_eq!(segments, [".well-known", "actuator", "api", "internal", "robots.txt"]);
     let with_issuer: Vec<String> = top_level_segments(&routes, Some("/auth")).into_iter().collect();
     assert!(with_issuer.contains(&"auth".to_owned()));
 }

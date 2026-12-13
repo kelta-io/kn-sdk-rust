@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json",
+  "title": "kn.interval-tree render model v1",
+  "description": "The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.",
+  "type": "object",
+  "required": ["data"],
+  "additionalProperties": false,
+  "properties": {
+    "data": { "enum": ["pending", "error", "ready"] },
+    "empty": { "type": "boolean" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "depth", "duration", "durationText", "left", "width", "selected"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string" },
+          "label": { "type": "string" },
+          "depth": { "type": "integer", "minimum": 0 },
+          "duration": { "type": "number", "minimum": 0 },
+          "durationText": { "type": "string" },
+          "left": { "type": "number", "minimum": 0, "maximum": 100 },
+          "width": { "type": "number", "minimum": 0, "maximum": 100 },
+          "selected": { "type": "boolean" }
+        }
+      }
+    },
+    "span": { "type": "number", "minimum": 0 },
+    "ticks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["at", "text"],
+        "additionalProperties": false,
+        "properties": { "at": { "type": "number" }, "text": { "type": "string" } }
+      }
+    },
+    "selectable": { "type": "boolean" }
+  },
+  "if": { "properties": { "data": { "const": "ready" } } },
+  "then": { "required": ["empty", "rows", "span", "ticks", "selectable"] }
+}

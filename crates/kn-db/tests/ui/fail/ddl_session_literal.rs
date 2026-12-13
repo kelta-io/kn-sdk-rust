@@ -3,7 +3,7 @@
 use kn_db::{DdlSession, Db, TenantScope};
 
 async fn run(db: &Db, scope: &TenantScope) {
-    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let _ddl = DdlSession { tx: &mut tx };
 }
 

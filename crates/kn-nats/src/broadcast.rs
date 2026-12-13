@@ -130,6 +130,12 @@ impl std::fmt::Debug for Broadcast {
 }
 
 impl Broadcast {
+    /// The live `subscribe_retry` (`events.subscribe.retry-ms`): how long a failed delivery
+    /// waits before its reload, which a failed config backstop waits too.
+    pub(crate) fn retry(&self) -> Live<Duration> {
+        self.settings.map(|settings| settings.subscribe_retry)
+    }
+
     /// Subscribes to `filters` on `decl`'s stream, starting after its last message. Retries
     /// every `settings.subscribe_retry` until the stream exists (R18); returns an error only
     /// when `cancel` fires first. Subscribe before loading the state the handler updates:
@@ -346,9 +352,16 @@ impl Broadcast {
             self.sequences.consumer = consumer_seq;
             self.next_stream_seq = stream_seq + 1;
             self.metrics.lag(&self.name, pending);
-            let (tenant, message_id, outbox_seq) = outbox_headers(msg.headers.as_ref());
+            let headers = outbox_headers(msg.headers.as_ref());
+            let (message_id, outbox_seq) = (headers.message_id, headers.outbox_seq);
             let subject = msg.subject.to_string();
-            match check_tenant(&self.decl, &subject, tenant.as_deref(), &msg.payload) {
+            match check_tenant(
+                &self.decl,
+                &subject,
+                headers.tenant.as_deref(),
+                headers.node.as_deref(),
+                &msg.payload,
+            ) {
                 Verdict::Discard(reason) => {
                     tracing::warn!(consumer = %self.name, %subject, reason, "message discarded by the tenant check");
                     self.metrics.discarded(&self.name, reason);

@@ -1,0 +1,17 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "x",
+          "link": "javascript:alert(1)"
+        }
+      ]
+    }
+  ]
+}

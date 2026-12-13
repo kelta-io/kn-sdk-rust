@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/platform-event.v1.schema.json",
   "title": "PlatformEvent v1 (Kelta Next envelope)",
-  "description": "The envelope of every Kelta Next event that goes through the transactional outbox, except `kv` writes and the flow `PUBLISH_EVENT` body (spec p1/05 → Envelope contract). Producers write the keys in exactly this order: eventId, eventType, tenantId, correlationId, userId, timestamp, payload (golden: examples/record-changed.created.json). Consumers ignore keys they do not know. NATS headers on every outbox message: `Nats-Msg-Id` = `eventId`, `X-Tenant-Id` = `tenantId` on a tenant event (absent on a platform event), `Kelta-Outbox-Seq` (internal), and `traceparent`/`tracestate` when a trace is active (asyncapi/internal.v1.yaml).",
+  "description": "The envelope of every Kelta Next event that goes through the transactional outbox, except `kv` writes and the flow `PUBLISH_EVENT` body (spec p1/05 → Envelope contract). Producers write the keys in exactly this order: eventId, eventType, tenantId, orgNodeId, correlationId, userId, timestamp, payload (golden: examples/record-changed.created.json). Consumers ignore keys they do not know. NATS headers on every outbox message: `Nats-Msg-Id` = `eventId`, `X-Tenant-Id` = `tenantId` and `X-Org-Node-Id` = `orgNodeId` on a tenant event (both absent on a platform event; a consumer refuses a message whose header differs from the envelope, kn-dev spec p9/06 R37), `Kelta-Outbox-Seq` (internal), and `traceparent`/`tracestate` when a trace is active (asyncapi/internal.v1.yaml).",
   "type": "object",
-  "required": ["eventId", "eventType", "tenantId", "correlationId", "userId", "timestamp", "payload"],
+  "required": ["eventId", "eventType", "tenantId", "orgNodeId", "correlationId", "userId", "timestamp", "payload"],
   "additionalProperties": false,
   "properties": {
     "eventId": {
@@ -19,6 +19,10 @@
     },
     "tenantId": {
       "description": "The tenant whose rows changed, equal to `X-Tenant-Id`. `null` only on a platform event (a change to a platform table), which has no `X-Tenant-Id`; a record event always has one (spec p1/05 C27).",
+      "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+    },
+    "orgNodeId": {
+      "description": "The org node the event is about (kn-dev spec p9/06 R36), equal to `X-Org-Node-Id`: a record event the record's node after the write (a delete the node it had; a move adds `previousOrgNodeId` to the payload); an `org-node.*` event that node; an audit event the actor's bound node; a module's published event the node it named or the root; kn-identity's, kn-notify's and kn-files' events the actor's bound node, else the root; a `ConfigChanged` and every other event the root (the root node's id is the tenant's id). `null` exactly when `tenantId` is `null` (a platform event); a tenant event always names a node of its tenant.",
       "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
     },
     "correlationId": {
@@ -38,11 +42,19 @@
       "description": "The event type's payload: record-changed.v1, config-changed.v1 or cache-invalidated.v1 (event-types.v1.yaml)."
     }
   },
+  "allOf": [
+    {
+      "if": { "properties": { "tenantId": { "type": "null" } } },
+      "then": { "properties": { "orgNodeId": { "type": "null" } } },
+      "else": { "properties": { "orgNodeId": { "type": "string" } } }
+    }
+  ],
   "examples": [
     {
       "eventId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0001",
       "eventType": "kn.cache.invalidated",
       "tenantId": null,
+      "orgNodeId": null,
       "correlationId": null,
       "userId": null,
       "timestamp": "2026-11-01T12:00:00.123456789Z",

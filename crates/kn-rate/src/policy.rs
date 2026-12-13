@@ -222,6 +222,10 @@ pub struct PathRule {
     pub requests_per_minute: u64,
     /// The burst.
     pub burst: u64,
+    /// Only a URL client's authorization request matches (kn-dev spec p8/07 C17,
+    /// `keys::url_client_request`). Absent is every request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub url_client: bool,
 }
 
 impl PathRule {
@@ -280,7 +284,7 @@ pub fn rule_problems(rules: &[PathRule]) -> Vec<RuleProblem> {
         let all: Vec<String> = METHODS.iter().map(|&method| method.to_owned()).collect();
         for method in rule.methods.as_ref().unwrap_or(&all) {
             let prefix = rule.path_prefix.trim_end_matches('/').to_owned();
-            if !seen.insert((rule.surface, prefix, method.clone())) {
+            if !seen.insert((rule.surface, prefix, method.clone(), rule.url_client)) {
                 problems.push(RuleProblem::DuplicateMethod(index));
                 break;
             }
@@ -367,7 +371,28 @@ mod tests {
             methods: methods.map(|list| list.iter().map(|&m| m.to_owned()).collect()),
             requests_per_minute: rate,
             burst,
+            url_client: false,
         }
+    }
+
+    /// Kn-dev spec p8/07 amendment 2026-12-02 (spec p2/18: no budget is finite on a fresh
+    /// install): the package seeds no path rule, so a stack without a rate admission authority
+    /// never answers `503` to a URL client's authorize request. Read from kn-protocol in place.
+    #[test]
+    fn ip_path_budgets_default_is_empty() {
+        let definitions: Value = serde_json::from_str(include_str!(
+            "../../kn-module/protocol/modules/kn-edge/package/platform/setting-definitions.json"
+        ))
+        .expect("the edge's setting definitions");
+        let records = definitions["records"].as_array().expect("records");
+        let record = records
+            .iter()
+            .find(|record| record["key"] == IP_PATH_BUDGETS)
+            .expect("the ip-path-budgets definition");
+        assert_eq!(record["default"], json!([]));
+        let policy = IpPolicy::read(&record["default"], &json!([]), &Value::Null, &Value::Null, &json!(10))
+            .expect("the default reads");
+        assert!(policy.is_unlimited());
     }
 
     #[test]

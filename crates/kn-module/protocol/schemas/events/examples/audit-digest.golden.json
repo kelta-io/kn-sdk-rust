@@ -6,28 +6,28 @@
       "schemaVersion": "audit-event.v1",
       "platformActor": null,
       "example": "audit.sign-in.succeeded.json",
-      "digest": "255dabf04398d6606b2b8e852ac0854c52532a7e4f5052a65a5821b34e8a9a3e"
+      "digest": "aab0f8784e88091bf5ac94a9a858a16683000a2f4356612b803d19bc40d014fb"
     },
     {
       "producer": "kn-core",
       "schemaVersion": "audit-event.v1",
       "platformActor": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f:0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b",
       "example": "audit.pat.revoked.json",
-      "digest": "a02c34e87b3001b505d8c60ebd4a1ddd9271cc6950df649957c50207df748e3c"
+      "digest": "56f3c45c4a4dbaa1725478e50366a45f0e288c90b696a31c195b311acbdf0736"
     },
     {
       "producer": "kn-edge",
       "schemaVersion": "audit-event.v1",
       "platformActor": null,
       "example": "audit.access.denied.json",
-      "digest": "4ff5aaa49b73b732c6c1ed00bd2668c3982746b85254db91dde5b348e9d7dc6d"
+      "digest": "06da12df13169cc2c859f5c78e60e561e18ed80dcee9990ff8b650cf234fe4fb"
     },
     {
       "producer": "kn-core",
       "schemaVersion": "audit-event.v1",
       "platformActor": null,
       "example": "audit.tenant.created.json",
-      "digest": "eeb7763845885c75b9a3414704f6204ac857c93303a6be878fe910012b3b0ef3"
+      "digest": "d8c0f704084fa62ec055c59f192e6332705f53bcefec7a2e2ede8fbdd9a43d54"
     }
   ]
 }

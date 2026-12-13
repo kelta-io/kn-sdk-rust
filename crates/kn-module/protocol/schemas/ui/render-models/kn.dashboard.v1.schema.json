@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.dashboard.v1.schema.json",
+  "title": "kn.dashboard render model v1",
+  "description": "The `model` of a `kn.dashboard` node (kn-dev spec p2/45 R41–R44, p2/46 R48): for each size class (the renderer picks by its own width, p2/44 R2) the grid's `columns` and each shown tile's placement (`key` its node id, 1-based `column` and `row`, `span`, `rows`), from `dashboardLayout` (kn-protocol `ui/conformance/dashboard/layout.json`). The tiles' order in the slot is the reading order; the dashboard reads nothing.",
+  "type": "object",
+  "required": [
+    "columns",
+    "placements"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "columns": {
+      "type": "object",
+      "required": [
+        "compact",
+        "medium",
+        "expanded"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "medium": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expanded": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "placements": {
+      "type": "object",
+      "required": [
+        "compact",
+        "medium",
+        "expanded"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placement"
+          }
+        },
+        "medium": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placement"
+          }
+        },
+        "expanded": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placement"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "placement": {
+      "type": "object",
+      "required": [
+        "key",
+        "column",
+        "row",
+        "span",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "span": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      }
+    }
+  }
+}

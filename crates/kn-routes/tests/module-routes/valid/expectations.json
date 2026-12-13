@@ -498,5 +498,188 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "stream-download": {
+    "moduleId": "acc-files",
+    "derived": [
+      {
+        "id": "module.acc-files.file-content",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/files/*/content",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 15000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-files.files",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/files",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "oauth-resource": {
+    "moduleId": "acc-mcp",
+    "derived": [
+      {
+        "id": "module.acc-mcp.mcp",
+        "owner": "module:acc-mcp",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-mcp",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "sse",
+        "actsFor": "caller",
+        "oauthResource": true,
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "delegated-callers": {
+    "moduleId": "acc-files",
+    "derived": [
+      {
+        "id": "module.acc-files.attachments",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC__USE",
+        "kind": "http",
+        "delegatedCallers": true,
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
+  },
+  "tree": {
+    "moduleId": "acc-own",
+    "derived": [
+      {
+        "id": "module.acc-own.hook",
+        "owner": "module:acc-own",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-own/hook",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "public",
+        "kind": "http",
+        "tree": "public",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-own.mine",
+        "owner": "module:acc-own",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-own/mine",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "actsFor": "caller",
+        "tree": "self",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-own.plans",
+        "owner": "module:acc-own",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-own/plans",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "tree": "root-only",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

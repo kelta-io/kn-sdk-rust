@@ -325,8 +325,8 @@ The outbox crash suite (relays, writers and NATS killed under load; slow) runs n
 
 ## License
 
-MIT (see `LICENSE`), like `kn-protocol` and `kn-sdk-web`, so a third-party module can use these
-crates (kelta-io/kelta#2131).
+Apache-2.0 (see `LICENSE`), like the rest of Kelta Next, so a third-party module can use these
+crates.
 
 ## Email templates (`kn-template`)
 

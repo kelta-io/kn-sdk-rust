@@ -153,6 +153,10 @@ pub struct Preauth {
     pub login_get: bool,
     /// The request would reach a real PAT lookup.
     pub pat_lookup: bool,
+    /// An authorization request of a URL client (kn-dev spec p8/07 C17): a `GET` or `HEAD` whose
+    /// `client_id` is an `https` URL, or any `POST`. Absent is `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub url_client: bool,
 }
 
 /// A verified member's bundle.

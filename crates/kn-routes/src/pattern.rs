@@ -64,6 +64,12 @@ impl Pattern {
         &self.segments
     }
 
+    /// `true` when every segment is literal and there is no `**`: the pattern matches one path
+    /// (kn-dev spec p8/07 C1: a resource has one URI).
+    pub fn is_literal(&self) -> bool {
+        !self.has_rest() && self.segments().iter().all(|s| matches!(s, Segment::Literal(_)))
+    }
+
     /// `true` when the pattern ends with `**`.
     pub fn has_rest(&self) -> bool {
         self.rest

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json",
+  "title": "kn.record-header render model v1",
+  "description": "The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label; the renderer sends `action {key}`, which the detail runs as its own. Each is present only when its prop is.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "noRecord",
+            "loading"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "title",
+        "avatar",
+        "meta"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "title": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline; absent when it has none."
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        },
+        "badge": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+                  "type": "object",
+                  "required": [
+                    "field",
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                    }
+                  }
+                }
+          ]
+        },
+        "highlights": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

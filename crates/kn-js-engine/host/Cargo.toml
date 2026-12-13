@@ -6,7 +6,7 @@ name = "kn-js-engine-host"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
-license = "MIT"
+license = "Apache-2.0"
 publish = false
 
 [lints]
@@ -17,9 +17,9 @@ anyhow = "1"
 tokio = { version = "1", features = ["rt"] }
 wasmparser = "0.261"
 wasi-preview1-component-adapter-provider = "=50.0.2"
-wasmtime = { version = "=50.0.3", default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=50.0.3", default-features = false, features = ["p1", "p2"] }
-wasmtime-wizer = { version = "=50.0.3", default-features = false, features = ["wasmtime"] }
+wasmtime = { version = "=50.0.4", default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = { version = "=50.0.4", default-features = false, features = ["p1", "p2"] }
+wasmtime-wizer = { version = "=50.0.4", default-features = false, features = ["wasmtime"] }
 wit-component = "0.261"
 wit-parser = "0.261"
 

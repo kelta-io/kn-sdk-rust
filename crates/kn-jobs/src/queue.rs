@@ -8,6 +8,7 @@ use kn_db::{PlatformTx, SchemaName, TenantId, TenantTx};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use crate::context::NodeContext;
 use crate::error::{JobError, Result};
 use crate::schema::{Statements, statements};
 use crate::worker::TenantLimits;
@@ -56,9 +57,10 @@ impl JobQueue {
         &self.wake
     }
 
-    /// Writes `job` into the caller's transaction for its tenant: the job exists if and only if
-    /// that transaction commits. Answers the job's id.
-    pub async fn enqueue(&self, tx: &mut TenantTx<'_>, job: NewJob) -> Result<Uuid> {
+    /// Writes `job` into the caller's transaction for its tenant, at `context` (kn-dev spec p9/06
+    /// R2, R6): the job exists if and only if that transaction commits, and runs at the context's
+    /// node. Answers the job's id. There is no form without a context.
+    pub async fn enqueue(&self, tx: &mut TenantTx<'_>, context: &NodeContext, job: NewJob) -> Result<Uuid> {
         job.check()?;
         let id = Uuid::now_v7();
         sqlx::query(self.sql.enqueue)
@@ -70,6 +72,9 @@ impl JobQueue {
             .bind(to_i32(u64::from(job.policy.max_attempts)))
             .bind(to_i32(job.policy.backoff.as_secs()))
             .bind(to_i32(job.policy.timeout.as_secs().max(1)))
+            .bind(context.node())
+            .bind(context.assignment())
+            .bind(context.bound_at_micros())
             .execute(tx.conn())
             .await?;
         Ok(id)
@@ -103,16 +108,18 @@ impl JobQueue {
                 continue;
             }
             let lease_id = Uuid::now_v7();
-            let claimed: Option<(Uuid, Uuid)> = sqlx::query_as(self.sql.claim_one)
+            let claimed: Option<(Uuid, Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(self.sql.claim_one)
                 .bind(tenant.as_uuid())
                 .bind(lease_id)
                 .bind(lease.as_secs_f64())
                 .fetch_optional(tx.conn())
                 .await?;
-            if let Some((tenant_id, id)) = claimed {
+            if let Some((tenant_id, id, node, assignment)) = claimed {
                 return Ok(Some(ClaimedJob {
                     tenant: TenantId::from_uuid(tenant_id)?,
                     id,
+                    node,
+                    assignment,
                     lease: lease_id,
                 }));
             }
@@ -226,6 +233,11 @@ pub struct ClaimedJob {
     pub tenant: TenantId,
     /// Its id.
     pub id: Uuid,
+    /// The node it runs at (kn-dev spec p9/06 R7): every transaction of the job binds it.
+    pub node: Uuid,
+    /// The assignment it acts through (kn-dev spec p9/06 R3), `None` for system work: the
+    /// worker's first transaction binds it with the node, so R3's check reads its row.
+    pub assignment: Option<Uuid>,
     pub(crate) lease: Uuid,
 }
 

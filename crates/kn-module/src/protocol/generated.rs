@@ -220,7 +220,7 @@ pub mod manifest {
                 })
         }
     }
-    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
+    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `moduleRoutes` (kn-dev spec p8/05 C9, p8/06 R7), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct DelegatedGrantSet {
@@ -232,8 +232,23 @@ pub mod manifest {
         pub direct_actions: ::std::option::Option<bool>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub fields: ::std::option::Option<GrantSetFields>,
+        ///kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): other modules' routes the module may call for each signed-in caller with a delegated token, `GET` only. Each entry names a module and route keys of its `module-routes.json` that declare `delegatedCallers: true`. Core admits such a call only for an install whose stored delegated grants name the module and key, decides the route's `permission` two-sided (so `system` must also hold it, a `delegationGrantable` permission of that module's catalog, p8/06 §5 Q5), and never forwards the delegated token: the call carries the signed `caller.via`. The consent lists the routes (`{kind: "moduleRoutes", routes}`); a route key not named before widens. A name that is not, or no longer, a `delegatedCallers` route of an active install is refused at the call (`403`), not at plan, so the two modules install in any order. Allowed only in `permissions.delegated`, never in `permissions`.
+        #[serde(
+            rename = "moduleRoutes",
+            default,
+            skip_serializing_if = "::std::vec::Vec::is_empty"
+        )]
+        pub module_routes: ::std::vec::Vec<DelegatedGrantSetModuleRoutesItem>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub objects: ::std::option::Option<GrantSetObjects>,
+        ///kn-dev spec p8/06 R3: system permissions the module may use for a caller **for reads only** (a `GET` or `HEAD`, or a compute-only `POST`), never for a write. 0–16 names, each a catalog entry with `delegationReadable: true` and not also in `system`; otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated-read"`. Stored as grant rows of the install's delegation profile with `read_only = true`, filtered by the catalog's `delegationReadable` at every decision. The consent lists them as `{kind: "readOnlySystem", permissions, setupGrade}`; the consenting admin must hold each (`CONSENT_EXCEEDS_CALLER`), and adding one widens.
+        #[serde(
+            rename = "readOnlySystem",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub read_only_system: ::std::option::Option<
+            ::std::vec::Vec<DelegatedGrantSetReadOnlySystemItem>,
+        >,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub system: ::std::option::Option<GrantSetSystem>,
         #[serde(
@@ -241,6 +256,192 @@ pub mod manifest {
             skip_serializing_if = "::std::option::Option::is_none"
         )]
         pub user_collections: ::std::option::Option<DelegatedGrantSetUserCollections>,
+    }
+    ///`DelegatedGrantSetModuleRoutesItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct DelegatedGrantSetModuleRoutesItem {
+        ///The other module's id.
+        pub module: DelegatedGrantSetModuleRoutesItemModule,
+        ///Route keys of that module's `module-routes.json`.
+        pub routes: ::std::vec::Vec<DelegatedGrantSetModuleRoutesItemRoutesItem>,
+    }
+    ///The other module's id.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct DelegatedGrantSetModuleRoutesItemModule(::std::string::String);
+    impl ::std::ops::Deref for DelegatedGrantSetModuleRoutesItemModule {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<DelegatedGrantSetModuleRoutesItemModule>
+    for ::std::string::String {
+        fn from(value: DelegatedGrantSetModuleRoutesItemModule) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for DelegatedGrantSetModuleRoutesItemModule {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{1,62}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{1,62}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for DelegatedGrantSetModuleRoutesItemModule {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for DelegatedGrantSetModuleRoutesItemModule {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for DelegatedGrantSetModuleRoutesItemModule {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`DelegatedGrantSetModuleRoutesItemRoutesItem`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct DelegatedGrantSetModuleRoutesItemRoutesItem(::std::string::String);
+    impl ::std::ops::Deref for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<DelegatedGrantSetModuleRoutesItemRoutesItem>
+    for ::std::string::String {
+        fn from(value: DelegatedGrantSetModuleRoutesItemRoutesItem) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{0,55}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{0,55}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`DelegatedGrantSetReadOnlySystemItem`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct DelegatedGrantSetReadOnlySystemItem(::std::string::String);
+    impl ::std::ops::Deref for DelegatedGrantSetReadOnlySystemItem {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<DelegatedGrantSetReadOnlySystemItem>
+    for ::std::string::String {
+        fn from(value: DelegatedGrantSetReadOnlySystemItem) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for DelegatedGrantSetReadOnlySystemItem {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 100usize {
+                return Err("longer than 100 characters".into());
+            }
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[A-Z][A-Z0-9_]*$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[A-Z][A-Z0-9_]*$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for DelegatedGrantSetReadOnlySystemItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for DelegatedGrantSetReadOnlySystemItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for DelegatedGrantSetReadOnlySystemItem {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
     }
     ///kn-dev spec p5/14 C5: the record actions the module may use for a caller on every user collection of the tenant (`collections.system = false`), now and later, every field `VISIBLE` on the delegation side; the caller's side still decides rows, owner scope, sharing and each field's visibility. Never a system collection, which keeps needing its `objects` entry. Allowed only in `permissions.delegated`, never in `permissions`. The consenting admin must hold a permission whose catalog `dataActions` has each action (`VIEW_ALL_DATA` for `read`, `MODIFY_ALL_DATA` for the writes, else `CONSENT_EXCEEDS_CALLER`); field bounds (c) and (d) of spec p4/03 C9 do not apply.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -969,7 +1170,7 @@ pub mod manifest {
                 })
         }
     }
-    ///A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+    ///A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. A `ui` member is `uiCodeRetired` at `/ui`, also checked before this schema: a module's UI is catalog views in its package, with no UI code (kn-dev spec p4/16 C1). Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct Manifest {
@@ -1023,8 +1224,6 @@ pub mod manifest {
         ///Decides the module's scope (C4): `system` and `platform` are platform-scoped, `tenant` tenant-scoped. Where a version lives (the platform registry or a tenant's own store) is the version's `source`, not a manifest field.
         #[serde(default = "defaults::manifest_tier")]
         pub tier: ManifestTier,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        pub ui: ::std::option::Option<ManifestUi>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub validators: ::std::vec::Vec<Validator>,
         pub version: Version,
@@ -1400,13 +1599,6 @@ pub mod manifest {
         fn default() -> Self {
             ManifestTier::Tenant
         }
-    }
-    ///`ManifestUi`
-    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-    #[serde(deny_unknown_fields)]
-    pub struct ManifestUi {
-        ///The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`.
-        pub manifest: PinnedFile,
     }
     ///Stable forever: the provenance key `module:<id>`. A `kn-` id is the platform's (C7).
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2619,7 +2811,7 @@ pub mod manifest {
 }
 /// Types of kn-protocol `schemas/module/module-routes.v1.schema.json`.
 pub mod module_routes {
-    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may declare `delegatedCallers: true` (kn-dev spec p8/05 C9, p8/06 R7): only a `required` `http` route without `actsFor` whose `methods` hold `GET`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct ModuleRoutes {
@@ -2641,6 +2833,12 @@ pub mod module_routes {
         pub answer: ::std::option::Option<RouteAnswer>,
         ///`required`: a signed-in caller who holds `API_ACCESS` and `permission`. `public`: no credential is read; the module gets the raw body and the caller's headers and verifies its provider's signature.
         pub auth: RouteAuth,
+        ///kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): the route admits a delegated token (`amr` `delegated`: an agent module such as kn-mcp acting for its signed-in caller) on its `GET`. Every other method of the route stays `403` to a delegated token, at the edge and in core. Core admits the call only for an acting install that consented to the route (its manifest's `permissions.delegated.moduleRoutes` names this module and key, and its `delegated.system` holds the route's `permission`), decides the route's permission two-sided (the caller's side and the install's delegation side), and **never forwards the delegated token**: the call carries the module's usual credentials, and the signed `caller.via` names the acting install, so a platform check the module makes for the caller (`POST /internal/modules/record-access`) is two-sided too. Only on a `required` route of `kind` `http` without `actsFor` whose `methods` hold `GET`: anywhere else the member is `notAllowed`. The derived edge route carries it. The plan shows it, and an upgrade that adds it widens consent.
+        #[serde(
+            rename = "delegatedCallers",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub delegated_callers: ::std::option::Option<::serde_json::Value>,
         ///Unique in the file. The derived route's id is `module.<moduleId>.<key>`, and a route call's `route.key` claim names it.
         pub key: RouteKey,
         ///`sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20).
@@ -2654,6 +2852,12 @@ pub mod module_routes {
         pub max_body_bytes: ::std::num::NonZeroU64,
         ///No `OPTIONS`: the edge answers CORS preflights under the module prefix (C9). A method the route does not list is `404`.
         pub methods: ::std::vec::Vec<RouteMethodsItem>,
+        ///kn-dev spec p8/07 C1: the route is an OAuth protected resource (RFC 9728, RFC 8707). Its resource URI is `{platform.public-base-url}/{slug}/modules/{moduleId}{path}` (a path of `/` adds nothing); the edge serves its protected-resource metadata at `/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{path}`, names it in every `401`'s `WWW-Authenticate` challenge, and admits on it an access token kn-identity issued for exactly that URI (a resource token), which core turns into the caller's delegated token. Only on a `required` route that declares `actsFor: "caller"` and whose `path` holds no `*` and no `**`: anywhere else the member is `notAllowed`. The derived edge route carries it. The plan shows it, and an upgrade that adds it widens consent: anyone can learn that the tenant offers the route.
+        #[serde(
+            rename = "oauthResource",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub oauth_resource: ::std::option::Option<::serde_json::Value>,
         ///A kn-routes pattern relative to the module prefix: literal segments, `*` (one segment) and a final `**` (any rest, none included). `/` is the prefix itself. No `.` or `..` segment.
         pub path: RoutePath,
         ///Required exactly when `auth` is `required`: a permission of the tenant's catalog or of the package's own rows (else the plan's blocker `PERMISSION_UNKNOWN`). `API_ACCESS` admits every API user, and the consent says so.
@@ -2667,12 +2871,18 @@ pub mod module_routes {
         pub request_headers: ::std::option::Option<
             ::std::vec::Vec<RouteRequestHeadersItem>,
         >,
+        ///(kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `["GET"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`.
+        #[serde(rename = "responseMode", default = "defaults::route_response_mode")]
+        pub response_mode: RouteResponseMode,
         ///The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream.
         #[serde(
             rename = "timeoutMs",
             default = "defaults::default_nzu64::<::std::num::NonZeroU64, 30000>"
         )]
         pub timeout_ms: ::std::num::NonZeroU64,
+        ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub tree: ::std::option::Option<RouteTree>,
     }
     ///A redirect answer (kn-dev spec p4/12 C19): the module answers `2xx` with a JSON:API document whose `data.attributes.url` is the page the caller's browser opens next (a hosted checkout, a provider's consent page). Core reads every `2xx` answer of such a route (at most 16 KiB), requires an absolute `https` URL with no userinfo, the default port and a host in `hosts`, and answers `200` with a document it writes itself (`data.type` and `data.id` copied, `data.attributes.url` re-serialized); anything else is `502 MODULE_ANSWER_REFUSED`, and the URL is never echoed. A module `4xx` passes as on any route. Only on a `required` `http` route whose `methods` are exactly `["POST"]`. The plan lists the hosts under the route, and a new `answer` or an added host widens consent. The derived edge route does not carry it: core reads it from the installed version's file.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3176,6 +3386,129 @@ pub mod module_routes {
                 })
         }
     }
+    ///(kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `["GET"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum RouteResponseMode {
+        #[serde(rename = "buffered")]
+        Buffered,
+        #[serde(rename = "stream")]
+        Stream,
+    }
+    impl ::std::fmt::Display for RouteResponseMode {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Buffered => f.write_str("buffered"),
+                Self::Stream => f.write_str("stream"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for RouteResponseMode {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "buffered" => Ok(Self::Buffered),
+                "stream" => Ok(Self::Stream),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for RouteResponseMode {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for RouteResponseMode {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::default::Default for RouteResponseMode {
+        fn default() -> Self {
+            RouteResponseMode::Buffered
+        }
+    }
+    ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum RouteTree {
+        #[serde(rename = "reach")]
+        Reach,
+        #[serde(rename = "self")]
+        Self_,
+        #[serde(rename = "root-only")]
+        RootOnly,
+        #[serde(rename = "public")]
+        Public,
+    }
+    impl ::std::fmt::Display for RouteTree {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Reach => f.write_str("reach"),
+                Self::Self_ => f.write_str("self"),
+                Self::RootOnly => f.write_str("root-only"),
+                Self::Public => f.write_str("public"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for RouteTree {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "reach" => Ok(Self::Reach),
+                "self" => Ok(Self::Self_),
+                "root-only" => Ok(Self::RootOnly),
+                "public" => Ok(Self::Public),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for RouteTree {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for RouteTree {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
     /// Generation of default values for serde.
     pub mod defaults {
         pub(super) fn default_nzu64<T, const V: u64>() -> T
@@ -3189,6 +3522,9 @@ pub mod module_routes {
         }
         pub(super) fn route_kind() -> super::RouteKind {
             super::RouteKind::Http
+        }
+        pub(super) fn route_response_mode() -> super::RouteResponseMode {
+            super::RouteResponseMode::Buffered
         }
     }
     /// Error types.
@@ -4215,6 +4551,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -4235,6 +4574,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -4432,6 +4774,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,
@@ -6380,8 +6725,27 @@ pub mod module_event {
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct CreateDataRelationships {
+        #[serde(
+            rename = "orgNode",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub org_node: ::std::option::Option<CreateDataRelationshipsOrgNode>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub run: ::std::option::Option<CreateDataRelationshipsRun>,
+    }
+    ///The org-tree node the event is about (kn-dev spec p9/06 R48): one of the tenant's nodes, else `400 reference` at `/data/relationships/orgNode`. The envelope's `orgNodeId` names it; absent, the tenant's root. The install's principal holds a root assignment, so any node of the tenant may be named.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct CreateDataRelationshipsOrgNode {
+        pub data: CreateDataRelationshipsOrgNodeData,
+    }
+    ///`CreateDataRelationshipsOrgNodeData`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct CreateDataRelationshipsOrgNodeData {
+        pub id: ::uuid::Uuid,
+        #[serde(rename = "type")]
+        pub type_: ::serde_json::Value,
     }
     ///The flow run that caused the event (C23): one of the tenant's runs, else `400 reference` at `/data/relationships/run`. The event's `correlationId` is that run's root run id, so the chain depth of the flows it starts counts on.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -6403,6 +6767,8 @@ pub mod module_event {
         pub attributes: ModuleEventAttributes,
         ///The event id: the request's `data.id`, or a new UUIDv7.
         pub id: ::uuid::Uuid,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub relationships: ::std::option::Option<ModuleEventRelationships>,
         #[serde(rename = "type")]
         pub type_: ::serde_json::Value,
     }
@@ -6479,6 +6845,24 @@ pub mod module_event {
                     <D::Error as ::serde::de::Error>::custom(e.to_string())
                 })
         }
+    }
+    ///`ModuleEventRelationships`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationships {
+        #[serde(rename = "orgNode")]
+        pub org_node: ModuleEventRelationshipsOrgNode,
+    }
+    ///The node the event names (kn-dev spec p9/06 R48): the request's `orgNode`, else the tenant's root.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationshipsOrgNode {
+        pub data: ModuleEventRelationshipsOrgNodeData,
+    }
+    ///`ModuleEventRelationshipsOrgNodeData`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationshipsOrgNodeData {
+        pub id: ::uuid::Uuid,
+        #[serde(rename = "type")]
+        pub type_: ::serde_json::Value,
     }
     /// Error types.
     pub mod error {
@@ -8008,6 +8392,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -8028,6 +8415,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -8941,6 +9331,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,

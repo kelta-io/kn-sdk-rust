@@ -12,7 +12,6 @@ pub mod cli;
 pub mod fixtures;
 pub mod kit;
 pub mod report;
-pub mod ui;
 pub mod version;
 pub mod wasm;
 

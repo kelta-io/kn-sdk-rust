@@ -50,7 +50,7 @@
       },
       "minItems": 1,
       "uniqueItems": true,
-      "description": "Where values may be stored. Order is ignored: resolution is always user → profile → tenant → tier → platform → default."
+      "description": "Where values may be stored. Order is ignored: resolution is always user → profile → org-node → tenant → tier → platform → default. `org-node` (kn-dev spec p9/08): a value per org node, inherited down the tree, nearest node first; the root node's values are the tenant values. A reader that does not know a scope name drops it."
     },
     "exposure": {
       "enum": [
@@ -136,6 +136,7 @@
         "platform",
         "tier",
         "tenant",
+        "org-node",
         "profile",
         "user"
       ]

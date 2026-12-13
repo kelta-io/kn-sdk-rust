@@ -32,6 +32,14 @@
       "type": "boolean",
       "description": "A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION."
     },
+    "icon": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 50,
+      "description": "The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none."
+    },
     "displayField": {
       "type": [
         "string",
@@ -56,6 +64,23 @@
       "enum": [
         "tenant",
         "self"
+      ]
+    },
+    "treeScope": {
+      "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node` (each record at an org node, its `orgNode` relationship), `tenant` (shared reference data at the root, read by every binding, written by a root binding only) `root` (a system collection: only a root binding reaches it through the API) or `root-write` (a system collection every binding reads and only a root binding writes, but for its personal rows; kn-dev spec p9/05 R26).",
+      "enum": [
+        "node",
+        "tenant",
+        "root",
+        "root-write"
+      ]
+    },
+    "treeReads": {
+      "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection.",
+      "enum": [
+        "down",
+        "down-and-up",
+        null
       ]
     },
     "fields": {
@@ -151,6 +176,29 @@
         "required": {
           "type": "boolean"
         },
+        "applicableWhen": {
+          "type": "string",
+          "maxLength": 1048576,
+          "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
+        },
+        "derive": {
+          "type": "object",
+          "description": "The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none.",
+          "properties": {
+            "expression": {"type": "string", "maxLength": 1048576},
+            "lookups": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["reference", "field"],
+                "properties": {"reference": {"type": "string"}, "field": {"type": "string"}}
+              }
+            },
+            "editable": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
         "unique": {
           "type": "boolean",
           "description": "The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it."
@@ -189,7 +237,7 @@
           ]
         },
         "writeOnly": {
-          "description": "Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list.",
+          "description": "Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21); and on a record extension's create input (type `JSON`, kn-dev spec p6/09 C18: a bulk job's `file`), which no record stores and the schema never lists as `required`. A package `serverOnly` field stays left out of the list.",
           "const": true
         },
         "default": {},
@@ -248,6 +296,10 @@
             }
           }
         },
+        "hierarchical": {
+          "const": true,
+          "description": "A self-referencing LOOKUP marked as a tree (kn-dev spec p2/42 C4): it takes the `ancestorsOf` and `descendantOf` operators (also listed in `operators`), a write that would make a cycle is refused with `HIERARCHY_CYCLE`, and its field control is the tree picker `kn.tree-select`. Absent on every other field."
+        },
         "picklist": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
           "description": "Resolved source options (global source included) for record users without setup-list permission."
@@ -285,7 +337,8 @@
         },
         "readOnly": {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "The caller cannot write the field: computed, read-only for the caller, or a non-editable derived field (kn-dev spec p8/16)."
         },
         "returnType": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json#/properties/returnType"

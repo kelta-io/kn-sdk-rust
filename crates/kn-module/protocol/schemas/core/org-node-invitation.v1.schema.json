@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-invitation.v1.schema.json",
+  "title": "Org node invitation v1 (org-node-invitations)",
+  "description": "An invitation of a person by email to an org node with a profile (kn-dev spec p9/07 R20, R21). `$defs/create` is the `POST /api/org-node-invitations` body; `$defs/document` its `202` answer, the same shape whether the email had a user: the invitation's id and the `user` and `orgAssignment` it named. The invitation row has no read route.",
+  "type": "object",
+  "required": ["type", "id", "relationships"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "org-node-invitations" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": { "type": "object", "additionalProperties": false, "properties": {} },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "orgAssignment"],
+      "properties": {
+        "user": { "$ref": "#/$defs/toOne", "description": "The user found or created." },
+        "orgAssignment": { "$ref": "#/$defs/toOne", "description": "The assignment created." }
+      }
+    }
+  },
+  "$defs": {
+    "toOne": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id"],
+          "properties": { "type": { "type": "string" }, "id": { "type": "string", "format": "uuid" } }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["data"],
+      "properties": { "data": { "$ref": "#" } }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes", "relationships"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "org-node-invitations" },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["email"],
+              "properties": {
+                "email": { "type": "string", "format": "email", "maxLength": 255, "description": "Matched case-insensitively against the tenant's users." },
+                "firstName": { "type": ["string", "null"], "maxLength": 255, "description": "Written only when a user is created (R21)." },
+                "lastName": { "type": ["string", "null"], "maxLength": 255, "description": "Written only when a user is created." },
+                "locale": { "type": ["string", "null"], "maxLength": 35, "description": "Written only when a user is created." },
+                "timezone": { "type": ["string", "null"], "maxLength": 64, "description": "Written only when a user is created." },
+                "userType": { "enum": ["INTERNAL", "PORTAL"], "default": "INTERNAL", "description": "Written only when a user is created." }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["orgNode", "profile"],
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "org-nodes" }, "id": { "type": "string", "format": "uuid" } } } }
+                },
+                "profile": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "profiles" }, "id": { "type": "string", "format": "uuid" } } } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

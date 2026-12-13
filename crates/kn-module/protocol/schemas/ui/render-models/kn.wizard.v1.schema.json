@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.wizard.v1.schema.json",
+  "title": "kn.wizard render model v1",
+  "description": "The `model` of a `kn.wizard` 2.0.0 node (kn-dev spec p2/45 R32–R36, p2/46 R48): the visible steps in order (`steps`, each `{key, node, title, state}` with `state` `done`, `current` or `upcoming`), the current one (`index` from 0 of `count`, `key`, `title`), whether it is the `first` or the `last`, and the last check's outcome: `invalid` (the node ids of failed view inputs and steps; a form field's error is the form's), `message` (`incomplete` or `invalid`, null when the checks passed) and `refused` (a refused submit returned to this step). Only the current step is in the `steps` slot. The renderer sends `next`, `back` and `submit`; the node is `busy` while the submit event's actions run.",
+  "type": "object",
+  "required": [
+    "steps",
+    "index",
+    "count",
+    "key",
+    "title",
+    "first",
+    "last",
+    "invalid",
+    "message",
+    "refused"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "node",
+          "title",
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "current",
+              "upcoming"
+            ]
+          }
+        }
+      }
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "key": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "first": {
+      "type": "boolean"
+    },
+    "last": {
+      "type": "boolean"
+    },
+    "invalid": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "message": {
+      "enum": [
+        "incomplete",
+        "invalid",
+        null
+      ]
+    },
+    "refused": {
+      "type": "boolean"
+    }
+  }
+}

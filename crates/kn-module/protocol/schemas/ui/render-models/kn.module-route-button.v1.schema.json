@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.module-route-button.v1.schema.json",
+  "title": "kn.module-route-button render model v1",
+  "description": "The `model` of a `kn.module-route-button` node (kn-dev spec p4/12 C20, p2/46 R25, R44): `shown` only when the manifest lists the route's `POST` for this caller. The renderer sends `click`; with a `confirm` prop the core asks first (`confirm`, `cancel`). `busy` while the call runs and after a redirect went out (the page is leaving); `error` the module's message for its code, the detail, or the generic failure.",
+  "$defs": {
+    "confirm": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "title",
+            "description",
+            "confirmLabel"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "confirmLabel": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "description": "The question to ask before the call (the renderer's own cancel words): `confirm` answers it, `cancel` withdraws it."
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "shown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {
+          "const": false
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "shown",
+        "busy",
+        "error",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {
+          "const": true
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confirm": {
+          "$ref": "#/$defs/confirm"
+        }
+      }
+    }
+  ]
+}

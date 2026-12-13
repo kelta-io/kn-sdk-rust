@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
   "title": "Unique constraints v1",
-  "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`).",
+  "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`). Each key has a `scope` (kn-dev spec p9/03 R31, §5 Q1): on a `treeScope: node` collection a `node` key (the default) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value, and a `tenant` key holds tenant-wide, as before slice p9/03. A field's `unique: true` is a `node` key; a field that must be unique tenant-wide is a one-field item with `scope: tenant`. On a `tenant` collection every record sits at the root, so the scope changes nothing.",
   "type": "array",
   "items": {
     "type": "object",
@@ -27,7 +27,31 @@
             "within": "self"
           }
         }
+      },
+      "scope": {
+        "enum": [
+          "node",
+          "tenant"
+        ],
+        "default": "node",
+        "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node (the default), or `tenant`, tenant-wide. A key of scope `tenant` tells every writer that a value exists somewhere in the tenant, out of the writer's reach included."
       }
     }
-  }
+  },
+  "examples": [
+    [
+      {
+        "fields": [
+          "account",
+          "code"
+        ]
+      },
+      {
+        "fields": [
+          "invoiceNumber"
+        ],
+        "scope": "tenant"
+      }
+    ]
+  ]
 }

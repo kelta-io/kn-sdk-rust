@@ -1,0 +1,13 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "style": {
+    "font": "comic-sans"
+  },
+  "body": [
+    {
+      "type": "divider"
+    }
+  ]
+}

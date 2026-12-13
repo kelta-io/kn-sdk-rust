@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/principal-permissions.v1.schema.json",
   "title": "Principal permissions v1 (the principal-permissions resource)",
-  "description": "The caller's permissions as `GET /api/me/permissions` answers them, and as `GET /api/me?include=permissions` includes them (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4; spec p2/40 → `/api/me`): a `principal-permissions` resource whose `id` is the caller's user id and whose attributes are this schema's root, exactly three maps. `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Collection names refuse `links` and `relationships` (spec p2/40 D7), so no map key is a reserved member. `$defs/resource` is the resource, `$defs/document` the answer.",
+  "description": "The caller's permissions as `GET /api/me/permissions` answers them, and as `GET /api/me?include=permissions` includes them (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4; spec p2/40 → `/api/me`): a `principal-permissions` resource whose `id` is the caller's user id and whose attributes are this schema's root: three maps, and for a delegated caller a fourth, `readOnlySystemPermissions` (kn-dev spec p8/06 R4). `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Collection names refuse `links` and `relationships` (spec p2/40 D7), so no map key is a reserved member. `$defs/resource` is the resource, `$defs/document` the answer.",
   "type": "object",
   "required": [
     "systemPermissions",
@@ -62,6 +62,13 @@
           ]
         }
       }
+    },
+    "readOnlySystemPermissions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "Kn-dev spec p8/06 R4: only for a delegated caller. Each permission the request holds for reads only (the caller holds it, the install holds it as a read-only grant and the catalog still marks it `delegationReadable`), `true`. Such a permission passes a check on a `GET`, a `HEAD` or a compute-only `POST`, and never a write; it is never also `true` in `systemPermissions`."
     }
   },
   "$defs": {

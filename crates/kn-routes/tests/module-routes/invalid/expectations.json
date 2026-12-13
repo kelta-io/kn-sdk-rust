@@ -258,5 +258,49 @@
   "request-headers-framing": {
     "constraint": "notAllowed",
     "pointer": "/routes/0/requestHeaders/0"
+  },
+  "stream-on-post": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "stream-on-get-and-head": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "stream-on-sse": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "response-mode-unknown": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "oauth-resource-not-acting": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/oauthResource"
+  },
+  "oauth-resource-on-wildcard": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/oauthResource"
+  },
+  "delegated-callers-on-acting": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/delegatedCallers"
+  },
+  "delegated-callers-without-get": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/delegatedCallers"
+  },
+  "tree-public-on-required": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
+  },
+  "tree-self-on-public": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
+  },
+  "tree-other-value": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
   }
 }

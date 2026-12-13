@@ -48,6 +48,22 @@
       ],
       "format": "date-time",
       "description": "(kn-dev spec p5/03 C9) When the caller's current email address was verified (`users.emailVerifiedAt`); null while it is not. Core always sends it; optional for readers of earlier answers."
+    },
+    "timeZone": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64,
+      "description": "(kn-dev spec p2/43 Q1) The IANA zone views compute in (time buckets, date ranges, `now`): the user's own `timezone`, else the tenant's `users.timezone.default`; null when neither is set, and the client uses the device's zone. Core always sends it; optional for readers of earlier answers."
+    },
+    "locale": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 35,
+      "description": "(kn-dev spec p8/14 R29) The BCP 47 locale views format in (`en-US`): the user's own `locale`, else the tenant's `users.locale.default`, with `_` turned into `-`; null when neither is set, and the client uses the device's locale. Core always sends it; optional for readers of earlier answers."
     }
   },
   "$defs": {
@@ -79,6 +95,8 @@
             "user",
             "profile",
             "tenant",
+            "orgAssignment",
+            "orgNode",
             "permissions"
           ],
           "additionalProperties": false,
@@ -159,6 +177,60 @@
                   "properties": {
                     "type": {
                       "const": "tenants"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "orgAssignment": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "description": "(kn-dev spec p9/02 R27) The org assignment the caller's credential is bound to; `profile` is its profile.",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "org-assignments"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "orgNode": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "description": "(kn-dev spec p9/02 R27) That assignment's org node.",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "org-nodes"
                     },
                     "id": {
                       "type": "string",

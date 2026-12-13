@@ -28,7 +28,8 @@ pub struct Families {
     /// `page[number]`, `page[size]`.
     pub page: bool,
     /// Cursor pages: `page[after]`, `page[size]` (the JSON:API cursor pagination profile's
-    /// names). A route admits number pages or cursor pages, never both.
+    /// names). A route admits number pages, cursor pages or both; one that admits both refuses
+    /// `page[after]` with `page[number]` itself (kn-dev spec ops/db-query-load C1).
     pub cursor: bool,
     /// `filter[…]`.
     pub filter: bool,

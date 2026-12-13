@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json",
   "title": "Error catalog v1 (errors.yaml)",
-  "description": "The error codes Kelta Next answers in the JSON:API error envelope (`schemas/jsonapi/error-document.schema.json`: `{\"errors\": [{status, code, title, detail, source?, meta}]}`, spec p1/08 → Error envelope contract). `codes` are request-level codes; `constraints` are field-error codes (status 400, title `Validation Error`, `source.pointer` naming the member); `meta` lists the keys a code may add to an error's `meta` besides `requestId`, the request id that every error carries; `findings` lists the codes of findings that are not errors (a module plan's blockers and warnings, an install's `lastError`); `protocolCodes` (kn-dev spec p4/14) lists codes a non-HTTP protocol carries in its own messages, such as `ui-bridge.v1`'s `reply.error.code`: they are not HTTP errors; `notServed` lists codes of today's Kelta that Kelta Next never answers, so a client can tell a dropped code from a missing entry. Each slice adds the codes it introduces, in the PR that builds them.",
+  "description": "The error codes Kelta Next answers in the JSON:API error envelope (`schemas/jsonapi/error-document.schema.json`: `{\"errors\": [{status, code, title, detail, source?, meta}]}`, spec p1/08 → Error envelope contract). `codes` are request-level codes; `constraints` are field-error codes (status 400, title `Validation Error`, `source.pointer` naming the member); `meta` lists the keys a code may add to an error's `meta` besides `requestId`, the request id that every error carries; `findings` lists the codes of findings that are not errors (a module plan's blockers and warnings, an install's `lastError`); `protocolCodes` (kn-dev spec p4/14) lists codes a non-HTTP protocol carries in its own messages, such as `ui-bridge.v1`'s `reply.error.code`: they are not HTTP errors; `notServed` lists codes of today's Kelta that Kelta Next never answers, so a client can tell a dropped code from a missing entry. Each slice adds the codes it introduces, in the PR that builds them. A code nothing answers any more keeps its entry with `retired`, the slice that retired it (kn-dev spec p4/16).",
   "type": "object",
   "required": [
     "codes",
@@ -48,8 +48,14 @@
             ]
           },
           "since": {
+            "description": "The slice that added the code: a phase slice `p<N>/<slice>` or an ops slice `ops/<slice>`.",
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
+          },
+          "retired": {
+            "description": "The slice that retired the code (kn-dev spec p4/16 C3): nothing answers or reports it any more. The entry stays, so a stored row or log that names it still reads and the code is never reused with another meaning.",
+            "type": "string",
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -74,7 +80,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -99,7 +105,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -144,7 +150,12 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
+          },
+          "retired": {
+            "description": "The slice that retired the code (kn-dev spec p4/16 C3): nothing answers or reports it any more. The entry stays, so a stored row or log that names it still reads and the code is never reused with another meaning.",
+            "type": "string",
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -177,7 +188,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$",
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$",
             "description": "The slice that decided not to serve it."
           },
           "description": {
@@ -211,7 +222,12 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
+          },
+          "retired": {
+            "description": "The slice that retired the code (kn-dev spec p4/16 C3): nothing answers or reports it any more. The entry stays, so a stored row or log that names it still reads and the code is never reused with another meaning.",
+            "type": "string",
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tree.v1.schema.json",
+  "title": "kn.tree render model v1",
+  "description": "The `model` of a `kn.tree` node (kn-dev spec p2/42, p2/46 R25, R51): the core reads the `ui-hierarchies` row, each child list a page per level and its child counts, and keeps expansion, focus and selection. `data`: `pending`, `missing` (no such hierarchy: `blocks.tree.missing`), `error` (the hierarchy or the root list failed: `blocks.tree.loadError` with `$retry`), `ready`. When ready: `label` names the tree; `count` is every visible row and `window` the rows to draw (`start` inclusive, `end` exclusive, `rowHeight` pixels each, `scrollTop` the core's); `rows` are that window's rows, each with its `index`, `key`, `parent`, `depth` (`aria-level`), `kind` (`node`, `more`, `loading`, `error`) and `focused`; a node row adds `label`, `level`, `badge`, `status`, `expanded`, `hasChildren`, `loading`, `setsize`, `posinset`, `selected` and `check` (`checked`, `unchecked`, `mixed` with checkbox selection, else null). `activeKey` is the focused row's (`aria-activedescendant`); `path` the chosen node's ancestors and itself (breadcrumbs); `partial` when a checked node has descendants that are not loaded. The renderer sends `key {key}` for a key press (the core's `keyEffect` decides), `toggle {key}` for an expander, `activate {key}` for a row's click and `scroll {top}`. Search (R20): `searchable` shows the box; `search {term}` and `preset {key}` (null clears it) start a search, which reads each level's matches (its `searchFields`, else its label, with `icontains`; a preset's statuses with `in`), then walks up to each hit's root through `ancestorsOf` on a recursive level and the parent lookups (at most 64 steps). While `search` is set the rows are the hits under their paths, expanded: `status` `pending`, `ready` or `error` (`$retry` runs it again), `truncated` when a level had more matches than `searchLimit`, `hits` the number found. An empty term with no preset ends the search. `presets` are the quick filters, each `chosen` or not. Reparent (R22): `reparent` when the caller may move some level's nodes (never while searching); a `movable` node row adds `moveLevels`, the levels a target may be of (\"Move to…\"). The renderer sends `move {key, target}` (a drop or Move to…): the node moves at once and its lookup is written with one `PATCH`; a refusal puts it back and sets `moveError` `{code, text}` (`HIERARCHY_CYCLE`: `blocks.tree.cycle`), which `dismissMove` clears. The expanded nodes, the selection and the scroll are the user's `ui.tree.state` under `persistKey` (else the hierarchy's name; empty keeps nothing), read from the boot settings and stored 800 ms after a change (R25). The tree holds its levels' collections on the host's socket (R40); a `record.changed` of one reads again only the loaded lists that can hold its records (R23).",
+  "type": "object",
+  "required": ["data"],
+  "additionalProperties": false,
+  "properties": {
+    "data": { "enum": ["pending", "missing", "error", "ready"] },
+    "label": { "type": "string" },
+    "selection": { "enum": ["none", "single", "multi", "checkbox"] },
+    "count": { "type": "integer", "minimum": 0 },
+    "window": {
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 } }
+    },
+    "rowHeight": { "type": "integer", "minimum": 1 },
+    "scrollTop": { "type": "number", "minimum": 0 },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "key", "parent", "depth", "kind", "focused"],
+        "additionalProperties": false,
+        "properties": {
+          "index": { "type": "integer", "minimum": 0 },
+          "key": { "type": "string" },
+          "parent": { "type": "string" },
+          "depth": { "type": "integer", "minimum": 1 },
+          "kind": { "enum": ["node", "more", "loading", "error"] },
+          "focused": { "type": "boolean" },
+          "label": { "type": "string" },
+          "level": { "type": ["string", "null"] },
+          "badge": { "type": ["string", "null"] },
+          "status": { "type": ["string", "null"] },
+          "expanded": { "type": "boolean" },
+          "hasChildren": { "type": "boolean" },
+          "loading": { "type": "boolean" },
+          "setsize": { "type": "integer", "minimum": 0 },
+          "posinset": { "type": "integer", "minimum": 1 },
+          "selected": { "type": "boolean" },
+          "check": { "enum": ["checked", "unchecked", "mixed", null] },
+          "movable": { "type": "boolean" },
+          "moveLevels": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "activeKey": { "type": ["string", "null"] },
+    "path": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "label"],
+        "additionalProperties": false,
+        "properties": { "key": { "type": "string" }, "label": { "type": "string" } }
+      }
+    },
+    "partial": { "type": "boolean" },
+    "searchable": { "type": "boolean" },
+    "reparent": { "type": "boolean" },
+    "moveError": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["code", "text"],
+          "additionalProperties": false,
+          "properties": { "code": { "type": ["string", "null"] }, "text": { "type": "string" } }
+        }
+      ]
+    },
+    "presets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "chosen"],
+        "additionalProperties": false,
+        "properties": { "key": { "type": "string" }, "label": { "type": "string" }, "chosen": { "type": "boolean" } }
+      }
+    },
+    "search": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["term", "preset", "status", "truncated", "hits"],
+          "additionalProperties": false,
+          "properties": {
+            "term": { "type": "string" },
+            "preset": { "type": ["string", "null"] },
+            "status": { "enum": ["pending", "ready", "error"] },
+            "truncated": { "type": "boolean" },
+            "hits": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    }
+  },
+  "if": { "properties": { "data": { "const": "ready" } } },
+  "then": { "required": ["label", "selection", "count", "window", "rowHeight", "scrollTop", "rows", "activeKey", "path", "partial", "searchable", "presets", "search", "reparent", "moveError"] }
+}

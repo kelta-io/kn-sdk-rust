@@ -1,0 +1,76 @@
+{
+  "$defs": {
+    "org-node-type-parents.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json",
+      "description": "The node types a node of this type may sit under (kn-dev spec p9/01 R2): names of existing org-node-types, each at most once; a type may list itself. The packaged type `root` lists none; every other type lists 1-50. A name that is not a type answers 400 reference at its item; a repeated name 400 uniqueItems at its second occurrence; an empty list on a type other than `root` 400 minItems; a non-empty list on `root` 400 rootTypeHasNoParents. A type another type lists cannot be deleted (409 IN_USE). The pipeline checks these, so the schema itself admits an empty list and does not check repeats.",
+      "items": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "org-node-types"
+        }
+      },
+      "maxItems": 50,
+      "title": "Org node type parents v1 (org-node-types.allowedParents)",
+      "type": "array"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
+  "properties": {
+    "allowedParents": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json",
+      "description": "The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes.",
+      "title": "allowedParents",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 3
+    },
+    "description": {
+      "description": "What a node of the type stands for.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The type's label.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable.",
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "allowedParents"
+  ],
+  "title": "Org node types",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "org-node-types"
+}

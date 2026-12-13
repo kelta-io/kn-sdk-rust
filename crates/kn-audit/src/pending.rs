@@ -141,7 +141,10 @@ impl<S: PassSource> PendingPass<S> {
         let tenant = scope.id().as_uuid();
         let settings = self.source.settings(scope).await?;
 
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-audit:pending"))
+            .await?;
         let mut levels = sum(store.lanes(&mut tx).await?);
         levels.ordinary = levels
             .ordinary
@@ -165,7 +168,10 @@ impl<S: PassSource> PendingPass<S> {
         if stored.is_empty() && !may_publish {
             return Ok(settings);
         }
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-audit:pending"))
+            .await?;
         store.delete(&mut tx, &stored).await?;
         let mut pending = Vec::new();
         if may_publish {
@@ -270,5 +276,6 @@ fn message(record: &DueRecord) -> Result<OutboxMessage> {
     let key = partition_key(envelope.tenant_id, envelope.payload.user);
     Ok(OutboxMessage::new(subject, Bytes::from(record.payload.clone()), key)
         .with_id(record.event_id)
-        .with_headers(headers))
+        .with_headers(headers)
+        .with_org_node(envelope.org_node_id))
 }

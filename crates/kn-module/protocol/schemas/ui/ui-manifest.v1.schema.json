@@ -21,9 +21,7 @@
           { "$ref": "#/$defs/setupCategory" },
           { "$ref": "#/$defs/menu" },
           { "$ref": "#/$defs/slotAssignment" },
-          { "$ref": "#/$defs/theme" },
-          { "$ref": "#/$defs/moduleBundle" },
-          { "$ref": "#/$defs/isolatedModule" }
+          { "$ref": "#/$defs/theme" }
         ]
       }
     },
@@ -99,6 +97,26 @@
         }
       }
     },
+    "watchViewEntry": {
+      "type": "object",
+      "required": ["name", "title"],
+      "additionalProperties": false,
+      "description": "One watch view of the manifest's `watchViews` (kn-dev spec p8/02 W3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "description": "The `ui-views` name; the watch renders it with `GET /{slug}/api/ui-views/{name}/render`."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The view's `displayName` (its name when that is empty)."
+        }
+      }
+    },
     "links": {
       "type": "object",
       "required": ["self"],
@@ -109,7 +127,7 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes", "ui-module-bundles", "ui-isolated-modules"] },
+        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes"] },
         "id": { "type": "string", "format": "uuid" }
       }
     },
@@ -152,6 +170,14 @@
                 "$ref": "#/$defs/moduleRouteEntry"
               }
             },
+            "watchViews": {
+              "type": "array",
+              "maxItems": 512,
+              "description": "(kn-dev spec p8/02 W3) The watch views this caller may open, for the Apple Watch companion's home: each published, active `ui-views` row of area `app` and `formFactor` `watch` that the render would admit for the caller (`requiredPermission`, the caller's type), ordered by `name`. Core always sends the member; a reader takes a document without it (safe mode) as `[]`.",
+              "items": {
+                "$ref": "#/$defs/watchViewEntry"
+              }
+            },
             "safeModeAvailable": {
               "type": "boolean",
               "description": "True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the \"Open safe mode\" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again."
@@ -160,7 +186,7 @@
         },
         "relationships": {
           "type": "object",
-          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme", "moduleBundles", "isolatedModules"],
+          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme"],
           "properties": {
             "routes": {
               "type": "object",
@@ -239,38 +265,6 @@
                 }
               }
             },
-            "moduleBundles": {
-              "type": "object",
-              "required": ["data"],
-              "description": "(kn-dev spec p4/08 C7) The tenant's installs whose UI may run same-origin: a registered version (the platform registry) with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
-              "properties": {
-                "data": {
-                  "type": "array",
-                  "items": {
-                    "allOf": [
-                      { "$ref": "#/$defs/identifier" },
-                      { "properties": { "type": { "const": "ui-module-bundles" } } }
-                    ]
-                  }
-                }
-              }
-            },
-            "isolatedModules": {
-              "type": "object",
-              "required": ["data"],
-              "description": "(kn-dev spec p4/14 C9) The tenant's installs whose UI runs isolated: a tenant version with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included; empty while isolated UI is off (the platform setting `edge.isolated-ui.origin` empty or refused, or no `isolated-ui` profile in `edge.response-headers`). Separate from `moduleBundles`, and a module id is in at most one of the two. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
-              "properties": {
-                "data": {
-                  "type": "array",
-                  "items": {
-                    "allOf": [
-                      { "$ref": "#/$defs/identifier" },
-                      { "properties": { "type": { "const": "ui-isolated-modules" } } }
-                    ]
-                  }
-                }
-              }
-            },
             "theme": {
               "type": "object",
               "required": ["data"],
@@ -293,94 +287,6 @@
         },
         "links": { "$ref": "#/$defs/links" }
       }
-    },
-    "moduleBundle": {
-      "type": "object",
-      "required": ["type", "id", "attributes"],
-      "additionalProperties": false,
-      "description": "(kn-dev spec p4/08 C7, Annex C) Where an install's module bundle is and its pin; kn-shell's loader takes it only after its checks L1–L6. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
-      "properties": {
-        "type": { "const": "ui-module-bundles" },
-        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
-        "attributes": {
-          "type": "object",
-          "required": ["moduleId", "version", "manifest", "integrity", "exposes"],
-          "additionalProperties": false,
-          "properties": {
-            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
-            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
-            "manifest": { "type": "string", "pattern": "^/ui/modules/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/ui-manifest\\.json$", "description": "`/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`: the file route (C3)." },
-            "integrity": { "type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$", "description": "The SRI form of `uiSha256`." },
-            "exposes": {
-              "type": "object",
-              "description": "Each key of the stored UI manifest's `exposes` (`<moduleId>.<name>`) with its kind and, for a block, the contract compiled from the tenant's `components` row of that key. No contract is read from the bundle.",
-              "additionalProperties": { "$ref": "#/$defs/moduleExpose" }
-            }
-          }
-        }
-      }
-    },
-    "isolatedModule": {
-      "type": "object",
-      "required": ["type", "id", "attributes"],
-      "additionalProperties": false,
-      "description": "(kn-dev spec p4/14 C9, Annex C) Where an isolated install's frames are; kn-shell renders one sandboxed frame per placed block, after its checks IL1–IL6, and never fetches, preloads or imports a file of it. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
-      "properties": {
-        "type": { "const": "ui-isolated-modules" },
-        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
-        "attributes": {
-          "type": "object",
-          "required": ["moduleId", "version", "name", "frames", "exposes"],
-          "additionalProperties": false,
-          "properties": {
-            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
-            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
-            "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The module's display name, shown as text in the attribution line above each frame (C18), always beside the module id." },
-            "frames": {
-              "type": "string",
-              "maxLength": 512,
-              "pattern": "^https?://[a-z0-9.:\\[\\]-]+/[a-z][a-z0-9-]{1,61}[a-z0-9]/module-ui/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/frames/$",
-              "description": "The absolute URL `{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`; a frame's `src` is it followed by `encodeURIComponent(key)` and `.html`. The shell refuses a ref whose origin is its own or the issuer's, or whose path is not exactly this for the current slug (IL2)."
-            },
-            "exposes": {
-              "type": "object",
-              "description": "Each `block` key of the stored UI manifest's `exposes` (`<moduleId>.<name>`), with the contract compiled from the tenant's `components` row of that key, whose `slots` are always `[]` (I3). An isolated version exposes blocks only (I1).",
-              "propertyNames": { "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
-              "additionalProperties": { "$ref": "#/$defs/isolatedExpose" }
-            }
-          }
-        }
-      }
-    },
-    "isolatedExpose": {
-      "type": "object",
-      "required": ["kind", "contract"],
-      "additionalProperties": false,
-      "properties": {
-        "kind": { "const": "block" },
-        "contract": {
-          "allOf": [
-            { "$ref": "#/$defs/componentContract" },
-            { "properties": { "slots": { "maxItems": 0 } } }
-          ]
-        }
-      }
-    },
-    "moduleExpose": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["kind", "contract"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "block" }, "contract": { "$ref": "#/$defs/componentContract" } }
-        },
-        {
-          "type": "object",
-          "required": ["kind", "contract"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "action" }, "contract": { "type": "null" } }
-        }
-      ]
     },
     "componentContract": {
       "type": "object",
@@ -550,12 +456,6 @@
           },
           "slotAssignments": { "data": [] },
           "theme": { "data": null },
-          "moduleBundles": {
-            "data": [{ "type": "ui-module-bundles", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }]
-          },
-          "isolatedModules": {
-            "data": [{ "type": "ui-isolated-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c" }]
-          },
           "menus": {
             "data": [{ "type": "ui-menus", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301" }]
           },
@@ -566,49 +466,6 @@
         "links": { "self": "/acme/api/ui/manifest" }
       },
       "included": [
-        {
-          "type": "ui-module-bundles",
-          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
-          "attributes": {
-            "moduleId": "acc-example",
-            "version": "1.1.0",
-            "manifest": "/ui/modules/acc-example/f0ec4fdf8c993f4013f2c11d49f58fb6b5527906f5acbd61ddfdcdd192386b9a/ui-manifest.json",
-            "integrity": "sha256-8OxP34yZP0AT8sEdSfWPtrVSeQb1rL1h3f3N0ZI4a5o=",
-            "exposes": {
-              "acc-example.plan-card": {
-                "kind": "block",
-                "contract": {
-                  "version": "1.0.0",
-                  "props": { "type": "object", "additionalProperties": false, "properties": { "plan": { "type": "string", "maxLength": 80 } } },
-                  "slots": [],
-                  "events": []
-                }
-              },
-              "acc-example.resend": { "kind": "action", "contract": null }
-            }
-          }
-        },
-        {
-          "type": "ui-isolated-modules",
-          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c",
-          "attributes": {
-            "moduleId": "acc-charts",
-            "version": "1.0.0",
-            "name": "Example charts",
-            "frames": "https://kelta-modules.example/acme/module-ui/acc-charts/3e22d240f790b59fdd7763b4c9a0e7bdffc346b5ce665693474b4ed8c87b1bc1/frames/",
-            "exposes": {
-              "acc-charts.chart": {
-                "kind": "block",
-                "contract": {
-                  "version": "1.0.0",
-                  "props": { "type": "object", "additionalProperties": false, "properties": { "label": { "type": "string", "maxLength": 80 } } },
-                  "slots": [],
-                  "events": ["selected"]
-                }
-              }
-            }
-          }
-        },
         {
           "type": "ui-routes",
           "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101",
@@ -718,8 +575,6 @@
           "setupCategories": { "data": [] },
           "slotAssignments": { "data": [] },
           "theme": { "data": null },
-          "moduleBundles": { "data": [] },
-          "isolatedModules": { "data": [] },
           "menus": { "data": [] },
           "favorites": { "data": null }
         },

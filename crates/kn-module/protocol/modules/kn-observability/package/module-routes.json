@@ -10,6 +10,7 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     },
@@ -22,6 +23,33 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
+    },
+    {
+      "key": "request-spans",
+      "path": "/requests/*/spans",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_OBSERVABILITY__READ",
+      "kind": "http",
+      "delegatedCallers": true,
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
+    },
+    {
+      "key": "request-span",
+      "path": "/requests/*/spans/*",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_OBSERVABILITY__READ",
+      "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     },
@@ -34,6 +62,7 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     },
@@ -46,6 +75,7 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     },
@@ -58,6 +88,7 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     },
@@ -70,6 +101,7 @@
       "auth": "required",
       "permission": "KN_OBSERVABILITY__READ",
       "kind": "http",
+      "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
     }

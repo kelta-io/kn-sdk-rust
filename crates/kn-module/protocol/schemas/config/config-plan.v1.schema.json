@@ -685,7 +685,39 @@
           }
         },
         "meta": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "conditionViolations": {
+              "type": "array",
+              "description": "Kn-dev spec p8/13 Q2: for each `fields` step that adds or changes an `applicableWhen`, how many stored records break it now (a field that does not apply and holds a value, or a required one that applies and is blank). Information only: it never blocks the plan, and it names no record. `complete` is false when the read stopped at `config.plan.condition-check-max-records`.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "key",
+                  "count",
+                  "complete"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "fields"
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

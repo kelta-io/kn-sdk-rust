@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/document.generate.v1.schema.json",
+  "title": "document.generate v1",
+  "description": "The core tool `document.generate` (kn-dev spec p6/12 C29): generates one PDF document of a record as the run's identity, with the checks of `POST /api/documents` (steps 2-9). The document commits with the step, so a retried or resumed step never makes a second one. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "record"
+      ],
+      "properties": {
+        "template": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+          "description": "The `document-templates` key. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on the template's collection and every collection its paths cross (`422 FLOW_PARAMETERS_INVALID`), and the template cannot be deleted while a flow names it (`409 IN_USE`). Every run checks them again (`Document.Forbidden`).",
+          "x-kn-ref": {
+            "type": "document-templates",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "record": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "The root collection; default: the template's. Another collection than the template's is `Document.TemplateUnavailable`."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "pageCount",
+        "byteSize",
+        "template",
+        "templateVersion"
+      ],
+      "description": "The stored document. No hash: run state is read by every `MANAGE_WORKFLOWS` holder.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The document's id, a UUID."
+        },
+        "name": {
+          "type": "string",
+          "description": "The document's file name, `.pdf` included."
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "template": {
+          "type": "string"
+        },
+        "templateVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

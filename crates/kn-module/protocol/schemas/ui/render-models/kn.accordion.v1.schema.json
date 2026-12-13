@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.accordion.v1.schema.json",
+  "title": "kn.accordion render model v1",
+  "description": "The `model` of a `kn.accordion` node (kn-dev spec p2/44 R15–R17): the open item keys (`accordion/open.json`).",
+  "type": "object",
+  "required": [
+    "open",
+    "regions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "open": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "regions": {
+      "type": "boolean",
+      "description": "False past six items: the panels are not regions (R17)."
+    }
+  }
+}

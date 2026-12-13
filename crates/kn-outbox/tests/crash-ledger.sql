@@ -8,7 +8,7 @@ CREATE TABLE crash_ledger (
 ALTER TABLE crash_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY crash_ledger FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON crash_ledger FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

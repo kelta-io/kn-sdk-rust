@@ -6,7 +6,7 @@ async fn intended(authority: &ExportSnapshotAuthority, scope: &TenantScope, dead
     let mut preparing=authority.begin(scope,deadline).await?;
     let _: i32=sqlx::query_scalar("SELECT 1").fetch_one(preparing.conn()).await?;
     preparing.security_metadata_shared().await?;
-    let mut tx=preparing.narrow().await?;
+    let mut tx=preparing.narrow(kn_db::NodeBinding::root("test")).await?;
     let _: i32=sqlx::query_scalar("SELECT 1").fetch_one(tx.conn()).await?;
     tx.commit().await
 }

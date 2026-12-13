@@ -24,13 +24,15 @@
     },
     "caller": {
       "type": "object",
-      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it, except on an acting route (`route.actsFor`, kn-dev spec p5/01 C10), where it is the caller's delegated token. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it, except on an acting route (`route.actsFor`, kn-dev spec p5/01 C10), where it is the caller's delegated token. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one. (kn-dev spec p9/06 R43) `nid` and `aid` name the org-tree binding the caller acted under: set together on a route call, a port call and a root run's module task whose caller has a binding, absent for one without (a guest, a system caller). Information for the module, which may scope its own state by it (`self` routes); core decides nothing from a module's copy.",
       "required": ["sub", "user_type"],
       "additionalProperties": false,
       "properties": {
         "sub": { "type": "string", "maxLength": 63, "description": "A user id (a UUID) for `INTERNAL`, `PORTAL` and `SERVICE`; the system module's id for `SYSTEM` (kn-dev spec p4/07 C7)." },
         "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE", "SYSTEM"], "description": "`SYSTEM` (kn-dev spec p4/07 C7): a system module's port call, whose `sub` is the module's id." },
         "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." },
+        "nid": { "type": "string", "format": "uuid", "description": "(kn-dev spec p9/06 R43) The org node of the caller's binding: the tenant's id for a binding at the root. Present exactly with `aid`." },
+        "aid": { "type": "string", "format": "uuid", "description": "(kn-dev spec p9/06 R43) The org assignment of the caller's binding. Present exactly with `nid`." },
         "via": {
           "type": "object",
           "required": ["type", "userId"],
@@ -42,6 +44,7 @@
           }
         }
       },
+      "dependentRequired": { "nid": ["aid"], "aid": ["nid"] },
       "if": { "required": ["user_type"], "properties": { "user_type": { "const": "SYSTEM" } } },
       "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" } } },
       "else": { "properties": { "sub": { "format": "uuid" } } }

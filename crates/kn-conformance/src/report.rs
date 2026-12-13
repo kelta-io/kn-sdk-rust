@@ -229,7 +229,12 @@ pub(crate) mod tests {
         let checks = vec![
             CheckResult::new("version.manifest-schema", Outcome::Passed, "", vec![]),
             CheckResult::new("auth.valid", Outcome::Failed, "x".repeat(5000), calls),
-            CheckResult::new("version.ui", Outcome::Skipped, "the version has no UI", vec![]),
+            CheckResult::new(
+                "version.wasm-components",
+                Outcome::Skipped,
+                "the version has no wasm component",
+                vec![],
+            ),
             CheckResult::new(
                 "health.ok",
                 Outcome::Error,

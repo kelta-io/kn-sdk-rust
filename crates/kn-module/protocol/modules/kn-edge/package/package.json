@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "id": "kn-edge",
   "settingNamespaces": [
-    "edge"
+    "edge",
+    "native"
   ]
 }

@@ -118,8 +118,8 @@ fn render(name: &'static str, p: &str) -> Statements {
         name,
         partitions: s(format!("SELECT partition FROM {p}outbox_partition ORDER BY partition")),
         insert_tenant: s(format!(
-            "INSERT INTO {p}outbox (partition, id, tenant_id, kind, headers, payload) \
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6) RETURNING seq"
+            "INSERT INTO {p}outbox (partition, id, tenant_id, org_node_id, kind, headers, payload) \
+             VALUES ($1, $2, $3, $7, $4, $5::jsonb, $6) RETURNING seq"
         )),
         insert_platform: s(format!(
             "INSERT INTO {p}platform_outbox (partition, id, kind, headers, payload) \
@@ -145,22 +145,22 @@ fn render(name: &'static str, p: &str) -> Statements {
             "SELECT partition FROM {p}outbox_partition WHERE partition = $1 FOR UPDATE SKIP LOCKED"
         )),
         claim_tenant_before: s(format!(
-            "SELECT seq, id, tenant_id, kind, headers::text AS headers, payload, \
+            "SELECT seq, id, tenant_id, org_node_id, kind, headers::text AS headers, payload, \
                     (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
              FROM {p}outbox WHERE partition = $1 AND seq <= $3 ORDER BY seq LIMIT $2"
         )),
         claim_platform_before: s(format!(
-            "SELECT seq, id, NULL::uuid AS tenant_id, kind, headers::text AS headers, payload, \
+            "SELECT seq, id, NULL::uuid AS tenant_id, NULL::uuid AS org_node_id, kind, headers::text AS headers, payload, \
                     (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
              FROM {p}platform_outbox WHERE partition = $1 AND seq <= $3 ORDER BY seq LIMIT $2"
         )),
         claim_tenant_rows: s(format!(
-            "SELECT seq, id, tenant_id, kind, headers::text AS headers, payload, \
+            "SELECT seq, id, tenant_id, org_node_id, kind, headers::text AS headers, payload, \
                     (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
              FROM {p}outbox WHERE partition = $1 ORDER BY seq LIMIT $2"
         )),
         claim_platform_rows: s(format!(
-            "SELECT seq, id, NULL::uuid AS tenant_id, kind, headers::text AS headers, payload, \
+            "SELECT seq, id, NULL::uuid AS tenant_id, NULL::uuid AS org_node_id, kind, headers::text AS headers, payload, \
                     (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
              FROM {p}platform_outbox WHERE partition = $1 ORDER BY seq LIMIT $2"
         )),
@@ -189,12 +189,13 @@ fn render(name: &'static str, p: &str) -> Statements {
         )),
         dead_list: s(format!(
             "SELECT * FROM ( \
-                SELECT 'tenant' AS queue, id, tenant_id, kind, partition, seq, octet_length(payload)::bigint AS bytes, \
+                SELECT 'tenant' AS queue, id, tenant_id, org_node_id, kind, partition, seq, \
+                       octet_length(payload)::bigint AS bytes, \
                        reason, (extract(epoch FROM created_at) * 1000000)::bigint AS created_us, \
                        (extract(epoch FROM dead_at) * 1000000)::bigint AS dead_us \
                 FROM {p}outbox_dead \
                 UNION ALL \
-                SELECT 'platform', id, NULL::uuid, kind, partition, seq, octet_length(payload)::bigint, \
+                SELECT 'platform', id, NULL::uuid, NULL::uuid, kind, partition, seq, octet_length(payload)::bigint, \
                        reason, (extract(epoch FROM created_at) * 1000000)::bigint, \
                        (extract(epoch FROM dead_at) * 1000000)::bigint \
                 FROM {p}platform_outbox_dead) d \
@@ -202,10 +203,10 @@ fn render(name: &'static str, p: &str) -> Statements {
         )),
         dead_replay_tenant: s(format!(
             "WITH moved AS (DELETE FROM {p}outbox_dead WHERE id = $1 \
-                            RETURNING partition, seq, id, tenant_id, kind, headers, payload, created_at) \
-             INSERT INTO {p}outbox (partition, seq, id, tenant_id, kind, headers, payload, created_at) \
+                            RETURNING partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at) \
+             INSERT INTO {p}outbox (partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at) \
              OVERRIDING SYSTEM VALUE \
-             SELECT partition, seq, id, tenant_id, kind, headers, payload, created_at FROM moved"
+             SELECT partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at FROM moved"
         )),
         dead_replay_platform: s(format!(
             "WITH moved AS (DELETE FROM {p}platform_outbox_dead WHERE id = $1 \
@@ -218,9 +219,9 @@ fn render(name: &'static str, p: &str) -> Statements {
         dead_discard_platform: s(format!("DELETE FROM {p}platform_outbox_dead WHERE id = $1")),
         move_dead_tenant: s(format!(
             "WITH moved AS (DELETE FROM {p}outbox WHERE partition = $1 AND seq = $2 \
-                            RETURNING partition, seq, id, tenant_id, kind, headers, payload, created_at) \
-             INSERT INTO {p}outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, created_at, reason) \
-             SELECT partition, seq, id, tenant_id, kind, headers, payload, created_at, $3 FROM moved"
+                            RETURNING partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at) \
+             INSERT INTO {p}outbox_dead (partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at, reason) \
+             SELECT partition, seq, id, tenant_id, org_node_id, kind, headers, payload, created_at, $3 FROM moved"
         )),
         move_dead_platform: s(format!(
             "WITH moved AS (DELETE FROM {p}platform_outbox WHERE partition = $1 AND seq = $2 \

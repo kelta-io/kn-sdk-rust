@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "file-content",
+      "path": "/files/*/content",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeoutMs": 10000,
+      "responseMode": "stream"
+    },
+    {
+      "key": "files",
+      "path": "/files",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "responseMode": "buffered"
+    }
+  ]
+}

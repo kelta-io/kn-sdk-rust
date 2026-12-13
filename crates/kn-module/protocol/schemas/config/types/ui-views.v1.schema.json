@@ -1,4 +1,1099 @@
 {
+  "$defs": {
+    "view.v1": {
+      "$defs": {
+        "action": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "navigate"
+                },
+                "params": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/binding"
+                      }
+                    ]
+                  },
+                  "propertyNames": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "type": "object"
+                },
+                "routeId": {
+                  "$ref": "#/$defs/key"
+                }
+              },
+              "required": [
+                "kind",
+                "routeId"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "setState"
+                },
+                "name": {
+                  "$ref": "#/$defs/name"
+                },
+                "value": {
+                  "description": "A literal of the entry's schema, or a binding."
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "openDialog",
+                    "closeDialog",
+                    "submitForm"
+                  ]
+                },
+                "nodeId": {
+                  "$ref": "#/$defs/nodeId"
+                }
+              },
+              "required": [
+                "kind",
+                "nodeId"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "toast"
+                },
+                "message": {
+                  "oneOf": [
+                    {
+                      "maxLength": 500,
+                      "type": "string"
+                    },
+                    {
+                      "$ref": "#/$defs/binding"
+                    }
+                  ]
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "success",
+                    "warning",
+                    "error"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "message",
+                "severity"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "if": {
+                "properties": {
+                  "adapter": {
+                    "const": "flow"
+                  }
+                }
+              },
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "module",
+                    "service",
+                    "flow"
+                  ]
+                },
+                "input": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/literalOrBinding"
+                  },
+                  "propertyNames": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "type": "object"
+                },
+                "kind": {
+                  "const": "invoke"
+                },
+                "operation": {
+                  "$ref": "#/$defs/key",
+                  "description": "A protocol-registered action or port id of the installed capability. With `adapter: \"module\"` (kn-dev spec p6/06 C15): a module's direct action by its tool key `<moduleId>.<key>`, called with `POST /api/module-action-calls` as the signed-in user. Input members `collection` and `id` together name its `record` (one without the other refuses the run); every other member is a parameter. A first segment `kn`, `shell` or `core` names no module, so no adapter runs it."
+                }
+              },
+              "required": [
+                "kind",
+                "adapter",
+                "operation"
+              ],
+              "then": {
+                "properties": {
+                  "input": {
+                    "$ref": "#/$defs/flowLaunchInput"
+                  },
+                  "operation": {
+                    "const": "flow.launch"
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "activation": {
+          "default": "consumer",
+          "description": "Read scheduling, never a permission. `consumer`: starts when an enabled node needs it. `control`: starts on admission, so visibility may depend on it.",
+          "enum": [
+            "consumer",
+            "control"
+          ]
+        },
+        "aggregateFields": {
+          "items": {
+            "$ref": "#/$defs/fieldName"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "aggregateSource": {
+          "additionalProperties": false,
+          "description": "`GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, \"timeBucket needs filter[<field>][gte] and filter[<field>][lt]\" (kn-dev spec p8/11 R3).",
+          "properties": {
+            "activation": {
+              "$ref": "#/$defs/activation"
+            },
+            "avgOf": {
+              "$ref": "#/$defs/aggregateFields"
+            },
+            "collection": {
+              "$ref": "#/$defs/fieldName"
+            },
+            "filter": {
+              "$ref": "#/$defs/filter"
+            },
+            "groupBy": {
+              "$ref": "#/$defs/aggregateFields",
+              "maxItems": 5
+            },
+            "kind": {
+              "const": "aggregate"
+            },
+            "maxOf": {
+              "$ref": "#/$defs/aggregateFields"
+            },
+            "minOf": {
+              "$ref": "#/$defs/aggregateFields"
+            },
+            "sumOf": {
+              "$ref": "#/$defs/aggregateFields"
+            },
+            "timeBucket": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year",
+                    "auto"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "collection"
+          ],
+          "type": "object"
+        },
+        "binding": {
+          "description": "The closed binding language. Every other `$` member is refused.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/plainBinding"
+            },
+            {
+              "$ref": "#/$defs/formulaBinding"
+            }
+          ]
+        },
+        "componentNode": {
+          "additionalProperties": false,
+          "properties": {
+            "componentVersion": {
+              "description": "The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3).",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+              "type": "string"
+            },
+            "events": {
+              "additionalProperties": {
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "type": "object"
+            },
+            "id": {
+              "$ref": "#/$defs/nodeId"
+            },
+            "kind": {
+              "const": "component"
+            },
+            "props": {
+              "description": "Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`.",
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "type": "object"
+            },
+            "slots": {
+              "additionalProperties": {
+                "$ref": "#/$defs/nodeList"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "type": "object"
+            },
+            "type": {
+              "$ref": "#/$defs/key",
+              "description": "A `components` key with the placement `view`."
+            },
+            "visible": {
+              "$ref": "#/$defs/visible"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "type",
+            "componentVersion",
+            "props",
+            "slots",
+            "events"
+          ],
+          "type": "object"
+        },
+        "fieldName": {
+          "maxLength": 100,
+          "not": {
+            "enum": [
+              "links",
+              "relationships"
+            ]
+          },
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string"
+        },
+        "filter": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/literalOrBinding"
+            },
+            "minProperties": 1,
+            "properties": {
+              "containsAll": {
+                "$ref": "#/$defs/listOperand"
+              },
+              "containsAny": {
+                "$ref": "#/$defs/listOperand"
+              },
+              "in": {
+                "$ref": "#/$defs/listOperand"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 32,
+              "pattern": "^[a-z][a-zA-Z]*$"
+            },
+            "type": "object"
+          },
+          "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{\"status\": {\"in\": [\"open\", \"won\"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.",
+          "propertyNames": {
+            "$ref": "#/$defs/fieldName"
+          },
+          "type": "object"
+        },
+        "flowLaunchInput": {
+          "additionalProperties": false,
+          "dependentRequired": {
+            "collection": [
+              "id"
+            ],
+            "id": [
+              "collection"
+            ]
+          },
+          "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+          "properties": {
+            "collection": {
+              "$ref": "#/$defs/literalOrBinding",
+              "description": "With `id`, the record the run is about (a flow that declares that collection, spec p3/12 C8); both or neither."
+            },
+            "flow": {
+              "$ref": "#/$defs/literalOrBinding",
+              "description": "A flow's `name`, as a literal string; a binding is `VIEW_ACTION_INVALID`."
+            },
+            "id": {
+              "$ref": "#/$defs/literalOrBinding",
+              "description": "With `collection`, the record's id; both or neither."
+            },
+            "input": {
+              "$ref": "#/$defs/literalOrBinding",
+              "description": "The run input, at most what spec p3/03 admits."
+            }
+          },
+          "required": [
+            "flow"
+          ],
+          "type": "object"
+        },
+        "formulaBinding": {
+          "additionalProperties": false,
+          "description": "The p2/16 formula language on its WASM engine. No ambient globals, no dotted traversal, no JavaScript.",
+          "properties": {
+            "$formula": {
+              "maxLength": 1048576,
+              "minLength": 1,
+              "type": "string"
+            },
+            "inputs": {
+              "additionalProperties": {
+                "$ref": "#/$defs/plainBinding"
+              },
+              "description": "The named inputs, typed from route strings, state schemas and the caller's source fields; they become ordinary field identifiers.",
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "$formula"
+          ],
+          "type": "object"
+        },
+        "key": {
+          "description": "A dotted natural key: a component, a route.",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "type": "string"
+        },
+        "listOperand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/literalOrBinding"
+            },
+            {
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "description": "A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid."
+        },
+        "literalOrBinding": {
+          "description": "A JSON literal or a binding; an object with a `$` member is always read as a binding.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/binding"
+            }
+          ]
+        },
+        "messageBinding": {
+          "additionalProperties": false,
+          "description": "Copy by key, for text props only (spec p2/41 → Copy). A missing key renders the key, visibly.",
+          "properties": {
+            "$message": {
+              "maxLength": 120,
+              "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$",
+              "type": "string"
+            },
+            "values": {
+              "additionalProperties": {
+                "$ref": "#/$defs/plainBinding"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "$message"
+          ],
+          "type": "object"
+        },
+        "metricSource": {
+          "additionalProperties": false,
+          "description": "`GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.",
+          "properties": {
+            "activation": {
+              "$ref": "#/$defs/activation"
+            },
+            "compareTo": {
+              "enum": [
+                "previous",
+                "previous-year"
+              ]
+            },
+            "filter": {
+              "$ref": "#/$defs/filter",
+              "description": "On dimension fields the metric declares; it narrows the metric's own filter."
+            },
+            "groupBy": {
+              "description": "Dimension fields the metric declares.",
+              "items": {
+                "$ref": "#/$defs/fieldName"
+              },
+              "maxItems": 5,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "kind": {
+              "const": "metric"
+            },
+            "metric": {
+              "description": "A metric's `name`, always a literal.",
+              "maxLength": 100,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "rangeFrom": {
+              "description": "The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field.",
+              "oneOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            },
+            "rangePreset": {
+              "description": "A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone.",
+              "oneOf": [
+                {
+                  "maxLength": 32,
+                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            },
+            "rangeTo": {
+              "description": "The range's exclusive end, as `rangeFrom`.",
+              "oneOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            },
+            "timeBucket": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year",
+                    "auto"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "metric"
+          ],
+          "type": "object"
+        },
+        "moduleRouteSource": {
+          "additionalProperties": false,
+          "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+          "properties": {
+            "activation": {
+              "$ref": "#/$defs/activation"
+            },
+            "kind": {
+              "const": "module-route"
+            },
+            "module": {
+              "description": "The id of an installed module.",
+              "pattern": "^[a-z][a-z0-9-]{1,62}$",
+              "type": "string"
+            },
+            "pageSize": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "params": {
+              "description": "One value per `*` segment of the route's path, in order.",
+              "items": {
+                "$ref": "#/$defs/literalOrBinding"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            "query": {
+              "additionalProperties": {
+                "$ref": "#/$defs/literalOrBinding"
+              },
+              "description": "The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`).",
+              "maxProperties": 16,
+              "propertyNames": {
+                "$ref": "#/$defs/queryName"
+              },
+              "type": "object"
+            },
+            "route": {
+              "description": "The route's `key` in the module's `module-routes.json`.",
+              "pattern": "^[a-z][a-z0-9-]{0,55}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "module",
+            "route"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "description": "A state, source, action, slot, event, route parameter or formula input name.",
+          "maxLength": 64,
+          "not": {
+            "enum": [
+              "prototype",
+              "constructor",
+              "links",
+              "relationships"
+            ]
+          },
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "node": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/componentNode"
+            },
+            {
+              "$ref": "#/$defs/textNode"
+            }
+          ]
+        },
+        "nodeId": {
+          "description": "Unique across the whole view, text nodes included; `view-node-<id>` is its test id.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "nodeList": {
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "type": "array"
+        },
+        "plainBinding": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/routeBinding"
+            },
+            {
+              "$ref": "#/$defs/messageBinding"
+            },
+            {
+              "$ref": "#/$defs/stateBinding"
+            },
+            {
+              "$ref": "#/$defs/sourceBinding"
+            }
+          ]
+        },
+        "queryName": {
+          "description": "A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`.",
+          "maxLength": 64,
+          "not": {
+            "pattern": "^page(\\[|$)"
+          },
+          "pattern": "^[a-z][A-Za-z0-9]*(\\[[a-z][A-Za-z0-9]*\\])?$",
+          "type": "string"
+        },
+        "querySource": {
+          "additionalProperties": false,
+          "properties": {
+            "activation": {
+              "$ref": "#/$defs/activation"
+            },
+            "collection": {
+              "$ref": "#/$defs/fieldName"
+            },
+            "filter": {
+              "$ref": "#/$defs/filter"
+            },
+            "include": {
+              "description": "Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`.",
+              "items": {
+                "$ref": "#/$defs/fieldName"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "kind": {
+              "const": "query"
+            },
+            "pageSize": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "sort": {
+              "items": {
+                "maxLength": 101,
+                "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "collection",
+            "select",
+            "pageSize"
+          ],
+          "type": "object"
+        },
+        "recordSource": {
+          "additionalProperties": false,
+          "properties": {
+            "activation": {
+              "$ref": "#/$defs/activation"
+            },
+            "collection": {
+              "$ref": "#/$defs/fieldName"
+            },
+            "id": {
+              "oneOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            },
+            "kind": {
+              "const": "record"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            }
+          },
+          "required": [
+            "kind",
+            "collection",
+            "id",
+            "select"
+          ],
+          "type": "object"
+        },
+        "routeBinding": {
+          "additionalProperties": false,
+          "description": "A path parameter or a literal target parameter: string or missing.",
+          "properties": {
+            "$route": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "$route"
+          ],
+          "type": "object"
+        },
+        "select": {
+          "items": {
+            "$ref": "#/$defs/fieldName"
+          },
+          "maxItems": 100,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/querySource"
+            },
+            {
+              "$ref": "#/$defs/recordSource"
+            },
+            {
+              "$ref": "#/$defs/moduleRouteSource"
+            },
+            {
+              "$ref": "#/$defs/aggregateSource"
+            },
+            {
+              "$ref": "#/$defs/metricSource"
+            }
+          ]
+        },
+        "sourceBinding": {
+          "additionalProperties": false,
+          "description": "Own-property segments into the source's normalized result, starting at `data`.",
+          "properties": {
+            "$source": {
+              "$ref": "#/$defs/name"
+            },
+            "path": {
+              "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A path that stops early is valid; a `module-route` source's answer is the module's and stays unchecked.",
+              "items": {
+                "oneOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "not": {
+                      "enum": [
+                        "__proto__",
+                        "prototype",
+                        "constructor",
+                        "links",
+                        "relationships"
+                      ]
+                    },
+                    "type": "string"
+                  }
+                ]
+              },
+              "maxItems": 64,
+              "type": "array"
+            }
+          },
+          "required": [
+            "$source",
+            "path"
+          ],
+          "type": "object"
+        },
+        "stateBinding": {
+          "additionalProperties": false,
+          "properties": {
+            "$state": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "$state"
+          ],
+          "type": "object"
+        },
+        "stateEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "description": "Validated against `schema` before a save."
+            },
+            "schema": {
+              "$ref": "#/$defs/stateSchema"
+            }
+          },
+          "required": [
+            "schema",
+            "default"
+          ],
+          "type": "object"
+        },
+        "stateSchema": {
+          "additionalProperties": false,
+          "description": "The closed subset of JSON Schema 2020-12 for state: one concrete type, optionally with null. A string needs `maxLength`, an array `items` and `maxItems`, an object `properties` and `additionalProperties: false`, an integer finite `minimum` and `maximum` within ±9007199254740991. No `number`, no `$ref`, no conditionals, no tuples.",
+          "properties": {
+            "additionalProperties": {
+              "const": false
+            },
+            "enum": {
+              "maxItems": 200,
+              "minItems": 1,
+              "type": "array"
+            },
+            "format": {
+              "enum": [
+                "date",
+                "date-time"
+              ]
+            },
+            "items": {
+              "$ref": "#/$defs/stateSchema"
+            },
+            "maxItems": {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxLength": {
+              "maximum": 1048576,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maximum": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "minLength": {
+              "maximum": 1048576,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "minimum": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "pattern": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "properties": {
+              "additionalProperties": {
+                "$ref": "#/$defs/stateSchema"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/fieldName"
+              },
+              "type": "object"
+            },
+            "required": {
+              "items": {
+                "$ref": "#/$defs/fieldName"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "type": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "integer",
+                    "array",
+                    "object",
+                    "null"
+                  ]
+                },
+                {
+                  "contains": {
+                    "const": "null"
+                  },
+                  "items": {
+                    "enum": [
+                      "string",
+                      "boolean",
+                      "integer",
+                      "array",
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              ]
+            },
+            "x-kn-formula-type": {
+              "const": "NUMBER",
+              "description": "An exact decimal carried as a string: selects the formula context's type and never changes validity. Needs the shared p2/16 decimal wire pattern."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        "textNode": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/nodeId"
+            },
+            "kind": {
+              "const": "text"
+            },
+            "value": {
+              "description": "Escaped text: no HTML mode.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/binding"
+                }
+              ]
+            },
+            "visible": {
+              "$ref": "#/$defs/visible"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "value"
+          ],
+          "type": "object"
+        },
+        "visible": {
+          "description": "Presentation only. The subtree mounts only for strict boolean true.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/binding"
+            }
+          ]
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The `definition` of a `ui-views` record (kn-dev spec p2/29 → Definition, bindings and catalog integration; p2/41 adds `$message`): the closed declarative tree the view runtime renders. This schema is the structural contract; the validator (kn-core `core-views`, kept in step by `view-corpus.v1.json`) adds what a schema cannot say: unique ids across the view, descriptor existence and placement, declared props, slots and events, binding positions, the dependency graph, formula types and the configured limits. A definition has no URL, header, credential, CSS, HTML or code. Names of a named map are never `__proto__`, `prototype` or `constructor`, and the members `links` and `relationships` never occur inside the attribute (JSON:API 1.1, spec p2/40 rule 4).",
+      "properties": {
+        "actions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/action"
+          },
+          "description": "What an event may do; a node's events name these ids in order.",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "type": "object"
+        },
+        "nodes": {
+          "$ref": "#/$defs/nodeList"
+        },
+        "schemaVersion": {
+          "const": 1,
+          "description": "The contract major of the definition."
+        },
+        "sources": {
+          "additionalProperties": {
+            "$ref": "#/$defs/source"
+          },
+          "description": "Reads as the signed-in caller: through the ordinary record API, or a module's own `GET` route (kn-dev spec p4/16 G1).",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "type": "object"
+        },
+        "state": {
+          "additionalProperties": {
+            "$ref": "#/$defs/stateEntry"
+          },
+          "description": "Typed page-local values, one entry per name.",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "state",
+        "sources",
+        "actions",
+        "nodes"
+      ],
+      "title": "View definition v1",
+      "type": "object"
+    }
+  },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -26,10 +1121,11 @@
       "x-kn-order": 6
     },
     "definition": {
-      "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
+      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 7
+      "x-kn-order": 9
     },
     "description": {
       "description": "What the view is for.",
@@ -48,6 +1144,18 @@
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "formFactor": {
+      "default": "standard",
+      "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
+      "enum": [
+        "standard",
+        "watch"
+      ],
+      "title": "formFactor",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7
+    },
     "name": {
       "description": "The natural key a route's target and the generic route name. Immutable.",
       "maxLength": 100,
@@ -58,6 +1166,14 @@
       "x-kn-immutable": true,
       "x-kn-order": 0,
       "x-kn-unique": true
+    },
+    "offeredToAgents": {
+      "default": false,
+      "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+      "title": "offeredToAgents",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
     },
     "published": {
       "default": false,

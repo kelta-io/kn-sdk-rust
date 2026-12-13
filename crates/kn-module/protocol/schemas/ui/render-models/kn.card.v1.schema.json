@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.card.v1.schema.json",
+  "title": "kn.card render model v1",
+  "description": "The `model` of a `kn.card` node (kn-dev spec p2/44 R19, R20): its title's link, when its route is in the manifest, and its heading level.",
+  "type": "object",
+  "required": [
+    "headingLevel",
+    "link"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "link": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "params",
+            "route"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "route": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "headingLevel": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 6
+    }
+  }
+}

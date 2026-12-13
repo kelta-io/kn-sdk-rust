@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+  "title": "Value format v1",
+  "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+  "type": "object",
+  "required": ["kind"],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "number",
+        "integer",
+        "percent",
+        "duration",
+        "bytes",
+        "currency",
+        "unit",
+        "datetime",
+        "date",
+        "text"
+      ],
+      "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date."
+    },
+    "unit": {
+      "type": "string",
+      "pattern": "^[a-z]+(?:-[a-z]+)*$",
+      "maxLength": 40,
+      "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one)."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "currency only: an ISO 4217 code."
+    },
+    "digits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "description": "At most this many fractional digits (number, percent, currency, unit, bytes)."
+    },
+    "minDigits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit)."
+    },
+    "notation": {
+      "type": "string",
+      "enum": ["standard", "compact"],
+      "description": "number, integer, currency: `compact` shows `1.2M`."
+    },
+    "grouping": {
+      "type": "boolean",
+      "default": true,
+      "description": "number, integer, currency, percent, unit: group the thousands."
+    },
+    "signDisplay": {
+      "type": "string",
+      "enum": ["auto", "always", "exceptZero", "negative"],
+      "description": "number, integer, currency, percent, unit: when the sign shows."
+    },
+    "currencyDisplay": {
+      "type": "string",
+      "enum": ["symbol", "narrowSymbol", "code", "name"],
+      "description": "currency only: the symbol (default), a narrow symbol, the code or the name."
+    },
+    "accounting": {
+      "type": "boolean",
+      "default": false,
+      "description": "currency only: a negative amount in parentheses, `(€1,234.00)`."
+    },
+    "scale": {
+      "type": "string",
+      "enum": ["fraction", "points"],
+      "default": "fraction",
+      "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%)."
+    },
+    "unitDisplay": {
+      "type": "string",
+      "enum": ["short", "narrow", "long"],
+      "description": "unit only: `5 kg`, `5kg` or `5 kilograms`."
+    },
+    "dateForm": {
+      "type": "string",
+      "enum": ["medium", "full", "time", "monthDay", "monthYear", "year", "weekday"],
+      "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute)."
+    },
+    "age": {
+      "type": "boolean",
+      "default": true,
+      "description": "datetime, date: show the relative age beside the value (ops/ui-ledger R18)."
+    }
+  },
+  "examples": [
+    {
+      "kind": "number"
+    },
+    {
+      "kind": "percent",
+      "digits": 1
+    },
+    {
+      "kind": "duration",
+      "unit": "s"
+    },
+    {
+      "kind": "currency",
+      "currency": "EUR",
+      "digits": 2
+    },
+    {
+      "kind": "currency",
+      "currency": "EUR",
+      "notation": "compact"
+    },
+    {
+      "kind": "currency",
+      "accounting": true,
+      "currencyDisplay": "code"
+    },
+    {
+      "kind": "unit",
+      "unit": "kilogram",
+      "unitDisplay": "short"
+    },
+    {
+      "kind": "date",
+      "dateForm": "monthDay",
+      "age": false
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "field",
+          "path": "ok",
+          "format": {
+            "style": "boolean"
+          }
+        }
+      ]
+    }
+  ]
+}

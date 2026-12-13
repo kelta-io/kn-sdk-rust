@@ -130,7 +130,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": []
         },
         "steps": [
@@ -160,7 +159,7 @@
         "destructive": [],
         "blockers": []
       },
-      "digest": "ebd4b0bca10277584480a8750127d9f01434c7d3b212cb6fe1035a6d4b4b8c57"
+      "digest": "8a4ce65bb1b63ac742d4c0f60fd25949d4787c2a21ebd9a4cfed6e05428cd988"
     },
     {
       "name": "install, the collection adopted",
@@ -215,7 +214,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": []
         },
         "steps": [
@@ -245,7 +243,7 @@
         "destructive": [],
         "blockers": []
       },
-      "digest": "9d6b8f535d12114bc43a9004921777b9ce84b5f355d9ffc454a2eeddc1c9efca"
+      "digest": "155af7cd6c0253d2ae5aa68cabba47361fc8b01da8b1427f5b6d69b2794e19bf"
     },
     {
       "name": "install, another tenant",
@@ -300,7 +298,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": []
         },
         "steps": [
@@ -330,7 +327,7 @@
         "destructive": [],
         "blockers": []
       },
-      "digest": "c1258dc76cc2de02bbc79ee09f604f102b8704943644808b00a4b99d5400e4ee"
+      "digest": "d762b7caad2aa2eda9f19e8358119dc237f0a3475a26ee26c12c7d17ab12d736"
     },
     {
       "name": "install, blocked",
@@ -391,7 +388,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": []
         },
         "steps": [
@@ -427,7 +423,7 @@
           }
         ]
       },
-      "digest": "b3769bc32a01f98b4f414da6dcad2ef9d97efc4cbe2fec541ca0fd429fb9bea3"
+      "digest": "3a7fcf82bd88789d2491d4dff0593ff0da54b9420234bdb1b56b0fc3316999db"
     },
     {
       "name": "upgrade",
@@ -488,7 +484,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": [
             {
               "kind": "object",
@@ -532,7 +527,7 @@
         "destructive": [],
         "blockers": []
       },
-      "digest": "55e8487347df9d0c957181a6f0310208a9137f89b8006e4b7c4641b5220acaf2"
+      "digest": "b69afdfbc0e5688c490bc6d6f964fe54b8aa900703ce7ef6fcb8b5d2bf1360b0"
     },
     {
       "name": "upgrade of a disabled install",
@@ -593,7 +588,6 @@
             }
           ],
           "requires": [],
-          "ui": null,
           "widened": [
             {
               "kind": "object",
@@ -637,7 +631,7 @@
         "destructive": [],
         "blockers": []
       },
-      "digest": "3dbaaa4bc00f702c08431961fa129770a390a23ad3a17bc382d6421ade4dc40e"
+      "digest": "9ccf536a5de99b1ad656ab0dd485afd05e3eaca47461f5d745b5002a1fcc4903"
     },
     {
       "name": "uninstall",

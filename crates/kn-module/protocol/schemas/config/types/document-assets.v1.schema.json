@@ -1,0 +1,61 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.",
+  "properties": {
+    "content": {
+      "description": "The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.",
+      "maxLength": 2796204,
+      "minLength": 4,
+      "title": "content",
+      "type": "string",
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 3
+    },
+    "key": {
+      "description": "The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable.",
+      "maxLength": 127,
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+      "title": "key",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "label": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "label",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "mediaType": {
+      "description": "Must agree with the bytes' signature (documentAssetType).",
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ],
+      "title": "mediaType",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    }
+  },
+  "required": [
+    "key",
+    "label",
+    "mediaType",
+    "content"
+  ],
+  "title": "Document assets",
+  "type": "object",
+  "x-kn-display-field": "label",
+  "x-kn-natural-key": [
+    "key"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "document-assets"
+}

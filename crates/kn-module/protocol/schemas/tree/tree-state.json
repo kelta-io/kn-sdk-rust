@@ -1,0 +1,25 @@
+{
+  "description": "The lists the JSON:API lint's rule `tree` and scripts/tree-parity.mjs read (kn-dev spec p9/04 R5). `enforcingOwners`: the owners that enforce the binding's reach themselves, the only ones a `reach` or `subtree-admin` operation may have; an owner joins in the PR of the slice that makes it enforce the reach. `selfVerifying`: the `self` operations whose owner verifies the bearer itself and reads nothing of the tree, the only non-`public` operations allowed on a public registry route (R3a). `pendingSlices`: the Phase 9 slices that still have operations to open; a slice's implementation PR removes itself, and from then on an operation still tagged `until` it fails the lint. A change here changes who reaches what: it is a security path.",
+  "enforcingOwners": ["core", "kn-identity", "module:kn-files", "module:kn-mcp"],
+  "selfVerifying": [
+    {
+      "owner": "kn-identity",
+      "method": "GET",
+      "pattern": "/userinfo",
+      "reason": "OIDC UserInfo: kn-identity verifies the access token itself and answers only the token's own subject (kn-dev spec p9/02 R25)."
+    },
+    {
+      "owner": "kn-identity",
+      "method": "POST",
+      "pattern": "/userinfo",
+      "reason": "OIDC UserInfo: kn-identity verifies the access token itself and answers only the token's own subject (kn-dev spec p9/02 R25)."
+    },
+    {
+      "owner": "kn-identity",
+      "method": "POST",
+      "pattern": "/auth/password/change",
+      "reason": "The caller's own password change: kn-identity verifies the bearer itself and changes only that user's password (kn-dev spec p9/02 R25)."
+    }
+  ],
+  "pendingSlices": ["p9/09"]
+}

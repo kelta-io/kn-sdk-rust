@@ -353,10 +353,16 @@ impl<'db> ExportPreparingRead<'db> {
     }
     /// Irreversibly restore verified application role and bind only the original target.
     /// No write-mode upgrade, DDL or privileged executor survives this consumption.
-    pub async fn narrow(self) -> Result<TenantTx<'db>> {
-        self.narrow_after_reset(std::future::ready(())).await
+    /// `node` is the binding the narrowed transaction carries (kn-dev spec p9/03 S1, R4).
+    pub async fn narrow(self, node: NodeBinding) -> Result<TenantTx<'db>> {
+        self.narrow_after_reset(node, std::future::ready(())).await
     }
-    pub(crate) async fn narrow_after_reset(mut self, barrier: impl Future<Output = ()>) -> Result<TenantTx<'db>> {
+    pub(crate) async fn narrow_after_reset(
+        mut self,
+        node: NodeBinding,
+        barrier: impl Future<Output = ()>,
+    ) -> Result<TenantTx<'db>> {
+        let bound = node.resolve(self.target.id())?;
         if !self.security.has(self.target.id()) || self.security.failed() {
             return Err(DbError::SecurityBoundary(
                 "export preparation is incomplete or unusable",
@@ -369,8 +375,9 @@ impl<'db> ExportPreparingRead<'db> {
         let budget = remaining(deadline)?;
         self.security.failed = true;
         let reset = format!(
-            "SET LOCAL ROLE NONE; SELECT set_config('app.current_tenant_id','{}',true),set_config('statement_timeout','{}',true),set_config('idle_in_transaction_session_timeout','{}',true),set_config('lock_timeout','{}',true),set_config('search_path','pg_catalog, public',true),set_config('row_security','on',true)",
-            self.target.id(),
+            "{}; SELECT {},set_config('statement_timeout','{}',true),set_config('idle_in_transaction_session_timeout','{}',true),set_config('lock_timeout','{}',true),set_config('search_path','pg_catalog, public',true),set_config('row_security','on',true)",
+            crate::tx::bound_role_statement(self.target.id(), bound),
+            crate::tx::binding_settings(self.target.id(), bound, node.user(), node.assignment()),
             millis(self.tenant_limits.statement.min(budget)),
             millis(self.tenant_limits.idle_in_transaction.min(budget)),
             millis(self.tenant_limits.statement.min(budget))
@@ -381,8 +388,10 @@ impl<'db> ExportPreparingRead<'db> {
             Ok::<_, sqlx::Error>(())
         })
         .await?;
-        let (role,isolation,readonly,binding):(String,String,String,String)=bounded(Some(deadline),sqlx::query_as("SELECT current_user::text,current_setting('transaction_isolation'),current_setting('transaction_read_only'),current_setting('app.current_tenant_id')").fetch_one(&mut *self.tx)).await?;
-        if role != self.application_role
+        let (role,isolation,readonly,binding,node_setting):(String,String,String,String,String)=bounded(Some(deadline),sqlx::query_as("SELECT current_user::text,current_setting('transaction_isolation'),current_setting('transaction_read_only'),current_setting('app.current_tenant_id'),current_setting('app.current_org_node')").fetch_one(&mut *self.tx)).await?;
+        let expected_role = crate::tx::binding_role(self.target.id(), bound).unwrap_or(&self.application_role);
+        if role != expected_role
+            || node_setting != bound.hyphenated().to_string()
             || isolation != "repeatable read"
             || readonly != "on"
             || binding != self.target.id().to_string()
@@ -398,6 +407,8 @@ impl<'db> ExportPreparingRead<'db> {
             tx: TenantTransaction::Export(self.tx),
             id: self.id,
             scope: self.target,
+            node: bound,
+            assignment: node.assignment(),
             span: self.span,
             poisoned: self.security,
             bound: None,
@@ -405,6 +416,15 @@ impl<'db> ExportPreparingRead<'db> {
             _watchdog: self.watchdog,
             _db: PhantomData,
         })
+    }
+}
+
+/// The narrowing check's seam for tests (kn-dev spec p9/03 R4): the app role the check
+/// compares a node binding's `current_user` with.
+#[cfg(test)]
+impl ExportPreparingRead<'_> {
+    pub(crate) fn expect_application_role(&mut self, role: &str) {
+        self.application_role = role.to_owned();
     }
 }
 

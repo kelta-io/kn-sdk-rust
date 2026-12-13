@@ -1,0 +1,405 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/render-values.v1.schema.json",
+  "title": "Document render values v1",
+  "description": "The `values` of a `kn:render/renderer` request (kn-dev spec p6/12 C12, C13): the snapshot kn-core read as the generator, shaped and typed. Every value is typed so the renderer formats it by locale (C12); nothing here is formatted. The snapshot is never stored. Placed by the renderer only as Typst inputs, never as source (C19).",
+  "type": "object",
+  "required": [
+    "root"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "root": {
+      "$ref": "#/$defs/record"
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "description": "A record of the snapshot. A to-one hop is a nested record, or null when its linkage is null.",
+      "required": [
+        "type",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "record"
+        },
+        "fields": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/member"
+          },
+          "description": "By field name (or inverse name for a to-many hop): only the members the template's paths name, plus each currency's companion code inside its value."
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "description": "The rows of a to-many hop, as read (unsorted, unfiltered: the renderer applies the table's `sort` and `where`). Rows the generator cannot read are absent (C11).",
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        }
+      }
+    },
+    "member": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/record"
+        },
+        {
+          "$ref": "#/$defs/list"
+        },
+        {
+          "$ref": "#/$defs/value"
+        }
+      ]
+    },
+    "value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Text, every C0 and C1 control character but tab and line feed already replaced by U+FFFD (C19, R3).",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "An integer as text: `INTEGER`, `LONG`, `AUTO_NUMBER`'s number, an integer formula or rollup.",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "integer"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,19}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "`DOUBLE`, `PERCENT`, a decimal formula or rollup.",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "decimal"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,28}(\\.[0-9]{1,28})?$",
+              "description": "A decimal as text, never a float."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A `CURRENCY` value.",
+          "required": [
+            "type",
+            "value",
+            "currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "currency"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,28}(\\.[0-9]{1,28})?$",
+              "description": "A decimal as text, never a float."
+            },
+            "currency": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Z]{3}$",
+              "description": "The field's `<field>_currency_code`; null when unset."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "boolean"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "date"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "datetime"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?[+-][0-9]{2}:[0-9]{2}$",
+              "description": "A local date-time in the document's time zone with its UTC offset: kn-core applied the zone (C14)."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "value",
+            "codes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "picklist"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The labels: one for `PICKLIST`, any number for `MULTI_PICKLIST`, joined by the locale's list format."
+            },
+            "codes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The stored values, in the labels' order: what a condition compares (C12: on the raw value, never the formatted one)."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A `RICH_TEXT` value, parsed by kn-core into the allow-listed tree (C12).",
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "richText"
+            },
+            "value": {
+              "$ref": "#/$defs/richBlocks"
+            }
+          }
+        }
+      ]
+    },
+    "richBlocks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/richBlock"
+      }
+    },
+    "richBlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "paragraph"
+            },
+            "content": {
+              "$ref": "#/$defs/richInlines"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "level",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "heading"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "content": {
+              "$ref": "#/$defs/richInlines"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "ordered",
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/richBlocks"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "richInlines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/richInline"
+      }
+    },
+    "richInline": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            },
+            "marks": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "bold",
+                  "italic",
+                  "underline",
+                  "strike"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "lineBreak"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A link: `https:` or `mailto:` only; any other link kept only its text.",
+          "required": [
+            "type",
+            "href",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "link"
+            },
+            "href": {
+              "type": "string",
+              "pattern": "^(https://|mailto:)"
+            },
+            "content": {
+              "$ref": "#/$defs/richInlines"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

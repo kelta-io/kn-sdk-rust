@@ -54,28 +54,40 @@ enum Behaviour {
 struct Server {
     port: u16,
     accepted: Arc<AtomicUsize>,
+    /// The protocol each TLS handshake negotiated by ALPN, in order (`None`: none).
+    negotiated: Arc<std::sync::Mutex<Vec<Option<Vec<u8>>>>>,
 }
 
 async fn server(behaviour: Behaviour) -> Server {
+    server_offering(behaviour, &[]).await
+}
+
+/// [`server`] whose TLS offers `alpn` (the server's preference order).
+async fn server_offering(behaviour: Behaviour, alpn: &[&[u8]]) -> Server {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let accepted = Arc::new(AtomicUsize::new(0));
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(
-            CertificateDer::pem_slice_iter(CERT).collect::<Result<_, _>>().unwrap(),
-            PrivateKeyDer::from_pem_slice(KEY).unwrap(),
-        )
-        .unwrap();
+    let negotiated: Arc<std::sync::Mutex<Vec<Option<Vec<u8>>>>> = Arc::default();
+    let mut config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                CertificateDer::pem_slice_iter(CERT).collect::<Result<_, _>>().unwrap(),
+                PrivateKeyDer::from_pem_slice(KEY).unwrap(),
+            )
+            .unwrap();
+    config.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let count = Arc::clone(&accepted);
+    let protocols = Arc::clone(&negotiated);
     tokio::spawn(async move {
         loop {
             let Ok((tcp, _)) = listener.accept().await else { return };
             count.fetch_add(1, Ordering::SeqCst);
             let acceptor = acceptor.clone();
+            let protocols = Arc::clone(&protocols);
             tokio::spawn(async move {
                 if let Behaviour::Silent = behaviour {
                     tokio::time::sleep(Duration::from_secs(30)).await;
@@ -85,6 +97,10 @@ async fn server(behaviour: Behaviour) -> Server {
                 let Ok(mut tls) = acceptor.accept(tcp).await else {
                     return;
                 };
+                protocols
+                    .lock()
+                    .unwrap()
+                    .push(tls.get_ref().1.alpn_protocol().map(<[u8]>::to_vec));
                 let mut head = Vec::new();
                 let mut buf = [0u8; 1024];
                 while !head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -152,7 +168,11 @@ async fn server(behaviour: Behaviour) -> Server {
             });
         }
     });
-    Server { port, accepted }
+    Server {
+        port,
+        accepted,
+        negotiated,
+    }
 }
 
 const OK: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
@@ -920,6 +940,64 @@ async fn the_guard_holds_on_an_upgraded_call() {
         .unwrap_err();
     assert_eq!(error, EgressError::Timeout);
     assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+// kn-dev spec p4/06 C14, C19: a WebSocket needs HTTP/1.1 (RFC 6455; RFC 8441's HTTP/2 form is
+// not spoken). Against a module whose TLS offers `h2` first, the upgrade offers only `http/1.1`,
+// so the handshake negotiates it and the socket works; an ordinary send offers no protocol and
+// stays on HTTP/1.1 too.
+#[tokio::test]
+async fn an_upgrade_negotiates_http1_with_a_server_offering_h2() {
+    let server = server_offering(Behaviour::Echo(""), &[b"h2", b"http/1.1"]).await;
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let target = url(&format!("https://localhost:{}/routes/live", server.port));
+    let Upgrade::Switched(mut upgraded) = egress()
+        .with_lookup(answers)
+        .upgrade(&open(server.port), handshake(target), STREAM)
+        .await
+        .unwrap()
+    else {
+        panic!("a 101 is a switched connection");
+    };
+    assert_eq!(
+        *server.negotiated.lock().unwrap(),
+        [Some(b"http/1.1".to_vec())],
+        "the upgrade's handshake negotiated http/1.1"
+    );
+    let hex = upgraded.headers["x-request-head"].to_str().unwrap();
+    let head: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    assert!(
+        head.starts_with(b"GET /routes/live HTTP/1.1\r\n"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
+    upgraded.io.write_all(b"ping").await.unwrap();
+    upgraded.io.flush().await.unwrap();
+    let mut echoed = [0u8; 4];
+    upgraded.io.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"ping");
+    drop(upgraded);
+
+    let server = server_offering(Behaviour::Answer(OK), &[b"h2", b"http/1.1"]).await;
+    let (answers, _) = lookup(&[&["127.0.0.1"]]);
+    let answer = egress()
+        .with_lookup(answers)
+        .send(
+            &open(server.port),
+            Request::get(url(&format!("https://localhost:{}/", server.port))),
+            LIMITS,
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        *server.negotiated.lock().unwrap(),
+        [None],
+        "no protocol offered, none chosen"
+    );
 }
 
 // kn-dev spec p4/06 C14: the head's deadline, the idle timeout between chunks, the whole-call

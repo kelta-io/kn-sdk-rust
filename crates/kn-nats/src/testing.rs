@@ -2,7 +2,8 @@
 //!
 //! CI has no NATS service: like the test databases (spec p1/01), the server runs on the node's
 //! Docker daemon in a shared fixture-only bridge and publishes on that bridge's gateway address, which the
-//! runner pod and a local machine both reach. Host ports are chosen here, not by Docker, so a
+//! runner pod reaches. A daemon that cannot bind the gateway on its host (Docker Desktop, whose
+//! bridge lives in a VM) publishes on 127.0.0.1 instead ([`publish_host`]). Host ports are chosen here, not by Docker, so a
 //! [`NatsServer::restart`] keeps the address clients reconnect to. The container ends itself
 //! after 2 hours if a test process dies before dropping the handle.
 
@@ -10,6 +11,7 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::TryStreamExt as _;
@@ -150,6 +152,39 @@ fn fixture_gateway(info: &str) -> Result<String, String> {
     Ok(address.to_string())
 }
 
+/// Set once a daemon refused to publish on the gateway: later starts of this process go straight
+/// to loopback.
+static PUBLISH_ON_LOOPBACK: AtomicBool = AtomicBool::new(false);
+const LOOPBACK: &str = "127.0.0.1";
+
+/// The address servers publish on: the fixture bridge's gateway (CI's runner pods reach the
+/// node's daemon there), or 127.0.0.1 once the daemon could not bind the gateway. Creates the
+/// bridge either way, since the containers join it.
+fn publish_host() -> Result<String, String> {
+    let gateway = fixture_network()?;
+    Ok(if PUBLISH_ON_LOOPBACK.load(Ordering::Relaxed) {
+        LOOPBACK.to_owned()
+    } else {
+        gateway
+    })
+}
+
+/// A publish the daemon cannot bind because the address is not one of its host's: Docker
+/// Desktop answers "ports are not available: … listen tcp4 <gateway>:<port>: bind: can't
+/// assign requested address" (Linux says "cannot assign"). Then 127.0.0.1 is where the host
+/// reaches the container, and later starts of this process publish there.
+fn falls_back_to_loopback(host: &str, error: &str) -> bool {
+    let unbindable = gateway_unbindable(host, error);
+    if unbindable {
+        PUBLISH_ON_LOOPBACK.store(true, Ordering::Relaxed);
+    }
+    unbindable
+}
+
+fn gateway_unbindable(host: &str, error: &str) -> bool {
+    host != LOOPBACK && error.contains("assign requested address")
+}
+
 /// One isolated NATS server; dropping it removes only its container.
 /// The fixture-only bridge is shared and bounded to one network per Docker daemon.
 #[derive(Debug)]
@@ -269,9 +304,11 @@ impl NatsServer {
 
     fn try_start() -> Result<Self, String> {
         let id = format!("kn-nats-test-{}", &Uuid::new_v4().simple().to_string()[..12]);
-        let host = fixture_network()?;
+        let mut host = publish_host()?;
         let mut last_error = String::new();
-        for _ in 0..10 {
+        let mut attempts = 0;
+        while attempts < 10 {
+            attempts += 1;
             let (port, monitor_port) = (random_port(), random_port());
             if port == monitor_port {
                 continue;
@@ -314,6 +351,10 @@ impl NatsServer {
                 Err(e) => {
                     // A port taken by something else: remove the half-made container, try others.
                     let _ = docker(&["rm", "-f", &id]);
+                    if falls_back_to_loopback(&host, &e) {
+                        host = LOOPBACK.to_owned();
+                        attempts -= 1;
+                    }
                     last_error = e;
                 }
             }
@@ -586,7 +627,14 @@ fn short_id(id: &str) -> &str {
 /// (a port taken by something else) removes this caller's own instance by id, never one another
 /// caller made under the same name.
 fn start_shared(name: &str) -> Result<(), String> {
-    let host = fixture_network()?;
+    let host = publish_host()?;
+    match create_shared(name, &host) {
+        Err(e) if falls_back_to_loopback(&host, &e) => create_shared(name, LOOPBACK),
+        other => other,
+    }
+}
+
+fn create_shared(name: &str, host: &str) -> Result<(), String> {
     let (port, monitor_port) = (random_port(), random_port());
     if port == monitor_port {
         return Err(format!("{name}: picked the same port twice, {port}"));
@@ -799,6 +847,20 @@ mod tests {
             "Name": FIXTURE_NETWORK, "Driver": "bridge", "Scope": "local", "Internal": false,
             "Labels": {NETWORK_LABEL: "v1"}, "IPAM": {"Config": [{"Gateway": "172.30.0.1"}]}
         }])
+    }
+
+    #[test]
+    fn an_unbindable_gateway_falls_back_to_loopback() {
+        let desktop = "docker run: docker: Error response from daemon: ports are not available: exposing port TCP 172.20.0.1:50123 -> 127.0.0.1:0: listen tcp4 172.20.0.1:50123: bind: can't assign requested address";
+        assert!(gateway_unbindable("172.20.0.1", desktop));
+        assert!(gateway_unbindable(
+            "172.20.0.1",
+            "bind: cannot assign requested address"
+        ));
+        // A port someone else holds is retried on another port, not on loopback.
+        assert!(!gateway_unbindable("172.20.0.1", "bind: address already in use"));
+        // Loopback is the last resort.
+        assert!(!gateway_unbindable(LOOPBACK, desktop));
     }
 
     #[test]

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-patch.v1.schema.json",
+  "title": "Render patch v1",
+  "description": "One ordered list of changes to a session's render tree (kn-dev spec p2/46 R31, R32), applied in order. Structural ops name nodes by id; value ops change members inside one node with RFC 6902 `add`, `remove` and `replace` and a pointer relative to the node. A value op never reaches into `slots`: children move only by structural ops. One `handle` call yields at most one patch per session, naming only what changed. A `replace` of `$root` starts the patch's `generation`; the renderer clears dialogs and focus first and drops any later patch of an older generation (R34).\n\nThe core's diff, which every runner reproduces: a root whose generation moved is one `replace` of `$root`. Otherwise each pair of nodes with one id is compared: another `kind` or `key` is a `replace` of the node; else the members other than `slots` are compared as JSON (an object member gone is `remove`, a new one `add`, a changed one compared inside; an array that only grew is one `add` at `-` per new item; another array of the same length is compared item by item; any other array, and any changed scalar, is one `replace`), then each slot: children no longer there are removed (`remove {id}`, in old order), then the new children are walked in order, each one either compared in place, moved to its index (`move`) and compared, or inserted (`insert`).",
+  "type": "object",
+  "required": ["session", "generation", "ops"],
+  "additionalProperties": false,
+  "properties": {
+    "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+    "generation": { "$ref": "render-tree.v1.schema.json#/$defs/generation" },
+    "view": {
+      "$ref": "render-tree.v1.schema.json#/properties/view",
+      "description": "Present exactly when the patch replaces `$root` and so starts its generation: the tree's new `view`."
+    },
+    "ops": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/op" } }
+  },
+  "$defs": {
+    "pointer": {
+      "type": "string",
+      "pattern": "^/(?!slots(/|$))",
+      "description": "An RFC 6901 pointer relative to the node (`/props/title`, `/model/rows/120`, `/status`); never into `slots`."
+    },
+    "op": {
+      "oneOf": [
+        { "$ref": "#/$defs/insert" },
+        { "$ref": "#/$defs/removeNode" },
+        { "$ref": "#/$defs/move" },
+        { "$ref": "#/$defs/replaceNode" },
+        { "$ref": "#/$defs/add" },
+        { "$ref": "#/$defs/remove" },
+        { "$ref": "#/$defs/replace" }
+      ]
+    },
+    "insert": {
+      "type": "object",
+      "required": ["op", "parent", "slot", "index", "node"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "insert" },
+        "parent": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "slot": { "type": "string" },
+        "index": { "type": "integer", "minimum": 0 },
+        "node": { "$ref": "render-tree.v1.schema.json#/$defs/node" }
+      }
+    },
+    "removeNode": {
+      "type": "object",
+      "required": ["op", "id"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "remove" }, "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" } }
+    },
+    "move": {
+      "type": "object",
+      "required": ["op", "id", "parent", "slot", "index"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "move" },
+        "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "parent": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "slot": { "type": "string" },
+        "index": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "replaceNode": {
+      "type": "object",
+      "required": ["op", "id", "node"],
+      "additionalProperties": false,
+      "description": "The node and its subtree swapped whole; for `$root`, `node` is a root and the patch's generation starts.",
+      "properties": {
+        "op": { "const": "replace" },
+        "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "node": {
+          "oneOf": [{ "$ref": "render-tree.v1.schema.json#/$defs/node" }, { "$ref": "render-tree.v1.schema.json#/$defs/root" }]
+        }
+      }
+    },
+    "add": {
+      "type": "object",
+      "required": ["op", "id", "path", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "add" },
+        "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "path": { "$ref": "#/$defs/pointer" },
+        "value": {}
+      }
+    },
+    "remove": {
+      "type": "object",
+      "required": ["op", "id", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "remove" },
+        "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "path": { "$ref": "#/$defs/pointer" }
+      }
+    },
+    "replace": {
+      "type": "object",
+      "required": ["op", "id", "path", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "replace" },
+        "id": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "path": { "$ref": "#/$defs/pointer" },
+        "value": {}
+      }
+    }
+  }
+}

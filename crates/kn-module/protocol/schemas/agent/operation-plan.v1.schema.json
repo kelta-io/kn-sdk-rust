@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/agent/operation-plan.v1.schema.json",
+  "title": "Operation plan v1 (the operation-plans resource)",
+  "description": "One plan-tier operation drafted by an agent, waiting for its person (kn-dev spec p8/06 R9\u2013R14): the operation, its parameters and body, and the digest of that exact request. Storing it changes nothing else. The person carries it out with `kelta approve <id>`, which sends the request on their own session with `Kn-Operation-Plan: <id>`; the service that owns the operation consumes the plan only when the person, the operation and the digest match. Rows hold no secret. A table with its own routes (`openapi/core/operation-plans.yaml`), not a system collection.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "properties": {
+    "type": {
+      "const": "operation-plans"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributes"
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestedBy",
+        "via"
+      ],
+      "properties": {
+        "requestedBy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "id"
+              ],
+              "properties": {
+                "type": {
+                  "const": "users"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "via": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "users"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "description": "The install's service principal the drafting agent came through; null for a plan a person drafted themselves."
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "parameters",
+        "body",
+        "note",
+        "state",
+        "requestDigest",
+        "expiresAt",
+        "createdAt",
+        "approveCommand"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "An `operationId` that `generated/agent-tools.json` lists with `tier: plan`, or `createRecord`, `patchRecord` or `deleteRecord` with the parameter `collection` naming a system collection whose `agent.write` is `plan`."
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "The operation's path and query parameters by name, each checked against its schema. Never `slug`."
+        },
+        "body": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The operation's request document, checked against its request schema; `null` for an operation with no body. For an operation with a basis, its digest member is left out of the request digest."
+        },
+        "basis": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "digest"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "config",
+                    "tenant-module"
+                  ],
+                  "description": "`config` for `applyConfigTree` (digest member `planDigest`), `tenant-module` for `applyTenantModulePlan` (digest member `planDigest`)."
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "The digest of the plan this apply carries out, as the agent planned it."
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required for `applyConfigTree` and `applyTenantModulePlan` (R11); null otherwise."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "The agent's explanation, shown to the person as the agent's words."
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "reserved",
+            "applied",
+            "failed",
+            "unknown",
+            "withdrawn",
+            "expired"
+          ],
+          "description": "`pending` \u2192 `reserved` \u2192 `applied`, `failed` or `unknown`; or `pending` \u2192 `withdrawn` or `expired`. Only the owning service moves a plan past `pending` (R12)."
+        },
+        "requestDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256, lower-case hex, over the RFC 8785 form of `{tenantId, operation, method, pathTemplate, parameters, body}` (R9)."
+        },
+        "method": {
+          "enum": [
+            "POST",
+            "PATCH",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        "pathTemplate": {
+          "type": "string",
+          "description": "The operation's path template as `agent-tools.json` lists it; informative only: the CLI builds the request from its own copy."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "decidedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the plan left `pending`."
+        },
+        "outcome": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "errorCodes"
+          ],
+          "properties": {
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "errorCodes": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          },
+          "description": "The status and error codes of the request that carried the plan out, recorded by the owning service."
+        },
+        "approveCommand": {
+          "type": "string",
+          "description": "`kelta approve <id>`."
+        }
+      }
+    },
+    "basis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "digest"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "config",
+            "tenant-module"
+          ],
+          "description": "`config` for `applyConfigTree` (digest member `planDigest`), `tenant-module` for `applyTenantModulePlan` (digest member `planDigest`)."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The digest of the plan this apply carries out, as the agent planned it."
+        }
+      }
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation-plans"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "An `operationId` that `generated/agent-tools.json` lists with `tier: plan`, or `createRecord`, `patchRecord` or `deleteRecord` with the parameter `collection` naming a system collection whose `agent.write` is `plan`."
+                },
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "description": "The operation's path and query parameters by name, each checked against its schema. Never `slug`."
+                },
+                "body": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "The operation's request document, checked against its request schema; `null` for an operation with no body. For an operation with a basis, its digest member is left out of the request digest."
+                },
+                "basis": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "digest"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "config",
+                        "tenant-module"
+                      ],
+                      "description": "`config` for `applyConfigTree` (digest member `planDigest`), `tenant-module` for `applyTenantModulePlan` (digest member `planDigest`)."
+                    },
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "The digest of the plan this apply carries out, as the agent planned it."
+                    }
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "description": "The agent's explanation, shown to the person as the agent's words."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation-plans"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "const": "withdrawn"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "reservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "actor",
+        "operation",
+        "requestDigest"
+      ],
+      "description": "`POST /internal/operation-plans/{id}/reservations` (R12): kn-identity's or kn-notify's claim, before its own effect, that this request carries out the plan.",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "actor": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "amr": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "requestDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "status",
+        "errorCodes"
+      ],
+      "description": "`POST /internal/operation-plans/{id}/outcomes` (R12): the reserving service's result after its own commit or rollback.",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "errorCodes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      }
+    }
+  }
+}

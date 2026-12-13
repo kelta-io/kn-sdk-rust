@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1.3 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "title": "Sign-in data v1.5 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its theme and its identity copy; v1.5, kn-dev spec p9/08 R14: with the `orgNode` parameter, the theme, copy and `brandName` resolve at the tenant and that node's path (never a profile or user value), and `orgNodeId` names the node used. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,12 +11,22 @@
     "methods",
     "theme",
     "locale",
-    "messages"
+    "messages",
+    "orgNodeId",
+    "brandName"
   ],
   "properties": {
     "tenantId": {
       "type": "string",
       "format": "uuid"
+    },
+    "orgNodeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "The node the answer was resolved at, or null for the root: an absent `orgNode`, or one that names no node of the tenant (never an error)."
     },
     "seeded": {
       "type": "boolean",
@@ -39,7 +49,7 @@
           "type": "null"
         }
       ],
-      "description": "The ui-themes row the tenant-scope value of ui.theme.active names, or null. Profile and user values are never read."
+      "description": "The ui-themes row the effective ui.theme.active at the tenant and the node's path names, or null. Profile and user values are never read."
     },
     "locale": {
       "type": "string",
@@ -48,7 +58,7 @@
     },
     "messages": {
       "type": "object",
-      "description": "Only kn-identity's packaged keys (module.kn-identity.*) and the label rows of the methods sent (label.auth-methods.<name>.label). Each text is in the first requested locale that has a row for the key (exact tag, then the language), else en. A plural map is sent as its other form.",
+      "description": "Only kn-identity's packaged keys (module.kn-identity.*) and the label rows of the methods sent (label.auth-methods.<name>.label). Each text is in the first requested locale that has a row for the key (exact tag, then the language), else en. A plural map is sent as its other form. The copy follows the effective ui.messages.set at the node (kn-dev spec p9/08 R11): per key, the set's row, else the base catalog's.",
       "propertyNames": {
         "pattern": "^(module\\.kn-identity\\.|label\\.auth-methods\\.)"
       },
@@ -56,6 +66,14 @@
         "type": "string",
         "maxLength": 2000
       }
+    },
+    "brandName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "The effective `ui.brand.name` at the node (kn-dev spec p9/08 R14); null when unset, and kn-identity then shows the tenant's name."
     }
   },
   "$defs": {
@@ -376,7 +394,9 @@
       "locale": "en",
       "messages": {
         "module.kn-identity.sign-in.heading": "Sign In"
-      }
+      },
+      "orgNodeId": null,
+      "brandName": null
     }
   ]
 }

@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+  "title": "UI hierarchy levels v1 (the levels of a ui-hierarchies row)",
+  "description": "A tree's levels, root level first (kn-dev spec p2/42 C2). Each level is a collection and, after the first, the lookup that ties it to an earlier level. A level may also recurse on its own hierarchical self lookup. Field names are the list grammar's: a name the collection does not serve answers the level's read `400`. A level carries no join chain, no read-model fields and no status history (C2, C3): a level that should show current rows only uses `filter`, and a status is a field or a formula field.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 10,
+  "items": {
+    "$ref": "#/$defs/level"
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+    },
+    "level": {
+      "type": "object",
+      "required": [
+        "key",
+        "collection",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "description": "The level's key, unique in the tree: what a `select` event's `level` and a `parent.level` name."
+        },
+        "collection": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The level's collection, by name. A collection a tree names cannot be deleted.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "parent": {
+          "type": "object",
+          "required": [
+            "level",
+            "field"
+          ],
+          "additionalProperties": false,
+          "description": "The tie to an earlier level: `field` is this collection's lookup to that level's collection. Absent on the root level.",
+          "properties": {
+            "level": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "pattern": "^[a-z][a-zA-Z0-9]*$",
+              "description": "An earlier level's key."
+            },
+            "field": {
+              "$ref": "#/$defs/name",
+              "description": "This collection's lookup to the parent level's collection."
+            }
+          }
+        },
+        "recursive": {
+          "$ref": "#/$defs/name",
+          "description": "This collection's hierarchical self lookup: a node of this level may hold nodes of the same level (kn-dev spec p2/42 R11–R13). Its roots are the rows whose lookup is empty (or, with `parent`, empty under the parent node)."
+        },
+        "label": {
+          "$ref": "#/$defs/name",
+          "description": "The field a node shows as its label."
+        },
+        "searchFields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "The fields server search matches (`icontains`); absent, the label."
+        },
+        "sort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[-+]?[a-zA-Z][a-zA-Z0-9_]*(,[-+]?[a-zA-Z][a-zA-Z0-9_]*)*$",
+          "description": "The list grammar's `sort` for the level's children; absent, by label (R2)."
+        },
+        "filter": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/filter"
+          },
+          "description": "Fixed filters every read of the level carries (the list grammar's operators)."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write."
+        },
+        "badge": {
+          "$ref": "#/$defs/name",
+          "description": "A field shown as a badge beside the label."
+        },
+        "status": {
+          "$ref": "#/$defs/name",
+          "description": "A field that holds the node's status: presets filter by it (R8)."
+        },
+        "open": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The route a node opens (its id), with `id` and `collection` as its parameters; absent, the record's own page."
+        }
+      }
+    },
+    "filter": {
+      "type": "object",
+      "required": [
+        "field",
+        "op"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/name"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "neq",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "isnull",
+            "contains",
+            "starts",
+            "ends",
+            "icontains",
+            "istarts",
+            "iends",
+            "ieq",
+            "in"
+          ]
+        },
+        "value": {
+          "description": "The operand as the list grammar takes it, or a `relative-value.v1` token bound when the level is read (kn-dev spec p8/18 R13): `{\"$today\": \"P0D\"}`, `{\"$now\": \"-PT6H\"}`, `{\"$user\": \"id\"}`. A string is always a literal, `\"$today\"` included. `ui-hierarchy-rules` checks where a token may stand against the level's collection (`invalidToken` at the value).",
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    [
+      {
+        "key": "template",
+        "collection": "templates",
+        "label": "name"
+      },
+      {
+        "key": "stage",
+        "collection": "stages",
+        "parent": {
+          "level": "template",
+          "field": "template"
+        },
+        "label": "name",
+        "sort": "position"
+      },
+      {
+        "key": "task",
+        "collection": "tasks",
+        "parent": {
+          "level": "stage",
+          "field": "stage"
+        },
+        "label": "title",
+        "searchFields": [
+          "title",
+          "code"
+        ],
+        "status": "state"
+      }
+    ],
+    [
+      {
+        "key": "agreement",
+        "collection": "agreements",
+        "recursive": "parentAgreement",
+        "label": "name",
+        "filter": [
+          {
+            "field": "endsOn",
+            "op": "gte",
+            "value": {
+              "$today": "P0D"
+            }
+          }
+        ]
+      }
+    ]
+  ]
+}

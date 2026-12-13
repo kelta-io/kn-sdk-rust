@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-fixture.v1.schema.json",
+  "title": "Render fixture v1",
+  "description": "One golden script of the shared UI core (kn-dev spec p2/46 R52): inputs and the exact outputs every runner (TS, Rust, WASM, Swift, Kotlin) must produce. Step 0 is an `open`; the answers to its effects are later steps. `expect.patches` and `expect.effects` are the step's whole output; `expect.tree`, when present, the session's full tree after it. Formatting uses the fixture locale `x-fixture`: `format(spec)` returns `⟦<kind>:<value>[|key=value…]⟧` and `plural(n)` returns `one` for 1 and `other` otherwise, so a fixture is platform-independent. Runners compare JSON values, not bytes.",
+  "type": "object",
+  "required": ["description", "catalog", "manifest", "context", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "description": { "type": "string" },
+    "runners": {
+      "type": "array",
+      "items": { "enum": ["core"] },
+      "description": "Absent: every runner. `[\"core\"]`: the Rust core's runners only (Rust, WASM, Swift, Kotlin), for a fixture that needs what the TS stand-in of spec p2/46 §7 PR 1 does not do (a key's model, a block's own reads)."
+    },
+    "catalog": {
+      "type": "array",
+      "description": "The compiled entries the fixture uses (`compiled.json`'s shape) with each descriptor's `a11y` pattern.",
+      "items": {
+        "type": "object",
+        "required": ["key", "version", "bundle", "surface", "renderers", "props", "slots", "events", "a11y"],
+        "properties": {
+          "key": { "type": "string" },
+          "version": { "type": "string" },
+          "bundle": { "enum": ["setup", null] },
+          "surface": { "enum": ["runtime", "authoring", null] },
+          "renderers": { "type": ["array", "null"], "items": { "type": "string" } },
+          "stateInit": { "type": "string" },
+          "props": { "type": "object" },
+          "slots": { "type": "array" },
+          "events": { "type": "array", "items": { "type": "string" } },
+          "a11y": {
+            "type": "object",
+            "required": ["pattern"],
+            "properties": {
+              "pattern": { "type": "string" },
+              "labelFrom": { "type": "string" },
+              "valueFrom": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The parts of the UI manifest and message catalog the fixture uses.",
+      "properties": {
+        "messages": {
+          "type": "object",
+          "description": "`ui-messages` texts by key; a plural message is one text per CLDR category the host's `plural` names (`other` required).",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["other"],
+                "additionalProperties": false,
+                "properties": {
+                  "zero": { "type": "string" },
+                  "one": { "type": "string" },
+                  "two": { "type": "string" },
+                  "few": { "type": "string" },
+                  "many": { "type": "string" },
+                  "other": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
+        "moduleRoutes": { "type": "array", "items": { "type": "object" } },
+        "routes": { "type": "array", "items": { "type": "object" } },
+        "principal": {
+          "type": "object",
+          "description": "The caller (`GET /api/me?include=permissions`, flattened): `id` the user id (a level filter's `$user`), `permissions` its `principal-permissions` attributes. A renderer never reads a permission (R51); the core does (field visibility, R7).",
+          "properties": { "id": { "type": "string" }, "permissions": { "type": "object" } }
+        },
+        "settings": {
+          "type": "object",
+          "description": "The client settings the manifest carries (R36), by name: `edge.connect-origins` (the origins an `upload` may go to).",
+          "properties": { "edge.connect-origins": { "type": "array", "items": { "type": "string", "pattern": "^https://" } } }
+        },
+        "adapters": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The adapters the host registered: `module` for module direct actions, and the operations of the fixed tables.",
+          "properties": {
+            "module": { "type": "boolean" },
+            "flow": { "type": "array", "items": { "type": "string" } },
+            "service": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "context": { "$ref": "core-input.v1.schema.json#/$defs/hostContext" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["input", "expect"],
+        "additionalProperties": false,
+        "properties": {
+          "note": { "type": "string" },
+          "now": { "type": "string", "format": "date-time", "description": "This call's `now`; the context's when absent." },
+          "input": { "$ref": "core-input.v1.schema.json" },
+          "expect": {
+            "type": "object",
+            "required": ["patches", "effects"],
+            "additionalProperties": false,
+            "properties": {
+              "patches": { "type": "array", "items": { "$ref": "render-patch.v1.schema.json" } },
+              "effects": { "type": "array", "items": { "$ref": "core-effect.v1.schema.json" } },
+              "tree": { "$ref": "render-tree.v1.schema.json" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "fileName": [
+    {
+      "type": "pageNumber"
+    }
+  ],
+  "body": [
+    {
+      "type": "divider"
+    }
+  ]
+}

@@ -1,1 +1,1 @@
-{"eventId":"019a5e10-0000-7000-8000-000000004113","eventType":"kn.config.reload","tenantId":null,"correlationId":"019a5e10-0000-7000-8000-000000004114","userId":null,"timestamp":"2026-11-07T12:00:00.25Z","payload":{"collection":"edge-routes","tenantId":null}}
+{"eventId":"019a5e10-0000-7000-8000-000000004113","eventType":"kn.config.reload","tenantId":null,"orgNodeId":null,"correlationId":"019a5e10-0000-7000-8000-000000004114","userId":null,"timestamp":"2026-11-07T12:00:00.25Z","payload":{"collection":"edge-routes","tenantId":null}}

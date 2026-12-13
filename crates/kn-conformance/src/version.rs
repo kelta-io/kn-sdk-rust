@@ -23,12 +23,19 @@ pub const MANIFEST: &str = "kn-module.json";
 const MAX_MANIFEST_BYTES: usize = 1_048_576;
 /// The largest package document (`modules.package.max-bytes`' maximum).
 const MAX_PACKAGE_BYTES: usize = 33_554_432;
-/// The largest UI file (`modules.ui.max-file-bytes`' maximum).
-const MAX_UI_FILE_BYTES: usize = 16_777_216;
 /// The largest wasm component (`modules.wasm.max-component-bytes`' maximum).
 const MAX_COMPONENT_BYTES: usize = 67_108_864;
 /// The deadline of one fetch.
 const FETCH_DEADLINE: Duration = Duration::from_secs(30);
+
+/// `version.no-ui`'s failure: C1's error, as kn-core answers it (kn-dev spec p4/16 C1).
+fn no_ui_detail() -> String {
+    format!(
+        "INVALID_MANIFEST ({}) at /ui: {}",
+        kn_module::pack::UI_CODE_RETIRED,
+        kn_module::pack::UI_CODE_RETIRED_DETAIL
+    )
+}
 
 /// SHA-256, lower-case hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -299,10 +306,6 @@ pub struct Version {
     pub package: Option<Result<Bytes, String>>,
     /// The package's files by path, when the document reads.
     pub package_files: BTreeMap<String, String>,
-    /// The UI bundle's manifest, when the manifest has a `ui`.
-    pub ui_manifest: Option<Result<Bytes, String>>,
-    /// The UI bundle's files, by path relative to its manifest.
-    pub ui_files: BTreeMap<String, Result<Bytes, String>>,
     /// Each `wasmComponents[]` entry and its bytes.
     pub components: Vec<(Value, Result<Bytes, String>)>,
 }
@@ -326,8 +329,6 @@ impl Version {
             manifest: manifest.clone(),
             package: None,
             package_files: BTreeMap::new(),
-            ui_manifest: None,
-            ui_files: BTreeMap::new(),
             components: Vec::new(),
         };
         let Some(manifest) = manifest else {
@@ -348,26 +349,6 @@ impl Version {
                 }
             }
             version.package = Some(package);
-        }
-        if let Some(path) = manifest.pointer("/ui/manifest/path").and_then(Value::as_str) {
-            let ui = fetcher.beside(path, MAX_UI_FILE_BYTES).await;
-            if let Ok(bytes) = &ui
-                && let Ok(bundle) = serde_json::from_slice::<Value>(bytes)
-            {
-                let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                if let Some(files) = bundle.get("files").and_then(Value::as_object) {
-                    for file in files.keys() {
-                        let full = if dir.is_empty() {
-                            file.clone()
-                        } else {
-                            format!("{dir}/{file}")
-                        };
-                        let bytes = fetcher.beside(&full, MAX_UI_FILE_BYTES).await;
-                        version.ui_files.insert(file.clone(), bytes);
-                    }
-                }
-            }
-            version.ui_manifest = Some(ui);
         }
         for entry in list(&manifest, "wasmComponents") {
             let path = text(entry, "path");
@@ -493,7 +474,7 @@ impl Version {
             ("version.module-routes", Self::module_routes),
             ("version.settings", Self::settings),
             ("version.tool-rows", Self::tool_rows),
-            ("version.ui", Self::ui),
+            ("version.no-ui", Self::no_ui),
             ("version.wasm-components", Self::wasm_components),
         ];
         checks
@@ -545,11 +526,6 @@ impl Version {
             "the package document",
             manifest.pointer("/package/sha256").and_then(Value::as_str),
             &self.package,
-        );
-        compare(
-            "the UI manifest",
-            manifest.pointer("/ui/manifest/sha256").and_then(Value::as_str),
-            &self.ui_manifest,
         );
         for (entry, bytes) in &self.components {
             let key = text(entry, "key");
@@ -664,30 +640,16 @@ impl Version {
         }
     }
 
-    fn ui(&self, _: bool) -> (Outcome, String) {
-        let components = self.rows("components");
-        if self.ui_manifest.is_none() && components.is_empty() {
-            return (Outcome::Skipped, "the version has no UI".to_owned());
-        }
-        let bundle = match &self.ui_manifest {
-            Some(Err(reason)) => return (Outcome::Error, format!("the UI manifest cannot be read: {reason}")),
-            Some(Ok(bytes)) => Some(bytes.as_ref()),
-            None => None,
+    /// `version.no-ui` (kn-dev spec p4/16 C2 (d)): a manifest with a `ui` member fails with
+    /// kn-core's one refusal of it (C1). A module's UI is catalog views in its package.
+    fn no_ui(&self, _: bool) -> (Outcome, String) {
+        let Some(manifest) = &self.manifest else {
+            return (Outcome::Error, "the manifest is not JSON".to_owned());
         };
-        let id = self.id();
-        let version = self.version();
-        let problems = crate::ui::problems(&crate::ui::UiInput {
-            module_id: &id,
-            version: &version,
-            bundle,
-            files: &self.ui_files,
-            components: &components,
-        });
-        if problems.is_empty() {
-            (Outcome::Passed, String::new())
-        } else {
-            (Outcome::Failed, problems.join("; "))
+        if manifest.get("ui").is_none() {
+            return (Outcome::Passed, String::new());
         }
+        (Outcome::Failed, no_ui_detail())
     }
 
     fn wasm_components(&self, _: bool) -> (Outcome, String) {
@@ -808,7 +770,43 @@ fn settings_problems(content: &str) -> Vec<String> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+    use serde_json::json;
+
     use super::*;
+
+    /// kn-dev spec p4/16 C2 (d): `version.no-ui` fails a manifest with a `ui` member with C1's
+    /// error and passes one without; `version.manifest-schema` names the same refusal.
+    #[test]
+    fn no_ui_reports_the_member() {
+        let version = |manifest: Value| Version {
+            manifest_bytes: Bytes::from(serde_json::to_vec(&manifest).unwrap()),
+            manifest: Some(manifest),
+            package: None,
+            package_files: BTreeMap::new(),
+            components: Vec::new(),
+        };
+        let manifest = json!({"protocolVersion": 2, "id": "acme-x", "version": "1.0.0", "name": "X",
+            "tier": "tenant", "baseUrl": "https://x.example.com"});
+        assert_eq!(version(manifest.clone()).no_ui(false), (Outcome::Passed, String::new()));
+        let mut with_ui = manifest;
+        with_ui["ui"] = json!({"manifest": {"path": "ui/ui-manifest.json", "sha256": "0".repeat(64)}});
+        let (outcome, detail) = version(with_ui.clone()).no_ui(false);
+        assert_eq!(outcome, Outcome::Failed);
+        assert_eq!(
+            detail,
+            "INVALID_MANIFEST (uiCodeRetired) at /ui: A module's UI is catalog views: ship ui-views, \
+             ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code."
+        );
+        let checks = version(with_ui).checks(false);
+        let by_id = |id: &str| checks.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(by_id("version.no-ui").outcome, Outcome::Failed);
+        assert_eq!(by_id("version.manifest-schema").outcome, Outcome::Failed);
+        assert!(
+            by_id("version.manifest-schema").detail.contains("uiCodeRetired"),
+            "{}",
+            by_id("version.manifest-schema").detail
+        );
+    }
 
     /// The canonical form equals kn-module's packer's bytes for the stub's version.
     #[tokio::test]

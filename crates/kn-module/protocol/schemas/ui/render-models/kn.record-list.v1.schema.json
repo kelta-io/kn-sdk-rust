@@ -1,0 +1,1514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json",
+  "title": "kn.record-list render model v1",
+  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.",
+  "type": "object",
+  "required": [
+    "status",
+    "title"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The destination page's query, when it takes one (kn-dev spec p2/34 R9: a related list's \"show all\" opens the child's list with `filter` on the reference field, the list's URL state of spec p2/28). Absent when there is none."
+        }
+      },
+      "description": "A destination as `{route, params, query?}` (R44): a route the manifest lists."
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10, or the field display's icon: its fixed icon, a value's flag or the first true rule's, R21–R23), `tone` (the first true display rule's tone: the value draws as a tone badge with its text, R23), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "#/$defs/link"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Kn-dev spec p8/14: a reference's target collection's icon (R10), drawn before its link or chip, or the field display's icon (R21–R23: the first true rule's, else a value's flag, else the fixed icon), drawn before the text. Always decorative: the text carries the value. Absent when there is none."
+        },
+        "tone": {
+          "enum": ["success", "info", "warning", "danger", "neutral"],
+          "description": "Kn-dev spec p8/14 R23: the first true display rule's tone. The value draws as a tone badge with its text (ops/ui-ledger R5: never color alone); a picklist's badges take it too. Absent when no rule is true."
+        },
+        "unavailable": {
+          "type": "string"
+        },
+        "richText": {
+          "type": "object"
+        },
+        "error": {
+          "type": "string"
+        },
+        "empty": {
+          "const": true
+        },
+        "multiline": {
+          "const": true
+        },
+        "code": {
+          "const": true
+        },
+        "copy": {
+          "const": true
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "badges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "text",
+              "tone"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "tone": {
+                "enum": [
+                  "success",
+                  "info",
+                  "warning",
+                  "danger",
+                  "neutral"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 50,
+                "description": "Kn-dev spec p8/14 R11: the picklist value's icon, drawn before the label in place of the dot."
+              }
+            }
+          }
+        },
+        "check": {
+          "type": "boolean"
+        },
+        "age": {
+          "type": "string"
+        },
+        "numeric": {
+          "const": true
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "description": "A failed read: an answer's `status`, `code`, `detail`, `requestId`, or `kind` (`network`, `timeout`) without one.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "network",
+            "timeout"
+          ]
+        }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "tone": {
+          "const": "danger"
+        }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "required": [
+        "label",
+        "value",
+        "options"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        }
+      }
+    },
+    "viewSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "isDefault"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "link",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "link": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/link"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/$defs/display"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "error",
+        "misconfigured",
+        "noUser",
+        "ready"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "loadingText": {
+      "type": "string"
+    },
+    "emptyText": {
+      "type": "string"
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "error": {
+      "$ref": "#/$defs/error"
+    },
+    "create": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "link",
+            "label"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "link": {
+              "$ref": "#/$defs/link"
+            },
+            "label": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "favorite": {
+      "description": "When ready, the list's own page for the header's favorite toggle (`kn.favorite-toggle` with this `route` and `params`): `routes.list` with the `collection`; null when the manifest does not list it.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/link"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "search": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "placeholder",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "control",
+          "label",
+          "options",
+          "value",
+          "text",
+          "error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "control": {
+            "enum": [
+              "text",
+              "select",
+              "toggle"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {},
+                "label": {}
+              }
+            }
+          },
+          "value": {
+            "type": [
+              "string",
+              "boolean"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "filtersLabel": {
+      "type": "string"
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "status",
+        "fetching",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "error",
+            "ready"
+          ]
+        },
+        "fetching": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "label",
+          "sortable",
+          "sort"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sortable": {
+            "type": "boolean"
+          },
+          "sort": {
+            "enum": [
+              "asc",
+              "desc",
+              null
+            ]
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "link",
+          "cells"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/link"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/display"
+            }
+          },
+          "edit": {
+            "type": "object",
+            "required": [
+              "link",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "link": {
+                "$ref": "#/$defs/link"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "delete": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "selected": {
+            "type": "boolean",
+            "description": "With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id."
+          }
+        }
+      }
+    },
+    "actionsLabel": {
+      "type": "string"
+    },
+    "pagination": {
+      "type": "object",
+      "required": [
+        "page",
+        "pages",
+        "total",
+        "clampedSize"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clampedSize": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "deleting": {
+      "type": "object",
+      "required": [
+        "key",
+        "stage",
+        "title",
+        "description",
+        "confirmLabel",
+        "busy",
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "The delete confirmation (spec p1/11 → Errors): `confirm`, then `cascade` with the count after a 409 CONFIRMATION_REQUIRED.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "confirm",
+            "cascade"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confirmLabel": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "detail",
+                "requestId"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requestId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "views": {
+      "type": "object",
+      "required": [
+        "status",
+        "shared",
+        "personal",
+        "current",
+        "actions",
+        "save",
+        "publish",
+        "error",
+        "toolbarLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "failed"
+          ]
+        },
+        "shared": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/viewSummary"
+          }
+        },
+        "personal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/viewSummary"
+          }
+        },
+        "current": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          },
+          "description": "What the current view takes: `viewUpdate`, `viewRename`, `viewDefault`, `viewDelete`; each `value` is the event to send."
+        },
+        "save": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publish": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toolbarLabel": {
+          "type": "string"
+        }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "required": [
+        "value",
+        "options"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "enum": [
+            "table",
+            "kanban",
+            "calendar",
+            "gallery"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        }
+      }
+    },
+    "group": {
+      "$ref": "#/$defs/choice"
+    },
+    "modeField": {
+      "$ref": "#/$defs/choice"
+    },
+    "columnChooser": {
+      "type": "object",
+      "required": [
+        "shown",
+        "hidden"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "hidden": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        }
+      }
+    },
+    "filterBuilder": {
+      "type": "object",
+      "required": [
+        "label",
+        "fields",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label",
+              "operators",
+              "boolean",
+              "options"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "operators": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/option"
+                }
+              },
+              "boolean": {
+                "type": "boolean"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "properties": {
+                    "value": {},
+                    "label": {}
+                  }
+                }
+              },
+              "relative": {
+                "enum": [
+                  "date",
+                  "datetime",
+                  "user"
+                ],
+                "description": "The relative value the field takes besides a literal (kn-dev spec p8/18 Q1): `date` and `datetime` today moved by a signed number of days, `user` the signed-in user (Me). Absent when it takes none."
+              }
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "field",
+              "op",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "integer"
+              },
+              "field": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "relative": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
+                "description": "The row's relative value (kn-dev spec p8/18 Q1), set by the `filterRelative` event; while it is set, the condition sends it and `text` is not used."
+              }
+            }
+          }
+        }
+      }
+    },
+    "notice": {
+      "type": "string"
+    },
+    "moveError": {
+      "type": "string"
+    },
+    "dialog": {
+      "type": "object",
+      "required": [
+        "kind",
+        "title",
+        "nameLabel",
+        "name",
+        "default",
+        "submit",
+        "cancel",
+        "canSubmit",
+        "busy",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "save",
+            "publish",
+            "rename"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "nameLabel": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "default": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "submit": {
+          "type": "string"
+        },
+        "cancel": {
+          "type": "string"
+        },
+        "canSubmit": {
+          "type": "boolean"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "detail"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "viewDelete": {
+      "type": "object",
+      "required": [
+        "title",
+        "description",
+        "confirmLabel",
+        "busy",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confirmLabel": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "detail"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "body": {
+      "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "busy"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unavailable"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "modeEmpty"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "empty"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "error"
+            },
+            "error": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/error"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "columns",
+            "rows",
+            "fetching"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "table"
+            },
+            "fetching": {
+              "type": "boolean"
+            },
+            "pagination": {
+              "$ref": "#/properties/pagination"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "label",
+                  "sortable",
+                  "sort",
+                  "sortLevel"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "sortable": {
+                    "type": "boolean"
+                  },
+                  "sort": {
+                    "enum": [
+                      "asc",
+                      "desc",
+                      null
+                    ]
+                  },
+                  "sortLevel": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "rows": {
+              "$ref": "#/properties/rows"
+            },
+            "actionsLabel": {
+              "type": "string"
+            },
+            "groupNotice": {
+              "type": "string"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "label",
+                  "rows",
+                  "count",
+                  "sums"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "count": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "sums": {
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "label",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "canMove",
+            "lanes",
+            "fetching"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "kanban"
+            },
+            "fetching": {
+              "type": "boolean"
+            },
+            "pagination": {
+              "$ref": "#/properties/pagination"
+            },
+            "canMove": {
+              "type": "boolean"
+            },
+            "lanes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "label",
+                  "count",
+                  "cards"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/card"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "label",
+            "cards",
+            "fetching"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "gallery"
+            },
+            "fetching": {
+              "type": "boolean"
+            },
+            "pagination": {
+              "$ref": "#/properties/pagination"
+            },
+            "label": {
+              "type": "string"
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/card"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "status",
+            "error",
+            "title",
+            "weekdays",
+            "weeks",
+            "truncated"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "calendar"
+            },
+            "status": {
+              "enum": [
+                "loading",
+                "ready",
+                "error"
+              ]
+            },
+            "error": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/error"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "weekdays": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "weeks": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "day",
+                    "number",
+                    "label",
+                    "inMonth",
+                    "today",
+                    "entries",
+                    "more"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "day": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "inMonth": {
+                      "type": "boolean"
+                    },
+                    "today": {
+                      "type": "boolean"
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "title",
+                          "link"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "oneOf": [
+                              {
+                                "$ref": "#/$defs/link"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "more": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "truncated": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

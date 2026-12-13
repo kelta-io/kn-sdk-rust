@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "mcp",
+      "path": "/",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "sse",
+      "actsFor": "caller",
+      "oauthResource": true
+    }
+  ]
+}

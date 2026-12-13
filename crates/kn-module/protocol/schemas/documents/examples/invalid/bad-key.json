@@ -1,0 +1,10 @@
+{
+  "key": "Invoice",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "divider"
+    }
+  ]
+}

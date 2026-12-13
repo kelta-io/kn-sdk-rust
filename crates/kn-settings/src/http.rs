@@ -98,3 +98,36 @@ impl LayerSource for HttpLayers {
         .boxed()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use crate::model::{Layers, Scope};
+
+    /// Kn-dev spec p9/08 C1: an answer whose definitions name a scope this build does not know
+    /// still loads; the unknown name is dropped.
+    #[test]
+    fn layers_with_an_unknown_scope_still_load() {
+        let body = json!({
+            "definitions": [{
+                "key": "ui.brand.name", "label": "Brand", "category": "ui", "schema": {},
+                "default": null, "allowedScopes": ["tenant", "org-node", "a-future-scope"],
+                "exposure": "client", "owner": "core"
+            }],
+            "tiers": [],
+            "values": [],
+            "tenant": {"tenantId": "0190e9b4-4a3e-7000-8000-000000000001", "edition": null, "values": [
+                {"scope": "tenant", "key": "ui.brand.name", "value": "Acme"}
+            ]}
+        });
+        let layers: Layers = serde_json::from_slice(&serde_json::to_vec(&body).unwrap()).unwrap();
+        assert_eq!(
+            layers.definitions[0].allowed_scopes,
+            vec![Scope::Tenant, Scope::OrgNode]
+        );
+        assert_eq!(layers.tenant.unwrap().values.len(), 1);
+    }
+}

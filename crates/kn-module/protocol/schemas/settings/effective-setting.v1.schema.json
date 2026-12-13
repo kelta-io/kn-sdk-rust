@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/effective-setting.v1.schema.json",
   "title": "Effective setting v1",
-  "description": "One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`.",
+  "description": "One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, org-node, tenant, tier, platform; kn-dev spec p9/08: one `org-node` entry per node of the path, nearest first, without the root), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`. On `/api/me/**` an `org-node` source has no `scopeId` (kn-dev spec p9/08 R10).",
   "type": "object",
   "required": [
     "type",
@@ -119,6 +119,7 @@
           "enum": [
             "user",
             "profile",
+            "org-node",
             "tenant",
             "tier",
             "platform",
@@ -127,7 +128,7 @@
         },
         "scopeId": {
           "type": "string",
-          "description": "A user, profile or tenant id, a tier code, or `platform`. Absent for `default`."
+          "description": "A user, profile, org node or tenant id, a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`."
         }
       }
     },
@@ -142,6 +143,7 @@
           "enum": [
             "user",
             "profile",
+            "org-node",
             "tenant",
             "tier",
             "platform",
@@ -197,6 +199,7 @@
               "platform",
               "tier",
               "tenant",
+              "org-node",
               "profile",
               "user"
             ]

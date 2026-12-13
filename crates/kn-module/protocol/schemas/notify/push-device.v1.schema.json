@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json",
+  "title": "Push device v1 (the push-devices resource)",
+  "description": "One device of the calling user that receives push notifications (kn-dev spec p8/02 R52, R54), as kn-notify's `/api/notify/push-devices` answers it. A user registers and sees only their own devices. A device token is unique per `appId`: registering a token that exists moves it to the caller. The token is write-only: it is never answered. `platform` is `apple` (APNs); the enum grows by value with Web Push and FCM. `environment` is the build's APNs environment (`production`, or `sandbox` for a development build). `appId` is `<TEAMID>.<bundle id>` and must be in the platform setting `native.apple.app-ids`. `locale` is the device's language, which a push to this user is rendered in. `$defs/create` is the registration request, `$defs/document` one resource and `$defs/list` the caller's devices.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "push-devices"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "environment",
+        "appId",
+        "locale",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "platform": {
+          "$ref": "#/$defs/platform"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment"
+        },
+        "appId": {
+          "$ref": "#/$defs/appId"
+        },
+        "locale": {
+          "$ref": "message-template.v1.schema.json#/$defs/locale"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/push-devices/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "platform": {
+      "enum": [
+        "apple"
+      ]
+    },
+    "environment": {
+      "enum": [
+        "production",
+        "sandbox"
+      ]
+    },
+    "appId": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{10}\\.[A-Za-z0-9.-]+$",
+      "maxLength": 255
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64,200}$",
+      "description": "The APNs device token in lower-case hex (64 to 200 digits)."
+    },
+    "create": {
+      "description": "The registration request (`POST /api/notify/push-devices`). No `data.id` (`403` `CLIENT_ID_UNSUPPORTED`); another `data.type` is `409` `TYPE_CONFLICT`; another attribute, or a bad value, is `400` at its pointer with the field's code (`unknown`, `type`, `enum`, `format`; kn-protocol `errors.yaml`); an `appId` outside `native.apple.app-ids` is `422` `PUSH_APP_UNKNOWN`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "push-devices"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "platform",
+                "token",
+                "environment",
+                "appId",
+                "locale"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "platform": {
+                  "$ref": "#/$defs/platform"
+                },
+                "token": {
+                  "$ref": "#/$defs/token"
+                },
+                "environment": {
+                  "$ref": "#/$defs/environment"
+                },
+                "appId": {
+                  "$ref": "#/$defs/appId"
+                },
+                "locale": {
+                  "$ref": "message-template.v1.schema.json#/$defs/locale"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "list": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "push-devices",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01",
+      "attributes": {
+        "platform": "apple",
+        "environment": "production",
+        "appId": "ABCDE12345.io.example.app",
+        "locale": "en-US",
+        "createdAt": "2026-11-29T09:00:00Z",
+        "updatedAt": "2026-11-29T09:00:00Z"
+      },
+      "links": {
+        "self": "/acme/api/notify/push-devices/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01"
+      }
+    }
+  ]
+}

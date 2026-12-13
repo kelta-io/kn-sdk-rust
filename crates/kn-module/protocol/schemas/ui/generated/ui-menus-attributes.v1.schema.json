@@ -52,11 +52,12 @@
     "icon": {
       "anyOf": [
         {
-          "description": "A name of the catalog's icon set.",
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
           "maxLength": 50,
           "title": "icon",
           "type": "string",
           "x-kn-field-type": "STRING",
+          "x-kn-icon": true,
           "x-kn-order": 3
         },
         {

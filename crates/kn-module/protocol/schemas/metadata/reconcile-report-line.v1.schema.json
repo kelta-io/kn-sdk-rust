@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/reconcile-report-line.v1.schema.json",
   "title": "Reconcile report line v1 (migrate step reconcile-collection-tables)",
-  "description": "One JSON line `migrate` prints on stdout for the `reconcile-collection-tables` step (spec p1/07 → Reconcile contract): one item line per object created, orphaned or failed, then one summary. Every line carries `step`, so it can be told from the package install's lines (spec p1/03's report format). `collection` is absent on the schema and on an orphaned table; `detail` is present on `FAILED` only. An up-to-date run prints no item line except `ORPHANED` ones.",
+  "description": "One JSON line `migrate` prints on stdout for the `reconcile-collection-tables` step (spec p1/07 → Reconcile contract): one item line per object created, updated, orphaned or failed, then one summary. `UPDATE` (kn-dev spec p9/03 C10) is an object rebuilt in place: a table's org-tree policy set replaced to match its collection's `treeScope` and `treeReads`, or a unique key rebuilt to match its `scope`. Every line carries `step`, so it can be told from the package install's lines (spec p1/03's report format). `collection` is absent on the schema and on an orphaned table; `detail` is present on `FAILED` only. An up-to-date run prints no item line except `ORPHANED` ones.",
   "oneOf": [
     {
       "type": "object",
@@ -14,7 +14,7 @@
         "tenant": { "type": "string", "format": "uuid" },
         "collection": { "type": "string" },
         "object": { "type": "string", "pattern": "^(schema|table|column|constraint|index|rls|policy) .+$" },
-        "action": { "enum": ["CREATE", "ORPHANED", "FAILED"] },
+        "action": { "enum": ["CREATE", "UPDATE", "ORPHANED", "FAILED"] },
         "detail": { "type": "string" }
       }
     },
@@ -27,10 +27,11 @@
         "step": { "const": "reconcile-collection-tables" },
         "actions": {
           "type": "object",
-          "required": ["CREATE", "ORPHANED", "FAILED"],
+          "required": ["CREATE", "UPDATE", "ORPHANED", "FAILED"],
           "additionalProperties": false,
           "properties": {
             "CREATE": { "type": "integer", "minimum": 0 },
+            "UPDATE": { "type": "integer", "minimum": 0 },
             "ORPHANED": { "type": "integer", "minimum": 0 },
             "FAILED": { "type": "integer", "minimum": 0 }
           }
@@ -50,8 +51,10 @@
   ],
   "examples": [
     { "kind": "item", "step": "reconcile-collection-tables", "tenant": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601", "collection": "projects", "object": "column title", "action": "CREATE" },
+    { "kind": "item", "step": "reconcile-collection-tables", "tenant": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601", "collection": "projects", "object": "column org_node_id", "action": "CREATE" },
+    { "kind": "item", "step": "reconcile-collection-tables", "tenant": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601", "collection": "projects", "object": "policy org_node_reach", "action": "UPDATE" },
     { "kind": "item", "step": "reconcile-collection-tables", "tenant": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601", "object": "table leftover", "action": "ORPHANED" },
     { "kind": "item", "step": "reconcile-collection-tables", "tenant": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601", "collection": "projects", "object": "column budget", "action": "FAILED", "detail": "column type text differs from the field's double precision" },
-    { "kind": "summary", "step": "reconcile-collection-tables", "actions": { "CREATE": 1, "ORPHANED": 1, "FAILED": 0 }, "tenants": { "reconciled": 1, "current": 0, "failed": 0 } }
+    { "kind": "summary", "step": "reconcile-collection-tables", "actions": { "CREATE": 2, "UPDATE": 1, "ORPHANED": 1, "FAILED": 0 }, "tenants": { "reconciled": 1, "current": 0, "failed": 0 } }
   ]
 }

@@ -177,9 +177,6 @@
         "service": "kn-identity"
       },
       "auth": "required",
-      "tags": [
-        "session-only"
-      ],
       "cors": "upstream",
       "responseHeaders": "identity"
     },
@@ -190,8 +187,22 @@
       "path": "/connected-app-grants/*",
       "methods": [
         "GET",
-        "DELETE",
         "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-grant.revoke",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-grants/*",
+      "methods": [
+        "DELETE"
       ],
       "target": {
         "service": "kn-identity"
@@ -305,6 +316,83 @@
       "auth": "required",
       "tags": [
         "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.device-sessions",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/device-sessions",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "credential-issuance"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.device-session",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/device-sessions/*",
+      "methods": [
+        "GET",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "credential-issuance"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.user-sign-outs",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/user-sign-outs",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "credential-issuance"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.device-approvals",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/device-approvals",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "credential-issuance"
       ],
       "cors": "upstream",
       "responseHeaders": "identity"

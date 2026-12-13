@@ -83,6 +83,20 @@ pub enum Access {
     Public,
 }
 
+/// How core passes an `http` route's answer on (kn-dev spec p4/16, module-routes.v1
+/// `responseMode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResponseMode {
+    /// The answer rules of spec p4/06 C16, within core's buffered cap.
+    #[default]
+    Buffered,
+    /// A download, passed through unbuffered: only on an `http` route whose methods are exactly
+    /// `[GET]`. The module's answer carries `Content-Length`; core bounds it by its stream caps and
+    /// idle timeouts, and the derived edge route has [`STREAM_IDLE_MS`] as its idle timeout, as an
+    /// `sse` or `ws` route does, so core's limits decide first.
+    Stream,
+}
+
 /// The most hosts a redirect answer may declare.
 pub const MAX_ANSWER_HOSTS: usize = 8;
 
@@ -232,6 +246,12 @@ pub struct ModuleRoute {
     /// `true`: the call acts for the signed-in caller with a delegated token (kn-dev spec p5/01
     /// C1); only on a `required` `http` or `sse` route.
     pub acts_for: bool,
+    /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1); only on a `required` acting
+    /// route whose path holds no `*` and no `**`.
+    pub oauth_resource: bool,
+    /// `true`: the route admits a delegated token on its `GET` (kn-dev spec p8/05 C9, p8/06 R7);
+    /// only on a `required` `http` route without `actsFor` whose methods hold `GET`.
+    pub delegated_callers: bool,
     /// Request headers core forwards beside spec p4/06 C14's allowlist (kn-dev spec p5/14 C4), as
     /// declared: at most [`MAX_REQUEST_HEADERS`] distinct names, only on a `required` route.
     pub request_headers: Vec<String>,
@@ -242,6 +262,11 @@ pub struct ModuleRoute {
     /// A declared answer kind (kn-dev spec p4/12 C19); `None`: the module's own bytes, under
     /// spec p4/06 C16's rules.
     pub answer: Option<Answer>,
+    /// `buffered` (the default) or `stream` (kn-dev spec p4/16).
+    pub response_mode: ResponseMode,
+    /// The route's org-tree scope (kn-dev spec p9/06 R44): `reach`, `self`, `root-only` or
+    /// `public` (only on a `public` route), as declared; `None` (absent) means `root-only`.
+    pub tree: Option<crate::tree::Scope>,
 }
 
 impl ModuleRoute {
@@ -468,7 +493,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 11] = [
+const MEMBERS: [&str; 15] = [
     "key",
     "path",
     "methods",
@@ -476,10 +501,14 @@ const MEMBERS: [&str; 11] = [
     "permission",
     "kind",
     "actsFor",
+    "oauthResource",
+    "delegatedCallers",
     "requestHeaders",
     "timeoutMs",
     "maxBodyBytes",
     "answer",
+    "responseMode",
+    "tree",
 ];
 
 /// A member that must be a string: `Err` when it is something else (reported), `Ok(None)` when
@@ -722,6 +751,64 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    // Kn-dev spec p8/07 C1: `oauthResource` is `true`, and only on a required acting route with
+    // one URI (a resource has one, RFC 9728 §3.3).
+    let oauth_resource = match object.get("oauthResource") {
+        None => false,
+        Some(Value::Bool(true)) => {
+            let wildcard = object
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(|path| path.contains('*'));
+            if auth == Some(Auth::Public) || !object.contains_key("actsFor") || wildcard {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/oauthResource"),
+                    "oauthResource is only on a required acting route whose path has no * or **",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem(
+                "const",
+                format!("{at}/oauthResource"),
+                "oauthResource must be true",
+            ));
+            false
+        }
+    };
+
+    // Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` is `true`, and only on a required http
+    // route that does not act for its caller and serves GET: the one method it admits a delegated
+    // token on.
+    let delegated_callers = match object.get("delegatedCallers") {
+        None => false,
+        Some(Value::Bool(true)) => {
+            let serves_get = methods.as_ref().is_some_and(|m| m.contains(&Method::Get));
+            if auth == Some(Auth::Public)
+                || kind.is_some_and(|kind| kind != Kind::Http)
+                || object.contains_key("actsFor")
+                || (methods.is_some() && !serves_get)
+            {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/delegatedCallers"),
+                    "delegatedCallers is only on a required http route without actsFor whose methods hold GET",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem(
+                "const",
+                format!("{at}/delegatedCallers"),
+                "delegatedCallers must be true",
+            ));
+            false
+        }
+    };
+
     let request_headers = entry_request_headers(object, &at, auth, problems);
 
     let answer = entry_answer(object, &at, problems);
@@ -751,6 +838,73 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     }
 
+    // Kn-dev spec p4/16: `stream` only on an http route whose methods are exactly [GET].
+    let response_mode = match object.get("responseMode") {
+        None => ResponseMode::Buffered,
+        Some(Value::String(mode)) if mode == "buffered" => ResponseMode::Buffered,
+        Some(Value::String(mode)) if mode == "stream" => {
+            if kind != Some(Kind::Http) || methods.as_ref().is_some_and(|m| m.as_slice() != [Method::Get]) {
+                problems.push(problem(
+                    "enum",
+                    format!("{at}/responseMode"),
+                    "responseMode stream is only on an http route whose methods are exactly [GET]",
+                ));
+            }
+            ResponseMode::Stream
+        }
+        Some(_) => {
+            problems.push(problem(
+                "enum",
+                format!("{at}/responseMode"),
+                "responseMode must be buffered or stream",
+            ));
+            ResponseMode::Buffered
+        }
+    };
+
+    // Kn-dev spec p9/06 R44: `tree` is `reach`, `self` or `root-only` on a required route, and
+    // `public` only on a public one (a public route takes no credential, so the tree does not
+    // apply).
+    let tree = match object.get("tree") {
+        None => None,
+        Some(Value::String(value)) => {
+            let scope = match value.as_str() {
+                "reach" => Some(crate::tree::Scope::Reach),
+                "self" => Some(crate::tree::Scope::Own),
+                "root-only" => Some(crate::tree::Scope::RootOnly),
+                "public" => Some(crate::tree::Scope::Public),
+                _ => None,
+            };
+            match scope {
+                None => {
+                    problems.push(problem(
+                        "enum",
+                        format!("{at}/tree"),
+                        "tree must be reach, self, root-only or public",
+                    ));
+                    None
+                }
+                Some(scope) if (scope == crate::tree::Scope::Public) != (auth == Some(Auth::Public)) => {
+                    problems.push(problem(
+                        "enum",
+                        format!("{at}/tree"),
+                        "a public route's tree is public, and only a public route's",
+                    ));
+                    None
+                }
+                scope => scope,
+            }
+        }
+        Some(_) => {
+            problems.push(problem(
+                "enum",
+                format!("{at}/tree"),
+                "tree must be reach, self, root-only or public",
+            ));
+            None
+        }
+    };
+
     if problems.len() != before {
         return None;
     }
@@ -767,10 +921,14 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         access,
         kind: kind?,
         acts_for,
+        oauth_resource,
+        delegated_callers,
         request_headers,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
         answer,
+        response_mode,
+        tree,
     })
 }
 
@@ -914,7 +1072,7 @@ pub fn route_id(module_id: &str, key: &str) -> String {
 }
 
 fn derive(module_id: &str, route: &ModuleRoute) -> Route {
-    let stream = route.kind != Kind::Http;
+    let stream = route.kind != Kind::Http || route.response_mode == ResponseMode::Stream;
     Route {
         id: route_id(module_id, &route.key),
         owner: owner(module_id),
@@ -928,6 +1086,9 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         tags: Vec::new(),
         kind: route.kind,
         acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
+        oauth_resource: route.oauth_resource,
+        delegated_callers: route.delegated_callers,
+        tree: route.tree,
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1088,6 +1249,52 @@ fn shape_problems(module_id: &str, route: &Route) -> Vec<String> {
     reasons
 }
 
+/// The canonical form of `platform.public-base-url` for a resource URI (kn-dev spec p8/07 C2):
+/// the scheme and host lower case, no default port, no trailing `/`. `None` for a value that is
+/// not an `http` or `https` URL with a host and no userinfo, query or fragment.
+fn canonical_base(base: &str) -> Option<String> {
+    let (scheme, rest) = base.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => return None,
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.contains('@') || rest.contains(['?', '#']) {
+        return None;
+    }
+    let authority = authority.to_ascii_lowercase();
+    let authority = authority.strip_suffix(default_port).unwrap_or(&authority);
+    Some(format!("{scheme}://{authority}{}", path.trim_end_matches('/')))
+}
+
+/// The resource URI of a resource route (kn-dev spec p8/07 C2):
+/// `{public base}/{slug}/modules/{moduleId}{route path}`, a route path of `/` adding nothing.
+/// The one builder the edge, core and kn-identity use; `None` for a malformed base. The vectors
+/// are kn-protocol's `schemas/module/resource-uri-vectors.json`.
+pub fn resource_uri(public_base_url: &str, slug: &str, module_id: &str, route_path: &str) -> Option<String> {
+    let base = canonical_base(public_base_url)?;
+    let path = if route_path == "/" { "" } else { route_path };
+    Some(format!("{base}/{slug}{}{path}", prefix(module_id)))
+}
+
+/// [`resource_uri`] of a derived route: its `path` is already the public path below the slug.
+pub fn route_resource_uri(public_base_url: &str, slug: &str, route: &Route) -> Option<String> {
+    let base = canonical_base(public_base_url)?;
+    Some(format!("{base}/{slug}{}", route.path))
+}
+
+/// The one inbound normalization of a resource identifier (kn-dev spec p8/07 C2): exactly one
+/// trailing `/` removed; the result is compared by simple string comparison, nothing else
+/// normalized (an upper-case host, a default port or a dot segment does not match).
+pub fn normalize_resource(value: &str) -> &str {
+    value.strip_suffix('/').unwrap_or(value)
+}
+
 /// The route a request matches among derived routes (spec p1/10 → Matching 5: the most literal
 /// segments win, then a pattern without `**`). `path` is the raw segments after the slug
 /// (`["modules", "<moduleId>", …]`). `None` when no route matches the path and the method.
@@ -1193,6 +1400,270 @@ mod tests {
                 .map(|p| json!({"constraint": p.constraint, "pointer": p.pointer}))
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
+        }
+    }
+
+    fn acting(extra: Value) -> Value {
+        let mut route = json!({"key": "mcp", "path": "/", "methods": ["POST"], "auth": "required",
+            "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"});
+        for (k, v) in extra.as_object().unwrap() {
+            if v.is_null() {
+                route.as_object_mut().unwrap().remove(k);
+            } else {
+                route[k] = v.clone();
+            }
+        }
+        route
+    }
+
+    /// Kn-dev spec p8/07 C1: `oauthResource` only on a required route that acts for its caller;
+    /// a public route, a route without `actsFor` and a value other than `true` are refused.
+    #[test]
+    fn oauth_resource_needs_required_acting_route() {
+        let checked = check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap();
+        assert!(checked.routes[0].oauth_resource);
+        let derived = compile("kn-mcp", &checked);
+        assert!(derived[0].oauth_resource);
+        validate(&derived, ApiPrefixes::contract()).unwrap();
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        assert_eq!(
+            one(acting(json!({"oauthResource": true, "actsFor": null}))),
+            ["notAllowed /routes/0/oauthResource"]
+        );
+        assert_eq!(
+            one(
+                json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public",
+                "oauthResource": true})
+            ),
+            ["notAllowed /routes/0/oauthResource"]
+        );
+        assert_eq!(
+            one(acting(json!({"oauthResource": false}))),
+            ["const /routes/0/oauthResource"]
+        );
+        // A route without the member is not a resource.
+        let plain = check_value(&file(json!([acting(json!({}))]))).unwrap();
+        assert!(!plain.routes[0].oauth_resource);
+        // The table refuses the flag on a route compile would never derive it for.
+        let mut table = compile("kn-mcp", &plain);
+        table[0].acts_for = None;
+        table[0].oauth_resource = true;
+        assert!(validate(&table, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` only on a required http route without
+    /// `actsFor` whose methods hold `GET`; the derived route carries it, serialized only when
+    /// `true`, and the table refuses it anywhere compile would never derive it.
+    /// Kn-dev spec p9/06 R44: `tree` is `reach`, `self` or `root-only` on a required route and
+    /// `public` only on a public one; the derived route carries it, and absent stays absent
+    /// (`root-only`).
+    #[test]
+    fn tree_member() {
+        let required = |tree: Value| {
+            json!({"key": "own", "path": "/own", "methods": ["GET"], "auth": "required",
+                "permission": "API_ACCESS", "actsFor": "caller", "tree": tree})
+        };
+        for (token, scope) in [
+            ("reach", crate::tree::Scope::Reach),
+            ("self", crate::tree::Scope::Own),
+            ("root-only", crate::tree::Scope::RootOnly),
+        ] {
+            let checked = check_value(&file(json!([required(json!(token))]))).unwrap();
+            assert_eq!(checked.routes[0].tree, Some(scope));
+            let derived = compile("acc-x", &checked);
+            assert_eq!(serde_json::to_value(&derived[0]).unwrap()["tree"], token);
+            assert_eq!(derived[0].tree, Some(scope));
+        }
+        let none = check_value(&file(json!([acting(json!({}))]))).unwrap();
+        assert_eq!(none.routes[0].tree, None);
+        assert!(
+            serde_json::to_value(&compile("acc-x", &none)[0])
+                .unwrap()
+                .get("tree")
+                .is_none()
+        );
+        let public = json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "public"});
+        let checked = check_value(&file(json!([public]))).unwrap();
+        assert_eq!(checked.routes[0].tree, Some(crate::tree::Scope::Public));
+        // `public` needs `auth: public`, and a public route takes no other scope.
+        assert_eq!(one(required(json!("public"))), ["enum /routes/0/tree"]);
+        assert_eq!(
+            one(json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "self"})),
+            ["enum /routes/0/tree"]
+        );
+        for bad in [json!("subtree-admin"), json!("everyone"), json!(true)] {
+            assert_eq!(one(required(bad.clone())), ["enum /routes/0/tree"], "{bad}");
+        }
+    }
+
+    #[test]
+    fn delegated_callers_admit_get_only() {
+        let route = |extra: Value| {
+            let mut route = json!({"key": "files", "path": "/files/*", "methods": ["GET", "POST"],
+                "auth": "required", "permission": "ACC__USE"});
+            for (k, v) in extra.as_object().unwrap() {
+                route[k] = v.clone();
+            }
+            route
+        };
+        let checked = check_value(&file(json!([route(json!({"delegatedCallers": true}))]))).unwrap();
+        assert!(checked.routes[0].delegated_callers);
+        let derived = compile("acc-files", &checked);
+        assert!(derived[0].delegated_callers);
+        assert_eq!(serde_json::to_value(&derived[0]).unwrap()["delegatedCallers"], true);
+        validate(&derived, ApiPrefixes::contract()).unwrap();
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        let plain = compile("acc-files", &check_value(&file(json!([route(json!({}))]))).unwrap());
+        assert!(!plain[0].delegated_callers);
+        assert!(
+            serde_json::to_value(&plain[0])
+                .unwrap()
+                .get("delegatedCallers")
+                .is_none()
+        );
+        for refused in [
+            route(json!({"delegatedCallers": true, "methods": ["POST"]})),
+            route(json!({"delegatedCallers": true, "kind": "sse", "methods": ["GET"]})),
+            route(json!({"delegatedCallers": true, "actsFor": "caller"})),
+        ] {
+            assert_eq!(
+                one(refused.clone()),
+                ["notAllowed /routes/0/delegatedCallers"],
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            one(
+                json!({"key": "hook", "path": "/hook", "methods": ["GET"], "auth": "public",
+                "delegatedCallers": true})
+            ),
+            ["notAllowed /routes/0/delegatedCallers"]
+        );
+        assert_eq!(
+            one(route(json!({"delegatedCallers": false}))),
+            ["const /routes/0/delegatedCallers"]
+        );
+        // The table refuses the flag on an acting route and on a route without GET.
+        let mut acting_table = derived.clone();
+        acting_table[0].acts_for = Some(crate::ActsFor::Caller);
+        assert!(validate(&acting_table, ApiPrefixes::contract()).is_err());
+        let mut post_only = derived.clone();
+        post_only[0].methods = Some(vec![Method::Post]);
+        assert!(validate(&post_only, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/07 C1, B8: a resource has one URI, so a path with `*` or `**` is refused.
+    #[test]
+    fn oauth_resource_refused_on_a_wildcard_path() {
+        for path in ["/sessions/*", "/**", "/a/*/b"] {
+            assert_eq!(
+                one(acting(json!({"oauthResource": true, "path": path}))),
+                ["notAllowed /routes/0/oauthResource"],
+                "{path}"
+            );
+        }
+        let checked = check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap();
+        let mut table = compile("kn-mcp", &checked);
+        table[0].path = "/modules/kn-mcp/**".into();
+        assert!(validate(&table, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/07 C1, C22: the derived route carries `oauthResource` only when `true`, so
+    /// an edge that predates the member loads a document from a core without flagged routes.
+    #[test]
+    fn oauth_resource_serialized_only_when_true() {
+        let plain = compile("kn-mcp", &check_value(&file(json!([acting(json!({}))]))).unwrap());
+        let wire = serde_json::to_value(&plain[0]).unwrap();
+        assert!(wire.get("oauthResource").is_none(), "{wire}");
+        let flagged = compile(
+            "kn-mcp",
+            &check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap(),
+        );
+        let wire = serde_json::to_value(&flagged[0]).unwrap();
+        assert_eq!(wire["oauthResource"], true);
+        assert_eq!(serde_json::from_value::<Route>(wire).unwrap(), flagged[0]);
+    }
+
+    /// Kn-dev spec p8/07 C2: kn-protocol's `resource-uri-vectors.json`, vendored.
+    #[test]
+    fn resource_uri_vectors() {
+        let vectors: Value = serde_json::from_str(include_str!("../tests/resource-uri-vectors.json")).unwrap();
+        let build = vectors["build"].as_array().unwrap();
+        assert!(build.len() >= 5);
+        for v in build {
+            let s = |k: &str| v[k].as_str().unwrap();
+            assert_eq!(
+                resource_uri(s("base"), s("slug"), s("moduleId"), s("path")).as_deref(),
+                Some(s("uri")),
+                "{v}"
+            );
+        }
+        let matching = vectors["match"].as_array().unwrap();
+        assert!(matching.len() >= 8);
+        for v in matching {
+            let input = v["input"].as_str().unwrap();
+            assert_eq!(
+                normalize_resource(input) == v["canonical"].as_str().unwrap(),
+                v["matches"].as_bool().unwrap(),
+                "{v}"
+            );
+        }
+        // The derived route's URI is the same builder's.
+        let flagged = compile(
+            "kn-mcp",
+            &check_value(&file(json!([acting(json!({"oauthResource": true, "path": "/mcp"}))]))).unwrap(),
+        );
+        assert_eq!(
+            route_resource_uri("https://Kelta.example.com:443/", "acme", &flagged[0]).as_deref(),
+            resource_uri("https://kelta.example.com", "acme", "kn-mcp", "/mcp").as_deref()
+        );
+        for bad in [
+            "kelta.example.com",
+            "ftp://x.example",
+            "https://",
+            "https://u@x.example",
+            "https://x.example/?q",
+        ] {
+            assert_eq!(resource_uri(bad, "acme", "kn-mcp", "/"), None, "{bad}");
+        }
+    }
+
+    /// Kn-dev spec p4/16: `responseMode` `stream` only on an http route whose methods are exactly
+    /// `[GET]`; its derived route gets the stream idle timeout, a buffered one none.
+    #[test]
+    fn response_mode_stream_only_on_an_http_get() {
+        let route = |extra: Value| {
+            let mut route = json!({"key": "content", "path": "/content", "methods": ["GET"],
+                "auth": "required", "permission": "API_ACCESS"});
+            for (k, v) in extra.as_object().unwrap() {
+                route[k] = v.clone();
+            }
+            route
+        };
+        let checked = check_value(&file(json!([route(json!({"responseMode": "stream"}))]))).unwrap();
+        assert_eq!(checked.routes[0].response_mode, ResponseMode::Stream);
+        let derived = compile("acc-x", &checked);
+        assert_eq!(derived[0].kind, Kind::Http);
+        assert_eq!(derived[0].timeouts.idle_ms, Some(STREAM_IDLE_MS));
+        assert_eq!(
+            derived[0].timeouts.read_ms,
+            Some(DEFAULT_TIMEOUT_MS + EDGE_READ_MARGIN_MS)
+        );
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        for extra in [json!({}), json!({"responseMode": "buffered"})] {
+            let checked = check_value(&file(json!([route(extra)]))).unwrap();
+            assert_eq!(checked.routes[0].response_mode, ResponseMode::Buffered);
+            assert_eq!(compile("acc-x", &checked)[0].timeouts.idle_ms, None);
+        }
+        for extra in [
+            json!({"responseMode": "stream", "methods": ["POST"]}),
+            json!({"responseMode": "stream", "methods": ["GET", "HEAD"]}),
+            json!({"responseMode": "stream", "kind": "sse"}),
+            json!({"responseMode": "stream", "kind": "ws"}),
+            json!({"responseMode": "chunked"}),
+            json!({"responseMode": true}),
+        ] {
+            assert_eq!(one(route(extra.clone())), ["enum /routes/0/responseMode"], "{extra}");
         }
     }
 
@@ -2077,7 +2548,7 @@ mod tests {
         // Every other field `compile` fixes is checked too: nothing the edge serves as a
         // module's route can be more than a module may declare.
         type Change = fn(&mut Route);
-        let tamper: [(&str, Change); 13] = [
+        let tamper: [(&str, Change); 12] = [
             ("the owner is not module:acc-a", |r| r.owner = "module:acc-b".into()),
             ("the owner is not module:acc-a", |r| r.owner = "core".into()),
             ("the id is not module.acc-a.<key>", |r| r.id = "core.api".into()),
@@ -2086,10 +2557,6 @@ mod tests {
             }),
             ("a module route is a tenant route on the root base", |r| {
                 r.base = Base::Issuer
-            }),
-            // kn-dev spec p4/14 C3: a module route is never on the isolated host.
-            ("a module route is a tenant route on the root base", |r| {
-                r.base = Base::IsolatedUi
             }),
             ("a module route targets kn-core", |r| {
                 r.target = Target::Service(Service::Identity);

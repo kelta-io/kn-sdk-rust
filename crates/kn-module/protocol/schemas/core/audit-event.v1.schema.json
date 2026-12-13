@@ -17,7 +17,9 @@
       "properties": {
         "actor": { "$ref": "#/$defs/toOneUser" },
         "user": { "$ref": "#/$defs/toOneUser" },
-        "actorVia": { "$ref": "#/$defs/toOneUser", "description": "kn-dev spec p5/01 C18: the service principal of the module install the actor acted through (the event's `actor.via`, stored as `audit_event.actor_via_id`); null data otherwise." }
+        "actorVia": { "$ref": "#/$defs/toOneUser", "description": "kn-dev spec p5/01 C18: the service principal of the module install the actor acted through (the event's `actor.via`, stored as `audit_event.actor_via_id`); null data otherwise." },
+        "actorOrgNode": { "$ref": "#/$defs/toOneOrgNode", "description": "kn-dev spec p9/06 R56: the org node the actor acted at (the event's `actor.orgNode`, stored as `audit_event.actor_org_node_id`): a user's bound node, the root for every other actor and for system work. Never null data on a stored row. Filterable: `filter[actorOrgNode][eq]=<id>`." },
+        "actorOrgAssignment": { "$ref": "#/$defs/toOneOrgAssignment", "description": "kn-dev spec p9/06 R56: the assignment a user acted through (the event's `actor.orgAssignment`, stored as `audit_event.actor_org_assignment_id`); null data for system work and every other actor." }
       },
       "description": "Also `createdBy` and `updatedBy` (always null data on a log row), as every record resource has."
     },
@@ -52,6 +54,30 @@
         "data": {
           "oneOf": [
             { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "users" }, "id": { "type": "string", "format": "uuid" } } },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "toOneOrgNode": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "org-nodes" }, "id": { "type": "string", "format": "uuid" } } },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "toOneOrgAssignment": {
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "oneOf": [
+            { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "org-assignments" }, "id": { "type": "string", "format": "uuid" } } },
             { "type": "null" }
           ]
         }
@@ -160,6 +186,8 @@
       "relationships": {
         "actor": { "data": null },
         "user": { "data": null },
+        "actorOrgNode": { "data": { "type": "org-nodes", "id": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f" } },
+        "actorOrgAssignment": { "data": null },
         "createdBy": { "data": null },
         "updatedBy": { "data": null }
       },

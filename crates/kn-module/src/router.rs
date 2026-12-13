@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::Request;
@@ -84,8 +84,14 @@ fn stamp(span: &tracing::Span, ctx: &CallContext, target: &Target) {
     if let Some(traceparent) = ctx.traceparent() {
         kn_telemetry::set_remote_parent(span, traceparent, None);
     }
-    if let Some(tenant) = ctx.tenant_id() {
-        kn_telemetry::tenant::record(span, tenant);
+    // Kn-dev spec p9/06 R62: a route call's `caller.nid` is the node the call works at.
+    let node = (*target == Target::Route)
+        .then(|| ctx.caller().and_then(|caller| caller.node()))
+        .flatten();
+    match (ctx.tenant_id(), node) {
+        (Some(tenant), Some(node)) => kn_telemetry::tenant::record_node(span, tenant, node),
+        (Some(tenant), None) => kn_telemetry::tenant::record(span, tenant),
+        (None, _) => {}
     }
     if *target == Target::Route
         && let Some(caller) = ctx.caller()
@@ -318,6 +324,229 @@ mod http_body_util_compat {
     }
 }
 
+// The in-flight limiter (kn-dev spec p8/21 R11): a module bounds the route calls it runs at once,
+// per process and per caller, with the bounds it keeps in a watch its `ConfigChanged` handler
+// updates (rule 3). The handler takes a slot ([`crate::routes::RouteCall::admit`]) once it knows
+// the call needs one, and the slot lives as long as the answer ([`Slot::hold`]).
+
+/// The bounds of an [`InFlight`] limiter. `None` is no bound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InFlightLimits {
+    /// The most slots held at once in this process, across every caller.
+    pub per_process: Option<usize>,
+    /// The most slots one caller (tenant and `caller.sub`) holds or waits for at once, when the
+    /// call names no bound of its own ([`crate::routes::RouteCall::admit`]).
+    pub per_caller: Option<usize>,
+    /// How long a call over [`InFlightLimits::per_process`] waits for a slot before it is refused.
+    pub wait: Duration,
+}
+
+/// Why a call got no slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Busy {
+    /// The caller already holds (or waits for) its bound: answered at once, `429`.
+    Caller,
+    /// No process slot freed within the wait: `503`.
+    Process,
+}
+
+impl Busy {
+    /// The answer's status: `429` for the caller's bound, `503` for the process's.
+    pub fn status(self) -> StatusCode {
+        match self {
+            Self::Caller => StatusCode::TOO_MANY_REQUESTS,
+            Self::Process => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+}
+
+/// Who a per-caller bound counts: the verified tenant and the caller's `sub`.
+type CallerKey = (Uuid, String);
+
+#[derive(Default)]
+struct Held {
+    process: usize,
+    callers: std::collections::HashMap<CallerKey, usize>,
+}
+
+struct Limiter {
+    limits: tokio::sync::watch::Receiver<InFlightLimits>,
+    held: std::sync::Mutex<Held>,
+    freed: tokio::sync::Notify,
+}
+
+impl Limiter {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// A module's in-flight limiter (kn-dev spec p8/21 R11), registered with
+/// [`crate::Builder::in_flight`]. Its bounds are only ever the watch's current value: the module
+/// keeps the sender and changes it in its `ConfigChanged` handler. Clones share the slots.
+#[derive(Clone)]
+pub struct InFlight(Arc<Limiter>);
+
+impl std::fmt::Debug for InFlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InFlight")
+            .field("limits", &*self.0.limits.borrow())
+            .field("in_flight", &self.in_flight())
+            .finish()
+    }
+}
+
+impl InFlight {
+    /// A limiter whose bounds are `limits`' current value.
+    pub fn new(limits: tokio::sync::watch::Receiver<InFlightLimits>) -> Self {
+        Self(Arc::new(Limiter {
+            limits,
+            held: std::sync::Mutex::new(Held::default()),
+            freed: tokio::sync::Notify::new(),
+        }))
+    }
+
+    /// The bounds in force.
+    pub fn limits(&self) -> InFlightLimits {
+        *self.0.limits.borrow()
+    }
+
+    /// The process slots held now (a gauge).
+    pub fn in_flight(&self) -> usize {
+        self.0.held().process
+    }
+
+    /// A slot for `caller` (`None`: no per-caller bound applies), bounded per caller by
+    /// `per_caller`, else the limits' own. Over the caller's bound it is [`Busy::Caller`] at once;
+    /// over the process's it waits up to [`InFlightLimits::wait`], counted against the caller's
+    /// bound while it waits, then [`Busy::Process`].
+    ///
+    /// # Errors
+    /// [`Busy`]: no slot is held.
+    pub async fn acquire(&self, caller: Option<(Uuid, String)>, per_caller: Option<usize>) -> Result<Slot, Busy> {
+        let limits = self.limits();
+        let per_caller = per_caller.or(limits.per_caller);
+        let caller = match (caller, per_caller) {
+            (Some(key), Some(bound)) => {
+                let mut held = self.0.held();
+                let count = held.callers.entry(key.clone()).or_default();
+                if *count >= bound {
+                    if *count == 0 {
+                        held.callers.remove(&key);
+                    }
+                    return Err(Busy::Caller);
+                }
+                *count += 1;
+                Some(key)
+            }
+            _ => None,
+        };
+        // From here a drop (a refusal, or the caller gone while waiting) gives the caller's
+        // count back.
+        let mut slot = Slot {
+            limiter: Some(self.0.clone()),
+            caller,
+            process: false,
+        };
+        let deadline = tokio::time::Instant::now() + limits.wait;
+        let mut changes = self.0.limits.clone();
+        changes.borrow_and_update();
+        loop {
+            let freed = self.0.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            {
+                let bound = changes.borrow_and_update().per_process;
+                let mut held = self.0.held();
+                if bound.is_none_or(|bound| held.process < bound) {
+                    held.process += 1;
+                    slot.process = true;
+                    return Ok(slot);
+                }
+            }
+            let woke = tokio::time::timeout_at(deadline, async {
+                tokio::select! {
+                    () = &mut freed => {}
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            // The sender is gone: the bounds stay as they are.
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                }
+            })
+            .await;
+            if woke.is_err() {
+                return Err(Busy::Process);
+            }
+        }
+    }
+}
+
+/// One held slot: released when dropped. Move it into the answer with [`Slot::hold`] so it is
+/// released when the answer's stream ends or the client goes away (kn-dev spec p8/21 R8).
+#[must_use = "a slot is released when dropped"]
+pub struct Slot {
+    limiter: Option<Arc<Limiter>>,
+    caller: Option<CallerKey>,
+    process: bool,
+}
+
+impl std::fmt::Debug for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slot")
+            .field("process", &self.process)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Slot {
+    /// A slot of no limiter: holds nothing (a module that configured none).
+    pub fn unbounded() -> Self {
+        Self {
+            limiter: None,
+            caller: None,
+            process: false,
+        }
+    }
+
+    /// `events`, holding this slot until they end or are dropped.
+    pub fn hold<S>(self, events: S) -> impl futures::Stream<Item = S::Item> + Send + use<S>
+    where
+        S: futures::Stream + Send,
+    {
+        use futures::StreamExt as _;
+        let mut slot = Some(self);
+        events.chain(futures::stream::poll_fn(move |_| -> std::task::Poll<Option<S::Item>> {
+            drop(slot.take());
+            std::task::Poll::Ready(None)
+        }))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let Some(limiter) = self.limiter.take() else {
+            return;
+        };
+        {
+            let mut held = limiter.held();
+            if self.process {
+                held.process = held.process.saturating_sub(1);
+            }
+            if let Some(key) = self.caller.take()
+                && let Some(count) = held.callers.get_mut(&key)
+            {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    held.callers.remove(&key);
+                }
+            }
+        }
+        limiter.freed.notify_waiters();
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
@@ -328,6 +557,7 @@ pub(crate) mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use bytes::Bytes;
+    use futures::StreamExt as _;
     use http::{HeaderName, HeaderValue};
     use kn_jose::verify::MemoryReplayGuard;
     use serde_json::{Value, json};
@@ -940,6 +1170,173 @@ pub(crate) mod tests {
             })
             .build()
             .unwrap()
+    }
+
+    fn limits(per_process: Option<usize>, per_caller: Option<usize>, wait_ms: u64) -> InFlightLimits {
+        InFlightLimits {
+            per_process,
+            per_caller,
+            wait: Duration::from_millis(wait_ms),
+        }
+    }
+
+    fn caller(n: u8) -> Option<(Uuid, String)> {
+        Some((Uuid::from_u128(1), format!("user-{n}")))
+    }
+
+    /// A module whose `GET /limited` route admits through `limiter` with `per_caller`.
+    fn limited_routes(platform: &TestPlatform, limiter: Option<InFlight>, per_caller: Option<usize>) -> Module {
+        let routes = json!({"formatVersion": 1, "routes": [
+            {"key": "limited", "path": "/limited", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"}
+        ]});
+        let mut builder = Module::builder(platform.module_config(), version(json!({}), Some(routes)))
+            .install_store(EphemeralInstallStore::new());
+        if let Some(limiter) = limiter {
+            builder = builder.in_flight(limiter);
+        }
+        builder
+            .route("limited", move |call: crate::routes::RouteCall| async move {
+                match call
+                    .admit(per_caller, |busy| json!({"refused": format!("{busy:?}")}))
+                    .await
+                {
+                    Ok(_slot) => RouteAnswer::json(StatusCode::OK, &json!({"admitted": true})),
+                    Err(answer) => *answer,
+                }
+            })
+            .build()
+            .unwrap()
+    }
+
+    /// Kn-dev spec p8/21 R11: a caller over its bound is refused at once; a call over the process
+    /// bound waits, takes a slot freed in time, else is refused; a slot is released when the
+    /// answer it holds ends or is dropped. Through the router the refusal is the module's body
+    /// with the status of its reason and `Retry-After: 1`.
+    #[tokio::test(start_paused = true)]
+    async fn limiter_bounds_per_process_and_per_caller() {
+        let (_sender, receiver) = tokio::sync::watch::channel(limits(Some(2), Some(1), 1_000));
+        let limiter = InFlight::new(receiver);
+        let first = limiter.acquire(caller(1), None).await.unwrap();
+        assert_eq!(limiter.acquire(caller(1), None).await.unwrap_err(), Busy::Caller);
+        // The call's own bound wins over the limiter's.
+        let second_of_one = limiter.acquire(caller(1), Some(2)).await.unwrap();
+        assert_eq!(limiter.in_flight(), 2);
+        // The process is full: a third caller waits the whole wait, then is refused.
+        let started = tokio::time::Instant::now();
+        assert_eq!(limiter.acquire(caller(3), None).await.unwrap_err(), Busy::Process);
+        assert_eq!(started.elapsed(), Duration::from_secs(1));
+        // A waiter counts against its caller's bound while it waits.
+        let waiting = tokio::spawn({
+            let limiter = limiter.clone();
+            async move { limiter.acquire(caller(4), None).await }
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(limiter.acquire(caller(4), None).await.unwrap_err(), Busy::Caller);
+        // A slot held by an answer is released when the answer ends: the waiter gets it.
+        let mut held = Box::pin(first.hold(futures::stream::iter([1, 2])));
+        assert_eq!(held.next().await, Some(1));
+        assert_eq!(held.next().await, Some(2));
+        assert_eq!(held.next().await, None);
+        let fourth = waiting.await.unwrap().unwrap();
+        assert_eq!(limiter.in_flight(), 2);
+        // A dropped answer releases its slot too.
+        let dropped = second_of_one.hold(futures::stream::pending::<()>());
+        drop(dropped);
+        assert_eq!(limiter.in_flight(), 1);
+        drop(fourth);
+        assert_eq!(limiter.in_flight(), 0);
+        assert!(limiter.0.held().callers.is_empty());
+        // A call with no caller (a public route) has no per-caller bound.
+        let (_a, _b) = (
+            limiter.acquire(None, None).await.unwrap(),
+            limiter.acquire(None, None).await.unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn limiter_refuses_through_the_router() {
+        let platform = TestPlatform::start(BASE).await;
+        for (bounds, per_caller, status, reason) in [
+            (
+                limits(Some(8), Some(0), 0),
+                None,
+                StatusCode::TOO_MANY_REQUESTS,
+                "Caller",
+            ),
+            (
+                limits(Some(0), None, 0),
+                None,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Process",
+            ),
+            (limits(Some(8), Some(0), 0), Some(1), StatusCode::OK, ""),
+        ] {
+            let (_sender, receiver) = tokio::sync::watch::channel(bounds);
+            let router = limited_routes(&platform, Some(InFlight::new(receiver)), per_caller).router();
+            platform.install(&router).await.unwrap();
+            let options = CallOptions {
+                caller: Some(kn_jose::call::Caller {
+                    sub: "0193f5a2-7000-7000-8000-0000000000c1".to_owned(),
+                    user_type: "INTERNAL".to_owned(),
+                    source: None,
+                    via: None,
+                    nid: None,
+                    aid: None,
+                }),
+                ..CallOptions::default()
+            };
+            let call = platform.route_call("limited", Method::GET, "/limited", None, &options);
+            let answer = platform.send(&router, &call).await.unwrap();
+            assert_eq!(answer.status, status, "{:?}", answer.body);
+            let body: Value = serde_json::from_slice(&answer.body).unwrap();
+            if status == StatusCode::OK {
+                assert_eq!(body, json!({"admitted": true}));
+            } else {
+                assert_eq!(answer.headers[header::RETRY_AFTER], "1");
+                assert_eq!(body, json!({"refused": reason}));
+            }
+        }
+    }
+
+    /// Kn-dev spec p8/21 R11: a module that configures no limiter admits every call, as before.
+    #[tokio::test]
+    async fn no_limiter_configured_is_unchanged() {
+        let platform = TestPlatform::start(BASE).await;
+        let router = limited_routes(&platform, None, Some(0)).router();
+        platform.install(&router).await.unwrap();
+        for _ in 0..3 {
+            let call = platform.route_call("limited", Method::GET, "/limited", None, &CallOptions::default());
+            let answer = platform.send(&router, &call).await.unwrap();
+            assert_eq!(answer.status, StatusCode::OK);
+            assert!(answer.headers.get(header::RETRY_AFTER).is_none());
+        }
+        let mut held = Box::pin(Slot::unbounded().hold(futures::stream::iter(["a"])));
+        assert_eq!(held.next().await, Some("a"));
+        assert_eq!(held.next().await, None);
+    }
+
+    /// Kn-dev spec p8/21 R11, rule 3: the bounds are the watch's current value only; a raised
+    /// bound admits a waiting call at once.
+    #[tokio::test(start_paused = true)]
+    async fn limits_change_only_through_the_watch() {
+        let (sender, receiver) = tokio::sync::watch::channel(limits(Some(1), None, 0));
+        let limiter = InFlight::new(receiver);
+        let _one = limiter.acquire(caller(1), None).await.unwrap();
+        assert_eq!(limiter.acquire(caller(2), None).await.unwrap_err(), Busy::Process);
+        sender.send(limits(Some(2), None, 0)).unwrap();
+        assert_eq!(limiter.limits().per_process, Some(2));
+        let _two = limiter.acquire(caller(2), None).await.unwrap();
+        sender.send(limits(Some(2), None, 60_000)).unwrap();
+        let waiting = tokio::spawn({
+            let limiter = limiter.clone();
+            async move { limiter.acquire(caller(3), None).await }
+        });
+        tokio::task::yield_now().await;
+        let started = tokio::time::Instant::now();
+        sender.send(limits(Some(3), None, 60_000)).unwrap();
+        let _three = waiting.await.unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(limiter.in_flight(), 3);
     }
 
     /// kn-dev spec p5/17 C4: once a route call's checks pass, its span carries the verified tenant.

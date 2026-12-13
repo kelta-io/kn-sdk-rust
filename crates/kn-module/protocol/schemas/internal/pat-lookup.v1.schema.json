@@ -4,12 +4,15 @@
   "title": "PAT lookup v1 (GET /internal/pats/{tenantId}/{sha256})",
   "description": "The edge's view of one personal access token (spec p2/01 → Internal API, Edge). Read in the named tenant's `TenantTx`, so a token of another tenant is not found (C5). Answered for a token whose `revoked_at` is null, expired or not: the edge refuses an expired one with `Token has expired`. `$defs/lastUsed` is the body of `POST /internal/pats/last-used`, the edge's batched last-use report: `at` is the end of the edge's window, and core stores `LEAST(at, now())` and never moves a stamp back.",
   "type": "object",
-  "required": ["id", "userId", "expiresAt"],
+  "required": ["id", "userId", "expiresAt", "orgAssignmentId", "orgNodeId", "createdAt"],
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string", "format": "uuid", "description": "The token's id (log lines name the token by it)." },
     "userId": { "type": "string", "format": "uuid", "description": "The owner: the principal the edge loads (spec p1/10 → Principal)." },
-    "expiresAt": { "type": "string", "format": "date-time" }
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "orgAssignmentId": { "type": "string", "format": "uuid", "description": "(kn-dev spec p9/02 R24) The assignment the PAT is bound to: the edge signs it as `aid` and reads the principal with it." },
+    "orgNodeId": { "type": "string", "format": "uuid", "description": "(kn-dev spec p9/02 R24) That assignment's node: the edge signs it as `nid`." },
+    "createdAt": { "type": "string", "format": "date-time", "description": "(kn-dev spec p9/02 R34) When the PAT was minted: the edge refuses it when this is at or before its assignment's `accessCutoffAt`." }
   },
   "$defs": {
     "sha256": {
@@ -52,7 +55,10 @@
     {
       "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
       "userId": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
-      "expiresAt": "2027-02-01T00:00:00Z"
+      "expiresAt": "2027-02-01T00:00:00Z",
+      "orgAssignmentId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+      "orgNodeId": "019a3d6e-0000-7c3a-9b1e-4d2f8a6c0001",
+      "createdAt": "2026-11-01T00:00:00Z"
     }
   ]
 }

@@ -1,0 +1,368 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/push-message.v1.schema.json",
+  "title": "Push message v1 (the push-messages resource)",
+  "description": "One push notification to one user's devices (kn-dev spec p8/02 R52, R53), as kn-notify's `/api/notify/push-messages` answers it. A send renders a stored template (core's `message-templates`): the title is the rendered subject and the body the rendered text part, in the send's `locale`, else the recipient's newest device's locale, then the tenant's defaults. It is queued through the outbox and moves to `SENDING`, then `SENT` (at least one device accepted it, or the recipient has none: `delivered` 0) or `FAILED`. The payload carries only the title, the body, the template key as `thread-id`, and `kn: {workspace, notificationId, route, params}`: never a variable or record data. The rendered parts and variables are never served. `lastError` is a code (`CREDENTIAL_UNAVAILABLE`, `APNS_REJECTED`, `APNS_TEMPORARY` (a timeout or a failed connection too), `WORKSPACE_NOT_CONFIGURED`, `ATTEMPTS_EXHAUSTED`) followed by `: ` and a static explanation. `$defs/create` is the send request, `$defs/document` a one-resource answer.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "push-messages"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "templateKey": {
+          "$ref": "message-template.v1.schema.json#/$defs/key"
+        },
+        "locale": {
+          "$ref": "message-template.v1.schema.json#/$defs/locale"
+        },
+        "route": {
+          "$ref": "#/$defs/route"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "SENDING",
+            "SENT",
+            "FAILED"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delivered": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The devices APNs accepted the push for on the attempt that sent it."
+        },
+        "lastError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sentAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/userRelationship"
+        },
+        "sentBy": {
+          "$ref": "#/$defs/userRelationship"
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/push-messages/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)*$",
+      "description": "The `ui-routes` key a tap opens."
+    },
+    "params": {
+      "type": "object",
+      "maxProperties": 20,
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+      }
+    },
+    "userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "userRelationship": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/userIdentifier"
+            }
+          ]
+        }
+      }
+    },
+    "create": {
+      "description": "The send request (`POST /api/notify/push-messages`, `SEND_PUSH`). `recipient` is an `ACTIVE` user of the tenant (`400` `inactive` at `/data/relationships/recipient`); `variables` is validated against the variant's schema. With `notify.push.enabled` off the answer is `409` `PUSH_DISABLED` and nothing is stored.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "push-messages"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "templateKey",
+                "route"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "templateKey": {
+                  "$ref": "message-template.v1.schema.json#/$defs/key"
+                },
+                "locale": {
+                  "$ref": "message-template.v1.schema.json#/$defs/locale"
+                },
+                "variables": {
+                  "type": "object"
+                },
+                "route": {
+                  "$ref": "#/$defs/route"
+                },
+                "params": {
+                  "$ref": "#/$defs/params"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "recipient"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "recipient": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/userIdentifier"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "apnsPayload": {
+      "description": "The APNs request body kn-notify sends (R53). Nothing else is added.",
+      "type": "object",
+      "required": [
+        "aps",
+        "kn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "aps": {
+          "type": "object",
+          "required": [
+            "alert",
+            "thread-id",
+            "mutable-content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "alert": {
+              "type": "object",
+              "required": [
+                "title",
+                "body"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "thread-id": {
+              "type": "string"
+            },
+            "mutable-content": {
+              "const": 1
+            },
+            "sound": {
+              "const": "default"
+            }
+          }
+        },
+        "kn": {
+          "type": "object",
+          "required": [
+            "workspace",
+            "notificationId",
+            "route",
+            "params"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "workspace": {
+              "type": "string",
+              "format": "uri",
+              "description": "The tenant's app URL (`tenant.appUrl`): the app's workspace URL."
+            },
+            "notificationId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "route": {
+              "$ref": "#/$defs/route"
+            },
+            "params": {
+              "$ref": "#/$defs/params"
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "push-messages",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01",
+      "attributes": {
+        "templateKey": "case.assigned",
+        "locale": "en",
+        "route": "app.case",
+        "params": {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a03"
+        },
+        "status": "SENT",
+        "attempts": 1,
+        "delivered": 1,
+        "lastError": null,
+        "createdAt": "2026-11-29T09:00:00Z",
+        "sentAt": "2026-11-29T09:00:01Z"
+      },
+      "relationships": {
+        "recipient": {
+          "data": {
+            "type": "users",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801"
+          }
+        },
+        "sentBy": {
+          "data": {
+            "type": "users",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0802"
+          }
+        }
+      },
+      "links": {
+        "self": "/acme/api/notify/push-messages/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01"
+      }
+    }
+  ]
+}

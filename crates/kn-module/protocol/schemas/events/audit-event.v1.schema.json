@@ -37,6 +37,14 @@
             { "type": "null" }
           ],
           "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent."
+        },
+        "orgNode": {
+          "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+          "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event."
+        },
+        "orgAssignment": {
+          "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+          "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor."
         }
       }
     },
@@ -51,7 +59,7 @@
           "required": ["type", "id", "name"],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host"] },
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment"] },
             "id": { "type": "string", "minLength": 1, "maxLength": 200 },
             "name": { "type": ["string", "null"], "maxLength": 320 }
           }

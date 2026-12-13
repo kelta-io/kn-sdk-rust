@@ -14,6 +14,11 @@ pub struct PlatformEvent<T> {
     pub event_type: String,
     /// The tenant of a tenant event; `None` (`null`) only on a platform event.
     pub tenant_id: Option<Uuid>,
+    /// The org node the event is about (kn-dev spec p9/06 R36): `None` (`null`) exactly when
+    /// `tenant_id` is; a tenant event always names a node of its tenant, the root (the tenant's
+    /// own id) unless its emitter names another. Equal to the relay's `X-Org-Node-Id` (R37).
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
     /// The writing request's id, or the flow execution's correlation id.
     pub correlation_id: Option<String>,
     /// The acting principal; `None` when none acts (never `system`).
@@ -31,15 +36,20 @@ pub struct EventContext {
     pub correlation_id: Option<String>,
     /// The acting principal.
     pub user_id: Option<Uuid>,
+    /// The org node the event is about (kn-dev spec p9/06 R36), filled by the emitter from its
+    /// transaction; `None`: the tenant's root. Ignored on a platform event, which names none.
+    pub org_node: Option<Uuid>,
 }
 
 impl<T: Serialize> PlatformEvent<T> {
-    /// A new event with a UUIDv7 id, stamped now.
+    /// A new event with a UUIDv7 id, stamped now. A tenant event names `context.org_node`, else
+    /// the tenant's root; a platform event names no node.
     pub fn new(event_type: &str, tenant_id: Option<Uuid>, context: &EventContext, payload: T) -> Self {
         Self {
             event_id: Uuid::now_v7(),
             event_type: event_type.to_owned(),
             tenant_id,
+            org_node_id: tenant_id.map(|tenant| context.org_node.unwrap_or(tenant)),
             correlation_id: context.correlation_id.clone(),
             user_id: context.user_id,
             timestamp: Timestamp::now(),
@@ -142,10 +152,37 @@ mod tests {
         let json = String::from_utf8(event.to_bytes().unwrap()).unwrap();
         assert!(json.starts_with(r#"{"eventId":""#), "{json}");
         assert!(
-            json.contains(r#""tenantId":null,"correlationId":null,"userId":null,"timestamp":""#),
+            json.contains(r#""tenantId":null,"orgNodeId":null,"correlationId":null,"userId":null,"timestamp":""#),
             "{json}"
         );
         assert!(json.contains('Z'), "{json}");
+    }
+
+    /// Kn-dev spec p9/06 R36: a tenant event names the context's node, else the root; a platform
+    /// event names none, whatever the context says; the key follows `tenantId`.
+    #[test]
+    fn org_node_round_trips() {
+        let tenant = Uuid::now_v7();
+        let node = Uuid::now_v7();
+        let at = |org_node| EventContext {
+            org_node,
+            ..EventContext::default()
+        };
+        let named = PlatformEvent::new("record.updated", Some(tenant), &at(Some(node)), 1);
+        assert_eq!(named.org_node_id, Some(node));
+        let json = String::from_utf8(named.to_bytes().unwrap()).unwrap();
+        assert!(
+            json.contains(&format!(
+                r#""tenantId":"{tenant}","orgNodeId":"{node}","correlationId""#
+            )),
+            "{json}"
+        );
+        let back: PlatformEvent<i32> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, named);
+        let root = PlatformEvent::new("record.updated", Some(tenant), &at(None), 1);
+        assert_eq!(root.org_node_id, Some(tenant));
+        let platform = PlatformEvent::new("kn.config.changed", None, &at(Some(node)), 1);
+        assert_eq!(platform.org_node_id, None);
     }
 
     #[test]

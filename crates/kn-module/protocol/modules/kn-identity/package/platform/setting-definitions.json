@@ -4,7 +4,7 @@
     {
       "key": "identity.clients",
       "label": "OIDC clients",
-      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. Secrets are set with `kn identity-client-secret`, never here.",
+      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The native app's client (kelta-native, kn-dev spec p8/03) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -51,7 +51,8 @@
               "enum": [
                 "exact",
                 "origin-tenant-callback",
-                "loopback-tenant-callback"
+                "loopback-tenant-callback",
+                "native-app-scheme"
               ]
             },
             "redirectUris": {
@@ -104,7 +105,9 @@
                   "tenant_id",
                   "profile_id",
                   "user_type",
-                  "profile_name"
+                  "profile_name",
+                  "org_node",
+                  "org_assignment"
                 ]
               }
             },
@@ -131,6 +134,15 @@
               "type": "boolean"
             },
             "firstParty": {
+              "type": "boolean"
+            },
+            "requireDpop": {
+              "type": "boolean"
+            },
+            "deviceGrant": {
+              "type": "boolean"
+            },
+            "browserSessionBound": {
               "type": "boolean"
             }
           }
@@ -187,6 +199,28 @@
           "idTokenClaims": [],
           "refreshTokens": true,
           "firstParty": true
+        },
+        {
+          "clientId": "kelta-native",
+          "name": "Kelta app",
+          "type": "public",
+          "redirectRule": "native-app-scheme",
+          "redirectUris": [],
+          "scopes": [
+            "openid",
+            "profile",
+            "email"
+          ],
+          "requirePkce": true,
+          "accessTokenTtlSeconds": 900,
+          "idTokenTtlSeconds": 1800,
+          "apiAccess": true,
+          "idTokenClaims": [],
+          "refreshTokens": true,
+          "firstParty": true,
+          "requireDpop": true,
+          "deviceGrant": true,
+          "browserSessionBound": false
         }
       ],
       "allowedScopes": [
@@ -507,6 +541,106 @@
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
       "guard": true
+    },
+    {
+      "key": "identity.dpop.proof-max-age-seconds",
+      "label": "DPoP proof age",
+      "description": "How old a DPoP proof's iat may be at the token endpoint (kn-dev spec p8/03 R7); a proof's jti is remembered for twice this long.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 300
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.refresh.retry-window-seconds",
+      "label": "Refresh retry window",
+      "description": "How long after a rotation of a DPoP-bound refresh family the device that holds the key may present the spent token again, while its successor is unused (kn-dev spec p8/03 R9). 0 turns the retry off.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.ttl-seconds",
+      "label": "Device code lifetime",
+      "description": "How long a device authorization (RFC 8628) waits for its approval (kn-dev spec p8/03 R16). A tenant value may only shorten it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 1800,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.device-code.interval-seconds",
+      "label": "Device code polling interval",
+      "description": "The least time between two polls of the token endpoint for one device code (kn-dev spec p8/03 R16, R18); polling sooner answers slow_down and adds 5 s.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.max-failed-approvals",
+      "label": "Device approval failures",
+      "description": "How many failed device approvals a user may make in the failure window before the next is refused with 429 (kn-dev spec p8/03 R17).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.failure-window-seconds",
+      "label": "Device approval failure window",
+      "description": "The window of identity.device-code.max-failed-approvals (kn-dev spec p8/03 R17).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     },
     {
       "key": "identity.password.lockout-threshold",
@@ -2221,6 +2355,249 @@
       },
       "default": null,
       "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.client-metadata-documents.enabled",
+      "label": "URL clients",
+      "description": "Whether an OAuth client may sign users in with a client_id that is an https URL of its client ID metadata document (kn-dev spec p8/07 C7), as MCP clients do. Off: such a client is refused at authorize, the token endpoint answers invalid_client, and every refresh of an existing grant is refused (client-not-allowed). The issuer metadata's client_id_metadata_document_supported follows it.",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.client-metadata-documents.allowed-hosts",
+      "label": "URL client hosts",
+      "description": "The hosts a URL client's client_id may name (kn-dev spec p8/07 C7, C17): an exact host (example.com) or a wildcard for its subdomains (*.example.com, not the host itself). Empty: any host. A tenant's list applies on top of the platform's: a host must pass both. A host that stops passing ends its grants at their next refresh.",
+      "category": "identity",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.client-metadata-documents.private-hosts",
+      "label": "URL client private hosts",
+      "description": "Exact host:port destinations the client metadata document fetch may reach although they resolve to a private address (kn-dev spec p8/07 C8): only for a test stack whose document host is private. net.egress.allowed-hosts is never used for this fetch.",
+      "category": "identity",
+      "schema": {
+        "type": "array",
+        "maxItems": 20,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 260,
+          "pattern": "^[a-z0-9.-]+:[0-9]{1,5}$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.fetch-timeout-ms",
+      "label": "URL client fetch timeout",
+      "description": "The deadline of one client metadata document fetch, connect to last byte (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 3000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.max-bytes",
+      "label": "URL client document size",
+      "description": "The largest client metadata document kn-identity reads; a longer body fails the client (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 16384
+      },
+      "default": 5120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.cache-max-seconds",
+      "label": "URL client cache ceiling",
+      "description": "The longest a fetched client metadata document is kept, whatever its Cache-Control max-age says (kn-dev spec p8/07 C8); at least 60 s.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.negative-cache-seconds",
+      "label": "URL client failure cache",
+      "description": "How long a failed client metadata document fetch or check is remembered per URL, so a broken client cannot make kn-identity fetch on every request (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.cache-entries",
+      "label": "URL client cache size",
+      "description": "The most client metadata documents one replica keeps, least recently used out (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.max-concurrent-fetches",
+      "label": "URL client concurrent fetches",
+      "description": "The most client metadata document fetches one replica runs at once; an authorize request over it answers the error page (busy) and fetches nothing (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.max-concurrent-per-host",
+      "label": "URL client fetches per host",
+      "description": "The most client metadata document fetches one replica runs at once to one host (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.client-metadata-documents.per-host-fetches-per-minute",
+      "label": "URL client host fetch rate",
+      "description": "The most client metadata document fetches (cache misses) one replica makes to one host per minute (kn-dev spec p8/07 C8).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 6000
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.oauth-resources.access-token-ttl-seconds",
+      "label": "Resource token lifetime",
+      "description": "The lifetime of an access token a URL client gets for a module route (a resource token, kn-dev spec p8/07 C13). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 3600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.oauth-resources.max-live-grants-per-client",
+      "label": "Resource grants per client",
+      "description": "The most live grants one user may hold for one URL client; a new sign-in past it revokes the oldest (grant-limit, kn-dev spec p8/07 C13). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
         "tenant"
       ],
       "exposure": "admin",

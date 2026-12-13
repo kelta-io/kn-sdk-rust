@@ -1,0 +1,27 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "columns",
+      "columns": [
+        {
+          "blocks": []
+        },
+        {
+          "blocks": []
+        },
+        {
+          "blocks": []
+        },
+        {
+          "blocks": []
+        },
+        {
+          "blocks": []
+        }
+      ]
+    }
+  ]
+}

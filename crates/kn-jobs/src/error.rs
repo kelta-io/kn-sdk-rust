@@ -13,6 +13,20 @@ pub enum JobError {
     /// A job that cannot be enqueued as given.
     #[error("invalid job: {0}")]
     Invalid(String),
+    /// Its node context could not be made or has ended (kn-dev spec p9/06 R2, R3): nothing is
+    /// enqueued.
+    #[error("the node context has ended: {0}")]
+    ContextEnded(crate::EndReason),
+}
+
+impl From<crate::ContextError> for JobError {
+    fn from(error: crate::ContextError) -> Self {
+        match error {
+            crate::ContextError::Db(e) => Self::from(e),
+            crate::ContextError::Ended(reason) => Self::ContextEnded(reason),
+            crate::ContextError::OutOfReach => Self::ContextEnded(crate::EndReason::OutOfReach),
+        }
+    }
 }
 
 impl From<sqlx::Error> for JobError {
