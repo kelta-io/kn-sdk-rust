@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-usage.v1.schema.json",
+  "title": "Org node usage v1 (the org-node-usage resource)",
+  "description": "What one org node and its subtree use, meter by meter (kn-dev spec p9/11 R23). The id is the node's. `used` is the subtree's usage, `direct` the node's own. `limit` and `limitSource` only on a `quota:<name>` entry of a capped node; `periodStart` and `periodEnd` (the UTC day) only on `api-calls` and `flow-runs`. Meters come in this order: `seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs`, then each active node quota's `quota:<name>` by name.",
+  "type": "object",
+  "required": ["type", "id", "attributes", "relationships"],
+  "additionalProperties": true,
+  "properties": {
+    "type": { "const": "org-node-usage" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": {
+      "type": "object",
+      "required": ["meters"],
+      "additionalProperties": false,
+      "properties": {
+        "meters": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/meter" }
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": ["orgNode"],
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": { "const": "org-nodes" },
+                "id": { "type": "string", "format": "uuid" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": { "type": "object" }
+  },
+  "$defs": {
+    "meter": {
+      "type": "object",
+      "required": ["meter", "label", "used", "direct", "limit"],
+      "additionalProperties": false,
+      "properties": {
+        "meter": {
+          "type": "string",
+          "pattern": "^(seats|portal-seats|nodes|api-calls|flow-runs|quota:[a-z][a-z0-9-]{0,62})$"
+        },
+        "label": { "type": "string" },
+        "used": { "type": "integer", "minimum": 0 },
+        "direct": { "type": "integer", "minimum": 0 },
+        "limit": { "type": ["integer", "null"], "minimum": 0 },
+        "limitSource": { "enum": ["override", "entitlement", "default"] },
+        "periodStart": { "type": "string", "format": "date-time" },
+        "periodEnd": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

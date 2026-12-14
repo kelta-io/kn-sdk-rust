@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "checkout",
+      "path": "/checkout",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "ACC_BILLING__CHECKOUT",
+      "kind": "sse",
+      "actsFor": "caller",
+      "principal": true
+    }
+  ]
+}

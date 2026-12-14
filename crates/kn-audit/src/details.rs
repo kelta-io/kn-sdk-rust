@@ -363,6 +363,41 @@ details! {
     }
     /// `org-assignment.deleted`: the removed assignment's ids.
     "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-node-domain.added` (kn-dev spec p9/10 R36): the host and its node.
+    "org-node-domain.added" => OrgNodeDomainAdded { host: String, org_node: Uuid }
+    /// `org-node-domain.verified`: the host and the holding's generation.
+    "org-node-domain.verified" => OrgNodeDomainVerified { host: String, generation: i64 }
+    /// `org-node-domain.lapsed`: the host and why (`proof-missing`, `taken-over`, `reserved`).
+    "org-node-domain.lapsed" => OrgNodeDomainLapsed { host: String, reason: String }
+    /// `org-node-domain.expired`: the host and its status when the job deleted it.
+    "org-node-domain.expired" => OrgNodeDomainExpired { host: String, status: String }
+    /// `org-node-domain.moved`: the host and the old and new nodes.
+    "org-node-domain.moved" => OrgNodeDomainMoved { host: String, old_org_node: Uuid, new_org_node: Uuid }
+    /// `org-node-domain.removed`: the host and its status when removed.
+    "org-node-domain.removed" => OrgNodeDomainRemoved { host: String, status: String }
+    /// `org-node-email-domain.added` (kn-dev spec p9/09 R32): the domain, the node and the method
+    /// it names, if any.
+    "org-node-email-domain.added" => OrgNodeEmailDomainAdded { domain: String, org_node: Uuid, sign_in_method: Option<String> }
+    /// `org-node-email-domain.verified`: the domain.
+    "org-node-email-domain.verified" => OrgNodeEmailDomainVerified { domain: String }
+    /// `org-node-email-domain.lapsed`: the domain and why (`proof-missing`, `reserved`).
+    "org-node-email-domain.lapsed" => OrgNodeEmailDomainLapsed { domain: String, reason: String }
+    /// `org-node-email-domain.expired`: the domain and its status when the job deleted it.
+    "org-node-email-domain.expired" => OrgNodeEmailDomainExpired { domain: String, status: String }
+    /// `org-node-email-domain.moved`: the domain and the old and new nodes.
+    "org-node-email-domain.moved" => OrgNodeEmailDomainMoved { domain: String, old_org_node: Uuid, new_org_node: Uuid }
+    /// `org-node-email-domain.removed`: the domain and its status when removed.
+    "org-node-email-domain.removed" => OrgNodeEmailDomainRemoved { domain: String, status: String }
+    /// `domain-certificate.issued`: the host, the generation and `notAfter` (RFC 3339).
+    "domain-certificate.issued" => DomainCertificateIssued { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.renewed`: as `issued`.
+    "domain-certificate.renewed" => DomainCertificateRenewed { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.failed`: the ACME problem type, never a key or a nonce.
+    "domain-certificate.failed" => DomainCertificateFailed { host: String, generation: i64, error_type: String }
+    /// `domain-certificate.revocation-failed`: the attempts made.
+    "domain-certificate.revocation-failed" => DomainCertificateRevocationFailed { host: String, generation: i64, attempts: i64 }
+    /// `domain-certificate.key-read`: the edge call's `jti`, never the key.
+    "domain-certificate.key-read" => DomainCertificateKeyRead { host: String, generation: i64, jti: String }
     /// `org-node-invitation.sent` (kn-dev spec p9/07 R36): the ids and whether the email had a
     /// user, never an email or a name.
     "org-node-invitation.sent" => OrgNodeInvitationSent {
@@ -515,6 +550,16 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `acting-principal-token.issued` (kn-dev spec p5/01 C28), coalesced per caller, principal and
+    /// route: the install, the route's key, the token's `jti` and `exp`; never a token.
+    "acting-principal-token.issued" => ActingPrincipalTokenIssued {
+        tenant_module: Uuid,
+        route: String,
+        jti: Uuid,
+        exp: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
     /// `module-signing-key.rotated` (kn-dev spec p4/02 C3, C25): the ring's keys, never a private key.
     "module-signing-key.rotated" => ModuleSigningKeyRotated {
         purpose: String,
@@ -642,7 +687,16 @@ details! {
     "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
     /// `federated-user.provisioned` (kn-dev spec p5/07 C14): the provider, the created user's
     /// status and profile name, the skipped attributes. Never a claim value, email or subject.
-    "federated-user.provisioned" => FederatedUserProvisioned { provider: String, status: String, profile: Option<String>, skipped: Vec<String> }
+    /// Kn-dev spec p9/09 R16: a node-bound provider's create also names the email domain's node
+    /// and the assignment created there (null without a mapped profile).
+    "federated-user.provisioned" => FederatedUserProvisioned {
+        provider: String,
+        status: String,
+        profile: Option<String>,
+        skipped: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
+    }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {
@@ -651,6 +705,10 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] from_profile: Option<Option<String>>,
         #[serde(skip_serializing_if = "Option::is_none")] to_profile: Option<String>,
         skipped: Vec<String>,
+        /// Kn-dev spec p9/09 R17: a node-bound provider's reapply, the email domain's node.
+        #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
+        /// Kn-dev spec p9/09 R17: the user's assignment at that node, null when none.
+        #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
     }
     /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
     /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
@@ -894,6 +952,8 @@ mod tests {
             from_profile: Some(None),
             to_profile: Some("Standard User".into()),
             skipped: vec![],
+            org_node: None,
+            assignment: None,
         };
         assert_eq!(
             serde_json::to_string(&remapped).unwrap(),

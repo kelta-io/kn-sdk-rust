@@ -30,7 +30,8 @@
         "service": "kn-shell"
       },
       "auth": "public",
-      "responseHeaders": "shell"
+      "responseHeaders": "shell",
+      "customHosts": "shared"
     },
     {
       "id": "shell.setup",

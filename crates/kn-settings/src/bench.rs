@@ -37,6 +37,7 @@ fn layers() -> Layers {
             protected: false,
             guard: false,
             local: false,
+            combine: None,
             owner: "core".into(),
         })
         .collect();

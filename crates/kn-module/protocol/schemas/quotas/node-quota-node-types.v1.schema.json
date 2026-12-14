@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+  "title": "Node quota node types v1 (node-quotas.nodeTypes)",
+  "description": "The org node types a node quota caps (kn-dev spec p9/11 R1): 1-20 unique org-node-types names. Never the root type (400 rootTypeNotAllowed); a type a quota names cannot be deleted (409 IN_USE).",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 20,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "x-kn-ref": {
+      "type": "org-node-types",
+      "by": "key",
+      "scope": "tenant",
+      "onDelete": "restrict"
+    }
+  },
+  "examples": [
+    [
+      "customer"
+    ]
+  ]
+}

@@ -22,6 +22,9 @@ use crate::module::State;
 
 /// `Kn-Access-Token`.
 pub(crate) const ACCESS_TOKEN: &str = "kn-access-token";
+/// The install's principal token on an acting route that declares `principal`, bound by `pth`
+/// (kn-dev spec p5/01 C25, C27).
+pub(crate) const PRINCIPAL_TOKEN: &str = "kn-principal-token";
 /// `Idempotency-Key`.
 pub(crate) const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
@@ -250,6 +253,7 @@ async fn verify(
         content_type: header(header::CONTENT_TYPE.as_str()),
         idempotency_key: header(IDEMPOTENCY_KEY),
         access_token: header(ACCESS_TOKEN),
+        principal_token: header(PRINCIPAL_TOKEN),
         body,
     };
     let now = now();
@@ -283,6 +287,8 @@ fn context(state: &State, headers: &HeaderMap, verified: kn_jose::verify::Verifi
         idempotency_key: header(IDEMPOTENCY_KEY),
         traceparent: header("traceparent"),
         access_token: header(ACCESS_TOKEN).map(Secret::new),
+        // Bound by `pth` (M10); reached only through `RouteCall::principal()` (kn-dev spec p5/01 C27).
+        principal_token: header(PRINCIPAL_TOKEN).map(Secret::new),
         // M1 admitted exactly this credential; it is kept only for `assertion()` (kn-dev spec
         // p6/04 C6).
         assertion: Secret::new(
@@ -839,7 +845,10 @@ pub(crate) mod tests {
             {"key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required",
                 "permission": "API_ACCESS", "answer": {"kind": "redirect", "hosts": ["checkout.example.com"]}},
             {"key": "portal-sessions", "path": "/portal-sessions", "methods": ["POST"], "auth": "required",
-                "permission": "API_ACCESS"}
+                "permission": "API_ACCESS"},
+            // Kn-dev spec p5/01 C22: an acting route that declares `principal`.
+            {"key": "checkout", "path": "/checkout", "methods": ["POST"], "auth": "required",
+                "permission": "ACC__CHECKOUT", "actsFor": "caller", "principal": true}
         ]})
     }
 
@@ -900,6 +909,7 @@ pub(crate) mod tests {
             .route("stripe-webhook", ok)
             .route("checkout-sessions", ok)
             .route("portal-sessions", ok)
+            .route("checkout", ok)
             .ws("live", ["kn.test"], |_, _| async {})
             .build()
             .unwrap()

@@ -41,6 +41,7 @@ fn definition(key: &str, scopes: &[Scope], default: Value) -> Definition {
         protected: false,
         guard: false,
         local: false,
+        combine: None,
         owner: "module:kn-edge".into(),
     }
 }

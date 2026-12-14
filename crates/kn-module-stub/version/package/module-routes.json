@@ -25,6 +25,15 @@
       "kind": "ws"
     },
     {
+      "key": "own",
+      "path": "/own",
+      "methods": ["GET"],
+      "auth": "required",
+      "permission": "VIEW_SETUP",
+      "actsFor": "caller",
+      "principal": true
+    },
+    {
       "key": "hook",
       "path": "/hook",
       "methods": ["POST"],

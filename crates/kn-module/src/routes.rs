@@ -173,6 +173,9 @@ pub struct RouteCall {
     route: RouteClaim,
     headers: RouteHeaders,
     in_flight: Option<crate::router::InFlight>,
+    /// The route declares `principal` (kn-dev spec p5/01 C22); the router admitted the call only
+    /// with a verified `Kn-Principal-Token` then, and only without one otherwise (C27).
+    principal: bool,
 }
 
 impl RouteCall {
@@ -243,6 +246,7 @@ impl RouteCall {
             route: input.route.clone(),
             headers,
             in_flight: input.in_flight.clone(),
+            principal: input.principal,
         }
     }
 
@@ -388,6 +392,46 @@ impl RouteCall {
         } else {
             self.call.platform()
         }
+    }
+
+    /// A second client of the platform's API with the **install's principal token** (kn-dev spec
+    /// p5/01 C22–C27): `Some` exactly on a route that declares `principal: true` whose call
+    /// carries the verified `Kn-Principal-Token` (the router refused every other combination);
+    /// `None` everywhere else. [`RouteCall::platform`] stays the caller's delegated token.
+    ///
+    /// This client reaches what the install's principal reaches, across the whole tenant, whoever
+    /// the caller is: the platform does not narrow it. Use it only for the module's own state
+    /// (C26): filter every row read through it to the caller (`caller().sub`) or the caller's node
+    /// (`caller().node()`) before answering, acting or deciding on it, never answer the caller
+    /// with a row the filter did not pass, and read or write the caller's data through
+    /// [`RouteCall::platform`] only. Its deadline is `platform()`'s; like every
+    /// [`PlatformClient`] it borrows the call, so it cannot outlive the handler, and its token is
+    /// a [`kn_config::Secret`], never logged.
+    ///
+    /// ```
+    /// fn borrow(call: &kn_module::routes::RouteCall) -> Option<kn_module::PlatformClient<'_>> {
+    ///     call.principal()
+    /// }
+    /// ```
+    ///
+    /// The client cannot outlive the call (`principal_client_cannot_outlive_the_call`):
+    ///
+    /// ```compile_fail
+    /// fn keep(call: &kn_module::routes::RouteCall) -> Option<kn_module::PlatformClient<'static>> {
+    ///     call.principal()
+    /// }
+    /// ```
+    pub fn principal(&self) -> Option<PlatformClient<'_>> {
+        if !self.principal || self.kind != RouteKind::Http {
+            None
+        } else {
+            self.call.principal_platform()
+        }
+    }
+
+    /// `true` when the route declares `principal` (kn-dev spec p5/01 C22).
+    pub fn has_principal(&self) -> bool {
+        self.principal
     }
 }
 
@@ -800,6 +844,8 @@ struct RouteInput {
     body: Bytes,
     route: RouteClaim,
     public: bool,
+    /// The declaration's `principal` (kn-dev spec p5/01 C22).
+    principal: bool,
     timeout: Option<Duration>,
     keepalive: Duration,
     in_flight: Option<crate::router::InFlight>,
@@ -818,6 +864,7 @@ impl RouteInput {
             .iter()
             .find(|declared| declared.key == route.key)?;
         let public = declared.access == Access::Public;
+        let principal = declared.principal;
         let timeout = Some(Duration::from_millis(declared.timeout_ms));
         Some(Self {
             keepalive: incoming.state.config.sse_keepalive,
@@ -827,6 +874,7 @@ impl RouteInput {
             body: incoming.body,
             route,
             public,
+            principal,
             timeout,
         })
     }
@@ -835,25 +883,35 @@ impl RouteInput {
 /// C17: the route endpoint the signed `route.key` claim names, after its own `maxBodyBytes`.
 /// No claim, a key with no handler or no declaration is `404`; a claim whose `actsFor` differs
 /// from the declaration's is `401` (kn-dev spec p5/01 C20: the module never mistakes which token
-/// it holds); a larger body is `413`.
+/// it holds), and so is one whose `pth` presence differs from the declaration's `principal`, either
+/// way (C27); a larger body is `413`.
 fn pick<T: Clone>(
     routes: &BTreeMap<String, (RouteKind, T)>,
     caps: Option<&ModuleRoutesFile>,
-    claim: Option<(&str, bool)>,
+    claim: Option<Claimed<'_>>,
     body_len: usize,
 ) -> Result<T, StatusCode> {
-    let (key, acts_for) = claim.ok_or(StatusCode::NOT_FOUND)?;
+    let Claimed { key, acts_for, pth } = claim.ok_or(StatusCode::NOT_FOUND)?;
     let (_, endpoint) = routes.get(key).ok_or(StatusCode::NOT_FOUND)?;
     let declared = caps
         .and_then(|file| file.routes.iter().find(|route| route.key == key))
         .ok_or(StatusCode::NOT_FOUND)?;
-    if declared.acts_for != acts_for {
+    if declared.acts_for != acts_for || declared.principal != pth {
         return Err(StatusCode::UNAUTHORIZED);
     }
     if u64::try_from(body_len).unwrap_or(u64::MAX) > declared.max_body_bytes {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
     Ok(endpoint.clone())
+}
+
+/// What the verified claims say of a route call: the `route.key`, whether `route.actsFor` is
+/// present, and whether `pth` is (kn-dev spec p5/01 C27).
+#[derive(Clone, Copy, Debug)]
+struct Claimed<'a> {
+    key: &'a str,
+    acts_for: bool,
+    pth: bool,
 }
 
 /// The one endpoint the router serves `/routes{rest}` with (C17): it dispatches by the claim.
@@ -865,10 +923,15 @@ pub(crate) fn dispatcher() -> Endpoint {
                 .verified
                 .route()
                 .map(|route| (route.key, route.acts_for.is_some()));
+            let pth = incoming.ctx.verified.claims.contains_key("pth");
             let picked = pick(
                 &incoming.state.registry.routes,
                 incoming.state.route_caps.as_ref(),
-                claim.as_ref().map(|(key, acts_for)| (key.as_str(), *acts_for)),
+                claim.as_ref().map(|(key, acts_for)| Claimed {
+                    key: key.as_str(),
+                    acts_for: *acts_for,
+                    pth,
+                }),
                 incoming.body.len(),
             );
             match picked {
@@ -965,6 +1028,14 @@ mod tests {
     use super::*;
     use crate::actions::test_support::context;
 
+    fn c(key: &str, acts_for: bool) -> Claimed<'_> {
+        Claimed {
+            key,
+            acts_for,
+            pth: false,
+        }
+    }
+
     fn declared(key: &str, kind: kn_routes::Kind, access: Access, max_body_bytes: u64) -> ModuleRoute {
         ModuleRoute {
             key: key.to_owned(),
@@ -974,6 +1045,7 @@ mod tests {
             kind,
             acts_for: false,
             oauth_resource: false,
+            principal: false,
             delegated_callers: false,
             request_headers: Vec::new(),
             timeout_ms: 10_000,
@@ -1018,6 +1090,7 @@ mod tests {
             timeout: Some(Duration::from_secs(10)),
             keepalive: Duration::from_secs(30),
             in_flight: None,
+            principal: false,
         }
     }
 
@@ -1035,24 +1108,24 @@ mod tests {
             ],
         };
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("large", false)), 10),
+            pick(&routes, Some(&caps), Some(c("large", false)), 10),
             Ok("large endpoint")
         );
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("small", false)), 4),
+            pick(&routes, Some(&caps), Some(c("small", false)), 4),
             Ok("small endpoint")
         );
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("small", false)), 5),
+            pick(&routes, Some(&caps), Some(c("small", false)), 5),
             Err(StatusCode::PAYLOAD_TOO_LARGE)
         );
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("other", false)), 0),
+            pick(&routes, Some(&caps), Some(c("other", false)), 0),
             Err(StatusCode::NOT_FOUND)
         );
         assert_eq!(pick(&routes, Some(&caps), None, 0), Err(StatusCode::NOT_FOUND));
         assert_eq!(
-            pick(&routes, None, Some(("large", false)), 0),
+            pick(&routes, None, Some(c("large", false)), 0),
             Err(StatusCode::NOT_FOUND)
         );
     }
@@ -1371,6 +1444,7 @@ mod tests {
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
                 in_flight: None,
+                principal: false,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1406,6 +1480,7 @@ mod tests {
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
                 in_flight: None,
+                principal: false,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1451,6 +1526,7 @@ mod tests {
                     timeout: Some(Duration::from_secs(10)),
                     keepalive: Duration::from_secs(30),
                     in_flight: None,
+                    principal: false,
                 },
                 kind,
             )
@@ -1493,16 +1569,133 @@ mod tests {
             ],
         };
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("acting", true)), 0),
+            pick(&routes, Some(&caps), Some(c("acting", true)), 0),
             Ok("acting endpoint")
         );
-        assert_eq!(pick(&routes, Some(&caps), Some(("own", false)), 0), Ok("own endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some(c("own", false)), 0), Ok("own endpoint"));
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("acting", false)), 0),
+            pick(&routes, Some(&caps), Some(c("acting", false)), 0),
             Err(StatusCode::UNAUTHORIZED)
         );
         assert_eq!(
-            pick(&routes, Some(&caps), Some(("own", true)), 0),
+            pick(&routes, Some(&caps), Some(c("own", true)), 0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+    }
+
+    /// Kn-dev spec p5/01 C27: an acting route call whose route declares `principal`, with the two
+    /// tokens as the router admitted them.
+    fn principal_call(declared: bool, principal: Option<&str>, kind: RouteKind) -> RouteCall {
+        let mut claims = route_claims("checkout", false);
+        claims["route"]["actsFor"] = json!("caller");
+        if principal.is_some() {
+            claims["pth"] = json!("pth");
+        }
+        let ctx = crate::actions::test_support::context_with_principal(claims, "delegated-token", principal);
+        let route = ctx.verified.route().unwrap();
+        RouteCall::new(
+            &RouteInput {
+                ctx,
+                parts: request(Method::POST, "/routes/checkout", &[]),
+                body: Bytes::new(),
+                route,
+                public: false,
+                principal: declared,
+                timeout: Some(Duration::from_secs(10)),
+                keepalive: Duration::from_secs(30),
+                in_flight: None,
+            },
+            kind,
+        )
+    }
+
+    /// Kn-dev spec p5/01 C27: `principal()` is a second client with the principal token.
+    #[test]
+    fn principal_gives_a_separate_client() {
+        let call = principal_call(true, Some("principal-token"), RouteKind::Http);
+        assert!(call.has_principal());
+        assert_eq!(call.principal().unwrap().bearer(), "principal-token");
+        assert_eq!(call.platform().unwrap().bearer(), "delegated-token");
+        // Its deadline is `platform()`'s.
+        assert_eq!(call.principal().unwrap().deadline, call.platform().unwrap().deadline);
+    }
+
+    /// Kn-dev spec p5/01 C27: the principal token is a `Secret`: never in a `Debug`.
+    #[test]
+    fn the_principal_token_is_kept_redacted() {
+        let call = principal_call(true, Some("principal-token-xyz"), RouteKind::Http);
+        let kept = call.context().principal_token.as_ref().unwrap();
+        assert!(!format!("{kept:?}").contains("principal-token-xyz"));
+        assert_eq!(kept.expose(), "principal-token-xyz");
+    }
+
+    /// Kn-dev spec p5/01 C27: on a principal route `platform()` is still the delegated token.
+    #[test]
+    fn platform_stays_the_delegated_token_on_a_principal_route() {
+        let call = principal_call(true, Some("principal-token"), RouteKind::Http);
+        assert!(call.acts_for());
+        assert_eq!(call.platform().unwrap().bearer(), "delegated-token");
+        assert_ne!(call.platform().unwrap().bearer(), call.principal().unwrap().bearer());
+    }
+
+    /// Kn-dev spec p5/01 C27: no declaration, no principal client, even with a token; and an
+    /// `sse` or `ws` kind never has one.
+    #[test]
+    fn principal_is_none_without_the_declaration() {
+        assert!(
+            principal_call(false, Some("principal-token"), RouteKind::Http)
+                .principal()
+                .is_none()
+        );
+        assert!(principal_call(false, None, RouteKind::Http).principal().is_none());
+        assert!(principal_call(true, None, RouteKind::Http).principal().is_none());
+        assert!(
+            principal_call(true, Some("principal-token"), RouteKind::Sse)
+                .principal()
+                .is_none()
+        );
+        assert!(
+            principal_call(true, Some("principal-token"), RouteKind::Ws)
+                .principal()
+                .is_none()
+        );
+    }
+
+    /// Kn-dev spec p5/01 C27: a call whose `pth` presence differs from the route's `principal`
+    /// declaration is `401`, both ways.
+    #[test]
+    fn pth_must_match_the_declaration() {
+        let mut routes = BTreeMap::new();
+        routes.insert("checkout".to_owned(), (RouteKind::Http, "checkout endpoint"));
+        routes.insert("plans".to_owned(), (RouteKind::Http, "plans endpoint"));
+        let access = || Access::Required {
+            permission: "ACC__USE".into(),
+        };
+        let mut checkout = declared("checkout", kn_routes::Kind::Http, access(), 1024);
+        checkout.acts_for = true;
+        checkout.principal = true;
+        let mut plans = declared("plans", kn_routes::Kind::Http, access(), 1024);
+        plans.acts_for = true;
+        let caps = ModuleRoutesFile {
+            routes: vec![checkout, plans],
+        };
+        let claimed = |key, acts_for, pth| Some(Claimed { key, acts_for, pth });
+        assert_eq!(
+            pick(&routes, Some(&caps), claimed("checkout", true, true), 0),
+            Ok("checkout endpoint")
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), claimed("plans", true, false), 0),
+            Ok("plans endpoint")
+        );
+        // A principal route's call without `pth`.
+        assert_eq!(
+            pick(&routes, Some(&caps), claimed("checkout", true, false), 0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        // `pth` on an acting route that does not declare it.
+        assert_eq!(
+            pick(&routes, Some(&caps), claimed("plans", true, true), 0),
             Err(StatusCode::UNAUTHORIZED)
         );
     }

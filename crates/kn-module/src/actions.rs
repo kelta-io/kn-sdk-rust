@@ -402,11 +402,20 @@ pub(crate) mod test_support {
             idempotency_key: Some("0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b".to_owned()),
             traceparent: None,
             access_token: token.map(|token| Secret::new(token.to_owned())),
+            principal_token: None,
             assertion: Secret::new(String::new()),
             received: Instant::now(),
             api,
             verified,
         })
+    }
+
+    /// A context with `claims`, `token` as `Kn-Access-Token` and `principal` as
+    /// `Kn-Principal-Token` (kn-dev spec p5/01 C27).
+    pub(crate) fn context_with_principal(claims: Value, token: &str, principal: Option<&str>) -> Arc<CallContext> {
+        let mut ctx = Arc::into_inner(context(claims, Some(token))).unwrap();
+        ctx.principal_token = principal.map(|p| Secret::new(p.to_owned()));
+        Arc::new(ctx)
     }
 
     /// An install's ordinary call: tenant claims and a token.

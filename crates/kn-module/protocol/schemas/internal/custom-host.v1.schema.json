@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/custom-host.v1.schema.json",
+  "title": "Custom host v1",
+  "description": "A host's one holder (kn-dev spec p9/10 R12, R18).",
+  "type": "object",
+  "required": [
+    "host",
+    "tenantId",
+    "domainId",
+    "orgNodeId",
+    "generation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 253
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "domainId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "orgNodeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "format": "int64",
+      "description": "Changes whenever the holder changes."
+    }
+  }
+}

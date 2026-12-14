@@ -268,7 +268,7 @@ pub struct PlatformClient<'a> {
     token: Token<'a>,
     tenant_slug: &'a str,
     traceparent: Option<&'a str>,
-    deadline: Option<tokio::time::Instant>,
+    pub(crate) deadline: Option<tokio::time::Instant>,
     idempotency_key: Option<&'a str>,
     run_id: Option<Uuid>,
 }
@@ -288,6 +288,28 @@ impl<'call> PlatformClient<'call> {
             deadline: deadline.map(tokio::time::Instant::from_std),
             idempotency_key: ctx.idempotency_key.as_deref(),
             run_id: run,
+        })
+    }
+
+    /// The token this client sends (tests only).
+    #[cfg(test)]
+    pub(crate) fn bearer(&self) -> &str {
+        self.token.expose()
+    }
+
+    /// The principal client of an acting route call that declares `principal` (kn-dev spec p5/01
+    /// C27): the call's `Kn-Principal-Token`, bound by `pth`; `None` when the call carries none.
+    pub(crate) fn for_principal(ctx: &'call Arc<CallContext>, deadline: Option<Instant>) -> Option<Self> {
+        let token = ctx.principal_token.as_ref()?;
+        let tenant_slug = ctx.tenant_slug.as_deref()?;
+        Some(Self {
+            api: &ctx.api,
+            token: Token::Call(token),
+            tenant_slug,
+            traceparent: ctx.traceparent.as_deref(),
+            deadline: deadline.map(tokio::time::Instant::from_std),
+            idempotency_key: ctx.idempotency_key.as_deref(),
+            run_id: None,
         })
     }
 
@@ -1161,7 +1183,7 @@ impl Query {
 /// Which flow run an event names (spec p4/05 C23).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RunLink {
-    /// The action call's `runId`, when it has one.
+    /// The flow run of the call, when it is a flow action's step (`CallMeta::flow_run`).
     #[default]
     Call,
     /// This run.
@@ -1597,6 +1619,7 @@ mod tests {
             idempotency_key: idempotency_key.map(str::to_owned),
             traceparent: Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".into()),
             access_token: token.map(|token| Secret::new(token.to_owned())),
+            principal_token: None,
             assertion: Secret::new(String::new()),
             received: Instant::now(),
             api,

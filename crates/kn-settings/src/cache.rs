@@ -432,6 +432,7 @@ mod tests {
                 protected: false,
                 guard: false,
                 local: false,
+                combine: None,
                 owner: "core".into(),
             }],
             ..Layers::default()

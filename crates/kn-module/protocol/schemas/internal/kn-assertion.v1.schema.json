@@ -44,6 +44,11 @@
       "format": "uuid",
       "description": "(kn-dev spec p9/02 C13, R26) The assignment the credential is bound to: the access token's `org_assignment`, or the PAT's assignment. Present exactly when `sub` is, with `nid`. Core reads it in the request's `TenantTx` and refuses one that is missing, another user's, at another node or not live; a re-created assignment at the same node has another id, so it never stands for a removed one."
     },
+    "hnid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p9/10 R23) The host node: the org node of the custom host the request arrived on, from the edge's host registry. Present only on a request the edge forwarded for a custom host. Core uses it only to bind a guest; it never changes a signed-in caller's binding (`nid`, `aid`), and kn-identity ignores it."
+    },
     "htm": {
       "type": "string",
       "pattern": "^[A-Z]+$",

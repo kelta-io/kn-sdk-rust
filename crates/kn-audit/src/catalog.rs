@@ -356,7 +356,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Containment),
-        producers: &["kn-core"],
+        producers: &["kn-core", "kn-identity"],
     },
     CatalogEntry {
         name: "access.denied",
@@ -656,6 +656,14 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "delegated-token.issued",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "acting-principal-token.issued",
         category: "module",
         severity: Severity::Info,
         scope: Scope::Tenant,
@@ -1049,6 +1057,144 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p9/10 R36: custom domains and their certificates.
+    CatalogEntry {
+        name: "org-node-domain.added",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-domain.verified",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-domain.lapsed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-domain.expired",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-domain.moved",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-domain.removed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p9/09 R32: email domains.
+    CatalogEntry {
+        name: "org-node-email-domain.added",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-email-domain.verified",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-email-domain.lapsed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-email-domain.expired",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-email-domain.moved",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node-email-domain.removed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "domain-certificate.issued",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "domain-certificate.renewed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "domain-certificate.failed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "domain-certificate.revocation-failed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "domain-certificate.key-read",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p9/07 R36: an invitation to an org node.
     CatalogEntry {
         name: "org-node-invitation.sent",
@@ -1286,7 +1432,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 140);
+        assert_eq!(file.len(), 158);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

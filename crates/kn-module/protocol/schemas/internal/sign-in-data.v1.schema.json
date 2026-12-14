@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1.5 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its theme and its identity copy; v1.5, kn-dev spec p9/08 R14: with the `orgNode` parameter, the theme, copy and `brandName` resolve at the tenant and that node's path (never a profile or user value), and `orgNodeId` names the node used. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "title": "Sign-in data v1.6 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its theme and its identity copy; v1.5, kn-dev spec p9/08 R14: with the `orgNode` parameter, the theme, copy and `brandName` resolve at the tenant and that node's path (never a profile or user value), and `orgNodeId` names the node used. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB. v1.6, kn-dev spec p9/09 R20, R21, R25: each method's `id` and `orgNodeId` (null for a tenant-wide method), a node-bound oidc method's `emailDomains`, `discoveryPath` (the path of the `discoveryNode` parameter's node), `homeRealmForm`, and with the `homeRealmDomain` parameter `homeRealm`.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,10 @@
     "locale",
     "messages",
     "orgNodeId",
-    "brandName"
+    "brandName",
+    "discoveryPath",
+    "homeRealmForm",
+    "homeRealm"
   ],
   "properties": {
     "tenantId": {
@@ -74,6 +77,52 @@
       ],
       "maxLength": 100,
       "description": "The effective `ui.brand.name` at the node (kn-dev spec p9/08 R14); null when unset, and kn-identity then shows the tenant's name."
+    },
+    "discoveryPath": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": "(v1.6, kn-dev spec p9/09 R20) The path of the `discoveryNode` parameter's node, nearest first, the root (the tenant's id) last; `[root]` when the parameter is absent or names no node of the tenant. kn-identity offers a node-bound method only when its `orgNodeId` is on this path."
+    },
+    "homeRealmForm": {
+      "type": "boolean",
+      "description": "(v1.6, kn-dev spec p9/09 R21) True when the tenant has at least one `ACTIVE` email domain with a `signInMethod`: the page renders `form#home-realm`."
+    },
+    "homeRealm": {
+      "description": "(v1.6, kn-dev spec p9/09 R21, R22, R23) Only answered for the `homeRealmDomain` parameter, else null: the tenant's `ACTIVE` email domain of that name when its `signInMethod` names a method this answer sends (enabled and ready), whose method node is the domain's node or an ancestor of it, and whose node is the discovery node or below it. Null on every miss, all alike.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "domain",
+            "orgNodeId",
+            "method"
+          ],
+          "properties": {
+            "domain": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "orgNodeId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "method": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "maxLength": 63
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
@@ -88,9 +137,16 @@
         "userTypes",
         "profiles",
         "provider",
-        "mfa"
+        "mfa",
+        "id",
+        "orgNodeId"
       ],
       "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "(v1.6, kn-dev spec p9/09 R34) The auth-methods row's id: a session and a grant record it, and a re-created method of the same name is another method."
+        },
         "name": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
@@ -139,6 +195,14 @@
         },
         "oidc": {
           "$ref": "#/$defs/oidc"
+        },
+        "orgNodeId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "(v1.6, kn-dev spec p9/09 R12) The node an `oidc` method of a node-bound provider is bound to (the method node), or null for a tenant-wide method, whose method node is the root."
         }
       },
       "allOf": [
@@ -314,6 +378,15 @@
               "type": "null"
             }
           ]
+        },
+        "emailDomains": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "description": "(v1.6, kn-dev spec p9/09 R15) Only on a node-bound provider's method: the tenant's `ACTIVE` email domains at the provider node or below it, sorted. kn-identity refuses a sign-in whose email's domain (after its last `@`, lower-cased) is not one of them (`email-domain-not-verified`)."
         }
       }
     }
@@ -324,6 +397,7 @@
       "seeded": true,
       "methods": [
         {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0900",
           "name": "acme-sso",
           "kind": "oidc",
           "label": null,
@@ -359,9 +433,11 @@
             ],
             "issParameterSupported": true,
             "provisioning": null
-          }
+          },
+          "orgNodeId": null
         },
         {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
           "name": "password",
           "kind": "password",
           "label": null,
@@ -373,9 +449,11 @@
           "provider": null,
           "mfa": {
             "required": "never"
-          }
+          },
+          "orgNodeId": null
         },
         {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902",
           "name": "magic-link",
           "kind": "magic-link",
           "label": "Customers: email me a link",
@@ -387,7 +465,8 @@
           "provider": null,
           "mfa": {
             "required": "never"
-          }
+          },
+          "orgNodeId": null
         }
       ],
       "theme": null,
@@ -396,7 +475,12 @@
         "module.kn-identity.sign-in.heading": "Sign In"
       },
       "orgNodeId": null,
-      "brandName": null
+      "brandName": null,
+      "discoveryPath": [
+        "019a4b2c-3d4e-7f50-8a61-000000000001"
+      ],
+      "homeRealmForm": false,
+      "homeRealm": null
     }
   ]
 }

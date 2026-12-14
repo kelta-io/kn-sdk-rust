@@ -685,7 +685,7 @@
     {
       "key": "identity.password.history-depth",
       "label": "Password history",
-      "description": "Passwords a user may not reuse, the current one included.",
+      "description": "Passwords a user may not reuse, the current one included. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -696,11 +696,13 @@
       "allowedScopes": [
         "platform",
         "tier",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
-      "guard": true
+      "guard": true,
+      "combine": "max"
     },
     {
       "key": "identity.password.history-refusal-limit",
@@ -725,7 +727,7 @@
     {
       "key": "identity.password.max-age-days",
       "label": "Maximum password age",
-      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this.",
+      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -736,16 +738,18 @@
       "allowedScopes": [
         "platform",
         "tier",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
-      "guard": true
+      "guard": true,
+      "combine": "min-nonzero"
     },
     {
       "key": "identity.password.required-character-classes",
       "label": "Required character classes",
-      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase.",
+      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "array",
@@ -765,16 +769,18 @@
       "allowedScopes": [
         "platform",
         "tier",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
-      "guard": true
+      "guard": true,
+      "combine": "union"
     },
     {
       "key": "identity.password.min-length",
       "label": "Password minimum length",
-      "description": "The shortest new password, in characters.",
+      "description": "The shortest new password, in characters. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -785,11 +791,13 @@
       "allowedScopes": [
         "platform",
         "tier",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
-      "guard": true
+      "guard": true,
+      "combine": "max"
     },
     {
       "key": "identity.password.max-length",
@@ -814,7 +822,7 @@
     {
       "key": "identity.password.dictionary-check",
       "label": "Common-password check",
-      "description": "Refuse a new password that is a common password.",
+      "description": "Refuse a new password that is a common password. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "boolean"
@@ -823,26 +831,81 @@
       "allowedScopes": [
         "platform",
         "tier",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true,
+      "combine": "any"
+    },
+    {
+      "key": "identity.password.personal-data-check",
+      "label": "Personal-data check",
+      "description": "Refuse a new password that contains part of the email or name. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "category": "password-policy",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true,
+      "combine": "any"
+    },
+    {
+      "key": "identity.sign-in.allowed-methods",
+      "label": "Sign-in methods allowed at the node",
+      "description": "The sign-in methods (auth-methods names) that may bind a session to an assignment at this node and below (kn-dev spec p9/09 R24, R26). Null allows every method. Only at an org node: values along the path intersect, so a child node only narrows its parent's list.",
+      "category": "sign-in-policy",
+      "schema": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "minItems": 1,
+        "maxItems": 20,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "auth-methods"
+          }
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "org-node"
+      ],
+      "combine": "intersect",
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
       "guard": true
     },
     {
-      "key": "identity.password.personal-data-check",
-      "label": "Personal-data check",
-      "description": "Refuse a new password that contains part of the email or name.",
-      "category": "password-policy",
+      "key": "identity.mfa.required",
+      "label": "Second factor required at the node",
+      "description": "Whether binding a session to an assignment at this node and below needs a second factor, whatever the sign-in method's own MFA rule says (kn-dev spec p9/09 R24, R27). Only at an org node: true anywhere on the path holds for the whole subtree.",
+      "category": "sign-in-policy",
       "schema": {
         "type": "boolean"
       },
-      "default": true,
+      "default": false,
       "allowedScopes": [
-        "platform",
-        "tier",
-        "tenant"
+        "org-node"
       ],
+      "combine": "any",
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
       "guard": true

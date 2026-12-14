@@ -2,7 +2,9 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::{ApiPrefixes, Auth, Base, Cors, Handler, Kind, Method, Pattern, Route, Segment, Service, Target, module};
+use crate::{
+    ApiPrefixes, Auth, Base, Cors, CustomHosts, Handler, Kind, Method, Pattern, Route, Segment, Service, Target, module,
+};
 
 /// One reason a table is refused, with the routes it concerns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,6 +242,52 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
                 one(route, format!("only {GUEST_OWNER} routes can admit a guest"));
             }
         }
+        // Kn-dev spec p9/10 R21: what a route is on a custom host.
+        match route.custom_hosts {
+            Some(CustomHosts::Tenant) if !(route.tenant && route.base == Base::Root) => {
+                one(
+                    route,
+                    "customHosts tenant is only on a tenant route of base root".into(),
+                );
+            }
+            Some(CustomHosts::Shared) if route.tenant || route.base != Base::Root => {
+                one(
+                    route,
+                    "customHosts shared is only on a tenantless route of base root".into(),
+                );
+            }
+            Some(CustomHosts::Refresh) if !route.tenant || route.base != Base::Issuer => {
+                one(
+                    route,
+                    "customHosts refresh is only on a tenant route of base issuer".into(),
+                );
+            }
+            _ => {}
+        }
+        if matches!(route.custom_hosts(), CustomHosts::Shared | CustomHosts::Refresh)
+            && pattern.as_ref().is_some_and(|p| p.first_literal().is_none())
+        {
+            one(
+                route,
+                "a shared or refresh route's path must start with a literal segment".into(),
+            );
+        }
+        if route.target == Target::Handler(Handler::CustomHost)
+            && (route.tenant
+                || route.base != Base::Root
+                || route.auth != Auth::Public
+                || route.custom_hosts() != CustomHosts::Shared
+                || !route
+                    .methods
+                    .as_ref()
+                    .is_some_and(|m| m.iter().all(|m| matches!(m, Method::Get | Method::Head))))
+        {
+            one(
+                route,
+                "the custom-host handler is a tenantless public GET or HEAD route of base root with customHosts shared"
+                    .into(),
+            );
+        }
         if let Some(p) = &pattern {
             if route.tenant {
                 if p.first_literal().is_some_and(|l| RESERVED_AFTER_SLUG.contains(&l)) {
@@ -292,6 +340,21 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         });
     }
 
+    let host_handlers: Vec<String> = routes
+        .iter()
+        .filter(|r| r.target == Target::Handler(Handler::CustomHost))
+        .map(|r| r.id.clone())
+        .collect();
+    if host_handlers.len() > 1 {
+        let mut ids = host_handlers;
+        ids.sort();
+        problems.push(Problem {
+            routes: ids,
+            reason: "only one route may target the custom-host handler".into(),
+        });
+    }
+    custom_host_conflicts(routes, &patterns, &mut problems);
+
     if module_handlers.len() > 1 {
         let mut ids: Vec<String> = module_handlers.iter().map(|r| r.id.clone()).collect();
         ids.sort();
@@ -325,6 +388,56 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         problems.sort_by(|x, y| x.routes.cmp(&y.routes).then_with(|| x.reason.cmp(&y.reason)));
         Err(Refused(problems))
     }
+}
+
+/// Kn-dev spec p9/10 R21's validation: on a custom host, a path's first segment chooses between
+/// the `shared`, the `refresh` and the `tenant` routes, so no first literal segment may belong to
+/// two of those groups. Literal first segments only: a `tenant` route that starts with a wildcard
+/// (the shell's pages) never conflicts.
+fn custom_host_conflicts(routes: &[Route], patterns: &[Option<Pattern>], problems: &mut Vec<Problem>) {
+    let mut groups: BTreeMap<&str, BTreeMap<CustomHosts, Vec<&str>>> = BTreeMap::new();
+    for (route, pattern) in routes.iter().zip(patterns) {
+        let kind = route.custom_hosts();
+        if kind == CustomHosts::None {
+            continue;
+        }
+        if let Some(first) = pattern.as_ref().and_then(Pattern::first_literal) {
+            groups
+                .entry(first)
+                .or_default()
+                .entry(kind)
+                .or_default()
+                .push(route.id.as_str());
+        }
+    }
+    for (segment, kinds) in groups {
+        if kinds.len() < 2 {
+            continue;
+        }
+        let mut ids: Vec<String> = kinds.values().flatten().map(|id| (*id).to_owned()).collect();
+        ids.sort();
+        ids.dedup();
+        let names: Vec<&str> = kinds.keys().map(|k| k.as_str()).collect();
+        problems.push(Problem {
+            routes: ids,
+            reason: format!(
+                "on a custom host the first segment {segment} belongs to {} routes",
+                names.join(" and ")
+            ),
+        });
+    }
+}
+
+/// The first literal segments of the `shared` and `refresh` routes (kn-dev spec p9/10 R21): on a
+/// custom host these segments never reach the tenant's routes, so core refuses a `ui-routes` path
+/// that starts with one (`reservedPath`).
+pub fn custom_host_reserved_segments(routes: &[Route]) -> BTreeSet<String> {
+    routes
+        .iter()
+        .filter(|r| matches!(r.custom_hosts(), CustomHosts::Shared | CustomHosts::Refresh))
+        .filter_map(|r| Pattern::parse(&r.path).ok())
+        .filter_map(|p| p.first_literal().map(str::to_owned))
+        .collect()
 }
 
 /// Two routes a request could match with no winner (Matching 5): same base and tenant flag,

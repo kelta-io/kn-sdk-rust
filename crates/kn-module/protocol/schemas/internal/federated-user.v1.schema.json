@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/federated-user.v1.schema.json",
   "title": "Federated user v1 (POST /internal/tenants/{tenantId}/federated-users)",
-  "description": "Just-in-time provisioning of a federated sign-in's user (kn-dev spec p5/07): kn-identity sends the verified identity and the claim values the provider's provisioning names; core evaluates the rules from its own provider row and creates or updates the user in one tenant transaction. The answer: what core did and the user (the user-lookup.v1 object plus status). `$defs/request` is the body.",
+  "description": "Just-in-time provisioning of a federated sign-in's user (kn-dev spec p5/07): kn-identity sends the verified identity and the claim values the provider's provisioning names; core evaluates the rules from its own provider row and creates or updates the user in one tenant transaction. The answer: what core did and the user (the user-lookup.v1 object plus status). `$defs/request` is the body. (kn-dev spec p9/09 R16, R17) For a node-bound provider the answer also names `orgNode` (the email domain's node) and `assignment` (the user's assignment there, or null when none was created or found).",
   "type": "object",
   "required": [
     "outcome",
@@ -36,19 +36,89 @@
       ],
       "additionalProperties": false,
       "properties": {
-        "userId": { "type": "string", "format": "uuid" },
-        "email": { "type": "string", "minLength": 1, "maxLength": 320 },
-        "profileId": { "type": ["string", "null"], "format": "uuid" },
-        "profileName": { "type": ["string", "null"] },
-        "userType": { "enum": ["INTERNAL", "PORTAL"] },
-        "displayName": { "type": "string", "minLength": 1 },
-        "firstName": { "type": ["string", "null"], "minLength": 1 },
-        "lastName": { "type": ["string", "null"], "minLength": 1 },
-        "updatedAt": { "type": "string", "format": "date-time" },
-        "statusChangedAt": { "type": "string", "format": "date-time" },
-        "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION"] },
-        "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set." }
+        "userId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "profileId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "profileName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userType": {
+          "enum": [
+            "INTERNAL",
+            "PORTAL"
+          ]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "firstName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "lastName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "statusChangedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "INACTIVE",
+            "LOCKED",
+            "PENDING_ACTIVATION"
+          ]
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set."
+        }
       }
+    },
+    "orgNode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "(kn-dev spec p9/09 R16, R17) A node-bound provider's answer: the node of the email domain the user's email matched (the node the create placed the user at, or the node whose assignment a reapply judged). Absent or null for a tenant-wide provider."
+    },
+    "assignment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "(kn-dev spec p9/09 R16, R17) A node-bound provider's answer: the user's assignment at `orgNode`, or null (a create without a mapped profile, a reapply of a user with none there)."
     }
   },
   "$defs": {
@@ -63,9 +133,22 @@
       ],
       "additionalProperties": false,
       "properties": {
-        "mode": { "enum": ["create", "reapply"] },
-        "provider": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 63 },
-        "issuer": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "mode": {
+          "enum": [
+            "create",
+            "reapply"
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 63
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
         "subjectSha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",

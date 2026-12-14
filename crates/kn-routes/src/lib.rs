@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub use pattern::{Pattern, Segment};
 pub use prefixes::ApiPrefixes;
-pub use validate::{Problem, Refused, top_level_segments, validate};
+pub use validate::{Problem, Refused, custom_host_reserved_segments, top_level_segments, validate};
 
 /// The table core serves on `GET /internal/edge-routes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +102,9 @@ pub struct DeclaredRoute {
     /// See [`Route::response_headers`].
     #[serde(default = "default_profile")]
     pub response_headers: String,
+    /// See [`Route::custom_hosts`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_hosts: Option<CustomHosts>,
 }
 
 impl DeclaredRoute {
@@ -128,6 +131,7 @@ impl DeclaredRoute {
             forward_credentials: self.forward_credentials,
             cors: self.cors,
             response_headers: self.response_headers,
+            custom_hosts: self.custom_hosts,
         }
     }
 }
@@ -213,6 +217,40 @@ pub struct Route {
     /// The response-header profile (setting `edge.response-headers`).
     #[serde(default = "default_profile")]
     pub response_headers: String,
+    /// What the route is on a custom host (kn-dev spec p9/10 R21). `None`: the default,
+    /// [`Route::custom_hosts`]. Serialized only when set, so a table without the member loads on
+    /// an edge that predates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_hosts: Option<CustomHosts>,
+}
+
+/// What a route is on a custom host (kn-dev spec p9/10 R21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CustomHosts {
+    /// A tenant route of base `root`, matched as if `/{slug}` preceded the path; the forwarded
+    /// target gets the slug. The default of a tenant route of base `root`.
+    Tenant,
+    /// A tenantless route of base `root` served on every host as it is (the shell's files,
+    /// `robots.txt`).
+    Shared,
+    /// A tenant route of base `issuer` (kn-identity's token and revocation endpoints), forwarded
+    /// as the issuer base's path, then `/{slug}`, then the request's path.
+    Refresh,
+    /// Never a candidate on a custom host. The default of every other route.
+    None,
+}
+
+impl CustomHosts {
+    /// The value's name in the table.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CustomHosts::Tenant => "tenant",
+            CustomHosts::Shared => "shared",
+            CustomHosts::Refresh => "refresh",
+            CustomHosts::None => "none",
+        }
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -233,6 +271,16 @@ impl Route {
     /// `true` when the route accepts `method`.
     pub fn allows(&self, method: Method) -> bool {
         self.allowed_methods().contains(&method)
+    }
+
+    /// What the route is on a custom host: its `customHosts`, else `tenant` for a tenant route of
+    /// base `root` and `none` for every other route (kn-dev spec p9/10 R21).
+    pub fn custom_hosts(&self) -> CustomHosts {
+        self.custom_hosts.unwrap_or(if self.tenant && self.base == Base::Root {
+            CustomHosts::Tenant
+        } else {
+            CustomHosts::None
+        })
     }
 }
 
@@ -357,6 +405,11 @@ pub enum Handler {
     /// cors [`Cors::Public`].
     #[serde(rename = "protected-resource-metadata")]
     ProtectedResourceMetadata,
+    /// `GET /ui/shell/host.json` (kn-dev spec p9/10 R24): on a custom host `200`
+    /// `{"slug": "<slug>"}` with `Cache-Control: no-store`; on a platform host `404 NOT_FOUND`.
+    /// At most one route, `tenant: false`, `GET`/`HEAD` only, auth `public`, `customHosts: shared`.
+    #[serde(rename = "custom-host")]
+    CustomHost,
 }
 
 /// A route's target.
@@ -625,5 +678,148 @@ mod tests {
         // A policy over an unknown context attribute is refused.
         let unknown = "forbid (principal, action == Action::\"route\", resource) when { context.scope == \"x\" };";
         assert!(policies::compile(unknown).is_err());
+    }
+
+    fn table_route(value: serde_json::Value) -> Route {
+        let mut base = serde_json::json!({
+            "id": "x", "owner": "test", "base": "root", "tenant": true, "path": "/x",
+            "target": {"service": "kn-core"}, "auth": "required"
+        });
+        for (k, v) in value.as_object().unwrap() {
+            base[k] = v.clone();
+        }
+        serde_json::from_value(base).unwrap()
+    }
+
+    fn refusals(routes: &[Route]) -> Vec<String> {
+        match crate::validate(routes, crate::ApiPrefixes::contract()) {
+            Ok(()) => Vec::new(),
+            Err(refused) => refused.0.into_iter().map(|p| p.reason).collect(),
+        }
+    }
+
+    /// Kn-dev spec p9/10 R21: `customHosts` defaults by base and tenant, each explicit value is
+    /// allowed only where it means something, the table is refused when a `shared` or `refresh`
+    /// route's first literal segment is a `tenant` route's, and the reserved segments are the
+    /// `shared` and `refresh` routes' first literals.
+    #[test]
+    fn custom_host_attribute_validates_literal_first_segments() {
+        use crate::CustomHosts;
+
+        let api = table_route(serde_json::json!({"id": "core.api", "path": "/api/**"}));
+        let pages = table_route(
+            serde_json::json!({"id": "shell.pages", "path": "/**", "methods": ["GET"],
+            "target": {"service": "kn-shell"}, "auth": "public"}),
+        );
+        let assets = table_route(
+            serde_json::json!({"id": "shell.assets", "tenant": false, "path": "/ui/shell/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public", "customHosts": "shared"}),
+        );
+        let host = table_route(serde_json::json!({"id": "edge.custom-host", "tenant": false,
+            "path": "/ui/shell/host.json", "methods": ["GET"], "target": {"handler": "custom-host"},
+            "auth": "public", "customHosts": "shared"}));
+        let token = table_route(
+            serde_json::json!({"id": "identity.token", "base": "issuer", "path": "/oauth2/token",
+            "methods": ["POST"], "target": {"service": "kn-identity"}, "auth": "public", "customHosts": "refresh"}),
+        );
+        let admin = table_route(serde_json::json!({"id": "core.admin", "tenant": false, "path": "/api/admin/**"}));
+        let issuer = table_route(
+            serde_json::json!({"id": "identity.tenant", "base": "issuer", "path": "/**",
+            "target": {"service": "kn-identity"}, "auth": "public"}),
+        );
+
+        // The defaults: tenant for a tenant root route, none for the rest.
+        assert_eq!(api.custom_hosts(), CustomHosts::Tenant);
+        assert_eq!(pages.custom_hosts(), CustomHosts::Tenant);
+        assert_eq!(admin.custom_hosts(), CustomHosts::None);
+        assert_eq!(issuer.custom_hosts(), CustomHosts::None);
+        assert_eq!(assets.custom_hosts(), CustomHosts::Shared);
+        assert_eq!(token.custom_hosts(), CustomHosts::Refresh);
+        // Serialized only when set.
+        assert!(serde_json::to_value(&api).unwrap().get("customHosts").is_none());
+        assert_eq!(serde_json::to_value(&assets).unwrap()["customHosts"], "shared");
+
+        let table = vec![
+            api.clone(),
+            pages.clone(),
+            assets.clone(),
+            host.clone(),
+            token.clone(),
+            admin.clone(),
+            issuer.clone(),
+        ];
+        assert_eq!(refusals(&table), Vec::<String>::new());
+        assert_eq!(
+            crate::custom_host_reserved_segments(&table),
+            ["oauth2", "ui"].into_iter().map(str::to_owned).collect()
+        );
+
+        // A shared route whose first literal is a tenant route's.
+        let mut clash = table.clone();
+        clash.push(table_route(
+            serde_json::json!({"id": "edge.api-shared", "tenant": false, "path": "/api/x",
+            "methods": ["GET"], "target": {"handler": "not-found"}, "auth": "public", "customHosts": "shared"}),
+        ));
+        assert!(
+            refusals(&clash)
+                .contains(&"on a custom host the first segment api belongs to tenant and shared routes".to_owned()),
+            "{:?}",
+            refusals(&clash)
+        );
+        // A tenant route under a refresh route's first literal.
+        let mut clash = table.clone();
+        clash.push(table_route(
+            serde_json::json!({"id": "core.oauth2", "path": "/oauth2/x"}),
+        ));
+        assert!(
+            refusals(&clash)
+                .contains(&"on a custom host the first segment oauth2 belongs to tenant and refresh routes".to_owned())
+        );
+        // A none route never conflicts: the platform's own `/api/admin/**` stays.
+        assert!(refusals(&table).is_empty());
+
+        // Each explicit value only where it means something.
+        let wrong = [
+            (
+                serde_json::json!({"customHosts": "tenant", "tenant": false, "path": "/t"}),
+                "customHosts tenant is only on a tenant route of base root",
+            ),
+            (
+                serde_json::json!({"customHosts": "shared", "path": "/s"}),
+                "customHosts shared is only on a tenantless route of base root",
+            ),
+            (
+                serde_json::json!({"customHosts": "refresh", "path": "/r"}),
+                "customHosts refresh is only on a tenant route of base issuer",
+            ),
+            (
+                serde_json::json!({"customHosts": "refresh", "base": "issuer", "path": "/*/r"}),
+                "a shared or refresh route's path must start with a literal segment",
+            ),
+            (
+                serde_json::json!({"target": {"handler": "custom-host"}, "tenant": false, "path": "/h",
+                "methods": ["GET"], "auth": "public"}),
+                "the custom-host handler is a tenantless public GET or HEAD route of base root with customHosts shared",
+            ),
+        ];
+        for (value, reason) in wrong {
+            let reasons = refusals(&[table_route(value.clone())]);
+            assert!(reasons.contains(&reason.to_owned()), "{value}: {reasons:?}");
+        }
+        // An unknown value does not parse.
+        assert!(
+            serde_json::from_value::<Route>(serde_json::json!({
+                "id": "x", "owner": "test", "base": "root", "tenant": true, "path": "/x",
+                "target": {"service": "kn-core"}, "auth": "required", "customHosts": "all"
+            }))
+            .is_err()
+        );
+        // Two custom-host handlers.
+        let mut two = vec![host.clone()];
+        let mut other = host;
+        other.id = "edge.custom-host-2".into();
+        other.path = "/ui/shell/host2.json".into();
+        two.push(other);
+        assert!(refusals(&two).contains(&"only one route may target the custom-host handler".to_owned()));
     }
 }

@@ -145,6 +145,10 @@ pub struct View {
     tenant: Option<Arc<TenantSnapshot>>,
     profile: Option<Uuid>,
     nodes: Arc<[Uuid]>,
+    /// The combined node values of the definitions with `combine` (kn-dev spec p9/09 R24), each
+    /// with the nearest node of the path that holds a value: computed once in
+    /// [`View::with_nodes`], only for keys a node of the path holds.
+    combined: Arc<HashMap<String, (Value, Uuid)>>,
     user: Option<(Uuid, Arc<HashMap<String, Value>>)>,
 }
 
@@ -156,6 +160,7 @@ impl View {
             tenant,
             profile: None,
             nodes: Arc::from([]),
+            combined: Arc::new(HashMap::new()),
             user: None,
         }
     }
@@ -175,7 +180,53 @@ impl View {
     pub fn with_nodes(mut self, path: Vec<Uuid>) -> Self {
         let root = self.tenant().map(|t| t.as_uuid());
         self.nodes = path.into_iter().filter(|node| Some(*node) != root).collect();
+        self.combined = Arc::new(self.combine_nodes());
         self
+    }
+
+    /// Kn-dev spec p9/09 R24, C15: for each definition with `combine` that allows the node scope,
+    /// the fold of its base value (tenant, tier, platform or default: never a profile or user
+    /// value) and every value the path's nodes hold, with the nearest such node. A key no node of
+    /// the path holds is left out: its effective value is the base, as resolution finds it.
+    fn combine_nodes(&self) -> HashMap<String, (Value, Uuid)> {
+        let mut combined = HashMap::new();
+        let Some(snapshot) = self.tenant.as_ref() else {
+            return combined;
+        };
+        if self.nodes.is_empty() {
+            return combined;
+        }
+        for definition in self.registry.definitions() {
+            let Some(combine) = definition.combine else {
+                continue;
+            };
+            if !definition.allows(Scope::OrgNode) {
+                continue;
+            }
+            let key = definition.key.as_str();
+            let held: Vec<(Uuid, &Value)> = self
+                .nodes
+                .iter()
+                .filter_map(|node| snapshot.node_value(*node, key).map(|value| (*node, value)))
+                .collect();
+            let Some(nearest) = held.first().map(|(node, _)| *node) else {
+                continue;
+            };
+            let base = self.base(definition);
+            // The base, then the path from the root down: `intersect` keeps the base's order.
+            let values = std::iter::once(base).chain(held.iter().rev().map(|(_, value)| *value));
+            combined.insert(key.to_owned(), (combine.fold(values), nearest));
+        }
+        combined
+    }
+
+    /// The value of `definition` without the user, profile and node steps.
+    fn base<'s>(&'s self, definition: &'s Definition) -> &'s Value {
+        [Scope::Tenant, Scope::Tier, Scope::Platform]
+            .into_iter()
+            .filter(|scope| definition.allows(*scope))
+            .find_map(|scope| self.stored(scope, &definition.key))
+            .map_or(&definition.default, |found| found.value)
     }
 
     /// The node path this view resolves through, nearest first.
@@ -260,6 +311,14 @@ impl View {
             }
             Scope::OrgNode => {
                 let snapshot = self.tenant.as_ref()?;
+                if self.registry.definition(key).is_some_and(|d| d.combine.is_some()) {
+                    // Kn-dev spec p9/09 R24: the fold along the path, sourced at the nearest
+                    // node that holds a value.
+                    return self.combined.get(key).map(|(value, node)| Effective {
+                        value,
+                        source: Source::OrgNode(*node),
+                    });
+                }
                 self.nodes.iter().find_map(|node| {
                     snapshot.node_value(*node, key).map(|value| Effective {
                         value,
@@ -421,6 +480,7 @@ mod tests {
             protected: false,
             guard: false,
             local: false,
+            combine: None,
             owner: "core".into(),
         }
     }
@@ -747,6 +807,100 @@ mod tests {
             &json!("tenant"),
             "org-node not allowed"
         );
+    }
+
+    /// Kn-dev spec p9/09 R24, C15: a definition with `combine` folds the base and every node
+    /// value of the path, so a child only tightens; a key no node holds is the base; a sibling's
+    /// value never applies.
+    #[test]
+    fn combine_along_the_path() {
+        use crate::model::Combine;
+        let (a, b, below, sibling) = (
+            Uuid::from_u128(31),
+            Uuid::from_u128(32),
+            Uuid::from_u128(33),
+            Uuid::from_u128(40),
+        );
+        let scopes = [Scope::Platform, Scope::Tier, Scope::Tenant, Scope::OrgNode];
+        let with = |key: &str, combine: Combine, default: Value| {
+            let mut d = definition(key, &scopes, default);
+            d.combine = Some(combine);
+            d
+        };
+        let definitions = vec![
+            with("p.mfa", Combine::Any, json!(false)),
+            with("p.methods", Combine::Intersect, Value::Null),
+            with("p.min", Combine::Max, json!(15)),
+            with("p.age", Combine::MinNonzero, json!(0)),
+            with("p.classes", Combine::Union, json!([])),
+        ];
+        let base = view(definitions, &[], &[], Some(("FREE", &[("p.min", json!(20))])));
+        let snapshot = base.snapshot().unwrap();
+        let mut layer = snapshot.to_layer(&[]);
+        let mut put = |node: Uuid, key: &str, value: Value| {
+            layer.values.push(TenantValue {
+                scope: Scope::OrgNode,
+                profile_id: None,
+                org_node_id: Some(node),
+                key: key.into(),
+                value,
+            });
+        };
+        put(a, "p.mfa", json!(true));
+        put(b, "p.mfa", json!(false));
+        put(a, "p.methods", json!(["sso", "password"]));
+        put(b, "p.methods", json!(["sso", "other"]));
+        put(a, "p.min", json!(18));
+        put(b, "p.min", json!(30));
+        put(a, "p.age", json!(90));
+        put(b, "p.age", json!(0));
+        put(b, "p.classes", json!(["digit"]));
+        put(a, "p.classes", json!(["symbol", "digit"]));
+        put(sibling, "p.mfa", json!(true));
+        let tenant = snapshot.tenant();
+        let base = View::new(
+            Arc::new(base.registry().clone()),
+            Some(Arc::new(TenantSnapshot::new(tenant, layer))),
+        );
+        let deep = base.clone().with_nodes(vec![below, b, a]);
+        let value = |v: &View, key: &str| v.effective(key).unwrap().value.clone();
+        assert_eq!(value(&deep, "p.mfa"), json!(true), "a child's false does not loosen");
+        assert_eq!(
+            deep.effective("p.mfa").unwrap().source,
+            Source::OrgNode(b),
+            "nearest holder"
+        );
+        assert_eq!(value(&deep, "p.methods"), json!(["sso"]));
+        assert_eq!(value(&deep, "p.min"), json!(30), "the tenant's 20 is below b's 30");
+        assert_eq!(value(&deep, "p.age"), json!(90), "0 is never; the smallest above it");
+        assert_eq!(value(&deep, "p.classes"), json!(["symbol", "digit"]));
+        let at_a = base.clone().with_nodes(vec![a]);
+        assert_eq!(
+            value(&at_a, "p.min"),
+            json!(20),
+            "a's 18 does not loosen the tenant's 20"
+        );
+        let sibling_view = base.clone().with_nodes(vec![sibling]);
+        assert_eq!(
+            value(&sibling_view, "p.methods"),
+            Value::Null,
+            "nothing set: every method"
+        );
+        assert_eq!(value(&sibling_view, "p.min"), json!(20), "no node value: the base");
+        assert_eq!(sibling_view.effective("p.min").unwrap().source.scope(), "tenant");
+        let rootless = base.with_nodes(vec![]);
+        assert_eq!(value(&rootless, "p.mfa"), json!(false));
+    }
+
+    #[test]
+    fn fold_operators() {
+        use crate::model::Combine;
+        assert_eq!(Combine::Intersect.fold([&Value::Null, &Value::Null]), Value::Null);
+        assert_eq!(Combine::Any.fold([&Value::Null]), Value::Null);
+        assert_eq!(Combine::MinNonzero.fold([&json!(0), &json!(0)]), json!(0));
+        assert_eq!(Combine::MinNonzero.fold([&json!(0), &json!(30), &json!(7)]), json!(7));
+        assert_eq!(Combine::Max.fold([&json!(3), &Value::Null, &json!("x")]), json!(3));
+        assert_eq!(serde_json::to_value(Combine::MinNonzero).unwrap(), json!("min-nonzero"));
     }
 
     /// A definition narrows the walk at the lower scopes too.

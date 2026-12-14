@@ -268,6 +268,54 @@
       "exposure": "platform"
     },
     {
+      "key": "edge.custom-hosts.read-timeout-ms",
+      "label": "Custom host read timeout",
+      "description": "Timeout of each of the edge's reads of core's custom-host registry, certificate and ACME challenge routes (kn-dev spec p9/10 R19, R22).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.tls.certificate-cache-entries",
+      "label": "TLS certificate cache entries",
+      "description": "The most custom-host certificates the edge's TLS listener keeps in memory (kn-dev spec p9/10 R22). Past it, the entry used longest ago is dropped and read again on its next handshake.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.tls.key-read-min-interval-seconds",
+      "label": "TLS key read interval",
+      "description": "The edge reads one custom host's certificate and key at most once per this interval (kn-dev spec p9/10 R22); a handshake that would need a read inside it fails, so cycling SNI cannot flood the reads or the audit. 0: no spacing.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "edge.upstream.connect-timeout-ms",
       "label": "Upstream connect timeout",
       "description": "Default connect timeout to an upstream; a route may override it.",
@@ -422,6 +470,22 @@
         "maximum": 600000
       },
       "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.downstream.linger-ms",
+      "label": "Refused body linger",
+      "description": "After the edge answers a request without reading its body (a 413, a refusal before the body), it reads and drops the rest of the body for at most this long, so the connection closes cleanly and the client reads the answer. Zero closes at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60000
+      },
+      "default": 2000,
       "allowedScopes": [
         "platform"
       ],

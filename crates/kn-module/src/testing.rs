@@ -134,6 +134,13 @@ pub enum Fault {
     RouteClaimElsewhere,
     /// Signed with a key the JWKS does not list (`auth.jwks-down-unknown-kid`, M3).
     UnknownKey,
+    /// `Kn-Principal-Token` is changed after signing (`route.principal-token-binding`, M10;
+    /// kn-dev spec p5/01 C27).
+    TamperPrincipalToken,
+    /// `Kn-Principal-Token` sent without its `pth` (`route.principal-token-binding`, M10).
+    PrincipalTokenWithoutPth,
+    /// `pth` signed without its `Kn-Principal-Token` (`route.principal-token-binding`, M10).
+    PthWithoutPrincipalToken,
 }
 
 /// Which `Kn-Access-Token` a call carries.
@@ -181,6 +188,7 @@ pub struct SignedCall {
     content_type: Option<String>,
     idempotency_key: Option<String>,
     token: TokenChoice,
+    principal_token: TokenChoice,
     caller: Option<Caller>,
     route: Option<RouteClaim>,
     iat: Option<i64>,
@@ -204,6 +212,7 @@ impl SignedCall {
             content_type: None,
             idempotency_key: None,
             token: TokenChoice::None,
+            principal_token: TokenChoice::None,
             caller: None,
             route: None,
             iat: None,
@@ -256,6 +265,21 @@ impl SignedCall {
     #[must_use]
     pub fn token(mut self, with: bool) -> Self {
         self.token = if with { TokenChoice::Fresh } else { TokenChoice::None };
+        self
+    }
+
+    /// With a fresh `Kn-Principal-Token` per send when `with` (bound by `pth`, kn-dev spec p5/01
+    /// C25): the install's principal token on an acting route that declares `principal`.
+    #[must_use]
+    pub fn principal_token(mut self, with: bool) -> Self {
+        self.principal_token = if with { TokenChoice::Fresh } else { TokenChoice::None };
+        self
+    }
+
+    /// This `Kn-Principal-Token` (bound by `pth`).
+    #[must_use]
+    pub fn principal_access_token(mut self, token: impl Into<String>) -> Self {
+        self.principal_token = TokenChoice::Given(token.into());
         self
     }
 
@@ -379,6 +403,8 @@ pub struct Prepared {
     pub claims: CallClaims,
     /// The `Kn-Access-Token` sent, if any.
     pub token: Option<String>,
+    /// The `Kn-Principal-Token` issued for the call, if any (kn-dev spec p5/01 C25).
+    pub principal_token: Option<String>,
 }
 
 impl Prepared {
@@ -503,6 +529,10 @@ pub struct CallOptions {
     /// `true`: a route call's claim says `actsFor: "caller"` (kn-dev spec p5/01 C10), and its
     /// token stands for the caller's delegated token.
     pub acts_for: bool,
+    /// `true`: a route call also carries a fresh `Kn-Principal-Token` bound by `pth`, the
+    /// install's principal token on an acting route that declares `principal` (kn-dev spec p5/01
+    /// C25, C27).
+    pub principal_token: bool,
     /// A route call's `route.deadline` (kn-dev spec p5/14 C18): the absolute deadline in Unix
     /// epoch milliseconds. `None` sends no member.
     pub route_deadline: Option<i64>,
@@ -1095,6 +1125,11 @@ impl TestPlatform {
             TokenChoice::Fresh => Some(self.issue_token(format!("{} {}", call.method, call.path))),
             TokenChoice::Given(token) => Some(token.clone()),
         };
+        let principal_token = match &call.principal_token {
+            TokenChoice::None => None,
+            TokenChoice::Fresh => Some(self.issue_token(format!("principal {} {}", call.method, call.path))),
+            TokenChoice::Given(token) => Some(token.clone()),
+        };
         let base = self.audience.base();
         let jti = call.jti.clone().unwrap_or_else(|| Uuid::new_v4().to_string());
         let outgoing = OutgoingCall {
@@ -1106,6 +1141,7 @@ impl TestPlatform {
             content_type: call.content_type.as_deref(),
             idempotency_key: call.idempotency_key.as_deref(),
             access_token: token.as_deref(),
+            principal_token: principal_token.as_deref(),
         };
         let mut claims = if call.platform_scope {
             CallClaims::bind_platform(&self.issuer, &outgoing, iat, lifetime, jti)
@@ -1133,6 +1169,7 @@ impl TestPlatform {
             Fault::OtherIssuer => claims.iss = "https://other-platform.example/api/modules".to_owned(),
             Fault::Kpv => claims.kpv = 1,
             Fault::RouteClaimMissing => claims.route = None,
+            Fault::PrincipalTokenWithoutPth => claims.pth = None,
             Fault::RouteClaimElsewhere if claims.route.is_none() => {
                 claims.route = Some(RouteClaim {
                     key: "elsewhere".to_owned(),
@@ -1159,6 +1196,7 @@ impl TestPlatform {
         let mut content_type = call.content_type.clone();
         let mut idempotency_key = call.idempotency_key.clone();
         let mut sent_token = token.clone();
+        let mut sent_principal = principal_token.clone();
         match call.fault {
             Fault::TamperBody => {
                 let mut bytes = BytesMut::from(&body[..]);
@@ -1178,6 +1216,10 @@ impl TestPlatform {
             Fault::TamperAccessToken => {
                 sent_token = Some(format!("{}-tampered", sent_token.unwrap_or_default()));
             }
+            Fault::TamperPrincipalToken => {
+                sent_principal = Some(format!("{}-tampered", sent_principal.unwrap_or_default()));
+            }
+            Fault::PthWithoutPrincipalToken => sent_principal = None,
             _ => {}
         }
         let mut headers = HeaderMap::new();
@@ -1193,6 +1235,9 @@ impl TestPlatform {
         if let Some(token) = &sent_token {
             headers.insert(crate::router::ACCESS_TOKEN, value(token)?);
         }
+        if let Some(token) = &sent_principal {
+            headers.insert(crate::router::PRINCIPAL_TOKEN, value(token)?);
+        }
         for (name, value) in &call.headers {
             headers.append(name.clone(), value.clone());
         }
@@ -1204,6 +1249,7 @@ impl TestPlatform {
             body,
             claims,
             token,
+            principal_token,
         })
     }
 
@@ -1343,6 +1389,9 @@ impl TestPlatform {
             .token(!native && options.token.unwrap_or(token_default));
         if options.installed_native {
             call = call.installed_native();
+        }
+        if options.principal_token {
+            call = call.principal_token(true);
         }
         if let Some(key) = &options.idempotency_key {
             call = call.idempotency_key(key.clone());
@@ -2292,6 +2341,7 @@ pub(crate) fn context_for_tests() -> Arc<crate::call::CallContext> {
         idempotency_key: Some("key".to_owned()),
         traceparent: None,
         access_token: Some(Secret::new("token".to_owned())),
+        principal_token: None,
         assertion: Secret::new(String::new()),
         received: std::time::Instant::now(),
         api: Arc::new(crate::client::Api::new(&config).unwrap()),
@@ -2395,6 +2445,7 @@ mod tests {
                 content_type: Some("application/json"),
                 idempotency_key: Some("k-1"),
                 access_token: Some(&token),
+                principal_token: None,
             },
             1_000,
             DEFAULT_LIFETIME_SECONDS,
@@ -2455,6 +2506,7 @@ mod tests {
                     content_type: headers["content-type"].as_str(),
                     idempotency_key: headers["idempotency-key"].as_str(),
                     access_token: headers["kn-access-token"].as_str(),
+                    principal_token: headers["kn-principal-token"].as_str(),
                 },
                 signed.iat,
                 signed.exp - signed.iat,
@@ -2595,6 +2647,7 @@ mod tests {
                 idempotency_key: Some("key-1".to_owned()),
                 traceparent: None,
                 access_token: Some(Secret::new(token)),
+                principal_token: None,
                 assertion: Secret::new(String::new()),
                 received: std::time::Instant::now(),
                 api: Arc::new(crate::client::Api::new(&config).unwrap()),

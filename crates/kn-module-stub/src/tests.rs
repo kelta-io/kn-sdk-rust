@@ -44,7 +44,7 @@ fn package_and_manifests_pack() {
     );
     let routes = main.module_routes().unwrap().expect("module-routes.json");
     let keys: Vec<_> = routes.routes.iter().map(|route| route.key.as_str()).collect();
-    assert_eq!(keys, ["hello", "stream", "socket", "hook"]);
+    assert_eq!(keys, ["hello", "stream", "socket", "own", "hook"]);
     // Every embedded source is a package file of the packed document.
     for (path, _) in MAIN_FILES {
         if let Some(rest) = path.strip_prefix("package/") {
@@ -340,6 +340,31 @@ async fn every_handler_logs_its_call() {
     let text = String::from_utf8(answer.body.to_vec()).unwrap();
     assert_eq!(text, "data: 1\n\ndata: 2\n\ndata: 3\n\n");
     one(&platform, before, "route", "stream");
+
+    // own: an acting route that declares `principal` (kn-dev spec p5/01 C27) records with the
+    // principal token; a call without it is refused `401` by the router.
+    let principal = CallOptions {
+        acts_for: true,
+        principal_token: true,
+        ..options.clone()
+    };
+    let before = recorded(&platform).len();
+    let answer = platform
+        .call_route(&router, "own", http::Method::GET, "/own", None, &principal)
+        .await
+        .unwrap();
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.json().unwrap()["principal"], true);
+    one(&platform, before, "route", "own");
+    let acting_only = CallOptions {
+        acts_for: true,
+        ..options.clone()
+    };
+    let answer = platform
+        .call_route(&router, "own", http::Method::GET, "/own", None, &acting_only)
+        .await
+        .unwrap();
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
 
     // hook: 204 for sha256=<hex HMAC of the raw body> with the credential's key, 400 otherwise.
     platform.set_credential(

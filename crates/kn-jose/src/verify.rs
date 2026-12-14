@@ -144,6 +144,9 @@ pub struct CallRequest<'a> {
     pub idempotency_key: Option<&'a str>,
     /// `Kn-Access-Token`.
     pub access_token: Option<&'a str>,
+    /// `Kn-Principal-Token` (kn-dev spec p5/01 C27): the install's principal token on an acting
+    /// route that declares `principal`.
+    pub principal_token: Option<&'a str>,
     /// The raw body bytes.
     pub body: &'a [u8],
 }
@@ -333,11 +336,23 @@ struct Unkeyed {
 /// The expected value of a bound claim, from the request's header.
 type Bound = fn(&CallRequest<'_>) -> Option<String>;
 
-const BOUND: [(&str, Bound); 3] = [
+const BOUND: [(&str, Bound); 4] = [
     ("hct", |r| r.content_type.map(str::to_owned)),
     ("idk", |r| r.idempotency_key.map(str::to_owned)),
     ("ath", |r| r.access_token.map(sha256_b64url)),
+    ("pth", |r| r.principal_token.map(sha256_b64url)),
 ];
+
+/// Kn-dev spec p5/01 C27: `pth` only on a route call whose `route` claim carries `actsFor`, so a
+/// principal token is never valid on a lifecycle notice, an action, a job, a delivery, a port
+/// call, a non-acting route call or a native module's own call.
+fn pth_on_an_acting_route(claims: &Map<String, Value>) -> bool {
+    !claims.contains_key("pth")
+        || claims
+            .get("route")
+            .and_then(|route| route.get("actsFor"))
+            .is_some_and(|acts_for| acts_for == "caller")
+}
 
 impl CallVerifier {
     /// A verifier trusting `issuer` (`{platform.public-base-url}/api/modules`, exactly) for calls
@@ -506,6 +521,15 @@ impl CallVerifier {
                 }
             }
         }
+        if !pth_on_an_acting_route(claims) {
+            return Err(refuse(Check::M10, "pth off an acting route call"));
+        }
+        // The two tokens are never one token (kn-dev spec p5/01 §9 review finding 10).
+        if let Some(pth) = claims.get("pth")
+            && claims.get("ath") == Some(pth)
+        {
+            return Err(refuse(Check::M10, "pth equals ath"));
+        }
         if claims.get("kpv").and_then(Value::as_i64) != Some(PROTOCOL_VERSION) {
             return Err(refuse(Check::M11, "kpv"));
         }
@@ -625,6 +649,7 @@ mod tests {
                 content_type: self.header("content-type"),
                 idempotency_key: self.header("idempotency-key"),
                 access_token: self.header("kn-access-token"),
+                principal_token: self.header("kn-principal-token"),
                 body: &self.body,
             }
         }
@@ -824,6 +849,7 @@ mod tests {
                 content_type: None,
                 idempotency_key: None,
                 access_token: None,
+                principal_token: None,
             };
             let subject = CallSubject {
                 issuer: ISSUER,
@@ -847,6 +873,7 @@ mod tests {
                 content_type: None,
                 idempotency_key: None,
                 access_token: None,
+                principal_token: None,
                 body: b"",
             };
             verifier
@@ -952,6 +979,7 @@ mod tests {
             content_type: None,
             idempotency_key: None,
             access_token: None,
+            principal_token: None,
         };
         let subject = CallSubject {
             issuer: ISSUER,
@@ -994,6 +1022,7 @@ mod tests {
                     content_type: None,
                     idempotency_key: None,
                     access_token: None,
+                    principal_token: None,
                     body: b"",
                 };
                 verifier
@@ -1017,6 +1046,7 @@ mod tests {
             content_type: None,
             idempotency_key: None,
             access_token: None,
+            principal_token: None,
             body: b"",
         };
         let verdict = verifier
@@ -1046,6 +1076,7 @@ mod tests {
                     content_type: None,
                     idempotency_key: None,
                     access_token: None,
+                    principal_token: None,
                     body: b"",
                 };
                 verifier.verify(&request, cache, Intervals::MODULE, now, guard).await

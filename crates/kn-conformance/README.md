@@ -39,6 +39,13 @@ kn-conformance version ./out
   a `Kn-Access-Token` its `ath` binds, standing for the caller's delegated token.
   `route.acts-for` fails a module that serves a required `http` route's call whose claim's
   `actsFor` differs from the route's declaration, either way, or refuses its own route's call.
+- A route that declares `principal: true` (kn-dev spec p5/01 C22) also carries the install's
+  principal token in `Kn-Principal-Token`, bound by `pth`. `route.principal-token` fails a module
+  that refuses such a call; `route.principal-token-binding` fails one that serves a call whose
+  `Kn-Principal-Token` does not match `pth`, one with `pth` and no header, or one with the header
+  and no `pth`; `route.principal-token-undeclared` fails one that serves `pth` on a required `http`
+  route that does not declare `principal` (acting or not), or a `principal` route's call without
+  `pth`. A version without a `principal` route skips the first two.
 - One terminal line per check. Exit `0` every selected check passed, `1` one failed or erred, `2` a
   usage error. A report's `detail` never holds a body, a header value, a token, a key or a secret.
 

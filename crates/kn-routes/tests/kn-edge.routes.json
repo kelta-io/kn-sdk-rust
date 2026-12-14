@@ -14,7 +14,23 @@
       "target": {
         "handler": "robots"
       },
-      "auth": "public"
+      "auth": "public",
+      "customHosts": "shared"
+    },
+    {
+      "id": "edge.custom-host",
+      "base": "root",
+      "tenant": false,
+      "path": "/ui/shell/host.json",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "handler": "custom-host"
+      },
+      "auth": "public",
+      "customHosts": "shared"
     },
     {
       "id": "edge.apple-app-site-association",

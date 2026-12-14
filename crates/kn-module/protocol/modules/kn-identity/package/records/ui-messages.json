@@ -692,6 +692,30 @@
       "text": "Sign In"
     },
     {
+      "key": "module.kn-identity.sign-in.home-realm-email",
+      "locale": "en",
+      "area": "identity",
+      "text": "Work email"
+    },
+    {
+      "key": "module.kn-identity.sign-in.home-realm-heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign in with your organization"
+    },
+    {
+      "key": "module.kn-identity.sign-in.home-realm-none",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign in with your password or another option"
+    },
+    {
+      "key": "module.kn-identity.sign-in.home-realm-submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue"
+    },
+    {
       "key": "module.kn-identity.sign-in.method.magic-link",
       "locale": "en",
       "area": "identity",

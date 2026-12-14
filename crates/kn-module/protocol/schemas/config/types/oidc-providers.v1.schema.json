@@ -50,7 +50,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
       "additionalProperties": false,
-      "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE).",
+      "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list.",
       "properties": {
         "attributes": {
           "additionalProperties": false,
@@ -75,12 +75,16 @@
           },
           "type": "object"
         },
+        "ceiling": {
+          "$ref": "#/$defs/profile",
+          "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6)."
+        },
         "create": {
           "description": "Whether a verified first sign-in that matches no user creates one.",
           "type": "boolean"
         },
         "emailDomains": {
-          "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true.",
+          "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true. Refused on a node-bound provider (kn-dev spec p9/09 R14).",
           "items": {
             "maxLength": 253,
             "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
@@ -162,7 +166,7 @@
         "profile",
         "reapply"
       ],
-      "title": "OIDC provider provisioning v1 (oidc-providers.provisioning)",
+      "title": "OIDC provider provisioning v1.1 (oidc-providers.provisioning)",
       "type": "object"
     },
     "oidc-provider-scopes.v1": {
@@ -335,6 +339,21 @@
       "x-kn-order": 0,
       "x-kn-unique": true
     },
+    "orgNodeId": {
+      "description": "The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.",
+      "title": "orgNodeId",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "LOOKUP",
+      "x-kn-immutable": true,
+      "x-kn-order": 18,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "org-nodes"
+      }
+    },
     "provisioning": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
       "description": "Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.",
@@ -391,6 +410,7 @@
     "name"
   ],
   "x-kn-natural-key-separator": ":",
+  "x-kn-node": "orgNodeId",
   "x-kn-package": "core",
   "x-kn-type": "oidc-providers"
 }

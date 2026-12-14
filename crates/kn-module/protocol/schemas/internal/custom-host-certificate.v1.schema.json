@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/custom-host-certificate.v1.schema.json",
+  "title": "Custom host certificate v1",
+  "description": "A host's certificate of its current generation and its private key (kn-dev spec p9/10 R18, R22). Served only to kn-edge, `Cache-Control: no-store`, never logged.",
+  "type": "object",
+  "required": [
+    "host",
+    "generation",
+    "chainPem",
+    "keyPem",
+    "notAfter"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 253
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "format": "int64"
+    },
+    "chainPem": {
+      "type": "string",
+      "description": "The leaf first, as PEM."
+    },
+    "keyPem": {
+      "type": "string",
+      "x-kn-secret": true,
+      "description": "The PKCS#8 private key, as PEM. A secret."
+    },
+    "notAfter": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

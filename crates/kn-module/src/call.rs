@@ -31,6 +31,10 @@ pub struct CallContext {
     pub(crate) traceparent: Option<String>,
     /// `Kn-Access-Token`, bound by `ath` (M10). Never logged, never kept past the call.
     pub(crate) access_token: Option<Secret<String>>,
+    /// `Kn-Principal-Token`, bound by `pth` (M10; kn-dev spec p5/01 C27): the install's principal
+    /// token on an acting route that declares `principal`. Reached only through
+    /// `RouteCall::principal()`; never logged, never kept past the call.
+    pub(crate) principal_token: Option<Secret<String>>,
     /// The compact JWS of the verified call, as received (kn-dev spec p6/04 C6). Never logged.
     pub(crate) assertion: Secret<String>,
     /// When the request arrived.
@@ -109,6 +113,16 @@ pub struct CallMeta {
     /// run is about, or the record a direct call names (kn-dev spec p5/16 C4; core checked the
     /// caller may read it). `None` when the body's `record` is `null` or absent.
     pub record: Option<RecordRef>,
+}
+
+impl CallMeta {
+    /// The flow run this call is a step of: an action's `runId` from a flow, the default `run`
+    /// of [`PlatformClient::publish`]. A job's `runId` names a job run, and a direct action call
+    /// is in no run, so both are `None`: core's `module-events` refuses a `run` that is not one of
+    /// the tenant's flow runs.
+    pub fn flow_run(&self) -> Option<Uuid> {
+        self.run.as_ref().map(|run| run.id)
+    }
 }
 
 /// The record an action call names (kn-protocol `action-call.v1` `record`: `{type, id}`).
@@ -255,7 +269,13 @@ impl<B> Call<B> {
     /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native
     /// module's own call). An installed native call carries one (kn-dev spec p5/14 C3).
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
-        PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.run_id)
+        PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.flow_run())
+    }
+
+    /// The client with the call's `Kn-Principal-Token` (kn-dev spec p5/01 C27), with
+    /// `platform()`'s deadline: only [`crate::RouteCall::principal`] reaches it.
+    pub(crate) fn principal_platform(&self) -> Option<PlatformClient<'_>> {
+        PlatformClient::for_principal(&self.ctx, self.deadline())
     }
 }
 
@@ -276,6 +296,27 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// A job's `runId` is a job run, never the default `run` of an event; a flow action's is.
+    #[test]
+    fn only_a_flow_step_links_its_run() {
+        let job = CallMeta {
+            run_id: Some(Uuid::from_u128(1)),
+            ..CallMeta::default()
+        };
+        assert_eq!(job.flow_run(), None);
+        let step = CallMeta {
+            run_id: Some(Uuid::from_u128(2)),
+            run: Some(RunRef {
+                id: Uuid::from_u128(2),
+                flow_id: Uuid::from_u128(3),
+                step: "Send".to_owned(),
+                attempt: 1,
+            }),
+            ..CallMeta::default()
+        };
+        assert_eq!(step.flow_run(), Some(Uuid::from_u128(2)));
+    }
 
     /// Kn-dev spec p5/14 C18: an epoch deadline is the time left on the monotonic clock, counted
     /// from when the call arrived; a past one is no time at all.

@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-domain.v1.schema.json",
+  "title": "Org node domain v1 (the org-node-domains resource)",
+  "description": "A custom host bound to a node of the tenant's org tree (kn-dev spec p9/10 C1). `status` follows the platform's one holder of the host (R12): `PENDING` until a check proves it, `ACTIVE` while it holds the host, `LAPSED` after it lost the proof or the host (`lapsedReason`). `verification` is the TXT record to publish, fixed when the row was added (R9); the token in it is public by design. `routing.cnameTarget` is `domains.routing-target`. `certificate` mirrors the host's certificate (R15).",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "org-node-domains"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "host",
+        "status",
+        "verification",
+        "routing",
+        "certificate"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9.-]+$",
+          "description": "Lower case A-labels (R1, C16)."
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ]
+        },
+        "verification": {
+          "type": "object",
+          "required": [
+            "recordName",
+            "recordType",
+            "recordValue"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "recordName": {
+              "type": "string"
+            },
+            "recordType": {
+              "const": "TXT"
+            },
+            "recordValue": {
+              "type": "string",
+              "pattern": "^kn-domain-verification=[A-Za-z0-9_-]{43}$"
+            }
+          }
+        },
+        "routing": {
+          "type": "object",
+          "required": [
+            "cnameTarget"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cnameTarget": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "lastCheckedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "lastCheckResult": {
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR",
+            null
+          ]
+        },
+        "proofMissingSince": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "lapsedReason": {
+          "enum": [
+            "proof-missing",
+            "taken-over",
+            "reserved",
+            null
+          ]
+        },
+        "statusChangedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "certificate": {
+          "type": "object",
+          "required": [
+            "status",
+            "notAfter",
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "NONE",
+                "PENDING",
+                "ISSUED",
+                "FAILED"
+              ]
+            },
+            "notAfter": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "error": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "type",
+                "detail"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "orgNode"
+      ],
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-nodes"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domains"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "orgNode"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domains"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

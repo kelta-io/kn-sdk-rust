@@ -233,6 +233,9 @@ pub struct Route {
     pub kind: kn_routes::Kind,
     /// `actsFor: "caller"` (kn-dev spec p5/01 C1).
     pub acts_for: bool,
+    /// `principal: true` (kn-dev spec p5/01 C22): the call also carries the install's principal
+    /// token in `Kn-Principal-Token`, bound by `pth`.
+    pub principal: bool,
 }
 
 impl Route {
@@ -426,6 +429,7 @@ impl Version {
                             _ => kn_routes::Kind::Http,
                         },
                         acts_for: text(route, "actsFor") == "caller",
+                        principal: route.get("principal").and_then(Value::as_bool) == Some(true),
                     })
                     .collect()
             })
@@ -838,6 +842,7 @@ mod tests {
             public: false,
             kind: kn_routes::Kind::Http,
             acts_for: false,
+            principal: false,
         };
         assert_eq!(route.rest("/more"), "/items/conformance/more");
         let root = Route {

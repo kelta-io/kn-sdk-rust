@@ -93,6 +93,8 @@ enum Next {
     Cancelled,
     Reconnected(bool),
     Item(StreamItem),
+    /// [`Broadcast::next_held`]: nothing is held, and it never waits.
+    NotHeld,
 }
 
 /// The most messages taken ahead of the handler: the client's own buffer bounds them anyway.
@@ -270,15 +272,23 @@ impl Broadcast {
 
     /// The next stream item: one taken ahead, else the next one to arrive, after which every
     /// item the client already holds is taken too. Each comes with the instant it was taken.
-    async fn next_item(&mut self, cancel: &CancellationToken) -> Option<(Instant, Next)> {
+    /// With `held_only`, never waits: [`Next::NotHeld`] when the client holds nothing.
+    async fn next_item(&mut self, cancel: &CancellationToken, held_only: bool) -> Option<(Instant, Next)> {
         if let Some((at, item)) = self.ahead.pop_front() {
             return Some((at, Next::Item(item)));
         }
         let messages = self.messages.as_mut()?;
-        let next = tokio::select! {
-            () = cancel.cancelled() => Next::Cancelled,
-            changed = self.connects.changed() => Next::Reconnected(changed.is_ok()),
-            item = messages.next() => Next::Item(item.map(|r| r.map(Box::new))),
+        let next = if held_only {
+            match messages.next().now_or_never() {
+                Some(item) => Next::Item(item.map(|r| r.map(Box::new))),
+                None => return Some((Instant::now(), Next::NotHeld)),
+            }
+        } else {
+            tokio::select! {
+                () = cancel.cancelled() => Next::Cancelled,
+                changed = self.connects.changed() => Next::Reconnected(changed.is_ok()),
+                item = messages.next() => Next::Item(item.map(|r| r.map(Box::new))),
+            }
         };
         let at = Instant::now();
         if matches!(next, Next::Item(Some(_))) {
@@ -305,17 +315,32 @@ impl Broadcast {
     /// [`Delivery::Reloaded`], the instant it was handed out). The message was published by
     /// then, so a rebuild that starts later reads its write.
     pub async fn next_stamped(&mut self, cancel: &CancellationToken) -> Option<(Delivery, Instant)> {
+        self.take(cancel, false).await
+    }
+
+    /// The next delivery only when it is already here: a message taken ahead or held by the
+    /// client, or a pending [`Delivery::Reloaded`]. `None` when nothing is held: it never waits
+    /// for the server, nor recreates a lost consumer (the next [`Broadcast::next`] does). A caller
+    /// batches what queued up behind the delivery it is handling with it, in order.
+    pub async fn next_held(&mut self, cancel: &CancellationToken) -> Option<Delivery> {
+        self.take(cancel, true).await.map(|(delivery, _)| delivery)
+    }
+
+    async fn take(&mut self, cancel: &CancellationToken, held_only: bool) -> Option<(Delivery, Instant)> {
         loop {
             if self.messages.is_none() {
+                if held_only {
+                    return None;
+                }
                 self.create_until_ok(cancel).await.ok()?;
             }
             if std::mem::take(&mut self.reload_pending) {
                 self.metrics.reloaded(&self.name);
                 return Some((Delivery::Reloaded, Instant::now()));
             }
-            let (held, next) = self.next_item(cancel).await?;
+            let (held, next) = self.next_item(cancel, held_only).await?;
             let item = match next {
-                Next::Cancelled => return None,
+                Next::Cancelled | Next::NotHeld => return None,
                 Next::Reconnected(true) => {
                     let now = *self.connects.borrow_and_update();
                     if is_reconnect(self.seen_connects, now) {

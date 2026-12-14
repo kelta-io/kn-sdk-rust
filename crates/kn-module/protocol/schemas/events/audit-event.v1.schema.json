@@ -59,7 +59,7 @@
           "required": ["type", "id", "name"],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment"] },
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment", "org-node-domain", "org-node-email-domain"] },
             "id": { "type": "string", "minLength": 1, "maxLength": 200 },
             "name": { "type": ["string", "null"], "maxLength": 320 }
           }

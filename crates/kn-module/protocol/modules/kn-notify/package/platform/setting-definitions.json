@@ -231,7 +231,7 @@
     {
       "key": "notify.relay.from-address",
       "label": "Relay From address",
-      "description": "The From address and envelope sender of mail sent through this workspace's relay. Null with a relay: every delivery fails with RELAY_NOT_CONFIGURED. Never used with the platform relay, which sends from notify.from.address (kn-dev spec p5/12 C10). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "The From address and envelope sender of mail sent through this workspace's relay. Null with a relay: every delivery fails with RELAY_NOT_CONFIGURED. Never used with the platform relay, which sends from notify.from.address (kn-dev spec p5/12 C10). An org node may hold its own address, read at the message's node at each attempt (kn-dev spec p9/10 R34). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": [
@@ -243,7 +243,8 @@
       },
       "default": null,
       "allowedScopes": [
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_EMAIL_RELAY",

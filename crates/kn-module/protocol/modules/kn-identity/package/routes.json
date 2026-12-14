@@ -16,6 +16,40 @@
       "responseHeaders": "identity"
     },
     {
+      "id": "identity.token",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/oauth2/token",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "public",
+      "forwardCredentials": true,
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "customHosts": "refresh"
+    },
+    {
+      "id": "identity.revoke",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/oauth2/revoke",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "public",
+      "forwardCredentials": true,
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "customHosts": "refresh"
+    },
+    {
       "id": "identity.claim-links",
       "base": "issuer",
       "tenant": true,

@@ -1542,6 +1542,45 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p5/01 C22: pack refuses `principal` wherever `kn_routes::module::check` does
+    /// (not acting, `sse`, an OAuth resource, `API_ACCESS`), and packs it on an acting `http` route.
+    #[test]
+    fn pack_refuses_an_undeclarable_principal() {
+        let dir = protocol().join("schemas/module/examples/module-routes");
+        let valid = std::fs::read(dir.join("valid/acts-for-principal.json")).unwrap();
+        let packed = pack(
+            &version(
+                &minimal_source(json!({})),
+                vec![("package/module-routes.json".to_owned(), valid)],
+            ),
+            None,
+        )
+        .unwrap();
+        assert!(packed.module_routes().unwrap().unwrap().routes[0].principal);
+        for name in [
+            "principal-without-acts-for",
+            "principal-on-sse",
+            "principal-with-oauth-resource",
+            "principal-with-api-access",
+        ] {
+            let bytes = std::fs::read(dir.join(format!("invalid/{name}.json"))).unwrap();
+            let refused = pack(
+                &version(
+                    &minimal_source(json!({})),
+                    vec![("package/module-routes.json".to_owned(), bytes)],
+                ),
+                None,
+            )
+            .unwrap_err();
+            assert!(
+                refused.problems.iter().any(|p| p.code == Code::Routes
+                    && p.constraint.as_deref() == Some("notAllowed")
+                    && p.pointer == "/routes/0/principal"),
+                "{name}: {refused}"
+            );
+        }
+    }
+
     #[test]
     fn routes_and_settings_are_checked() {
         let dir = protocol().join("schemas/module/examples/module-routes");

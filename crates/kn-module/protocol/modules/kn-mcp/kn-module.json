@@ -1,7 +1,7 @@
 {
   "protocolVersion": 2,
   "id": "kn-mcp",
-  "version": "1.16.0",
+  "version": "1.21.0",
   "name": "Kelta MCP",
   "description": "An MCP server for agents acting as the signed-in user: record, flow, approval, search, action, operation, draft and config tools. It writes at most these config types: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, metrics, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive); VIEW_SETUP: none (setting-values never). GENERATE_DOCUMENTS generates; VIEW_CREDENTIALS, VIEW_EMAIL_LOG, KN_FILES__USE, KN_OBSERVABILITY__READ read (no secret); SEND_EMAIL only drafts. Read only: MANAGE_USERS, MANAGE_CONNECTED_APPS, MANAGE_SANDBOXES. Security changes wait for kelta approve. It shows Kelta views that read your data as you, and the saved views and record pages your admins offer; describe_view_components, kn://components read blocks.",
   "tier": "tenant",
@@ -17,6 +17,7 @@
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
         "VIEW_CREDENTIALS",
+        "VIEW_NODE_USAGE",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
@@ -262,6 +263,18 @@
           ]
         },
         {
+          "collection": "node-entitlements",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "node-quotas",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "oidc-providers",
           "actions": [
             "read"
@@ -269,6 +282,30 @@
         },
         {
           "collection": "org-assignments",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-domain-checks",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-domains",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-email-domain-checks",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-email-domains",
           "actions": [
             "read"
           ]

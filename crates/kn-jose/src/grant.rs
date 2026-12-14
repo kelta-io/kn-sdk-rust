@@ -9,6 +9,10 @@
 //! Kn-dev spec p5/01 C7 adds the delegation grant request (`schemas/modules/
 //! delegation-grant.v1.schema.json`): the same endpoint, ring and lifetime, `typ`
 //! [`DELEGATION_TYP`], for a delegated token of a caller through an install's principal.
+//! Kn-dev spec p5/01 C24 adds the optional `acting` claim to the principal grant request: the
+//! principal token is for one acting route call of a caller ([`Acting`]), and kn-identity checks
+//! the caller and caps the token's `exp` at `acting.max_exp`.
+//!
 //! [`verify_any`] dispatches on `typ`: a principal grant, a delegation grant, or `invalid_grant`.
 
 use serde::{Deserialize, Serialize};
@@ -61,6 +65,25 @@ pub struct GrantClaims {
     pub exp: i64,
     /// A random UUIDv4.
     pub jti: String,
+    /// The acting route call the token is for (kn-dev spec p5/01 C24): absent on every other
+    /// principal grant request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acting: Option<Acting>,
+}
+
+/// A principal grant request's `acting` claim (kn-dev spec p5/01 C24): the token travels beside
+/// the caller's delegated token on one acting route that declares `principal`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Acting {
+    /// The caller's user id: an `INTERNAL` or `PORTAL` user of the tenant, `ACTIVE`, not `sub`.
+    pub caller: String,
+    /// The install whose principal `sub` is.
+    pub tenant_module_id: String,
+    /// The route's key.
+    pub route: String,
+    /// The latest `exp` the token may have (Unix seconds): the delegated token's expiry.
+    pub max_exp: i64,
 }
 
 impl GrantClaims {
@@ -74,7 +97,15 @@ impl GrantClaims {
             iat,
             exp: iat + GRANT_LIFETIME_SECONDS,
             jti,
+            acting: None,
         }
+    }
+
+    /// These claims for one acting route call (kn-dev spec p5/01 C24).
+    #[must_use]
+    pub fn acting(mut self, acting: Acting) -> Self {
+        self.acting = Some(acting);
+        self
     }
 
     /// The compact JWS of these claims, signed by `key` (the `principal-grant` ring's `current`).
@@ -395,6 +426,26 @@ mod tests {
         assert_eq!(claims().exp, 1_030);
     }
 
+    /// Kn-dev spec p5/01 C24: `acting` round-trips, is absent without it, and refuses unknown
+    /// members.
+    #[tokio::test]
+    async fn an_acting_grant_round_trips() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = cache(&[&key]);
+        let acting = claims().acting(Acting {
+            caller: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01".to_owned(),
+            tenant_module_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806".to_owned(),
+            route: "checkout".to_owned(),
+            max_exp: 1_300,
+        });
+        let token = acting.sign(&key).unwrap();
+        assert_eq!(verify(&token, &keys, INTERVALS).await.unwrap(), acting);
+        assert!(serde_json::to_value(claims()).unwrap().get("acting").is_none());
+        let mut extra = serde_json::to_value(&acting).unwrap();
+        extra["acting"]["extra"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<GrantClaims>(extra).is_err());
+    }
+
     #[tokio::test]
     async fn a_module_call_assertion_is_never_a_grant() {
         let (key, _) = SigningKey::generate().unwrap();
@@ -408,6 +459,7 @@ mod tests {
             content_type: None,
             idempotency_key: None,
             access_token: None,
+            principal_token: None,
         };
         let subject = CallSubject {
             issuer: "https://platform.example.com/api/modules",

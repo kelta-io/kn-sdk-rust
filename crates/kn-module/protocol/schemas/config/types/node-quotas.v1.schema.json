@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "node-quota-node-types.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+      "description": "The org node types a node quota caps (kn-dev spec p9/11 R1): 1-20 unique org-node-types names. Never the root type (400 rootTypeNotAllowed); a type a quota names cannot be deleted (409 IN_USE).",
+      "items": {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "org-node-types"
+        }
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Node quota node types v1 (node-quotas.nodeTypes)",
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive quota is not enforced and keeps no counter.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 9
+    },
+    "collection": {
+      "description": "The node-scoped tenant data collection a records quota counts; only for records.",
+      "maxLength": 100,
+      "title": "collection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "default": {
+      "description": "The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.",
+      "title": "default",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "entitlement": {
+      "description": "The entitlement key whose value is the cap.",
+      "maxLength": 255,
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$",
+      "title": "entitlement",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "label": {
+      "description": "What the quota counts, for the refusal's detail and the usage read.",
+      "maxLength": 200,
+      "title": "label",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "message": {
+      "description": "The refusal's detail; empty uses the standard text.",
+      "maxLength": 500,
+      "title": "message",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    },
+    "meter": {
+      "description": "What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.",
+      "enum": [
+        "records",
+        "seats",
+        "portal-seats",
+        "nodes"
+      ],
+      "title": "meter",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 2
+    },
+    "name": {
+      "description": "The quota's key.",
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "nodeTypes": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+      "description": "The org node types capped: 1-20 names, never the root type.",
+      "title": "nodeTypes",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "where": {
+      "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).",
+      "title": "where",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 4
+    }
+  },
+  "required": [
+    "name",
+    "label",
+    "meter",
+    "nodeTypes",
+    "entitlement"
+  ],
+  "title": "Node quotas",
+  "type": "object",
+  "x-kn-display-field": "label",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "node-quotas"
+}

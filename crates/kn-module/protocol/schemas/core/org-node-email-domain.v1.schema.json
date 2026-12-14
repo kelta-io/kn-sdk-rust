@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-email-domain.v1.schema.json",
+  "title": "Org node email domain v1 (the org-node-email-domains resource)",
+  "description": "An email domain the tenant proves it controls, bound to a node of its org tree (kn-dev spec p9/09 R1). `status` is the tenant's own proof (R10): `PENDING` until a check proves it, `ACTIVE` while the proof holds, `LAPSED` after it lost the proof or the domain became reserved (`lapsedReason`). `verification` is the TXT record to publish, fixed when the row was added (R9); the token in it is public by design. `signInMethod` names the `oidc` method home-realm discovery starts for the domain's addresses (R21, R23). An `ACTIVE` domain is the one list a node-bound provider provisions for (R15, R16).",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "org-node-email-domains"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "domain",
+        "status",
+        "verification"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9.-]+$",
+          "description": "Lower case A-labels: the host rule of custom domains (R2). Immutable."
+        },
+        "signInMethod": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 63,
+          "description": "The `name` of an `oidc` sign-in method whose node is the domain's node or an ancestor (R23); null when none."
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ]
+        },
+        "verification": {
+          "type": "object",
+          "required": [
+            "recordName",
+            "recordType",
+            "recordValue"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "recordName": {
+              "type": "string"
+            },
+            "recordType": {
+              "const": "TXT"
+            },
+            "recordValue": {
+              "type": "string",
+              "pattern": "^kn-domain-verification=[A-Za-z0-9_-]{43}$"
+            }
+          }
+        },
+        "lastCheckedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "lastCheckResult": {
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "DNS_ERROR",
+            null
+          ]
+        },
+        "proofMissingSince": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "lapsedReason": {
+          "enum": [
+            "proof-missing",
+            "reserved",
+            null
+          ]
+        },
+        "statusChangedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "orgNode"
+      ],
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-nodes"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-email-domains"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "domain"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "string"
+                },
+                "signInMethod": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "orgNode"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-email-domains"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "signInMethod": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

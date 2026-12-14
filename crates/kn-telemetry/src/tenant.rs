@@ -97,6 +97,19 @@ impl Stamps {
             .insert(span, (tenancy, node));
     }
 
+    /// Gives `span` its parent's tenancy and node unless it has one of its own: the stamp of a span the
+    /// program never enters (one only used as a parent, such as the edge's
+    /// `edge.upstream.connect`), which [`TenantLayer`] never sees start.
+    fn inherit(&self, span: SpanId, parent: SpanId) {
+        let mut spans = self.spans.lock().unwrap_or_else(PoisonError::into_inner);
+        if spans.contains_key(&span) {
+            return;
+        }
+        if let Some(tenancy) = spans.get(&parent).copied() {
+            spans.insert(span, tenancy);
+        }
+    }
+
     fn take(&self, span: SpanId) -> (Tenancy, Tenancy) {
         self.spans
             .lock()
@@ -387,6 +400,14 @@ pub(crate) fn resource_attributes(attributes: Vec<KeyValue>) -> Vec<KeyValue> {
 
 impl<P: SpanProcessor> SpanProcessor for TenantSpanProcessor<P> {
     fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &OtelContext) {
+        // A span starts under its parent's tenancy (C1: every descendant span carries it). The
+        // layer's stamp, written when the span is entered or recorded, replaces this one; a span
+        // that is never entered keeps it. A remote parent has no stamp, so it gives nothing.
+        let own = opentelemetry::trace::Span::span_context(span).span_id();
+        let parent = cx.span().span_context().clone();
+        if parent.is_valid() && !parent.is_remote() {
+            self.stamps.inherit(own, parent.span_id());
+        }
         self.inner.on_start(span, cx);
     }
 
@@ -610,6 +631,39 @@ pub(crate) mod tests {
         }
         assert_eq!(tenant_of(&exporter, "other"), Some(a().to_string()));
         assert_eq!(node_of(&exporter, "other"), None, "two nodes export none");
+    }
+
+    #[test]
+    fn a_descendant_never_entered_exports_the_tenant() {
+        // The edge's `edge.upstream.connect`: made under the entry span, used only as a parent and
+        // recorded, never entered. Its entered child must not be the only one with the tenant.
+        let (subscriber, exporter, _provider) = traced();
+        tracing::subscriber::with_default(subscriber, || {
+            let root = tracing::info_span!("root");
+            record(&root, a());
+            let parent = tracing::info_span!(parent: &root, "never-entered", reused = tracing::field::Empty);
+            let child = tracing::info_span!(parent: &parent, "entered");
+            child.in_scope(|| {});
+            drop(child);
+            parent.record("reused", true);
+        });
+        for name in ["root", "never-entered", "entered"] {
+            assert_eq!(tenant_of(&exporter, name), Some(a().to_string()), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_conflicted_parent_gives_a_never_entered_child_no_tenant() {
+        let (subscriber, exporter, _provider) = traced();
+        tracing::subscriber::with_default(subscriber, || {
+            let root = tracing::info_span!("root");
+            record(&root, a());
+            record(&root, b());
+            let child = tracing::info_span!(parent: &root, "never-entered");
+            drop(child);
+        });
+        assert_eq!(tenant_of(&exporter, "root"), None);
+        assert_eq!(tenant_of(&exporter, "never-entered"), None);
     }
 
     #[test]

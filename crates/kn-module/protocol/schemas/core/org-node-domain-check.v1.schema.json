@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-domain-check.v1.schema.json",
+  "title": "Org node domain check v1 (the org-node-domain-checks resource)",
+  "description": "One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11). Rows refuse edits and deletes, go with their domain, and only the last `domains.check.history-size` per domain are kept. `IN_USE` and `TAKEOVER_PENDING` never name the holder.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "org-node-domain-checks"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "result",
+        "checkedAt",
+        "recordName"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR"
+          ]
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "recordName": {
+          "type": "string"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "domain"
+      ],
+      "properties": {
+        "domain": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-node-domains"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domain-checks"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "domain"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-node-domains"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

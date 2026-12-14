@@ -71,6 +71,10 @@
       "description": "`tenant_id` and `tenant_slug` are on every call but one: a native module's platform-scope credential test (kn-dev spec p4/07 C15, C23), which has `scope: \"platform\"` and neither. On a native base (`aud` `kn-native://<id>`) `sub` is either the module's id (a native module's own call, kn-dev spec p4/07 C15: no `ath`) or a UUID, the install id of an installed native version's route call (kn-dev spec p5/14 C2, C3: `ath` and the tenant claims required, as on an `http` install's call). A verifier tells them apart by comparing `sub` with the module id of its own native base, so each kind fails the other's check.",
       "allOf": [
         {
+          "if": { "required": ["pth"] },
+          "then": { "required": ["route", "ath"], "properties": { "route": { "required": ["actsFor"] } } }
+        },
+        {
           "if": { "required": ["scope"] },
           "then": { "not": { "anyOf": [{ "required": ["tenant_id"] }, { "required": ["tenant_slug"] }] }, "properties": { "aud": { "pattern": "^kn-native://" }, "htu": { "pattern": "^kn-native://[a-z][a-z0-9-]{1,62}/credential-tests/[a-z][a-z0-9-]{0,99}$" }, "htm": { "const": "POST" } } },
           "else": { "required": ["tenant_id", "tenant_slug"] }
@@ -100,6 +104,7 @@
         "hct": { "type": "string", "maxLength": 256, "description": "The `Content-Type` value; present exactly when the call has a body." },
         "idk": { "type": "string", "maxLength": 256, "description": "The `Idempotency-Key` value; present exactly when the call carries one." },
         "ath": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the `Kn-Access-Token` value (RFC 9449 §4.2's `ath`); present exactly when the call carries one. A native module's own call never does (kn-dev spec p4/07 C15); an installed native call always does (kn-dev spec p5/14 C3)." },
+        "pth": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "kn-dev spec p5/01 C25, C27: base64url (unpadded) SHA-256 of the `Kn-Principal-Token` value, as `ath` is of `Kn-Access-Token`; present exactly when the call carries that header, which core sends only on an acting route that declares `principal: true` (the install's principal token, beside the caller's delegated token in `Kn-Access-Token`). Valid only with a `route` claim that carries `actsFor`: a module refuses (`401`, M10) `pth` on any other call, `pth` without the header, the header without `pth`, and a header whose hash differs." },
         "iat": { "type": "integer", "minimum": 0 },
         "exp": { "type": "integer", "minimum": 0, "description": "`iat + modules.assertion.lifetime-seconds` (10–60, default 30)." },
         "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, new for each call." },

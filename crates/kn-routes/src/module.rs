@@ -249,6 +249,11 @@ pub struct ModuleRoute {
     /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1); only on a `required` acting
     /// route whose path holds no `*` and no `**`.
     pub oauth_resource: bool,
+    /// `true`: core also sends the install's principal token on the route's call, as
+    /// `Kn-Principal-Token` bound by `pth` (kn-dev spec p5/01 C22); only on a `required` `http`
+    /// route that acts for its caller, is not an OAuth resource and whose permission is not
+    /// `API_ACCESS`. The derived edge route does not carry it.
+    pub principal: bool,
     /// `true`: the route admits a delegated token on its `GET` (kn-dev spec p8/05 C9, p8/06 R7);
     /// only on a `required` `http` route without `actsFor` whose methods hold `GET`.
     pub delegated_callers: bool,
@@ -493,7 +498,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 15] = [
+const MEMBERS: [&str; 16] = [
     "key",
     "path",
     "methods",
@@ -502,6 +507,7 @@ const MEMBERS: [&str; 15] = [
     "kind",
     "actsFor",
     "oauthResource",
+    "principal",
     "delegatedCallers",
     "requestHeaders",
     "timeoutMs",
@@ -779,6 +785,33 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    // Kn-dev spec p5/01 C22: `principal` is `true`, and only on a required http route that acts
+    // for its caller and is not an OAuth resource: an sse stream outlives its tokens, and an OAuth
+    // resource's third-party callers must not trigger the module's own access (§5 Q8); and never
+    // with `permission: API_ACCESS`, which every signed-in user holds (§9 review finding 3).
+    let principal = match object.get("principal") {
+        None => false,
+        Some(Value::Bool(true)) => {
+            if auth == Some(Auth::Public)
+                || kind.is_some_and(|kind| kind != Kind::Http)
+                || !object.contains_key("actsFor")
+                || object.contains_key("oauthResource")
+                || permission == Some("API_ACCESS")
+            {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/principal"),
+                    "principal is only on a required http route that acts for its caller, is not an oauthResource and needs a permission other than API_ACCESS",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem("enum", format!("{at}/principal"), "principal must be true"));
+            false
+        }
+    };
+
     // Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` is `true`, and only on a required http
     // route that does not act for its caller and serves GET: the one method it admits a delegated
     // token on.
@@ -922,6 +955,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         kind: kind?,
         acts_for,
         oauth_resource,
+        principal,
         delegated_callers,
         request_headers,
         timeout_ms: timeout_ms?,
@@ -1098,6 +1132,8 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         forward_credentials: false,
         cors: Cors::Edge,
         response_headers: PROFILE.to_owned(),
+        // A module route is a tenant route of base root: `tenant` on a custom host.
+        custom_hosts: None,
     }
 }
 
@@ -1722,6 +1758,42 @@ mod tests {
         core.owner = "core".into();
         core.acts_for = Some(crate::ActsFor::Caller);
         assert!(validate(&[core], ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p5/01 C22: `principal` is `true`, only on a required `http` route that acts for
+    /// its caller and is not an OAuth resource; the derived edge route never carries it.
+    #[test]
+    fn principal_only_on_acting_http_without_oauth_resource() {
+        let http = |extra: Value| {
+            let mut route = acting(json!({"kind": "http", "path": "/checkout", "permission": "ACC__CHECKOUT"}));
+            for (k, v) in extra.as_object().unwrap() {
+                if v.is_null() {
+                    route.as_object_mut().unwrap().remove(k);
+                } else {
+                    route[k] = v.clone();
+                }
+            }
+            route
+        };
+        let checked = check_value(&file(json!([http(json!({"principal": true}))]))).unwrap();
+        assert!(checked.routes[0].principal);
+        let wire = serde_json::to_value(&compile("acc", &checked)[0]).unwrap();
+        assert!(wire.get("principal").is_none(), "{wire}");
+        let plain = check_value(&file(json!([http(json!({}))]))).unwrap();
+        assert!(!plain.routes[0].principal);
+
+        let at = ["notAllowed /routes/0/principal"];
+        // Not acting, an sse route, an OAuth resource, a public route.
+        assert_eq!(one(http(json!({"principal": true, "actsFor": null}))), at);
+        assert_eq!(one(http(json!({"principal": true, "kind": "sse"}))), at);
+        // `API_ACCESS` is every signed-in user's: never with the module's own access (§9 finding 3).
+        assert_eq!(one(http(json!({"principal": true, "permission": "API_ACCESS"}))), at);
+        assert_eq!(one(http(json!({"principal": true, "oauthResource": true}))), at);
+        assert_eq!(
+            one(json!({"key": "a", "path": "/a", "methods": ["POST"], "auth": "public", "principal": true})),
+            at
+        );
+        assert_eq!(one(http(json!({"principal": false}))), ["enum /routes/0/principal"]);
     }
 
     /// A required route listing `names` as its `requestHeaders`.

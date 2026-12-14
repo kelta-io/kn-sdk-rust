@@ -183,6 +183,10 @@ pub struct Postauth {
     pub tenant_id: Uuid,
     /// The verified user.
     pub user_id: Uuid,
+    /// The credential's verified `nid` (kn-dev spec p9/11 R21): core forms the node key from the
+    /// nearest share at or above it. Absent forms no node key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// An anonymous bundle: a tenant and no user.
@@ -325,6 +329,8 @@ pub enum LimitingKey {
     Tenant,
     /// See [`KeyKind::User`].
     User,
+    /// See [`KeyKind::Node`].
+    Node,
     /// See [`KeyKind::GuestCalls`].
     GuestCalls,
     /// See [`KeyKind::GuestRecords`].
@@ -339,6 +345,7 @@ impl From<KeyKind> for LimitingKey {
             KeyKind::PatIp => Self::PatIp,
             KeyKind::Tenant => Self::Tenant,
             KeyKind::User => Self::User,
+            KeyKind::Node => Self::Node,
             KeyKind::GuestCalls => Self::GuestCalls,
             KeyKind::GuestRecords => Self::GuestRecords,
         }
@@ -426,6 +433,21 @@ mod tests {
             "decision": "allow", "limitingKey": "none", "burst": 10, "remaining": 9,
             "retryAfterMs": null, "phase": "postauth", "realm": {"kind": "tenant", "tenantId": ID},
         }));
+    }
+
+    /// Kn-dev spec p9/11 R21: the postauth body carries the binding's node; `limitingKey` names
+    /// the node key.
+    #[test]
+    fn postauth_carries_the_node() {
+        let body = json!({
+            "kind": "postauth", "contextId": ID, "sequence": 1, "closedThrough": 0,
+            "policyRevision": "a", "timeoutMs": 250, "method": "GET", "surface": "app",
+            "path": "/api/x", "tenantId": ID, "userId": ID, "orgNodeId": ID,
+        });
+        let parsed: Admission = serde_json::from_value(body.clone()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(matches!(&parsed, Admission::Postauth(p) if p.org_node_id.is_some()));
+        assert_eq!(serde_json::to_value(&parsed).ok(), Some(body));
+        assert_eq!(serde_json::to_value(LimitingKey::Node).ok(), Some(json!("node")));
     }
 
     #[test]

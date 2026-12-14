@@ -165,6 +165,43 @@ async fn messages_already_held_are_stamped_when_the_first_is_taken() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn next_held_takes_only_what_is_here() {
+    // Kn-dev spec p9/05 R19: realtime delivery batches the events queued behind the one it
+    // handles. `next_held` hands them out in order and never waits for the server.
+    let server = NatsServer::start();
+    let (reader, writer) = (connect(&server, "reader").await, connect(&server, "writer").await);
+    provision(&writer).await;
+    let cancel = CancellationToken::new();
+    let mut broadcast = Broadcast::subscribe(&reader, KN_CONFIG, vec!["kn.config.>".into()], "cfg", quick(), &cancel)
+        .await
+        .unwrap();
+    let tenant = TenantId::generate();
+    let warm = publish_config(&writer, tenant, "fields").await;
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(warm));
+    let quick_held = Duration::from_millis(100);
+    let nothing = tokio::time::timeout(quick_held, broadcast.next_held(&cancel)).await;
+    assert!(matches!(nothing, Ok(None)), "nothing held: None at once");
+
+    let mut ids = Vec::new();
+    for _ in 0..20 {
+        ids.push(publish_config(&writer, tenant, "fields").await);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await; // the burst reaches the client
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(ids[0]));
+    for id in &ids[1..] {
+        let delivery = tokio::time::timeout(quick_held, broadcast.next_held(&cancel))
+            .await
+            .unwrap()
+            .expect("held");
+        assert_eq!(message_id(&delivery), Some(*id), "in order");
+    }
+    let nothing = tokio::time::timeout(quick_held, broadcast.next_held(&cancel)).await;
+    assert!(matches!(nothing, Ok(None)), "the burst is taken: None at once");
+    let later = publish_config(&writer, tenant, "fields").await;
+    assert_eq!(message_id(&next(&mut broadcast, &cancel).await), Some(later));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn subscribe_retries_until_stream_exists() {
     let server = NatsServer::start();
     let nats = connect(&server, "late").await;

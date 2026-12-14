@@ -12,6 +12,7 @@
     "orgNodeId",
     "orgNodeName",
     "userType",
+    "existingUser",
     "subjectGeneration",
     "origin",
     "initiator",
@@ -28,6 +29,10 @@
     "orgNodeId": { "type": "string", "format": "uuid" },
     "orgNodeName": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The invited node's current name, the mail's `nodeName`." },
     "userType": { "enum": ["INTERNAL", "PORTAL"], "description": "The type the invitation named." },
+    "existingUser": {
+      "type": "boolean",
+      "description": "Whether the invitation found the user (`true`) or created it `PENDING_ACTIVATION` (`false`). Only a link minted for an invitation that created its user activates that user when redeemed (kn-dev spec p9/07 R22, decided 2026-12-13)."
+    },
     "subjectGeneration": {
       "type": "string",
       "minLength": 130,
@@ -60,6 +65,7 @@
       "orgNodeId": "019a4b2c-3d4e-7f50-8a61-000000000b02",
       "orgNodeName": "North region",
       "userType": "INTERNAL",
+      "existingUser": false,
       "subjectGeneration": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "origin": "NODE_INVITATION",
       "initiator": { "credentialKind": "OIDC", "tenantId": "019a4b2c-3d4e-7f50-8a61-000000000a01", "userId": "019a4b2c-3d4e-7f50-8a61-000000000e01" },

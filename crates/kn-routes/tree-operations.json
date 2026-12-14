@@ -646,7 +646,7 @@
       "operationId": "listSettingValues",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -658,7 +658,7 @@
       "operationId": "createSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -670,7 +670,7 @@
       "operationId": "getSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -682,7 +682,7 @@
       "operationId": "updateSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -694,7 +694,7 @@
       "operationId": "deleteSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -2253,6 +2253,198 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-domain-checks",
+      "method": "GET",
+      "operationId": "listOrgNodeDomainChecks",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domain-checks",
+      "method": "POST",
+      "operationId": "createOrgNodeDomainCheck",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domain-checks/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeDomainCheck",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains",
+      "method": "GET",
+      "operationId": "listOrgNodeDomains",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains",
+      "method": "POST",
+      "operationId": "createOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks",
+      "method": "GET",
+      "operationId": "listOrgNodeEmailDomainChecks",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks",
+      "method": "POST",
+      "operationId": "createOrgNodeEmailDomainCheck",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeEmailDomainCheck",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains",
+      "method": "GET",
+      "operationId": "listOrgNodeEmailDomains",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains",
+      "method": "POST",
+      "operationId": "createOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-node-invitations",
       "method": "POST",
       "operationId": "createOrgNodeInvitation",
@@ -2325,6 +2517,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-usage",
+      "method": "GET",
+      "operationId": "listOrgNodeUsage",
+      "file": "openapi/core/org-node-usage.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-nodes",
       "method": "GET",
       "operationId": "listOrgNodesAsNodeAdmin",
@@ -2340,6 +2544,18 @@
       "pattern": "/api/org-nodes",
       "method": "POST",
       "operationId": "createOrgNodeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes/_aggregate",
+      "method": "GET",
+      "operationId": "aggregateOrgNodesAsNodeAdmin",
       "file": "openapi/core/org-admin.yaml",
       "tree": {
         "scope": "subtree-admin"
@@ -2391,6 +2607,18 @@
       "file": "openapi/core/port-calls.yaml",
       "tree": {
         "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/setting-choices",
+      "method": "GET",
+      "operationId": "listSettingChoices",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3011,6 +3239,18 @@
       "owner": "kn-identity",
       "base": "issuer",
       "tenant": true,
+      "pattern": "/assignment-picker/other",
+      "method": "GET",
+      "operationId": "assignmentPickerOther",
+      "file": "openapi/identity/oidc.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
       "pattern": "/auth/direct-login",
       "method": "POST",
       "operationId": "directLogin",
@@ -3317,6 +3557,18 @@
       "file": "openapi/identity/federated-identities.yaml",
       "tree": {
         "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/federation/discover",
+      "method": "POST",
+      "operationId": "federationDiscover",
+      "file": "openapi/identity/oidc.yaml",
+      "tree": {
+        "scope": "public"
       }
     },
     {

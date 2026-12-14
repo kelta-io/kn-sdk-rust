@@ -302,5 +302,25 @@
   "tree-other-value": {
     "constraint": "enum",
     "pointer": "/routes/0/tree"
+  },
+  "principal-without-acts-for": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/principal"
+  },
+  "principal-on-sse": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/principal"
+  },
+  "principal-with-oauth-resource": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/principal"
+  },
+  "principal-other-value": {
+    "constraint": "enum",
+    "pointer": "/routes/0/principal"
+  },
+  "principal-with-api-access": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/principal"
   }
 }

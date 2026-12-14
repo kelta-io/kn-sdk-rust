@@ -918,6 +918,194 @@
       }
     },
     {
+      "name": "route-acting-with-principal-token",
+      "description": "An acting route that declares `principal` (kn-dev spec p5/01 C25): `Kn-Access-Token` is the caller's delegated token bound by `ath`, and `Kn-Principal-Token` the install's principal token bound by `pth`, on a route claim with `actsFor`.",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDEiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.XcGR0eeDBRs-VEcubz0GeNqTt0ULUCBigCevIFmA3fojBShNeen2mjWwwr9sr4MOVgji7Gaxn0gdEslic1IZ5w"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "pth-mismatch",
+      "description": "`Kn-Principal-Token` whose hash is not `pth` (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXAx",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDIiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.7rfLERp-1WAy1ZD_GJjjmSLJzR6U37953waLZnUI2-ArQHEHWDFq8dETPb-gSQh9eO89d2UMege8MLu9qVC3kw"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "pth-another-calls-principal-token",
+      "description": "A principal token captured from another call, sent with this call's assertion: `pth` binds this call's token only (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwiLCJqdGkiOiJvdGhlciJ9.c2lnbmF0dXJlLXE",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDMiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.LLHcssAFKfIMkH_vDJaCc7LmqThwCP58oC8Rce__XC8_p6G-3bj7eaKDpgB6nyMHswUYnpPQH_oDEl1swPhLwQ"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "pth-without-the-header",
+      "description": "`pth` without `Kn-Principal-Token` (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDQiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.xlN-qOMicG6zI9dfU7VFg0IbomJYkzrU-cmSYhIL7BCCS8kkkcu1dHv5V1vC8iFC2ZIpyO6cdbixiC5SC_uNCw"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "principal-token-without-pth",
+      "description": "`Kn-Principal-Token` without `pth` (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDUiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicm91dGUiOnsia2V5IjoiY2hlY2tvdXQiLCJ1cmwiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FjbWUvbW9kdWxlcy9leGFtcGxlL2NoZWNrb3V0IiwiYWN0c0ZvciI6ImNhbGxlciJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.Up6InwQZAGMczUw03Wcnu4b2cOUSs8XvH00gKN7becrKj033prbmlfttM42ooD4-xFpsz2NoyhH_5_OrsX0-8w"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "pth-without-acts-for",
+      "description": "`pth` on a route call whose `route` claim has no `actsFor`: a principal token rides only on an acting route (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDYiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCJ9LCJjYWxsZXIiOnsic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwYTAxIiwidXNlcl90eXBlIjoiSU5URVJOQUwifX0.-3jHRpctLp0hmftTJPi0VB6HB51RcdYTaL25vvk4QxFb8udyDQmrRkEiqAABvOIJ8L5kxh5wLps4aB5C8k3fFA"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "principal-and-access-token-swapped",
+      "description": "The two headers swapped: each hash differs from its claim, so the module never takes the principal token for the delegated one (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDgiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiQkcxckZtWEJYWkNuVXNxNTdRWVBXWUJFR0RJR05NWWwzUnFHYVIwMElJQSIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.R3OdErjdBlsemBtT47eB14GyRtOK65fe3_ULYh-ulRJd8ns8Jw3F9l4YClAIcIdpkZ898GC0c7NL3cbe4jpNpQ"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "same-token-in-both-headers",
+      "description": "One token in both headers, each bound: `pth` equal to `ath` is refused, so the two tokens are always two (kn-dev spec p5/01 C27, §9 review finding 10).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/routes/checkout",
+        "headers": {
+          "content-type": "application/vnd.api+json",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL3JvdXRlcy9jaGVja291dCIsImJvZHlfc2hhMjU2IjoiQkZENDVjalFUMm5WdU4wcWZ3bzBOdGNoQTJsNmdGakphNWJ5MUZ3ZlpUQSIsImlhdCI6MTc2Mjg1MTYwMCwiZXhwIjoxNzYyODUxNjMwLCJqdGkiOiJmNGE1YjZjNy0wMDAwLTQwMDAtODAwMC0wMDAwMDAwNTAxMDkiLCJoY3QiOiJhcHBsaWNhdGlvbi92bmQuYXBpK2pzb24iLCJhdGgiOiJQbTB0QXFnQ0lDcGFUa20tMlhFX2R4blZHU0ZBZFRXenJINFBaVEpPMXkwIiwicHRoIjoiUG0wdEFxZ0NJQ3BhVGttLTJYRV9keG5WR1NGQWRUV3pySDRQWlRKTzF5MCIsInJvdXRlIjp7ImtleSI6ImNoZWNrb3V0IiwidXJsIjoiaHR0cHM6Ly9wbGF0Zm9ybS5leGFtcGxlLmNvbS9hY21lL21vZHVsZXMvZXhhbXBsZS9jaGVja291dCIsImFjdHNGb3IiOiJjYWxsZXIifSwiY2FsbGVyIjp7InN1YiI6IjAxOWEzZDZlLTVmMDAtN2MzYS05YjFlLTRkMmY4YTZjMGEwMSIsInVzZXJfdHlwZSI6IklOVEVSTkFMIn19.0jx_n_XZ_a2iQElm0q_2yqgHHFEk89s1TfUG2Do6D_1tu9TAKwUb7GKtyb-ZIXIAL_NxYH0QDQWxj0hFKTkAMA"
+        },
+        "body": "eyJkYXRhIjp7InR5cGUiOiJjaGVja291dC1zZXNzaW9ucyJ9fQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
+      "name": "pth-on-a-lifecycle-path",
+      "description": "`pth` off a route path (a lifecycle notice, an action, a job, a delivery, a port call): never valid (kn-dev spec p5/01 C27).",
+      "request": {
+        "method": "POST",
+        "url": "https://modules.example.com/example/api/lifecycle/installed",
+        "headers": {
+          "content-type": "application/json",
+          "idempotency-key": "019a7a10-0000-7000-8000-0000000005a1",
+          "kn-access-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+          "kn-principal-token": "eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA",
+          "authorization": "Bearer eyJhbGciOiJFUzI1NiIsImtpZCI6ImhJelUxZzJWYk5qd1RudzZtcXBZeTJZV21PbVhOZmh5eENBMFVRTjJUSG8iLCJ0eXAiOiJrbi1tb2R1bGUtY2FsbCtqd3QifQ.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLmV4YW1wbGUuY29tL2FwaS9tb2R1bGVzIiwiYXVkIjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpIiwic3ViIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwODA2IiwidGVuYW50X2lkIjoiMDE5YTNkNmUtNWYwMC03YzNhLTliMWUtNGQyZjhhNmMwNzAxIiwidGVuYW50X3NsdWciOiJhY21lIiwia3B2IjoyLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9tb2R1bGVzLmV4YW1wbGUuY29tL2V4YW1wbGUvYXBpL2xpZmVjeWNsZS9pbnN0YWxsZWQiLCJib2R5X3NoYTI1NiI6IllMYTlSVjkyT0c3MkJSeTZxc2d2UUZLRWtZZGtqVU5HQmtrYnpwNF9SbmciLCJpYXQiOjE3NjI4NTE2MDAsImV4cCI6MTc2Mjg1MTYzMCwianRpIjoiZjRhNWI2YzctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDUwMTA3IiwiaGN0IjoiYXBwbGljYXRpb24vanNvbiIsImlkayI6IjAxOWE3YTEwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDVhMSIsImF0aCI6IlBtMHRBcWdDSUNwYVRrbS0yWEVfZHhuVkdTRkFkVFd6ckg0UFpUSk8xeTAiLCJwdGgiOiJCRzFyRm1YQlhaQ25Vc3E1N1FZUFdZQkVHRElHTk1ZbDNScUdhUjAwSUlBIn0.ifItmtR6j72XPXhMs2SM4aGeUFCIU7JQpzMdg_RlRUliIcSHm9phcLD2hNCdhLOcbM5cuqPtTtyFTtqiaee8GA"
+        },
+        "body": "eyJpbnN0YWxsSWQiOiIwMTlhM2Q2ZS01ZjAwLTdjM2EtOWIxZS00ZDJmOGE2YzA4MDYifQ=="
+      },
+      "now": 1762851600,
+      "seen": [],
+      "expect": {
+        "ok": false,
+        "check": "M10"
+      }
+    },
+    {
       "name": "native-port-call-from-an-install",
       "description": "A port call to a native provider (kn-dev spec p4/07 C7, C15): `aud` the native base, `htu` the native base and the path below the native address, `sub` the module id, no `Kn-Access-Token` and so no `ath`; `caller` the requirer's principal with `source` `port`.",
       "audience": "kn-native://kn-notify",

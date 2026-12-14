@@ -20,6 +20,9 @@ pub const GUEST_CALLS_PER_DAY: &str = "quota.guest-api-calls-per-day";
 pub const GUEST_RECORDS_PER_DAY: &str = "quota.guest-records-per-day";
 /// `edge.rate-limit.user-share`.
 pub const USER_SHARE: &str = "edge.rate-limit.user-share";
+/// `rate.node-share` (kn-dev spec p9/11 R17): an org node's share, read by core in the
+/// admission transaction at the request's node, never in the edge's policy revision (R21).
+pub const NODE_SHARE: &str = "rate.node-share";
 /// `edge.rate-limit.burst-seconds`.
 pub const BURST_SECONDS: &str = "edge.rate-limit.burst-seconds";
 /// `edge.rate-limit.guest-burst-seconds`.
@@ -93,7 +96,12 @@ impl Share {
     /// `0.001 <= share < 1` as a decimal literal. The value's text is parsed, never an `f64`
     /// product, so `0.9` is exactly nine tenths.
     pub fn parse(value: &Value) -> Result<Self, PolicyError> {
-        let bad = || unknown(USER_SHARE, "not a share");
+        Self::parse_of(USER_SHARE, value)
+    }
+
+    /// [`Share::parse`] of the setting `key` (its errors name it).
+    pub fn parse_of(key: &'static str, value: &Value) -> Result<Self, PolicyError> {
+        let bad = || unknown(key, "not a share");
         let text = value.as_number().ok_or_else(bad)?.to_string();
         let digits = text.strip_prefix("0.").ok_or_else(bad)?;
         if digits.is_empty() || digits.len() > 18 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -103,7 +111,7 @@ impl Share {
         let exponent = u32::try_from(digits.len()).map_err(|_| bad())?;
         let denominator = 10_u64.checked_pow(exponent).ok_or_else(bad)?;
         if numerator == 0 || u128::from(numerator) * 1000 < u128::from(denominator) {
-            return Err(unknown(USER_SHARE, "below the minimum"));
+            return Err(unknown(key, "below the minimum"));
         }
         Ok(Self { numerator, denominator })
     }

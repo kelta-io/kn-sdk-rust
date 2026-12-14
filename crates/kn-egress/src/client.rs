@@ -457,6 +457,17 @@ pub struct BodyStream {
 /// The unfused chunk stream behind a [`BodyStream`].
 type Chunks = Pin<Box<dyn Stream<Item = Result<Bytes, EgressError>> + Send>>;
 
+impl BodyStream {
+    /// A body of `bytes` already read: one chunk, then its end (an empty body yields none). For a
+    /// caller that read an answer whole to check it before passing it on (kn-dev spec p5/01).
+    pub fn buffered(bytes: Bytes) -> Self {
+        let chunk = (!bytes.is_empty()).then_some(Ok(bytes));
+        Self {
+            inner: (Box::pin(futures::stream::iter(chunk)) as Chunks).fuse(),
+        }
+    }
+}
+
 impl fmt::Debug for BodyStream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BodyStream").finish_non_exhaustive()

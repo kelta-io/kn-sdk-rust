@@ -263,6 +263,7 @@ pub fn builder(config: ModuleConfig) -> Builder {
         .route("hello", hello)
         .sse("stream", stream)
         .ws("socket", [SOCKET_PROTOCOL], socket)
+        .route("own", own)
         .route("hook", hook)
 }
 
@@ -564,6 +565,29 @@ async fn hello(call: RouteCall) -> RouteAnswer {
     });
     if let Some(refused) = record_route(&call, "hello", answer.clone()).await {
         return refused;
+    }
+    RouteAnswer::json(StatusCode::OK, &answer)
+}
+
+/// An acting route that declares `principal` (kn-dev spec p5/01 C22, C27): records the call with
+/// the install's principal token (`RouteCall::principal()`, its own state), never with the
+/// caller's delegated token, and answers `{caller, route, principal}`. `401` when the call has no
+/// principal client, which the router already refuses.
+async fn own(call: RouteCall) -> RouteAnswer {
+    let answer = json!({
+        "caller": route_caller(&call),
+        "route": serde_json::to_value(call.route()).unwrap_or(Value::Null),
+        "principal": call.principal().is_some(),
+    });
+    let Some(principal) = call.principal() else {
+        return RouteAnswer::empty(StatusCode::UNAUTHORIZED);
+    };
+    let idempotency_key = call.context().idempotency_key();
+    if record(&principal, "route", "own", idempotency_key, answer.clone())
+        .await
+        .is_err()
+    {
+        return RouteAnswer::empty(StatusCode::SERVICE_UNAVAILABLE);
     }
     RouteAnswer::json(StatusCode::OK, &answer)
 }

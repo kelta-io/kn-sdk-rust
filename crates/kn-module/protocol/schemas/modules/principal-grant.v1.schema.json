@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/principal-grant.v1.schema.json",
   "title": "Principal grant request v1 (header and claims)",
-  "description": "Core's RFC 7523 grant request for a service principal's access token (kn-dev spec p4/02 C20): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `principal-grant` ring's `current` key and sent as `assertion` to kn-identity's `POST /internal/oauth2/token`. kn-identity verifies it against core's `GET /internal/modules/principal-grant-jwks`. A `module-call` key or `typ` never verifies here, and a grant request is never a module call.",
+  "description": "Core's RFC 7523 grant request for a service principal's access token (kn-dev spec p4/02 C20): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `principal-grant` ring's `current` key and sent as `assertion` to kn-identity's `POST /internal/oauth2/token`. kn-identity verifies it against core's `GET /internal/modules/principal-grant-jwks`. A `module-call` key or `typ` never verifies here, and a grant request is never a module call. Kn-dev spec p5/01 C24 adds the optional claim `acting`: the token is for one acting route call that declares `principal`, beside the caller's delegated token. kn-identity then checks that `sub` is the principal of `acting.tenant_module_id`, that `acting.caller` is an `ACTIVE` `INTERNAL` or `PORTAL` user of the tenant other than `sub`, and that `acting.max_exp` is after `iat` and at most `iat + identity.delegated-tokens.ttl-seconds` plus the request skew, under both users' locks (`invalid_grant` otherwise), and caps the token's `exp` at `acting.max_exp`. The token is an ordinary principal token: it names neither the caller nor the route.",
   "type": "object",
   "required": ["header", "claims"],
   "additionalProperties": false,
@@ -32,7 +32,19 @@
         "tenant_id": { "type": "string", "format": "uuid", "description": "Must name the tenant of `aud`." },
         "iat": { "type": "integer", "minimum": 0 },
         "exp": { "type": "integer", "minimum": 0, "description": "`iat + 30`; kn-identity refuses `exp − iat` above 60." },
-        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4; kn-identity stores it as the minted token's `assertion_jti` (unique), so a replay is refused." }
+        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4; kn-identity stores it as the minted token's `assertion_jti` (unique), so a replay is refused." },
+        "acting": {
+          "type": "object",
+          "required": ["caller", "tenant_module_id", "route", "max_exp"],
+          "additionalProperties": false,
+          "description": "kn-dev spec p5/01 C24: the acting route call the principal token is for. Absent on every other principal grant request, which is unchanged.",
+          "properties": {
+            "caller": { "type": "string", "format": "uuid", "description": "The caller's user id: an `INTERNAL` or `PORTAL` user of the tenant, `ACTIVE`, not `sub`." },
+            "tenant_module_id": { "type": "string", "format": "uuid", "description": "The install; `sub` must be its principal." },
+            "route": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The route's key in the installed version's `module-routes.json`, for the audit." },
+            "max_exp": { "type": "integer", "minimum": 0, "description": "The latest `exp` the token may have, Unix seconds: the delegated token's expiry as core recorded it." }
+          }
+        }
       }
     }
   },
@@ -47,6 +59,19 @@
         "iat": 1762851600,
         "exp": 1762851630,
         "jti": "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e6"
+      }
+    },
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-principal-grant+jwt" },
+      "claims": {
+        "iss": "kn-core",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0804",
+        "aud": "https://auth.example.com/acme",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e7",
+        "acting": { "caller": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01", "tenant_module_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806", "route": "checkout", "max_exp": 1762851900 }
       }
     }
   ]

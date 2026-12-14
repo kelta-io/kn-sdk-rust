@@ -400,6 +400,7 @@ mod tests {
                 public: true,
                 kind: kn_routes::Kind::Http,
                 acts_for: false,
+                principal: false,
             }],
             credentials: vec![("hook-secret".to_owned(), "acme-hmac".to_owned())],
             requires: Vec::new(),

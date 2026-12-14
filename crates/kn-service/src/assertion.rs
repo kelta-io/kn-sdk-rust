@@ -53,6 +53,17 @@ pub const MAX_LIFETIME_SECS: i64 = 60;
 /// The clock skew allowed on `exp` and `iat`, in seconds.
 pub const CLOCK_SKEW_SECS: i64 = 5;
 
+/// The request header of an edge call (kn-dev spec p9/10 R18): kn-edge's per-call proof on core's
+/// `GET /internal/custom-hosts/{host}/certificate`, beside `KN_INTERNAL_TOKEN`.
+pub const EDGE_CALL_HEADER: &str = "kn-system-call";
+
+/// The JOSE `typ` of an edge call: never accepted as an assertion's, and an assertion is never
+/// accepted as an edge call.
+pub const EDGE_CALL_TYP: &str = "kn-edge-call+jwt";
+
+/// The one `aud` of an edge call.
+pub const EDGE_CALL_AUDIENCE: &str = "kn-internal://kn-core/internal/custom-hosts/certificate";
+
 /// Longer header values are refused before any decoding.
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
@@ -142,6 +153,16 @@ pub struct Assertion {
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
     pub client_ip: Option<IpAddr>,
+    /// `hnid`: the host node, on a request the edge forwarded for a custom host (kn-dev spec
+    /// p9/10 R23). Core uses it only to bind a guest (R33), never a signed-in caller.
+    pub host_node: Option<Uuid>,
+}
+
+/// A verified edge call (kn-dev spec p9/10 R18).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeCall {
+    /// The call's `jti`, for the audit event `domain-certificate.key-read`.
+    pub jti: String,
 }
 
 /// The org-tree binding of a signed-in request (kn-dev spec p9/02 R26, C13): the assertion's
@@ -295,8 +316,14 @@ impl AssertionKeys {
 
     /// Steps 1–4: the header once, a compact ES256 JWS with a listed `kid`, its signature.
     fn signed_claims(&self, headers: &HeaderMap) -> Result<Claims, AssertionError> {
+        self.signed_claims_in(headers, HEADER, None)
+    }
+
+    /// [`Self::signed_claims`] of the header `name`. With `typ`, the JOSE header's `typ` must be
+    /// exactly it; without, a `typ` of [`EDGE_CALL_TYP`] is refused, so the two never cross.
+    fn signed_claims_in(&self, headers: &HeaderMap, name: &str, typ: Option<&str>) -> Result<Claims, AssertionError> {
         // 1. Exactly one header value.
-        let mut values = headers.get_all(HEADER).iter();
+        let mut values = headers.get_all(name).iter();
         let (Some(value), None) = (values.next(), values.next()) else {
             return Err(AssertionError::Missing);
         };
@@ -322,6 +349,12 @@ impl AssertionKeys {
         }
         if header.crit.is_some() {
             return Err(AssertionError::Malformed("crit is not supported"));
+        }
+        match (typ, header.typ.as_deref()) {
+            (Some(wanted), Some(found)) if wanted == found => {}
+            (Some(_), _) => return Err(AssertionError::Malformed("typ is not an edge call")),
+            (None, Some(EDGE_CALL_TYP)) => return Err(AssertionError::Malformed("an edge call is not an assertion")),
+            (None, _) => {}
         }
         let kid = header
             .kid
@@ -359,6 +392,53 @@ impl AssertionKeys {
             && exp.saturating_sub(iat) <= MAX_LIFETIME_SECS
             && now_unix <= exp.saturating_add(CLOCK_SKEW_SECS)
             && iat <= now_unix.saturating_add(CLOCK_SKEW_SECS)
+    }
+}
+
+impl AssertionKeys {
+    /// Verifies the edge call on `headers` (kn-dev spec p9/10 R18) for the request path `path`,
+    /// at `now_unix`: the header [`EDGE_CALL_HEADER`] once, an ES256 JWS of `typ`
+    /// [`EDGE_CALL_TYP`] signed with a listed assertion key, `iss` and `sub` `kn-edge`, `aud`
+    /// [`EDGE_CALL_AUDIENCE`], `htm` `GET`, `htu` exactly `path`, a `jti`, no `tid`, and the
+    /// assertion's lifetime rules.
+    pub fn verify_edge_call(&self, headers: &HeaderMap, path: &str, now_unix: i64) -> Result<EdgeCall, AssertionError> {
+        let claims = self.signed_claims_in(headers, EDGE_CALL_HEADER, Some(EDGE_CALL_TYP))?;
+        if claims.iss.as_deref() != Some(ISSUER) || claims.sub.as_deref() != Some(ISSUER) {
+            return Err(AssertionError::WrongIssuer);
+        }
+        match &claims.aud {
+            Some(serde_json::Value::String(aud)) if aud == EDGE_CALL_AUDIENCE => {}
+            _ => return Err(AssertionError::WrongAudience),
+        }
+        let (Some(iat), Some(exp)) = (claims.iat, claims.exp) else {
+            return Err(AssertionError::Malformed("iat and exp are required"));
+        };
+        if exp < iat {
+            return Err(AssertionError::Malformed("exp is before iat"));
+        }
+        if exp.saturating_sub(iat) > MAX_LIFETIME_SECS {
+            return Err(AssertionError::LifetimeTooLong);
+        }
+        if now_unix > exp.saturating_add(CLOCK_SKEW_SECS) {
+            return Err(AssertionError::Expired);
+        }
+        if iat > now_unix.saturating_add(CLOCK_SKEW_SECS) {
+            return Err(AssertionError::NotYetValid);
+        }
+        if claims.htm.as_deref() != Some("GET") {
+            return Err(AssertionError::MethodMismatch);
+        }
+        if claims.htu.as_deref() != Some(path) {
+            return Err(AssertionError::TargetMismatch);
+        }
+        if claims.tid.is_some() || claims.amr.is_some() {
+            return Err(AssertionError::Malformed("an edge call names no tenant or caller"));
+        }
+        let jti = claims
+            .jti
+            .filter(|jti| !jti.is_empty() && jti.len() <= 128 && jti.bytes().all(|b| b.is_ascii_graphic()))
+            .ok_or(AssertionError::Malformed("jti is required"))?;
+        Ok(EdgeCall { jti })
     }
 }
 
@@ -567,6 +647,12 @@ impl Verifier {
             Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
         };
 
+        // And `hnid`, the host node of a custom host (kn-dev spec p9/10 R23).
+        let host_node = match claims.hnid.as_deref() {
+            None => None,
+            Some(hnid) => Some(Uuid::try_parse(hnid).map_err(|_| AssertionError::Malformed("hnid is not a UUID"))?),
+        };
+
         // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3), with the
         // binding's node when there is one (kn-dev spec p9/06 R62).
         let span = tracing::Span::current();
@@ -590,6 +676,7 @@ impl Verifier {
             resource,
             app,
             client_ip,
+            host_node,
         })
     }
 }
@@ -606,6 +693,7 @@ impl fmt::Debug for Verifier {
 #[derive(Deserialize)]
 struct JoseHeader {
     alg: String,
+    typ: Option<String>,
     kid: Option<String>,
     crit: Option<serde_json::Value>,
 }
@@ -630,6 +718,8 @@ struct Claims {
     rsrc: Option<String>,
     capp: Option<String>,
     cip: Option<String>,
+    hnid: Option<String>,
+    jti: Option<String>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -751,6 +841,31 @@ pub mod testing {
         /// Like [`TestSigner::sign_claims`], with another `kid` in the header.
         pub fn sign_with_kid(&self, kid: &str, claims: &serde_json::Value) -> String {
             let header = json!({ "alg": "ES256", "typ": "JWT", "kid": kid });
+            let signing_input = format!(
+                "{}.{}",
+                URL_SAFE_NO_PAD.encode(header.to_string()),
+                URL_SAFE_NO_PAD.encode(claims.to_string())
+            );
+            let signature: Signature = self.key.sign(signing_input.as_bytes());
+            format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+        }
+
+        /// An edge call (kn-dev spec p9/10 R18) for `path`, issued at `now`, signed with this key:
+        /// what kn-edge sends on `GET /internal/custom-hosts/{host}/certificate`.
+        pub fn edge_call(&self, path: &str, now: i64) -> String {
+            self.sign_typed(
+                super::EDGE_CALL_TYP,
+                &json!({
+                    "iss": "kn-edge", "sub": "kn-edge", "aud": super::EDGE_CALL_AUDIENCE,
+                    "htm": "GET", "htu": path, "jti": Uuid::now_v7().to_string(),
+                    "iat": now, "exp": now + 30,
+                }),
+            )
+        }
+
+        /// `claims` signed with a JOSE header of `typ`.
+        pub fn sign_typed(&self, typ: &str, claims: &serde_json::Value) -> String {
+            let header = json!({ "alg": "ES256", "typ": typ, "kid": self.kid() });
             let signing_input = format!(
                 "{}.{}",
                 URL_SAFE_NO_PAD.encode(header.to_string()),
@@ -1150,6 +1265,7 @@ mod tests {
                 client_ip: None,
                 resource: None,
                 app: None,
+                host_node: None,
             }
         );
     }
@@ -1909,5 +2025,85 @@ mod tests {
         let pem = signer.public_key_pem();
         let keys = AssertionKeys::from_pems([pem.as_str(), pem.as_str()]).unwrap();
         assert_eq!(keys.kids(), vec![signer.kid()]);
+    }
+
+    /// kn-dev spec p9/10 R23: `hnid` is read when present, and must be a UUID.
+    #[test]
+    fn hnid_is_the_host_node() {
+        let (signer, verifier) = setup();
+        let node = Uuid::now_v7();
+        let read = |claims: serde_json::Value| verify_at(&verifier, &signer.sign_claims(&claims), NOW);
+        assert_eq!(
+            read(with(claims(), "hnid", json!(node.to_string()))).unwrap().host_node,
+            Some(node)
+        );
+        assert_eq!(read(claims()).unwrap().host_node, None);
+        assert!(matches!(
+            read(with(claims(), "hnid", json!("nope"))),
+            Err(AssertionError::Malformed("hnid is not a UUID"))
+        ));
+    }
+
+    fn edge_headers(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(super::EDGE_CALL_HEADER, token.parse().unwrap());
+        headers
+    }
+
+    /// kn-dev spec p9/10 R18: the edge call is checked claim by claim, and never crosses with an
+    /// assertion.
+    #[test]
+    fn an_edge_call_is_verified() {
+        let signer = TestSigner::new();
+        let keys = signer.keys();
+        let path = "/internal/custom-hosts/portal.example/certificate";
+        let call = keys
+            .verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW)
+            .unwrap();
+        assert!(!call.jti.is_empty());
+
+        let other = "/internal/custom-hosts/other.example/certificate";
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), other, NOW),
+            Err(AssertionError::TargetMismatch)
+        ));
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW + 120),
+            Err(AssertionError::Expired)
+        ));
+        assert!(matches!(
+            keys.verify_edge_call(&HeaderMap::new(), path, NOW),
+            Err(AssertionError::Missing)
+        ));
+        // Another key.
+        let stranger = TestSigner::new();
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&stranger.edge_call(path, NOW)), path, NOW),
+            Err(AssertionError::UnknownKey)
+        ));
+        // An assertion is not an edge call, and an edge call is not an assertion.
+        let assertion = signer.sign_claims(&claims());
+        assert!(keys.verify_edge_call(&edge_headers(&assertion), path, NOW).is_err());
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, signer.edge_call(path, NOW).parse().unwrap());
+        assert!(keys.signed_claims(&headers).is_err());
+        // Each claim.
+        let base = json!({
+            "iss": "kn-edge", "sub": "kn-edge", "aud": super::EDGE_CALL_AUDIENCE,
+            "htm": "GET", "htu": path, "jti": "j-1", "iat": NOW, "exp": NOW + 30,
+        });
+        let refused = |key: &str, value: serde_json::Value| {
+            let token = signer.sign_typed(super::EDGE_CALL_TYP, &with(base.clone(), key, value));
+            keys.verify_edge_call(&edge_headers(&token), path, NOW).is_err()
+        };
+        assert!(refused("sub", json!("kn-identity")));
+        assert!(refused("iss", json!("kn-identity")));
+        assert!(refused("aud", json!("kn-internal://kn-core/internal/port-calls")));
+        assert!(refused("htm", json!("POST")));
+        assert!(refused("tid", json!(tenant().to_string())));
+        assert!(refused("jti", json!("")));
+        assert!(refused("exp", json!(NOW + 61)));
+        let wrong_typ = signer.sign_typed("JWT", &base);
+        assert!(keys.verify_edge_call(&edge_headers(&wrong_typ), path, NOW).is_err());
     }
 }

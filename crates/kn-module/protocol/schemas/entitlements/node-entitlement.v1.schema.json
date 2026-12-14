@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/entitlements/node-entitlement.v1.schema.json",
+  "title": "Node entitlement v1 (node-entitlements attributes)",
+  "description": "One org node's bought entitlements (kn-dev spec p9/11 R14): the attributes of a node-entitlements resource, written only by the module install that holds the tenant's entitlements write grant (writableBy: modules, R15). The node is the relationship `node`; one row per node, deleted with its node. `values` reads as spec p4/13 C4 says; a node quota's cap is read from it after the node's own overrides (R3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "values",
+    "computedAt"
+  ],
+  "properties": {
+    "values": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/entitlements/values.v1.schema.json"
+    },
+    "planCode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "subscription",
+        "pass",
+        null
+      ]
+    },
+    "subscriptionStatus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 32
+    },
+    "validUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "provider": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "readOnly": true,
+      "description": "The writing module's id, set by core."
+    },
+    "computedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json",
   "title": "Edge route registry v1",
-  "description": "The edge's route registry (spec p1/10 → Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, a `ws` route (spec p2/02) has methods exactly GET, a service target, auth `required` and cors `edge`, `guest` auth (spec p2/25) only on a tenant, non-admin, non-`ws` route of the core package with base other than `issuer`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml, at most one `module-routes` handler route, `tenant: true` with a path ending in `/**`, and an owner with a colon only as `module:<moduleId>`). A module route of a tenant install (kn-dev spec p4/06 C3) is `$defs.route` too: `kn_routes::module::compile` derives it from `schemas/module/module-routes.v1.schema.json`, with owner `module:<moduleId>`, id `module.<moduleId>.<key>`, target kn-core and the `module` response-header profile, and it reaches the edge in its tenant's document, never in this table.",
+  "description": "The edge's route registry (spec p1/10 → Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, a `ws` route (spec p2/02) has methods exactly GET, a service target, auth `required` and cors `edge`, `guest` auth (spec p2/25) only on a tenant, non-admin, non-`ws` route of the core package with base other than `issuer`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml, at most one `module-routes` handler route, `tenant: true` with a path ending in `/**`, an owner with a colon only as `module:<moduleId>`, at most one `custom-host` handler route, and `customHosts` (kn-dev spec p9/10 R21) as its description says). A module route of a tenant install (kn-dev spec p4/06 C3) is `$defs.route` too: `kn_routes::module::compile` derives it from `schemas/module/module-routes.v1.schema.json`, with owner `module:<moduleId>`, id `module.<moduleId>.<key>`, target kn-core and the `module` response-header profile, and it reaches the edge in its tenant's document, never in this table.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -150,9 +150,10 @@
                     "apple-app-site-association",
                     "not-found",
                     "module-routes",
-                    "protected-resource-metadata"
+                    "protected-resource-metadata",
+                    "custom-host"
                   ],
-                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`. `custom-host` (kn-dev spec p9/10 R24): `GET /ui/shell/host.json` answers `200` `{\"slug\"}` with `Cache-Control: no-store` on a custom host and `404 NOT_FOUND` on a platform host; at most one such route, `tenant: false`, base `root`, `GET`/`HEAD` only, auth `public`, `customHosts: shared`."
                 }
               }
             }
@@ -256,6 +257,15 @@
           "pattern": "^[a-z][a-z0-9-]{0,63}$",
           "default": "api",
           "description": "The response-header profile (setting edge.response-headers)."
+        },
+        "customHosts": {
+          "enum": [
+            "tenant",
+            "shared",
+            "refresh",
+            "none"
+          ],
+          "description": "What the route is on a custom host (kn-dev spec p9/10 R21). Absent: `tenant` for a tenant route of base `root`, `none` for every other route. `tenant` only on a tenant route of base `root`: matched as if `/{slug}` preceded the path, the slug inserted into the forwarded target. `shared` only on a tenantless route of base `root`: forwarded as it is. `refresh` only on a tenant route of base `issuer`: forwarded as the issuer base's path, then `/{slug}`, then the request's path. `none`: never a candidate on a custom host. A `shared` or `refresh` route's path starts with a literal segment, and no first literal segment belongs to two of the groups `tenant`, `shared` and `refresh`."
         }
       }
     },
@@ -381,9 +391,10 @@
                     "apple-app-site-association",
                     "not-found",
                     "module-routes",
-                    "protected-resource-metadata"
+                    "protected-resource-metadata",
+                    "custom-host"
                   ],
-                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`. `custom-host` (kn-dev spec p9/10 R24): `GET /ui/shell/host.json` answers `200` `{\"slug\"}` with `Cache-Control: no-store` on a custom host and `404 NOT_FOUND` on a platform host; at most one such route, `tenant: false`, base `root`, `GET`/`HEAD` only, auth `public`, `customHosts: shared`."
                 }
               }
             }
@@ -471,6 +482,15 @@
           "pattern": "^[a-z][a-z0-9-]{0,63}$",
           "default": "api",
           "description": "The response-header profile (setting edge.response-headers)."
+        },
+        "customHosts": {
+          "enum": [
+            "tenant",
+            "shared",
+            "refresh",
+            "none"
+          ],
+          "description": "What the route is on a custom host (kn-dev spec p9/10 R21). Absent: `tenant` for a tenant route of base `root`, `none` for every other route. `tenant` only on a tenant route of base `root`: matched as if `/{slug}` preceded the path, the slug inserted into the forwarded target. `shared` only on a tenantless route of base `root`: forwarded as it is. `refresh` only on a tenant route of base `issuer`: forwarded as the issuer base's path, then `/{slug}`, then the request's path. `none`: never a candidate on a custom host. A `shared` or `refresh` route's path starts with a literal segment, and no first literal segment belongs to two of the groups `tenant`, `shared` and `refresh`."
         }
       }
     },

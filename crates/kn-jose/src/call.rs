@@ -14,6 +14,10 @@
 //! tenant claims, and `Kn-Access-Token` bound by `ath`, as an `http` install's route call. A
 //! native verifier tells the two apart by `sub` ([`is_installed_native_call`]), and each fails the
 //! other's check.
+//!
+//! An acting route that declares `principal` (kn-dev spec p5/01 C25, C27) carries a second token:
+//! the install's principal token in `Kn-Principal-Token`, bound by `pth` as `Kn-Access-Token` is by
+//! `ath`. `pth` is valid only on a route call whose `route` claim carries `actsFor`.
 
 use serde::{Deserialize, Serialize};
 
@@ -275,6 +279,10 @@ pub struct CallClaims {
     /// [`sha256_b64url`] of the `Kn-Access-Token` value, exactly when the call carries one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ath: Option<String>,
+    /// [`sha256_b64url`] of the `Kn-Principal-Token` value, exactly when the call carries one (kn-dev
+    /// spec p5/01 C25): only on an acting route that declares `principal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pth: Option<String>,
     /// Issued at, Unix seconds.
     pub iat: i64,
     /// `iat + modules.assertion.lifetime-seconds`.
@@ -320,6 +328,9 @@ pub struct OutgoingCall<'a> {
     /// `Kn-Access-Token`: the principal's token. Never on a native module's own call (C15); always
     /// on an installed native call (kn-dev spec p5/14 C2).
     pub access_token: Option<&'a str>,
+    /// `Kn-Principal-Token`: the install's acting principal token, beside the caller's delegated
+    /// `access_token`, only on an acting route that declares `principal` (kn-dev spec p5/01 C25).
+    pub principal_token: Option<&'a str>,
 }
 
 /// Who signs and for whom.
@@ -362,6 +373,7 @@ impl CallClaims {
             hct: call.content_type.map(str::to_owned),
             idk: call.idempotency_key.map(str::to_owned),
             ath: call.access_token.map(sha256_b64url),
+            pth: call.principal_token.map(sha256_b64url),
             iat,
             exp: iat + lifetime_seconds,
             jti,
@@ -386,6 +398,7 @@ impl CallClaims {
         if call.method != "POST"
             || call.query.is_some()
             || call.access_token.is_some()
+            || call.principal_token.is_some()
             || !is_credential_test_path(call.path)
         {
             return Err(NotPlatformScope);
@@ -521,6 +534,7 @@ mod tests {
             content_type: None,
             idempotency_key: None,
             access_token: None,
+            principal_token: None,
         };
         let claims = CallClaims::bind(subject(), &get, 100, 30, "j".to_owned());
         assert_eq!(claims.htu, "https://modules.example.com/example/api/health?b=2&a=1");
@@ -539,6 +553,7 @@ mod tests {
             content_type: Some("application/json"),
             idempotency_key: Some("k"),
             access_token: Some("a.b.c"),
+            principal_token: None,
             ..get
         };
         let claims = CallClaims::bind(subject(), &post, 100, 30, "j".to_owned());
@@ -616,6 +631,7 @@ mod tests {
                 content_type: headers["content-type"].as_str(),
                 idempotency_key: headers["idempotency-key"].as_str(),
                 access_token: None,
+                principal_token: None,
             };
             let lifetime = signed.exp - signed.iat;
             let bound = if signed.scope.is_some() {
@@ -698,6 +714,7 @@ mod tests {
             content_type: headers["content-type"].as_str(),
             idempotency_key: None,
             access_token: headers["kn-access-token"].as_str(),
+            principal_token: None,
         };
         let subject = CallSubject {
             issuer: &signed.iss,
@@ -726,6 +743,69 @@ mod tests {
             let signed = signed_claims(vector);
             assert_eq!(is_installed_native_call(&signed.aud, &signed.sub), installed, "{name}");
         }
+    }
+
+    #[test]
+    fn pth_round_trips() {
+        // Kn-dev spec p5/01 C25, C27: core binds `Kn-Principal-Token` by `pth` as it binds
+        // `Kn-Access-Token` by `ath`; the vector's claims are what `bind` makes from its request.
+        let vectors = vectors();
+        let vector = vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "route-acting-with-principal-token")
+            .unwrap();
+        let signed = signed_claims(vector);
+        let headers = &vector["request"]["headers"];
+        let principal = headers["kn-principal-token"].as_str().unwrap();
+        assert_eq!(signed.pth.as_deref(), Some(sha256_b64url(principal).as_str()));
+        assert_eq!(signed.route.as_ref().unwrap().acts_for, Some(ActsFor::Caller));
+        let body = STANDARD.decode(vector["request"]["body"].as_str().unwrap()).unwrap();
+        let url = vector["request"]["url"].as_str().unwrap();
+        let base = signed.aud.as_str();
+        let call = OutgoingCall {
+            method: "POST",
+            base_url: base,
+            path: url.strip_prefix(base).unwrap(),
+            query: None,
+            body: &body,
+            content_type: headers["content-type"].as_str(),
+            idempotency_key: None,
+            access_token: headers["kn-access-token"].as_str(),
+            principal_token: Some(principal),
+        };
+        let subject = CallSubject {
+            issuer: &signed.iss,
+            install_id: &signed.sub,
+            tenant_id: signed.tenant_id.as_deref().unwrap(),
+            tenant_slug: signed.tenant_slug.as_deref().unwrap(),
+            caller: signed.caller.clone(),
+            route: signed.route.clone(),
+        };
+        let bound = CallClaims::bind(subject, &call, signed.iat, signed.exp - signed.iat, signed.jti.clone());
+        assert_eq!(bound, signed);
+        let wire = serde_json::to_value(&bound).unwrap();
+        assert_eq!(serde_json::from_value::<CallClaims>(wire.clone()).unwrap(), bound);
+        // Without the header there is no `pth` member at all.
+        let plain = CallClaims::bind(
+            CallSubject {
+                issuer: &signed.iss,
+                install_id: &signed.sub,
+                tenant_id: "t",
+                tenant_slug: "s",
+                caller: None,
+                route: None,
+            },
+            &OutgoingCall {
+                principal_token: None,
+                ..call
+            },
+            0,
+            30,
+            "j".to_owned(),
+        );
+        assert!(serde_json::to_value(&plain).unwrap().get("pth").is_none());
     }
 
     #[test]
@@ -764,6 +844,7 @@ mod tests {
             content_type: Some("application/json"),
             idempotency_key: None,
             access_token: None,
+            principal_token: None,
         };
         let issuer = "https://platform.example.com/api/modules";
         let claims = CallClaims::bind_platform(issuer, &test, 100, 30, "j".to_owned()).unwrap();
@@ -844,6 +925,7 @@ mod tests {
             content_type: Some("application/octet-stream"),
             idempotency_key: None,
             access_token: Some("a.b.c"),
+            principal_token: None,
         };
         let claims = CallClaims::bind(subject(Some(route.clone())), &call, 100, 30, "j".to_owned());
         assert_eq!(
@@ -965,6 +1047,7 @@ mod tests {
                 content_type: None,
                 idempotency_key: None,
                 access_token: None,
+                principal_token: None,
             };
             let claims = CallClaims::bind(subject(caller.clone()), &call, 100, 30, "j".to_owned());
             let json = serde_json::to_value(&claims).unwrap();

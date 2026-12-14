@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/acme-challenge.v1.schema.json",
+  "title": "ACME challenge v1",
+  "description": "An open tls-alpn-01 challenge of the host's current generation (kn-dev spec p9/10 R17, RFC 8737 §3).",
+  "type": "object",
+  "required": [
+    "host",
+    "generation",
+    "digest"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 253
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "format": "int64"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "SHA-256 of the key authorization, base64url without padding."
+    }
+  }
+}

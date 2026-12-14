@@ -72,8 +72,8 @@
         "routes": { "type": "array", "items": { "type": "object" } },
         "principal": {
           "type": "object",
-          "description": "The caller (`GET /api/me?include=permissions`, flattened): `id` the user id (a level filter's `$user`), `permissions` its `principal-permissions` attributes. A renderer never reads a permission (R51); the core does (field visibility, R7).",
-          "properties": { "id": { "type": "string" }, "permissions": { "type": "object" } }
+          "description": "The caller (`GET /api/me?include=permissions`, flattened): `id` the user id (a filter's `{\"$user\": \"id\"}`), `orgNode` the binding node's id (`/api/me`'s `orgNode` relationship; a filter's `{\"$user\": \"orgNode\"}`, kn-dev spec p9/13 R5; absent or null: none, and such a read returns nothing), `permissions` its `principal-permissions` attributes. A renderer never reads a permission (R51); the core does (field visibility, R7).",
+          "properties": { "id": { "type": "string" }, "orgNode": { "type": ["string", "null"] }, "permissions": { "type": "object" } }
         },
         "settings": {
           "type": "object",

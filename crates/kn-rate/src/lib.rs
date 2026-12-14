@@ -12,5 +12,7 @@ pub mod policy;
 pub mod wire;
 
 pub use gcra::{Admit, Rate, admit};
-pub use keys::{ClientKey, Key, KeyKind, PreauthFacts, guest_keys, preauth_keys, tenant_keys, url_client_request};
+pub use keys::{
+    ClientKey, Key, KeyKind, PreauthFacts, guest_keys, node_key, preauth_keys, tenant_keys, url_client_request,
+};
 pub use policy::{GuestPolicy, IpPolicy, PathRule, PolicyError, Share, Surface, TenantPolicy};

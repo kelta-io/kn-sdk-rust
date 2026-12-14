@@ -37,8 +37,8 @@ pub mod testing;
 mod tests;
 
 pub use ddl::{
-    ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, ReferenceTarget,
-    SystemColumn, TableKey, UniqueScope,
+    ColumnType, DataCatalog, DdlOp, DdlSession, Meter, NODE_METER_TRIGGERS, OnDelete, PUBLIC_DDL_LOCK_CLASS,
+    PUBLIC_DDL_LOCK_KEY, ReferenceTarget, SystemColumn, TableKey, UniqueScope,
 };
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};

@@ -48,7 +48,7 @@ info:
     | M7 | `iat` is at most now plus skew, `exp` is after now minus skew, and `exp − iat` is at most 60. Skew is at most 30 s. |
     | M8 | `htm` equals the request method. |
     | M9 | `htu` equals the base URL, then the raw request path below it, then `?` and the raw query when present, byte for byte. |
-    | M10 | `body_sha256` equals the base64url (unpadded) SHA-256 of the raw body bytes, computed before any parsing. `hct` equals `Content-Type`, `idk` equals `Idempotency-Key`, and `ath` equals the base64url SHA-256 of `Kn-Access-Token`, each present exactly when its header is. The comparisons are constant-time. |
+    | M10 | `body_sha256` equals the base64url (unpadded) SHA-256 of the raw body bytes, computed before any parsing. `hct` equals `Content-Type`, `idk` equals `Idempotency-Key`, `ath` equals the base64url SHA-256 of `Kn-Access-Token`, and `pth` the base64url SHA-256 of `Kn-Principal-Token` (kn-dev spec p5/01 C27), each present exactly when its header is. `pth` is refused on a call whose `route` claim is absent or has no `actsFor`, and when it equals `ath`. The comparisons are constant-time. |
     | M11 | `kpv` is `2`. |
     | M12 | `jti` has not been seen. The module keeps each `jti` until `exp` plus skew. A module with several replicas accepts that each replica may admit one replay inside that window, and makes each operation idempotent on `Idempotency-Key`. |
     | M13 | `tenant_id` and `sub` name an install the module knows, except on the `installed` notice, which introduces one. A module that trusts several platforms keys installs by `(iss, sub)`. It scopes everything it stores by the install. A native module (below) checks instead that `sub` is its own id and `tenant_id` names an `ACTIVE` tenant, or that the call is the platform-scope credential test; a library checks the claims' shape for it after M14 (`scope` only there, the tenant claims everywhere else). |
@@ -169,7 +169,10 @@ info:
     | Request headers passed on | Only `Content-Type`, `Accept`, `Accept-Language`, `If-Match`, `Idempotency-Key` and `Last-Event-ID` (and a socket's subprotocols). | Every end-to-end header except `Authorization`, `Cookie`, `Host`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `X-Request-Id`, `Kn-*`, `traceparent`, `tracestate`, `Content-Length`, `Transfer-Encoding`, `Expect`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Connection` and the headers it names, `Keep-Alive`, `Proxy-*`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since` and `Sec-WebSocket-*`. A provider's signature headers pass as received. |
 
     The platform then adds its own headers: the assertion, `Kn-Access-Token` (on `http` and `sse`
-    calls), `traceparent`, `Accept-Encoding: identity`, and the caller's `Idempotency-Key` when
+    calls), `Kn-Principal-Token` (on a `principal` route's calls, kn-dev spec p5/01 C25: the
+    install principal's token beside the caller's delegated token; the module reaches it only
+    through a client separate from the delegated token's, uses it only for its own state filtered
+    to the caller, and keeps it no longer than the call, M13), `traceparent`, `Accept-Encoding: identity`, and the caller's `Idempotency-Key` when
     there is one (bound as `idk`). The caller's own token and cookies never reach the module.
 
     **The answer.** The caller gets the module's status, body and a few headers, under a
@@ -617,7 +620,13 @@ paths:
     - name: Kn-Access-Token
       in: header
       required: false
-      description: An access token of the install's service principal, on `http` and `sse` route calls; absent on a `ws` handshake. Bound by the assertion's `ath` (M10).
+      description: An access token of the install's service principal, on `http` and `sse` route calls; absent on a `ws` handshake. On an acting route (`route.actsFor`, kn-dev spec p5/01 C10) it is the caller's delegated token. Bound by the assertion's `ath` (M10).
+      schema:
+        type: string
+    - name: Kn-Principal-Token
+      in: header
+      required: false
+      description: 'kn-dev spec p5/01 C25: on a `principal` route''s call only, an access token of the install''s service principal, beside the delegated token in `Kn-Access-Token`; its `exp` is never after the delegated token''s. Bound by the assertion''s `pth` (M10). A module refuses (`401`) a call whose `pth` presence differs from its route''s `principal` declaration.'
       schema:
         type: string
     - name: Idempotency-Key

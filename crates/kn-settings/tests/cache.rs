@@ -38,6 +38,7 @@ fn layers(platform: u64) -> Layers {
             protected: false,
             guard: false,
             local: false,
+            combine: None,
             owner: "core".into(),
         }],
         tiers: vec![Tier {

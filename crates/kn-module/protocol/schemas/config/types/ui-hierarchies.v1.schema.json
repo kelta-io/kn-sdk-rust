@@ -34,10 +34,13 @@
         },
         "user": {
           "additionalProperties": false,
-          "description": "The signed-in user's id (kn-dev spec p3/12 D4).",
+          "description": "`id`: the signed-in user's id (kn-dev spec p3/12 D4). `orgNode`: the caller's binding node, the principal's `orgNode` (kn-dev spec p9/13 R5).",
           "properties": {
             "$user": {
-              "const": "id"
+              "enum": [
+                "id",
+                "orgNode"
+              ]
             }
           },
           "required": [
@@ -47,7 +50,7 @@
         }
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
-      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
+      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$user\": \"orgNode\"}` the caller's binding node (kn-dev spec p9/13 R5); `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user: id` on a LOOKUP to `users` with `eq` or `neq`; `$user: orgNode` on the field `id` of `org-nodes` or a LOOKUP to `org-nodes`, with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
       "oneOf": [
         {
           "$ref": "#/$defs/user"
@@ -238,7 +241,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+  "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).",
   "properties": {
     "description": {
       "description": "What the tree shows.",
@@ -265,9 +268,9 @@
       "x-kn-order": 3
     },
     "name": {
-      "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+      "description": "The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.",
       "maxLength": 100,
-      "pattern": "^[a-z][a-z0-9-]*$",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
       "title": "name",
       "type": "string",
       "x-kn-field-type": "STRING",

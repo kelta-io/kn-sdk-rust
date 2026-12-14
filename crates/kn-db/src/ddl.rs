@@ -7,7 +7,10 @@
 //! transaction, so nothing else runs as `kn_platform`. It offers only [`DdlSession::catalog`]
 //! (what the data schema holds) and [`DdlSession::apply`] of a closed [`DdlOp`]: `kn-db` renders
 //! every statement, validates every identifier and names only the transaction's own data schema
-//! (plus a `public` table as a reference target). No DML, no free SQL. [`DdlSession::finish`]
+//! (plus a `public` table as a reference target). No DML, no free SQL; the one exception is
+//! `DdlOp::RebuildNodeMeter` (kn-dev spec p9/11 R10), whose fixed statements empty and rebuild a
+//! quota's counter rows in `public.org_node_usage` or `public.member_quota_usage` for the session's
+//! own tenant, beside the trigger `DdlOp::AddNodeMeter` installs. [`DdlSession::finish`]
 //! switches back to the app role; a session dropped unfinished poisons the transaction, which
 //! then refuses every statement and its commit.
 //!
@@ -624,7 +627,56 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// The three statement-level triggers that keep a table's meters (kn-dev spec p9/11 R9):
+    /// `kn_node_meter_ins`, `_upd` and `_del`, `AFTER … FOR EACH STATEMENT` with their transition
+    /// tables (`kn_new`, `kn_old`), each executing `public.kn_node_meter()`, the function core's
+    /// migration defines. `CREATE OR REPLACE`, so it is rerunnable. No value is rendered.
+    AddNodeMeter {
+        /// The table.
+        table: String,
+    },
+    /// Drops [`DdlOp::AddNodeMeter`]'s triggers, those that exist.
+    DropNodeMeter {
+        /// The table.
+        table: String,
+    },
+    /// Rebuilds one meter's counters from the table's rows (kn-dev spec p9/11 R10): deletes the
+    /// meter's counter rows, then, with `fill`, inserts one row per counted group from a grouped
+    /// count of the rows the quota's stored `where` matches (`public.kn_meter_matches`), when the
+    /// quota row is active. Run after [`DdlOp::LockTableShare`] on the table, so no writer is in
+    /// flight. The only values rendered are the session's tenant and the quota's id.
+    RebuildNodeMeter {
+        /// The table counted.
+        table: String,
+        /// The meter rebuilt.
+        meter: Meter,
+        /// Count the rows again; `false` only empties the meter (a deactivated or deleted quota).
+        fill: bool,
+    },
+    /// Rebuilds the session tenant's `seats` and `portal-seats` counters from `public.org_assignment`
+    /// and `public.platform_user` (kn-dev spec p9/11 R10's recount), after taking both tables in
+    /// `SHARE` mode, so no assignment or user write is in flight. The only value rendered is the
+    /// session's tenant.
+    RebuildSeatMeters,
 }
+
+/// A meter a [`DdlOp::RebuildNodeMeter`] rebuilds (kn-dev spec p9/11 R9, and the member counts of
+/// p4/13 C6 decided with it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Meter {
+    /// A `records` node quota's meter `quota:<id>` in `public.org_node_usage`: one row per non-root
+    /// node.
+    NodeQuota(uuid::Uuid),
+    /// A member quota's counts in `public.member_quota_usage`: one row per owner, tenant-wide.
+    MemberQuota(uuid::Uuid),
+}
+
+/// The names of [`DdlOp::AddNodeMeter`]'s triggers, with the event and the transition tables.
+pub const NODE_METER_TRIGGERS: [(&str, &str, &str); 3] = [
+    ("kn_node_meter_ins", "INSERT", "NEW TABLE AS kn_new"),
+    ("kn_node_meter_upd", "UPDATE", "OLD TABLE AS kn_old NEW TABLE AS kn_new"),
+    ("kn_node_meter_del", "DELETE", "OLD TABLE AS kn_old"),
+];
 
 /// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
 /// [`crate::UserTable`]).
@@ -927,6 +979,88 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
         }
         DdlOp::LockTableShare { table } => {
             vec![format!("LOCK TABLE {} IN SHARE MODE", qualified(&table_name(table)?))]
+        }
+        DdlOp::AddNodeMeter { table } => {
+            let table = qualified(&table_name(table)?);
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, event, transition)| {
+                    format!(
+                        "CREATE OR REPLACE TRIGGER {name} AFTER {event} ON {table} REFERENCING {transition} \
+                         FOR EACH STATEMENT EXECUTE FUNCTION public.kn_node_meter()"
+                    )
+                })
+                .collect()
+        }
+        DdlOp::DropNodeMeter { table } => {
+            let table = qualified(&table_name(table)?);
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, _, _)| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect()
+        }
+        DdlOp::RebuildSeatMeters => {
+            let tenant = tenant.as_uuid();
+            vec![
+                "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE".to_owned(),
+                format!(
+                    "DELETE FROM public.org_node_usage WHERE tenant_id = '{tenant}'::uuid \
+                     AND meter IN ('seats', 'portal-seats')"
+                ),
+                format!(
+                    "INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at) \
+                     SELECT gen_random_uuid(), a.tenant_id, a.org_node_id, \
+                     CASE u.user_type WHEN 'INTERNAL' THEN 'seats' ELSE 'portal-seats' END, count(*), now() \
+                     FROM public.org_assignment AS a \
+                     JOIN public.platform_user AS u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+                     WHERE a.tenant_id = '{tenant}'::uuid AND a.status = 'ACTIVE' AND a.org_node_id <> a.tenant_id \
+                     AND u.user_type IN ('INTERNAL', 'PORTAL') \
+                     AND u.status IN ('ACTIVE', 'LOCKED', 'PENDING_ACTIVATION') \
+                     GROUP BY a.tenant_id, a.org_node_id, \
+                     CASE u.user_type WHEN 'INTERNAL' THEN 'seats' ELSE 'portal-seats' END"
+                ),
+            ]
+        }
+        DdlOp::RebuildNodeMeter { table, meter, fill } => {
+            let table = qualified(&table_name(table)?);
+            let tenant = tenant.as_uuid();
+            let mut statements = Vec::with_capacity(2);
+            match meter {
+                Meter::NodeQuota(quota) => {
+                    statements.push(format!(
+                        "DELETE FROM public.org_node_usage WHERE tenant_id = '{tenant}'::uuid AND meter = 'quota:{quota}'"
+                    ));
+                    if *fill {
+                        statements.push(format!(
+                            "INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at) \
+                             SELECT gen_random_uuid(), t.tenant_id, t.org_node_id, 'quota:{quota}', count(*), now() FROM {table} AS t \
+                             JOIN public.node_quota AS q ON q.tenant_id = t.tenant_id AND q.id = '{quota}'::uuid \
+                             AND q.active AND q.meter = 'records' \
+                             WHERE t.tenant_id = '{tenant}'::uuid AND t.org_node_id <> t.tenant_id \
+                             AND public.kn_meter_matches(to_jsonb(t), q.where_columns) \
+                             GROUP BY t.tenant_id, t.org_node_id"
+                        ));
+                    }
+                }
+                Meter::MemberQuota(quota) => {
+                    statements.push(format!(
+                        "DELETE FROM public.member_quota_usage WHERE tenant_id = '{tenant}'::uuid \
+                         AND member_quota_id = '{quota}'::uuid"
+                    ));
+                    if *fill {
+                        statements.push(format!(
+                            "INSERT INTO public.member_quota_usage (id, tenant_id, member_quota_id, owner_id, used, updated_at) \
+                             SELECT gen_random_uuid(), t.tenant_id, q.id, (to_jsonb(t) ->> q.owner_column)::uuid, count(*), now() FROM {table} AS t \
+                             JOIN public.member_quota AS q ON q.tenant_id = t.tenant_id AND q.id = '{quota}'::uuid \
+                             AND q.active AND q.owner_column IS NOT NULL \
+                             WHERE t.tenant_id = '{tenant}'::uuid AND (to_jsonb(t) ->> q.owner_column) IS NOT NULL \
+                             AND public.kn_meter_matches(to_jsonb(t), q.where_columns) \
+                             GROUP BY t.tenant_id, q.id, (to_jsonb(t) ->> q.owner_column)::uuid"
+                        ));
+                    }
+                }
+            }
+            statements
         }
     })
 }
@@ -1500,6 +1634,102 @@ mod tests {
             TenantId::parse(TENANT).unwrap(),
             SchemaName::parse("t_0192f1a2b3c4d5e6f708192a3b4c5d6e").unwrap(),
         )
+    }
+
+    /// Kn-dev spec p9/11 R9: the node meter's triggers render no value: the table, the fixed
+    /// trigger names and the one function, statement-level with their transition tables.
+    #[test]
+    fn node_meter_renders_no_value() {
+        let s = schema();
+        let add = render(&s, &DdlOp::AddNodeMeter { table: "orders".into() }).unwrap();
+        assert_eq!(add.len(), 3);
+        assert_eq!(
+            add[0],
+            "CREATE OR REPLACE TRIGGER kn_node_meter_ins AFTER INSERT ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\" \
+             REFERENCING NEW TABLE AS kn_new FOR EACH STATEMENT EXECUTE FUNCTION public.kn_node_meter()"
+        );
+        assert!(add[1].contains("AFTER UPDATE") && add[1].contains("OLD TABLE AS kn_old NEW TABLE AS kn_new"));
+        assert!(add[2].contains("AFTER DELETE") && add[2].contains("OLD TABLE AS kn_old"));
+        for statement in &add {
+            assert!(!statement.contains(TENANT), "no tenant in a trigger: {statement}");
+            assert!(statement.contains("FOR EACH STATEMENT"));
+        }
+        let drop = render(&s, &DdlOp::DropNodeMeter { table: "orders".into() }).unwrap();
+        assert_eq!(
+            drop,
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, _, _)| format!(
+                    "DROP TRIGGER IF EXISTS {name} ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\""
+                ))
+                .collect::<Vec<_>>()
+        );
+        assert!(render(&s, &DdlOp::AddNodeMeter { table: "a\"b".into() }).is_err());
+    }
+
+    /// Kn-dev spec p9/11 R10: a rebuild names only the session's tenant and the quota's id, and
+    /// without `fill` only empties the meter.
+    #[test]
+    fn node_meter_rebuild_names_the_tenant_and_the_quota() {
+        let s = schema();
+        let quota = uuid::Uuid::from_u128(7);
+        let node = render(
+            &s,
+            &DdlOp::RebuildNodeMeter {
+                table: "orders".into(),
+                meter: Meter::NodeQuota(quota),
+                fill: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(node.len(), 2);
+        assert!(node[0].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
+        assert!(node[0].ends_with(&format!("meter = 'quota:{quota}'")));
+        assert!(
+            node[1].contains("t.org_node_id <> t.tenant_id"),
+            "the root has no counter"
+        );
+        assert!(
+            node[1]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
+        assert!(node[1].contains("public.kn_meter_matches(to_jsonb(t), q.where_columns)"));
+        let empty = render(
+            &s,
+            &DdlOp::RebuildNodeMeter {
+                table: "orders".into(),
+                meter: Meter::MemberQuota(quota),
+                fill: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(empty.len(), 1);
+        assert!(empty[0].starts_with("DELETE FROM public.member_quota_usage"));
+    }
+
+    /// Kn-dev spec p9/11 R10, R2: the seat rebuild locks the two tables it counts, empties only the
+    /// session's tenant's seat meters and counts only that tenant's non-root `ACTIVE` assignments.
+    #[test]
+    fn seat_meter_rebuild_names_the_tenant() {
+        let s = schema();
+        let seats = render(&s, &DdlOp::RebuildSeatMeters).unwrap();
+        assert_eq!(seats.len(), 3);
+        assert_eq!(
+            seats[0],
+            "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE"
+        );
+        assert!(seats[1].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
+        assert!(seats[1].ends_with("AND meter IN ('seats', 'portal-seats')"));
+        assert!(
+            seats[2]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
+        assert!(seats[2].contains("WHERE a.tenant_id = '0192f1a2"));
+        assert!(
+            seats[2].contains("a.org_node_id <> a.tenant_id"),
+            "the root has no counter"
+        );
+        assert!(seats[2].contains("a.status = 'ACTIVE'"));
     }
 
     #[test]

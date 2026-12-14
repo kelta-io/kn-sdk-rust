@@ -1,0 +1,393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.org-node-usage.v1.schema.json",
+  "title": "kn.org-node-usage render model v1",
+  "description": "The `model` of a `kn.org-node-usage` node (kn-dev spec p9/13 R10\u2013R12): one org node's usage against its caps, or each of its children's, and one health level per node computed by the core (`org_node_usage::health`). A renderer draws what is served and computes nothing. Events: `page {number}` (children mode), `open {id}` (a row's link), `$retry` on an error.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "compact",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "loading"
+        },
+        "mode": {
+          "enum": [
+            "node",
+            "children"
+          ]
+        },
+        "compact": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "compact",
+        "label",
+        "errorText",
+        "retryLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "error"
+        },
+        "mode": {
+          "enum": [
+            "node",
+            "children"
+          ]
+        },
+        "compact": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "errorText": {
+          "type": "string"
+        },
+        "retryLabel": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "compact",
+        "label",
+        "unavailable",
+        "columns",
+        "node"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "mode": {
+          "const": "node"
+        },
+        "compact": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "unavailable": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A refused usage read (`403`): `blocks.orgUsage.unavailable`, shown in place of the meters; else null."
+        },
+        "columns": {
+          "$ref": "#/$defs/columns"
+        },
+        "node": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/entry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The node; null when the read served none."
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "mode",
+        "compact",
+        "label",
+        "unavailable",
+        "columns",
+        "rows",
+        "page",
+        "emptyText"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "mode": {
+          "const": "children"
+        },
+        "compact": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "unavailable": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "columns": {
+          "$ref": "#/$defs/columns"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          }
+        },
+        "emptyText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`blocks.orgUsage.empty` when the node has no children on this page; else null."
+        },
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "number",
+            "totalPages",
+            "previous",
+            "next"
+          ],
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "totalPages": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "previous": {
+              "type": "boolean"
+            },
+            "next": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "columns": {
+      "type": "array",
+      "description": "The meters shown (`meters`, `quota:*` expanded, else every served meter), each with its served label.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "meter",
+          "label"
+        ],
+        "properties": {
+          "meter": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "nodeType",
+        "status",
+        "health",
+        "healthMeter",
+        "open",
+        "meters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The node's served name."
+        },
+        "nodeType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The node's own served status (`ACTIVE`, `SUSPENDED`)."
+        },
+        "health": {
+          "enum": [
+            "ok",
+            "near",
+            "full",
+            "suspended",
+            "offboarding"
+          ],
+          "description": "R11's level, first match wins; the renderer maps it to a tone and `blocks.orgUsage.health.<level>`."
+        },
+        "healthMeter": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The meter that decided `near` or `full`; else null."
+        },
+        "open": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/link"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The link to the block's `open` route with `id` (the renderer sends `open {id}`); null when none is set or the manifest does not list the route."
+        },
+        "meters": {
+          "type": "array",
+          "description": "One cell per shown meter, in `columns` order; null where the node was served no such meter.",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/cell"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "meter",
+        "label",
+        "used",
+        "direct",
+        "limit",
+        "limitSource",
+        "period",
+        "usedText",
+        "directText",
+        "limitText",
+        "periodText"
+      ],
+      "properties": {
+        "meter": {
+          "type": "string",
+          "description": "The served meter: `seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs` or `quota:<name>`."
+        },
+        "label": {
+          "type": "string",
+          "description": "The served label."
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The subtree's use."
+        },
+        "direct": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The node's own use."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The served limit; null when none is served."
+        },
+        "limitSource": {
+          "enum": [
+            "override",
+            "entitlement",
+            "default",
+            null
+          ],
+          "description": "Where the limit comes from; null with no limit."
+        },
+        "period": {
+          "type": "boolean",
+          "description": "The meter counts a period (today, UTC)."
+        },
+        "usedText": {
+          "type": "string"
+        },
+        "directText": {
+          "type": "string"
+        },
+        "limitText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "periodText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

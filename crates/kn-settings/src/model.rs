@@ -149,8 +149,106 @@ pub struct Definition {
     /// export or plan. Only with `allowed_scopes` `[tenant]`.
     #[serde(default)]
     pub local: bool,
+    /// How node values combine along a path (kn-dev spec p9/09 R24, C15): `None` takes the
+    /// nearest value (kn-dev spec p9/08 R1); a [`Combine`] folds the base value (tenant, tier,
+    /// platform or default) and every node value of the path, so a child node only tightens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combine: Option<Combine>,
     /// `core` or `module:<id>`: the package the definition comes from.
     pub owner: String,
+}
+
+/// How a definition's node values combine with each other and with the base value (kn-dev spec
+/// p9/09 R24). `null` values hold nothing and are skipped; when every value is `null` the result
+/// is `null`. A value of another JSON type than the operator takes is skipped too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Combine {
+    /// Arrays: the items every non-null value holds, in the order of the nearest value.
+    Intersect,
+    /// Arrays: every item any value holds, in order of first appearance from the base up.
+    Union,
+    /// Booleans: `true` when any value is.
+    Any,
+    /// Numbers: the largest.
+    Max,
+    /// Numbers: the smallest above zero, or `0` when none is (`0` means "never", as a maximum
+    /// password age does).
+    MinNonzero,
+}
+
+impl Combine {
+    /// The wire name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Combine::Intersect => "intersect",
+            Combine::Union => "union",
+            Combine::Any => "any",
+            Combine::Max => "max",
+            Combine::MinNonzero => "min-nonzero",
+        }
+    }
+
+    /// Folds `values` (the base first, then the path from the root down, or in any order: every
+    /// operator is commutative but for the order of an array's items).
+    pub fn fold<'v>(self, values: impl IntoIterator<Item = &'v Value>) -> Value {
+        let mut present = values.into_iter().filter(|v| !v.is_null());
+        match self {
+            Combine::Intersect => {
+                let mut arrays = present.filter_map(Value::as_array);
+                let Some(first) = arrays.next() else {
+                    return Value::Null;
+                };
+                let mut kept: Vec<Value> = first.clone();
+                for array in arrays {
+                    kept.retain(|item| array.contains(item));
+                }
+                Value::Array(kept)
+            }
+            Combine::Union => {
+                let mut seen = false;
+                let mut all: Vec<Value> = Vec::new();
+                for array in present.filter_map(Value::as_array) {
+                    seen = true;
+                    for item in array {
+                        if !all.contains(item) {
+                            all.push(item.clone());
+                        }
+                    }
+                }
+                if seen { Value::Array(all) } else { Value::Null }
+            }
+            Combine::Any => {
+                let mut seen = false;
+                let mut any = false;
+                for flag in present.filter_map(Value::as_bool) {
+                    seen = true;
+                    any |= flag;
+                }
+                if seen { Value::Bool(any) } else { Value::Null }
+            }
+            Combine::Max => present
+                .filter(|v| v.is_number())
+                .max_by(|a, b| number(a).total_cmp(&number(b)))
+                .cloned()
+                .unwrap_or(Value::Null),
+            Combine::MinNonzero => {
+                let numbers: Vec<&Value> = present.by_ref().filter(|v| v.is_number()).collect();
+                if numbers.is_empty() {
+                    return Value::Null;
+                }
+                numbers
+                    .iter()
+                    .filter(|v| number(v) > 0.0)
+                    .min_by(|a, b| number(a).total_cmp(&number(b)))
+                    .map_or_else(|| Value::from(0), |v| (*v).clone())
+            }
+        }
+    }
+}
+
+fn number(value: &Value) -> f64 {
+    value.as_f64().unwrap_or(0.0)
 }
 
 impl Definition {

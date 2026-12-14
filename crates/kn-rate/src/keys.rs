@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::gcra::Rate;
-use crate::policy::{GuestPolicy, IpPolicy, PathRule, Surface, TenantPolicy};
+use crate::policy::{GuestPolicy, IpPolicy, PathRule, Share, Surface, TenantPolicy};
 
 /// A ledger key's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -24,6 +24,8 @@ pub enum KeyKind {
     Tenant,
     /// One member's share.
     User,
+    /// One org node's share of its tenant (kn-dev spec p9/11 R21): the share node's subtree.
+    Node,
     /// `quota.guest-api-calls-per-day`.
     GuestCalls,
     /// `quota.guest-records-per-day`.
@@ -39,6 +41,7 @@ impl KeyKind {
             Self::PatIp => "pat-ip",
             Self::Tenant => "tenant",
             Self::User => "user",
+            Self::Node => "node",
             Self::GuestCalls => "guest-calls",
             Self::GuestRecords => "guest-records",
         }
@@ -266,6 +269,19 @@ pub fn tenant_keys(policy: &TenantPolicy, user: Uuid) -> Vec<Key> {
     keys
 }
 
+/// The node key of a postauth bundle (kn-dev spec p9/11 R21): `node:<share node>`, at the tenant's
+/// rate times `share` and its burst times `share` rounded half up, at least 1, at most the whole,
+/// as the member key ([`Rate::shared`]). `None` on an unlimited tenant: a share is inert without a
+/// daily budget (R19).
+pub fn node_key(policy: &TenantPolicy, node: Uuid, share: Share) -> Option<Key> {
+    let per_day = policy.per_day?;
+    Some(Key {
+        kind: KeyKind::Node,
+        hash: hash(&["node", &node.to_string()]),
+        rate: Rate::shared(per_day, policy.burst_seconds, share.numerator, share.denominator),
+    })
+}
+
 /// The guest bundle: `guest-calls`, plus `guest-records` on a `POST`. Empty unless both budgets are
 /// finite.
 pub fn guest_keys(policy: &GuestPolicy, method: &str) -> Vec<Key> {
@@ -375,6 +391,29 @@ mod tests {
         assert_eq!(tenant_keys(&two, Uuid::nil()).len(), 2);
         let none = TenantPolicy::read(tenant, &Value::Null, &json!(0.5), &json!(10)).unwrap_or_else(|e| panic!("{e}"));
         assert!(tenant_keys(&none, Uuid::nil()).is_empty());
+    }
+
+    /// Kn-dev spec p9/11 R21: the node key is the member key's arithmetic over its own hash; an
+    /// unlimited tenant forms none (R19).
+    #[test]
+    fn a_node_key_shares_the_tenant_rate() {
+        let tenant = Uuid::nil();
+        let node = Uuid::now_v7();
+        let policy =
+            TenantPolicy::read(tenant, &json!(86_400), &Value::Null, &json!(10)).unwrap_or_else(|e| panic!("{e}"));
+        let share = Share::parse_of(crate::policy::NODE_SHARE, &json!(0.25)).unwrap_or_else(|e| panic!("{e}"));
+        let key = node_key(&policy, node, share).unwrap_or_else(|| panic!("a key"));
+        assert_eq!(key.kind, KeyKind::Node);
+        assert_eq!(key.rate.burst, 3, "10 x 0.25 = 2.5, half up");
+        assert_ne!(
+            key.hash,
+            node_key(&policy, Uuid::now_v7(), share)
+                .unwrap_or_else(|| panic!("a key"))
+                .hash
+        );
+        let unlimited =
+            TenantPolicy::read(tenant, &Value::Null, &Value::Null, &json!(10)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(node_key(&unlimited, node, share).is_none());
     }
 
     #[test]

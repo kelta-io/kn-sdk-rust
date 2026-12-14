@@ -459,6 +459,9 @@ impl Runner {
             "route.raw-body" => self.route_raw_body().await,
             "route.ui-claim" => self.route_ui_claim().await,
             "route.acts-for" => self.route_acts_for().await,
+            "route.principal-token" => self.route_principal_token().await,
+            "route.principal-token-binding" => self.route_principal_token_binding().await,
+            "route.principal-token-undeclared" => self.route_principal_token_undeclared().await,
             "route.answer-media" => self.route_answer_media().await,
             "route.sse-stream" => self.route_sse().await,
             "route.ws-handshake" => self.route_ws().await,
@@ -635,6 +638,8 @@ impl Runner {
         }
         // Kn-dev spec p5/01 C10: an acting route's claim says so; `route.acts-for` flips it.
         options.acts_for = route.acts_for;
+        // Kn-dev spec p5/01 C25: a `principal` route's call also carries the principal token.
+        options.principal_token = route.principal;
         // Kn-dev spec p5/14 C3: an installed native version's route call, `sub` the install id.
         options.installed_native = self.installed_native;
         let content_type = content_type.unwrap_or_else(|| "application/octet-stream".to_owned());
@@ -1493,6 +1498,126 @@ impl Runner {
             passed()
         } else {
             failed(wrong.join("; "))
+        }
+    }
+
+    /// The required `http` routes that declare `principal` (kn-dev spec p5/01 C22).
+    fn principal_routes(&self) -> Vec<Route> {
+        self.routes(kn_routes::Kind::Http)
+            .into_iter()
+            .filter(|route| route.principal && !route.public)
+            .collect()
+    }
+
+    /// Kn-dev spec p5/01 C25, C27: a `principal` route's call carries `Kn-Principal-Token` bound by
+    /// `pth` beside the delegated `Kn-Access-Token`, and the module serves it.
+    async fn route_principal_token(&self) -> Verdict {
+        let routes = self.principal_routes();
+        if routes.is_empty() {
+            return skipped("the version has no route that declares principal");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            let call = match self.route_call(&route, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let Ok(prepared) = self.platform.prepare(&call) else {
+                return errored("the kit could not prepare a route call");
+            };
+            let bound = prepared.claims.pth.is_some()
+                && prepared.headers.contains_key("kn-principal-token")
+                && prepared.claims.ath.is_some()
+                && prepared.claims.pth != prepared.claims.ath;
+            if !bound {
+                return errored("the kit's principal route call does not carry both tokens");
+            }
+            let (answer, _) = self.send(&call).await;
+            if !admitted(&answer) {
+                wrong.push(format!(
+                    "{} refused its principal route call: {}",
+                    route.key,
+                    said(&answer)
+                ));
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(wrong.join("; "))
+        }
+    }
+
+    /// Kn-dev spec p5/01 C27: a module refuses (`401`) a `principal` route's call whose
+    /// `Kn-Principal-Token` does not match `pth`, one with `pth` and no header, and one with the
+    /// header and no `pth`.
+    async fn route_principal_token_binding(&self) -> Verdict {
+        let routes = self.principal_routes();
+        if routes.is_empty() {
+            return skipped("the version has no route that declares principal");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            for fault in [
+                Fault::TamperPrincipalToken,
+                Fault::PthWithoutPrincipalToken,
+                Fault::PrincipalTokenWithoutPth,
+            ] {
+                let options = CallOptions {
+                    fault,
+                    ..self.options()
+                };
+                let call = match self.route_call(&route, &options, None) {
+                    Ok(call) => call,
+                    Err(reason) => return errored(reason),
+                };
+                let (answer, _) = self.send(&call).await;
+                if status_of(&answer) != Some(StatusCode::UNAUTHORIZED) {
+                    wrong.push(format!("{} with {fault:?} answered {}", route.key, said(&answer)));
+                }
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(format!("not 401: {}", wrong.join(", ")))
+        }
+    }
+
+    /// Kn-dev spec p5/01 C27: a module refuses (`401`) `pth` on a required route that does not
+    /// declare `principal` (acting or not) and a `principal` route's call without `pth`.
+    async fn route_principal_token_undeclared(&self) -> Verdict {
+        let routes: Vec<Route> = self
+            .routes(kn_routes::Kind::Http)
+            .into_iter()
+            .filter(|route| !route.public)
+            .collect();
+        if routes.is_empty() {
+            return skipped("the version has no required http route");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            let call = match self.route_call(&route, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            // The declaration flipped: a principal token where none is declared, or none where
+            // one is.
+            let call = call.principal_token(!route.principal);
+            let (answer, _) = self.send(&call).await;
+            if status_of(&answer) != Some(StatusCode::UNAUTHORIZED) {
+                let what = if route.principal {
+                    "without pth"
+                } else {
+                    "with an undeclared pth"
+                };
+                wrong.push(format!("{} {what} answered {}", route.key, said(&answer)));
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(format!("not 401: {}", wrong.join(", ")))
         }
     }
 

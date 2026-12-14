@@ -2331,6 +2331,133 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the fields and the Add button.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Each field is labelled and a refusal is tied to its field with role alert; the outcome is announced in a polite status region.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_ORG_TREE",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Creates a node below parent from a template in one POST /api/org-node-provisions: offers only the templates whose node type may sit below the parent's type; takes the name, description, template, external key and, when the template names an admin profile and the caller holds MANAGE_USERS, the first admin. A 201 opens nodeRoute with the new node's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_ORG_TREE it reads nothing.",
+          "displayName": "Add a node from a template",
+          "events": [],
+          "icon": "network",
+          "key": "core.org-node-provision",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodeRoute": {
+                "description": "The route a created node opens, with the node's id as its id parameter.",
+                "title": "Node page",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "parent": {
+                "description": "The id of the node the new one goes below, usually the route's id.",
+                "title": "Parent node",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "parent"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The new node's name.",
+                "id": "org-node-provision-name"
+              },
+              {
+                "description": "The new node's description.",
+                "id": "org-node-provision-description"
+              },
+              {
+                "description": "The templates the parent may take.",
+                "id": "org-node-provision-template"
+              },
+              {
+                "description": "The external key; only the root sets one.",
+                "id": "org-node-provision-external-key"
+              },
+              {
+                "description": "The first admin's fields, when the template names a profile.",
+                "id": "org-node-provision-admin"
+              },
+              {
+                "description": "The first admin's email.",
+                "id": "org-node-provision-admin-email"
+              },
+              {
+                "description": "The first admin's first name.",
+                "id": "org-node-provision-admin-first-name"
+              },
+              {
+                "description": "The first admin's last name.",
+                "id": "org-node-provision-admin-last-name"
+              },
+              {
+                "description": "Sends the one provision.",
+                "id": "org-node-provision-submit"
+              },
+              {
+                "description": "A refusal with no field of its own.",
+                "id": "org-node-provision-form-error"
+              },
+              {
+                "description": "The live region: created, or a lost answer.",
+                "id": "org-node-provision-status"
+              },
+              {
+                "description": "No template may go below the parent.",
+                "id": "org-node-provision-none"
+              },
+              {
+                "description": "The templates could not be read; Retry reads them again.",
+                "id": "org-node-provision-error"
+              },
+              {
+                "description": "The templates are being read.",
+                "id": "org-node-provision-loading"
+              },
+              {
+                "description": "The caller lacks MANAGE_ORG_TREE.",
+                "id": "org-node-provision-not-allowed"
+              },
+              {
+                "description": "No parent is bound.",
+                "id": "org-node-provision-no-parent"
+              }
+            ],
+            "root": "org-node-provision"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Closes the dialog without a change.",
                 "keys": "Escape"
               }
@@ -12231,6 +12358,155 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the children's links and the paging buttons.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Node mode is a description list of meters; children mode a table with one row per child. A health level is a text badge, never color alone.",
+            "pattern": "table"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "OrgNodeUsage"
+          },
+          "description": "One org node's usage against its caps, or each of its children's, with one health level per node: ok, near, full, suspended or offboarding.",
+          "displayName": "Org node usage",
+          "events": [],
+          "icon": "gauge",
+          "key": "kn.org-node-usage",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "compact": {
+                "default": false,
+                "description": "In `node` mode, the health badge alone.",
+                "title": "Compact",
+                "type": "boolean",
+                "x-kn-order": 5
+              },
+              "meters": {
+                "description": "The meters shown, in order: a meter name (`seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs`, `quota:<name>`) or `quota:*` for every served quota. Default: every served meter.",
+                "items": {
+                  "maxLength": 80,
+                  "pattern": "^(?:[a-z][a-z0-9-]*|quota:(?:\\*|[a-z][a-z0-9.-]*))$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "title": "Meters",
+                "type": "array",
+                "x-kn-order": 2
+              },
+              "mode": {
+                "default": "node",
+                "description": "`node`: the node itself. `children`: one row per child, paged.",
+                "enum": [
+                  "node",
+                  "children"
+                ],
+                "title": "Mode",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "node": {
+                "description": "The org node's id, often `$route.id`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Node",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "open": {
+                "description": "The route a child row links to, with the child's `id` as its parameter.",
+                "title": "Open route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "pageSize": {
+                "default": 25,
+                "description": "Children per page.",
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Page size",
+                "type": "integer",
+                "x-kn-order": 4
+              },
+              "title": {
+                "maxLength": 200,
+                "title": "Accessible name",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 6
+              }
+            },
+            "required": [
+              "node"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "A node's health badge: data-health its level.",
+                "id": "kn-org-usage-badge"
+              },
+              {
+                "description": "No children on this page.",
+                "id": "kn-org-usage-empty"
+              },
+              {
+                "description": "A read failed: the error with Retry.",
+                "id": "kn-org-usage-error"
+              },
+              {
+                "description": "The placeholder while the reads run.",
+                "id": "kn-org-usage-loading"
+              },
+              {
+                "description": "One meter: data-meter its name.",
+                "id": "kn-org-usage-meter"
+              },
+              {
+                "description": "The next page of children.",
+                "id": "kn-org-usage-next"
+              },
+              {
+                "description": "The previous page of children.",
+                "id": "kn-org-usage-previous"
+              },
+              {
+                "description": "One child: data-id its id.",
+                "id": "kn-org-usage-row"
+              },
+              {
+                "description": "The usage read was refused.",
+                "id": "kn-org-usage-unavailable"
+              }
+            ],
+            "root": "kn-org-usage"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "The main landmark (id main), the target of \"Skip to content\".",
             "pattern": "region"
@@ -13933,6 +14209,18 @@
                 "additionalProperties": {
                   "additionalProperties": false,
                   "properties": {
+                    "choicesFrom": {
+                      "description": "A LOOKUP field's choices from one named list of the workspace's API (kn-dev spec p9/13 R14): read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
+                      "maxLength": 128,
+                      "pattern": "^/api/[a-z][a-z0-9-]*$",
+                      "type": "string"
+                    },
+                    "choicesLabel": {
+                      "description": "The attribute that labels a `choicesFrom` choice; default `name`.",
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                      "type": "string"
+                    },
                     "filter": {
                       "additionalProperties": {
                         "type": "string",
@@ -13951,7 +14239,7 @@
                   },
                   "type": "object"
                 },
-                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
+                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `choicesFrom` (a LOOKUP field only) takes its choices from a named list, labelled by `choicesLabel`; `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
                 "title": "Field controls",
                 "type": "object",
                 "x-kn-order": 3
@@ -14069,7 +14357,7 @@
             ],
             "root": "record-form"
           },
-          "version": "1.4.0"
+          "version": "1.5.0"
         },
         {
           "a11y": {
@@ -21080,6 +21368,52 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Closes the dialog: nothing is switched.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "With one assignment at the node it switches at once, with no dialog. With several, a WAI-ARIA dialog lists them as buttons; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action of an org node: switches this sign-in to the caller's own assignment at that node. Shown only when the caller holds one there that is not the active one; with several, a dialog asks which profile.",
+          "displayName": "Work here",
+          "events": [],
+          "icon": "log-in",
+          "key": "shell.org.work-here",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Keeps the assignments whose label holds the typed text.",
+                "id": "assignment-filter"
+              },
+              {
+                "description": "No assignment matches the text.",
+                "id": "assignment-none"
+              }
+            ],
+            "root": "assignment-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Clears the search text.",
                 "keys": "Escape"
               }
@@ -21946,7 +22280,8 @@
                   "PROVISIONING_CONDITION",
                   "QUOTA_EXCEEDED",
                   "AUTH_METHODS_LOCKOUT",
-                  "PROVISIONING_INVALID"
+                  "PROVISIONING_INVALID",
+                  "PROVISIONING_CEILING"
                 ],
                 "type": "string"
               },
@@ -22005,7 +22340,10 @@
                   "mfa-recovery-wrong",
                   "mfa-recovery-none",
                   "mfa-enrol-wrong",
-                  "mfa-required"
+                  "mfa-required",
+                  "email-domain-not-verified",
+                  "method-not-allowed",
+                  "link-node-mismatch"
                 ],
                 "type": "string"
               },
@@ -22224,7 +22562,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22524,7 +22864,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22752,7 +23094,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22992,7 +23336,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23297,7 +23643,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23578,7 +23926,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23824,7 +24174,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -24070,7 +24422,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -24300,7 +24654,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -24530,7 +24886,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25448,7 +25806,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25690,7 +26050,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25940,7 +26302,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -26178,7 +26542,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -26214,7 +26580,8 @@
           "name": "user.status-changed",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
-            "kn-core"
+            "kn-core",
+            "kn-identity"
           ],
           "readPermission": "MANAGE_USERS",
           "scope": "tenant",
@@ -26542,7 +26909,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -26868,7 +27237,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -27825,6 +28196,678 @@
         {
           "audit": true,
           "category": "config",
+          "description": "A host was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/10 R3, R36). The target is the org-node-domains row; details hold the host and the node.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "orgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain added",
+          "lane": "ordinary",
+          "name": "org-node-domain.added",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.added"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain's proof was found and the domain now holds its host: it routes to its node (kn-dev spec p9/10 R12, R36). Details hold the host and the holding's generation.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain verified",
+          "lane": "ordinary",
+          "name": "org-node-domain.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.verified"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain lost its host: its proof was missing past the grace, the DNS owner gave the host to another tenant, or the host became reserved (kn-dev spec p9/10 R12, R14, R36). A `taken-over` event goes to the losing tenant only and names only its own row and host.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "proof-missing",
+                  "taken-over",
+                  "reserved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain lapsed",
+          "lane": "ordinary",
+          "name": "org-node-domain.lapsed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.lapsed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain the scheduled job deleted: `PENDING` past `domains.pending-ttl-hours`, or `LAPSED` past `domains.lapsed-retention-days` (kn-dev spec p9/10 R13, R14, R36). Details hold the host and its status when deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain expired",
+          "lane": "ordinary",
+          "name": "org-node-domain.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain moved to another node of the tenant (kn-dev spec p9/10 R5, R36). Details hold the host and the old and new nodes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "newOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "oldOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "oldOrgNode",
+              "newOrgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain moved",
+          "lane": "ordinary",
+          "name": "org-node-domain.moved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.moved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain was removed with its checks; a held host was released first (kn-dev spec p9/10 R6, R36, R37). Details hold the host and its status when removed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "ACTIVE",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain removed",
+          "lane": "ordinary",
+          "name": "org-node-domain.removed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.removed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/09 R3, R32). The target is the org-node-email-domains row; details hold the domain, the node and the sign-in method named, if any.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "signInMethod": {
+                "maxLength": 63,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "domain",
+              "orgNode",
+              "signInMethod"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain added",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.added",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.added"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain's proof was found and the domain is `ACTIVE`: a node-bound identity provider at or above its node now speaks for it (kn-dev spec p9/09 R9, R15, R32). Details hold the domain.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain verified",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.verified"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain lost its proof past the grace, or became reserved (kn-dev spec p9/09 R9, R10, R32). Details hold the domain and why.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "proof-missing",
+                  "reserved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain lapsed",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.lapsed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.lapsed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain the scheduled job deleted: `PENDING` past `domains.pending-ttl-hours`, or `LAPSED` past `domains.lapsed-retention-days` (kn-dev spec p9/09 R9, R32). Details hold the domain and its status when deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain expired",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain moved to another node of the tenant (kn-dev spec p9/09 R5, R32). Details hold the domain and the old and new nodes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "newOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "oldOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "oldOrgNode",
+              "newOrgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain moved",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.moved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.moved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain was removed with its checks (kn-dev spec p9/09 R6, R32). Details hold the domain and its status when removed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "ACTIVE",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain removed",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.removed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.removed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The CA issued the first certificate of a host's holding (kn-dev spec p9/10 R15, R36). The target is the holding domain; details hold the host, the generation and `notAfter`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "notAfter": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "notAfter"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate issued",
+          "lane": "ordinary",
+          "name": "domain-certificate.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.issued"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A host's certificate was renewed with a new key (kn-dev spec p9/10 R16, R36).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "notAfter": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "notAfter"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate renewed",
+          "lane": "ordinary",
+          "name": "domain-certificate.renewed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.renewed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An order for a host's certificate failed and backs off (kn-dev spec p9/10 R15, R16, R36). Details hold the ACME problem `type`, never a key or a nonce.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "errorType": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "errorType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate failed",
+          "lane": "ordinary",
+          "name": "domain-certificate.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A released host's certificate could not be revoked after `domains.acme.revocation-attempts` attempts (kn-dev spec p9/10 R6, R36). Details hold the host, the generation and the attempts.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "attempts": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "attempts"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate revocation failed",
+          "lane": "ordinary",
+          "name": "domain-certificate.revocation-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.revocation-failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "kn-edge read a host's certificate and private key (kn-dev spec p9/10 R18, R36). Details hold the host, the generation and the edge call's `jti`, never the key.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "jti": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "jti"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate key read",
+          "lane": "ordinary",
+          "name": "domain-certificate.key-read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.key-read"
+        },
+        {
+          "audit": true,
+          "category": "config",
           "description": "An invitation to an org node was sent (kn-dev spec p9/07 R20, R36): the user was found or created and given an assignment at the node. The target is the assignment; details hold the inviter's binding node, the invited node, the profile, the user, the invitation and `existingUser`, never an email or a name. A root admin reads it; the inviter does not learn `existingUser` from the answer (R21).",
           "detailsSchema": {
             "additionalProperties": false,
@@ -28298,7 +29341,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -30378,6 +31423,97 @@
         {
           "audit": true,
           "category": "module",
+          "description": "kn-identity minted an acting principal token: the install principal's own token, which core sends beside a caller's delegated token on a `principal` module route (kn-dev spec p5/01 C22–C28). It carries the module's service access, not the caller's. The actor is the caller with `via` the principal; the target is the principal's grant. Coalesced per caller, principal and route, with `repeats`. Never holds a token.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "exp": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "jti": {
+                "description": "The acting principal token's `jti`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "route": {
+                "description": "The route's key.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tenantModule": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenantModule",
+              "route",
+              "jti",
+              "exp"
+            ],
+            "type": "object"
+          },
+          "displayName": "Acting principal token issued",
+          "lane": "ordinary",
+          "name": "acting-principal-token.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.acting-principal-token.issued"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "A signing ring rotated: by the schedule, the platform admin's route or `kn modules keys rotate` (kn-dev spec p4/02 C3, C25). Names the keys, never a private key.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -30975,7 +32111,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -31217,7 +32355,9 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -32641,10 +33781,23 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "Just-in-time provisioning created a user from a verified federated sign-in by the provider's rules (kn-dev spec p5/07). The actor is `system`, the created user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "description": "Just-in-time provisioning created a user from a verified federated sign-in by the provider's rules (kn-dev spec p5/07). The actor is `system`, the created user the entry's user. A node-bound provider's create also names the node and the assignment (kn-dev spec p9/09 R16). Never a claim value, the email, the subject or its hash, or a name.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "assignment": {
+                "description": "kn-dev spec p9/09 R16: the assignment created at orgNode; null when no profile was mapped.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "orgNode": {
+                "description": "kn-dev spec p9/09 R16: a node-bound provider's create, the verified domain's node the user was placed at.",
+                "format": "uuid",
+                "type": "string"
+              },
               "profile": {
                 "description": "The mapped profile's name, or null: then the user is PENDING_ACTIVATION.",
                 "maxLength": 255,
@@ -32705,10 +33858,18 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A federated sign-in reapplied the provider's rules and changed the user's profile or attributes (kn-dev spec p5/07). The actor is `system`, the user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "description": "A federated sign-in reapplied the provider's rules and changed the user's profile or attributes (kn-dev spec p5/07). The actor is `system`, the user the entry's user. A node-bound provider's reapply also names the node and the assignment (kn-dev spec p9/09 R17). Never a claim value, the email, the subject or its hash, or a name.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "assignment": {
+                "description": "kn-dev spec p9/09 R17: the user's assignment at orgNode, or null when the user has none there.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "changed": {
                 "items": {
                   "enum": [
@@ -32732,6 +33893,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "orgNode": {
+                "description": "kn-dev spec p9/09 R17: a node-bound provider's reapply, the verified domain's node whose assignment was judged.",
+                "format": "uuid",
+                "type": "string"
               },
               "provider": {
                 "maxLength": 63,
@@ -32857,6 +34023,7 @@
         "credentials",
         "db",
         "documents",
+        "domains",
         "events",
         "export",
         "federation",
@@ -33591,6 +34758,18 @@
           "sortOrder": 50
         },
         {
+          "category": "Application Setup",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Add, move, check and remove the tenant's custom domains (kn-dev spec p9/10 R4). Admin-grade: a proven domain routes a host to a node of the tenant.",
+          "displayName": "Manage Domains",
+          "name": "MANAGE_DOMAINS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 60
+        },
+        {
           "category": "User & Group Management",
           "dataActions": [],
           "delegationGrantable": false,
@@ -33736,6 +34915,18 @@
           "serviceGrantable": false,
           "setupGrade": false,
           "sortOrder": 60
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "delegationReadable": true,
+          "description": "Read the usage and caps of the org nodes you can reach (kn-dev spec p9/11 R25)",
+          "displayName": "View Node Usage",
+          "name": "VIEW_NODE_USAGE",
+          "platformOnly": false,
+          "setupGrade": false,
+          "sortOrder": 70
         },
         {
           "category": "Integration & API",
@@ -33961,6 +35152,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "VIEW_NODE_USAGE",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "MANAGE_GROUPS",
           "profileId": "System Administrator"
         },
@@ -33978,6 +35173,10 @@
         },
         {
           "permissionName": "MANAGE_ORG_TREE",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_DOMAINS",
           "profileId": "System Administrator"
         },
         {
@@ -35762,6 +36961,57 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Mail domains an org node proves it owns, for sign-in through a customer's identity provider",
+          "enabled": true,
+          "icon": "mail",
+          "name": "core.email-domains",
+          "path": "/email-domains",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 36,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains"
+          },
+          "title": "Email domains"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-domains.new",
+          "path": "/email-domains/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains.new"
+          },
+          "title": "New email domain"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-domains.detail",
+          "path": "/email-domains/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains.detail"
+          },
+          "title": "Email domain"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "OAuth clients that call the API: machine apps with their own grants, and apps that act for a signed-in user",
           "enabled": true,
           "icon": "link",
@@ -36824,6 +38074,66 @@
             "ref": "core.org.nodes.detail"
           },
           "title": "Node"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.nodes.edit",
+          "nodeAdmin": true,
+          "path": "/org/nodes/:id/edit",
+          "permissions": [
+            "MANAGE_ORG_TREE"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.nodes.edit"
+          },
+          "title": "Edit node"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.assignments.new",
+          "nodeAdmin": true,
+          "path": "/org/nodes/:orgNode/assignments/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.assignments.new"
+          },
+          "title": "New assignment"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.assignments.edit",
+          "nodeAdmin": true,
+          "path": "/org/assignments/:id/edit",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.assignments.edit"
+          },
+          "title": "Edit assignment"
         }
       ]
     },
@@ -37433,19 +38743,19 @@
         "read": true,
         "write": "direct"
       },
-      "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+      "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).",
       "displayField": "displayName",
       "displayName": "UI hierarchies",
       "fieldGrants": false,
       "fields": [
         {
-          "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+          "description": "The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.",
           "name": "name",
           "required": true,
           "type": "STRING",
           "validation": {
             "maxLength": 100,
-            "pattern": "^[a-z][a-z0-9-]*$"
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"
           }
         },
         {
@@ -37482,9 +38792,56 @@
         "name"
       ],
       "table": "ui_hierarchy",
+      "treeScope": "root-write",
       "writePermission": [
         "CUSTOMIZE_APPLICATION",
         "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-hierarchies",
+      "records": [
+        {
+          "description": "The org tree from the caller's binding node down (kn-dev spec p9/13 R6): the top row is the root at the root, the binding node below it.",
+          "displayName": "Org tree",
+          "levels": [
+            {
+              "badge": "nodeType",
+              "collection": "org-nodes",
+              "filter": [
+                {
+                  "field": "id",
+                  "op": "eq",
+                  "value": {
+                    "$user": "orgNode"
+                  }
+                }
+              ],
+              "key": "top",
+              "label": "name",
+              "open": "core.org.nodes.detail",
+              "status": "status"
+            },
+            {
+              "badge": "nodeType",
+              "collection": "org-nodes",
+              "key": "nodes",
+              "label": "name",
+              "open": "core.org.nodes.detail",
+              "parent": {
+                "field": "parent",
+                "level": "top"
+              },
+              "recursive": "parent",
+              "searchFields": [
+                "name",
+                "externalKey"
+              ],
+              "status": "status"
+            }
+          ],
+          "name": "core.org-tree"
+        }
       ]
     },
     {
@@ -37630,6 +38987,12 @@
             "collection": "org-nodes"
           },
           "type": "LOOKUP"
+        },
+        {
+          "column": "entitlement_overrides",
+          "description": "This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node.",
+          "name": "entitlementOverrides",
+          "type": "ENTITLEMENTS"
         }
       ],
       "kind": "data",
@@ -37727,6 +39090,407 @@
         "MANAGE_USERS",
         "MODIFY_ALL_DATA"
       ]
+    },
+    {
+      "agent": {
+        "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
+      "displayName": "Org node domains",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The host, lower case A-labels (R1, C16). Never changes.",
+          "name": "host",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 253
+          }
+        },
+        {
+          "column": "org_node_id",
+          "description": "The node the host routes to. A node a domain names cannot be deleted (R7).",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "PENDING, ACTIVE or LAPSED; follows custom_host (R12).",
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ],
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's token (R9): served inside verification.recordValue.",
+          "name": "token",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+          "name": "recordName",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the re-check first missed the proof of an ACTIVE row (R14).",
+          "name": "proofMissingSince",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check, asked or scheduled.",
+          "name": "lastCheckedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check's result (R10).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR"
+          ],
+          "name": "lastCheckResult",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Why the row lapsed; set exactly when status is LAPSED.",
+          "enum": [
+            "proof-missing",
+            "taken-over",
+            "reserved"
+          ],
+          "name": "lapsedReason",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When status last changed.",
+          "name": "statusChangedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check asked through the API, for R11's interval.",
+          "name": "lastApiCheckAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The host's certificate state (R15): served inside certificate.",
+          "enum": [
+            "NONE",
+            "PENDING",
+            "ISSUED",
+            "FAILED"
+          ],
+          "name": "certificateStatus",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Served inside certificate.",
+          "name": "certificateNotAfter",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last ACME problem type: served inside certificate.",
+          "name": "certificateErrorType",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The last ACME problem detail: served inside certificate.",
+          "name": "certificateErrorDetail",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        }
+      ],
+      "immutableFields": [
+        "host"
+      ],
+      "kind": "data",
+      "name": "org-node-domains",
+      "naturalKey": [
+        "host"
+      ],
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_domain",
+      "writePermission": [
+        "MANAGE_DOMAINS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept. IN_USE and TAKEOVER_PENDING never name the holder.",
+      "displayName": "Org node domain checks",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "domain_id",
+          "description": "The domain checked.",
+          "name": "domain",
+          "reference": {
+            "collection": "org-node-domains",
+            "inverseName": "checks",
+            "relationshipName": "Checks"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The check's result (R10).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR"
+          ],
+          "name": "result",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the check ran.",
+          "name": "checkedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The record name read.",
+          "name": "recordName",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_domain_check"
+    },
+    {
+      "agent": {
+        "detail": "A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A tenant's verified mail domains, each bound to a node of its org tree (kn-dev spec p9/09 R1). PENDING until a DNS check finds its proof (p9/10's proof, R9), ACTIVE while it holds, LAPSED once lost. Unique per tenant only (C1). A node-bound identity provider speaks only for the ACTIVE domains of its subtree (R15); signInMethod lets the sign-in page discover a domain's method (R21). Data, not config; only a root binding reaches it.",
+      "displayName": "Org node email domains",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes.",
+          "name": "domain",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 253
+          }
+        },
+        {
+          "column": "org_node_id",
+          "description": "The node the domain belongs to. A node an email domain names cannot be deleted (R7).",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "sign_in_method",
+          "description": "The auth-methods name of the oidc method the sign-in page starts for this domain (R21, R23): a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted.",
+          "name": "signInMethod",
+          "reference": {
+            "collection": "auth-methods"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "PENDING, ACTIVE or LAPSED (R9, R10).",
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ],
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's token (R9): served inside verification.recordValue.",
+          "name": "token",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+          "name": "recordName",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the re-check first missed the proof of an ACTIVE row (p9/10 R14).",
+          "name": "proofMissingSince",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check, asked or scheduled.",
+          "name": "lastCheckedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check's result (R9).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "DNS_ERROR"
+          ],
+          "name": "lastCheckResult",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Why the row lapsed; set exactly when status is LAPSED.",
+          "enum": [
+            "proof-missing",
+            "reserved"
+          ],
+          "name": "lapsedReason",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When status last changed.",
+          "name": "statusChangedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check asked through the API, for the per-domain interval (R9).",
+          "name": "lastApiCheckAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "domain"
+      ],
+      "kind": "data",
+      "name": "org-node-email-domains",
+      "naturalKey": [
+        "domain"
+      ],
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_email_domain",
+      "writePermission": [
+        "MANAGE_USERS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One DNS check of an email domain's proof (kn-dev spec p9/09 R9): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.",
+      "displayName": "Org node email domain checks",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "domain_id",
+          "description": "The email domain checked.",
+          "name": "domain",
+          "reference": {
+            "collection": "org-node-email-domains",
+            "inverseName": "checks",
+            "relationshipName": "Checks"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The check's result (R9).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "DNS_ERROR"
+          ],
+          "name": "result",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the check ran.",
+          "name": "checkedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The record name read.",
+          "name": "recordName",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-email-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_email_domain_check"
     },
     {
       "agent": {
@@ -47545,6 +49309,126 @@
         },
         {
           "area": "setup",
+          "key": "setup.orgNodeProvision.admin",
+          "locale": "en",
+          "text": "First admin"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminEmail",
+          "locale": "en",
+          "text": "Admin email"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminFirstName",
+          "locale": "en",
+          "text": "Admin first name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminLastName",
+          "locale": "en",
+          "text": "Admin last name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.chooseTemplate",
+          "locale": "en",
+          "text": "Choose a template"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.created",
+          "locale": "en",
+          "text": "Created. Opening its page…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.externalKey",
+          "locale": "en",
+          "text": "External key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.externalKeyHint",
+          "locale": "en",
+          "text": "Only the top of your organization sets an external key. Leave it empty otherwise."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.failed",
+          "locale": "en",
+          "text": "The place was not created."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.loading",
+          "locale": "en",
+          "text": "Loading templates…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.lost",
+          "locale": "en",
+          "text": "We lost the answer, so the place may have been created. Look for it in the tree before you try again."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.noParent",
+          "locale": "en",
+          "text": "Open a place to add one below it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.noTemplates",
+          "locale": "en",
+          "text": "No template can be added below {parent}."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.notAllowed",
+          "locale": "en",
+          "text": "You cannot add places here."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.readFailed",
+          "locale": "en",
+          "text": "Could not load the templates."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.retry",
+          "locale": "en",
+          "text": "Try again"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.submit",
+          "locale": "en",
+          "text": "Add"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.template",
+          "locale": "en",
+          "text": "Template"
+        },
+        {
+          "area": "setup",
           "key": "setup.sandboxes.access",
           "locale": "en",
           "text": "Access changes"
@@ -50509,6 +52393,131 @@
           "description": "One OIDC provider: its form, its redirect URI, its discovery status and its history.",
           "displayName": "OIDC provider",
           "name": "core.oidc-providers.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "columnLayout": [
+                    {
+                      "field": "domain"
+                    },
+                    {
+                      "field": "orgNode"
+                    },
+                    {
+                      "field": "signInMethod"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "lastCheckResult"
+                    },
+                    {
+                      "field": "lastCheckedAt"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "domain",
+                      "label": "Domain",
+                      "op": "icontains"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains",
+                    "new": "core.email-domains.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The workspace's email domains, the org node each belongs to, its sign-in method and its proof status.",
+          "displayName": "Email domains",
+          "name": "core.email-domains",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The email domain form: the domain, its org node and an optional sign-in method.",
+          "displayName": "New email domain",
+          "name": "core.email-domains.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One email domain: its DNS proof record, its status and its checks.",
+          "displayName": "Email domain",
+          "name": "core.email-domains.detail",
           "published": true
         },
         {
@@ -54188,48 +56197,43 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.7.0",
+                "componentVersion": "1.1.0",
                 "events": {},
-                "id": "record-list",
+                "id": "tree",
                 "kind": "component",
                 "props": {
-                  "collection": "org-nodes",
-                  "columnLayout": [
+                  "breadcrumbs": true,
+                  "hierarchy": "core.org-tree",
+                  "persistKey": "core.org-tree",
+                  "presets": [
                     {
-                      "field": "name"
+                      "key": "active",
+                      "label": "Active",
+                      "level": "nodes",
+                      "statuses": [
+                        "ACTIVE"
+                      ]
                     },
                     {
-                      "field": "nodeType"
-                    },
-                    {
-                      "field": "status"
-                    },
-                    {
-                      "field": "parent"
+                      "key": "suspended",
+                      "label": "Suspended",
+                      "level": "nodes",
+                      "statuses": [
+                        "SUSPENDED"
+                      ]
                     }
                   ],
-                  "filters": [
-                    {
-                      "control": "text",
-                      "field": "name",
-                      "label": "Name",
-                      "op": "icontains"
-                    }
-                  ],
-                  "routes": {
-                    "detail": "core.org.nodes.detail",
-                    "list": "core.org.nodes"
-                  }
+                  "reparent": false
                 },
                 "slots": {},
-                "type": "kn.record-list"
+                "type": "kn.tree"
               }
             ],
             "schemaVersion": 1,
             "sources": {},
             "state": {}
           },
-          "description": "Your node and the nodes below it (kn-dev spec p9/07 R10, R34).",
+          "description": "Your node and the nodes below it, as a tree (kn-dev spec p9/07 R10, R34; p9/13 R6).",
           "displayName": "Nodes",
           "name": "core.org.nodes",
           "published": true
@@ -54241,9 +56245,289 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.5.0",
                 "events": {},
                 "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "org-nodes",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.nodes.detail",
+                    "edit": "core.org.nodes.edit",
+                    "list": "core.org.nodes"
+                  }
+                },
+                "slots": {
+                  "body": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "attributes",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "name",
+                            "kind": "component",
+                            "props": {
+                              "field": "name"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "nodeType",
+                            "kind": "component",
+                            "props": {
+                              "field": "nodeType"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "status",
+                            "kind": "component",
+                            "props": {
+                              "field": "status"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "externalKey",
+                            "kind": "component",
+                            "props": {
+                              "field": "externalKey"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "parent",
+                            "kind": "component",
+                            "props": {
+                              "field": "parent"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "description",
+                            "kind": "component",
+                            "props": {
+                              "field": "description"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "entitlementOverrides",
+                            "kind": "component",
+                            "props": {
+                              "field": "entitlementOverrides"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ],
+                  "header": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "title",
+                      "kind": "component",
+                      "props": {
+                        "metaFields": [
+                          "nodeType"
+                        ],
+                        "titleFields": [
+                          "name"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-header"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "health",
+                      "kind": "component",
+                      "props": {
+                        "compact": true,
+                        "mode": "node",
+                        "node": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.org-node-usage"
+                    }
+                  ],
+                  "tabs": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "usage",
+                      "kind": "component",
+                      "props": {
+                        "title": "Usage"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "usage-node",
+                            "kind": "component",
+                            "props": {
+                              "mode": "node",
+                              "node": {
+                                "$route": "id"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.org-node-usage"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "below",
+                      "kind": "component",
+                      "props": {
+                        "title": "Below"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "usage-children",
+                            "kind": "component",
+                            "props": {
+                              "meters": [
+                                "seats",
+                                "quota:*"
+                              ],
+                              "mode": "children",
+                              "node": {
+                                "$route": "id"
+                              },
+                              "open": "core.org.nodes.detail"
+                            },
+                            "slots": {},
+                            "type": "kn.org-node-usage"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "people",
+                      "kind": "component",
+                      "props": {
+                        "title": "People"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.11.0",
+                            "events": {},
+                            "id": "assignments",
+                            "kind": "component",
+                            "props": {
+                              "collection": "org-assignments",
+                              "columnLayout": [
+                                {
+                                  "field": "user"
+                                },
+                                {
+                                  "field": "profile"
+                                },
+                                {
+                                  "field": "status"
+                                },
+                                {
+                                  "field": "lastUsedAt"
+                                }
+                              ],
+                              "fixedFilters": [
+                                {
+                                  "field": "orgNode",
+                                  "op": "eq",
+                                  "value": {
+                                    "$route": "id"
+                                  }
+                                }
+                              ],
+                              "routes": {
+                                "detail": "core.org.people.detail",
+                                "edit": "core.org.assignments.edit",
+                                "list": "core.org.people",
+                                "new": "core.org.assignments.new"
+                              },
+                              "rowParams": {
+                                "id": "user"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.record-list"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A node at or below yours: its attributes, health, usage, the nodes below it and its people (kn-dev spec p9/13 R9, R13).",
+          "displayName": "Node",
+          "name": "core.org.nodes.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
                 "kind": "component",
                 "props": {
                   "collection": "org-nodes",
@@ -54256,16 +56540,96 @@
                   }
                 },
                 "slots": {},
-                "type": "kn.record-detail"
+                "type": "kn.record-form"
               }
             ],
             "schemaVersion": 1,
             "sources": {},
             "state": {}
           },
-          "description": "A node at or below yours.",
-          "displayName": "Node",
-          "name": "core.org.nodes.detail",
+          "description": "Rename, suspend, resume or override a node below yours (kn-dev spec p9/13 R9).",
+          "displayName": "Edit node",
+          "name": "core.org.nodes.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-assignments",
+                  "fieldControls": {
+                    "orgNode": {
+                      "value": {
+                        "$route": "orgNode"
+                      }
+                    },
+                    "profile": {
+                      "choicesFrom": "/api/assignable-profiles"
+                    }
+                  },
+                  "routes": {
+                    "detail": "core.org.assignments.edit",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Assigns a person a profile at a node (kn-dev spec p9/13 R15).",
+          "displayName": "New assignment",
+          "name": "core.org.assignments.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-assignments",
+                  "fieldControls": {
+                    "profile": {
+                      "choicesFrom": "/api/assignable-profiles"
+                    }
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.assignments.edit",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Changes an assignment's profile or status (kn-dev spec p9/13 R15).",
+          "displayName": "Edit assignment",
+          "name": "core.org.assignments.edit",
           "published": true
         }
       ]
@@ -55215,6 +57579,140 @@
           ],
           "since": "p8/06",
           "timeoutSeconds": 120
+        },
+        {
+          "description": "Checks due custom domains, expires old pending and lapsed ones and reconciles each domain's status with the custom-host registry (kn-dev spec p9/10 R12-R14). A suspended tenant's run checks nothing (R37).",
+          "displayName": "Custom domain checks",
+          "key": "core.domain-checks",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "checked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expired": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reconciled": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checked",
+              "expired",
+              "reconciled"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 300
+        },
+        {
+          "description": "Orders, renews and mirrors the certificates of the tenant's custom hosts through ACME with tls-alpn-01 (kn-dev spec p9/10 R15, R16). Nothing while ACME is not configured; a suspended tenant's run orders nothing (R37).",
+          "displayName": "Custom domain certificates",
+          "key": "core.domain-certificates",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "issued": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "renewed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "skipped": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "issued",
+              "renewed",
+              "failed",
+              "skipped"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 1
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 3600
+        },
+        {
+          "description": "Asks the CA to revoke the tenant's released certificates with reason cessationOfOperation and deactivates their open authorizations, retrying up to domains.acme.revocation-attempts (kn-dev spec p9/10 R6).",
+          "displayName": "Custom domain certificate revocation",
+          "key": "core.domain-certificate-revocation",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "abandoned": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "retried": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "revoked": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "revoked",
+              "retried",
+              "abandoned"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 1
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 900
         }
       ]
     },
@@ -55498,6 +57996,39 @@
           "jobType": "core.operation-plans.sweep",
           "missedRuns": "once",
           "name": "operation-plans-sweep",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/5 * * * *",
+          "description": "Checks due custom domains, expires old ones and reconciles the registry (kn-dev spec p9/10 R13).",
+          "jobType": "core.domain-checks",
+          "missedRuns": "once",
+          "name": "domain-checks",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/5 * * * *",
+          "description": "Orders and renews the custom hosts' certificates (kn-dev spec p9/10 R15, R16).",
+          "jobType": "core.domain-certificates",
+          "missedRuns": "once",
+          "name": "domain-certificates",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/10 * * * *",
+          "description": "Revokes released custom-host certificates (kn-dev spec p9/10 R6).",
+          "jobType": "core.domain-certificate-revocation",
+          "missedRuns": "once",
+          "name": "domain-certificate-revocation",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -59455,6 +61986,203 @@
     },
     {
       "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+      "displayField": "label",
+      "displayName": "Node quotas",
+      "fields": [
+        {
+          "description": "The quota's key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "What the quota counts, for the refusal's detail and the usage read.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.",
+          "enum": [
+            "records",
+            "seats",
+            "portal-seats",
+            "nodes"
+          ],
+          "name": "meter",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The node-scoped tenant data collection a records quota counts; only for records.",
+          "name": "collection",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "where_filter",
+          "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).",
+          "name": "where",
+          "type": "JSON"
+        },
+        {
+          "column": "node_types",
+          "description": "The org node types capped: 1-20 names, never the root type.",
+          "name": "nodeTypes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The entitlement key whose value is the cap.",
+          "name": "entitlement",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$"
+          }
+        },
+        {
+          "column": "default_limit",
+          "description": "The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.",
+          "name": "default",
+          "type": "JSON"
+        },
+        {
+          "description": "The refusal's detail; empty uses the standard text.",
+          "name": "message",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive quota is not enforced and keeps no counter.",
+          "name": "active",
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "meter"
+      ],
+      "name": "node-quotas",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "node_quota",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "description": "One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.",
+      "displayName": "Node entitlements",
+      "fields": [
+        {
+          "column": "node_id",
+          "description": "The org node.",
+          "name": "node",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP",
+          "unique": true
+        },
+        {
+          "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings.",
+          "name": "values",
+          "required": true,
+          "type": "ENTITLEMENTS"
+        },
+        {
+          "column": "plan_code",
+          "description": "The node plan the entitlements come from.",
+          "name": "planCode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "Where the entitlements come from: a subscription or a pass.",
+          "enum": [
+            "subscription",
+            "pass"
+          ],
+          "name": "source",
+          "type": "STRING"
+        },
+        {
+          "column": "subscription_status",
+          "description": "The base subscription's status.",
+          "name": "subscriptionStatus",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 32
+          }
+        },
+        {
+          "column": "valid_until",
+          "description": "The earliest end of a live pass.",
+          "name": "validUntil",
+          "type": "DATETIME"
+        },
+        {
+          "description": "The writing module's id, set by core.",
+          "name": "provider",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "computed_at",
+          "description": "When the writer computed the row.",
+          "name": "computedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "data",
+      "name": "node-entitlements",
+      "naturalKey": [
+        "node"
+      ],
+      "table": "node_entitlement",
+      "writableBy": "modules"
+    },
+    {
+      "agent": {
         "detail": "The module apply records it; applies are plans a person approves.",
         "read": true,
         "reason": "platform",
@@ -60111,16 +62839,29 @@
           "name": "profiles",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
           "type": "JSON"
+        },
+        {
+          "access": true,
+          "column": "org_node_id",
+          "description": "The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.",
+          "name": "orgNodeId",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "type": "LOOKUP"
         }
       ],
       "immutableFields": [
         "name",
-        "kind"
+        "kind",
+        "orgNodeId"
       ],
       "name": "auth-methods",
       "naturalKey": [
         "name"
       ],
+      "nodeField": "orgNodeId",
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_USERS"
@@ -60603,15 +63344,28 @@
           "name": "issParameterSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "column": "org_node_id",
+          "description": "The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.",
+          "name": "orgNodeId",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "type": "LOOKUP"
         }
       ],
       "immutableFields": [
-        "name"
+        "name",
+        "orgNodeId"
       ],
       "name": "oidc-providers",
       "naturalKey": [
         "name"
       ],
+      "nodeField": "orgNodeId",
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_USERS",
@@ -63150,6 +65904,40 @@
             "tenant"
           ],
           "category": "ui",
+          "default": 0.8,
+          "description": "The share of a cap at which the provider console shows a node as near its cap (kn-dev spec p9/13 R11): a meter with a limit above 0 and used at least limit × this ratio. Set for the whole tenant, so every viewer sees one level per node.",
+          "exposure": "client",
+          "key": "ui.org-console.usage-warn-ratio",
+          "label": "Usage warning ratio",
+          "schema": {
+            "maximum": 0.99,
+            "minimum": 0.5,
+            "type": "number"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 7,
+          "description": "The most live assignments the user menu's switch group shows, most recently used first, the active one always among them (kn-dev spec p9/13 R18, R21). With more, the group ends with \"All places…\", a searchable list of every one.",
+          "exposure": "client",
+          "key": "ui.org-switcher.menu-items",
+          "label": "Places in the switch menu",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
           "default": 50,
           "description": "The personal list views one user may save for one collection (spec p2/28).",
           "exposure": "admin",
@@ -63314,6 +66102,8 @@
           "exposure": "client",
           "key": "ui.theme.active",
           "label": "Theme",
+          "nodeAdminChoices": "ui.theme.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -63340,6 +66130,8 @@
           "exposure": "client",
           "key": "ui.messages.set",
           "label": "Message set",
+          "nodeAdminChoices": "ui.messages.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -63361,6 +66153,8 @@
           "exposure": "client",
           "key": "ui.home.route",
           "label": "Home route",
+          "nodeAdminChoices": "ui.home.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "type": [
@@ -63386,6 +66180,7 @@
           "exposure": "client",
           "key": "ui.brand.name",
           "label": "Brand name",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "minLength": 1,
@@ -63394,6 +66189,84 @@
               "string",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.theme.choices",
+          "label": "Theme choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-themes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+          "exposure": "admin",
+          "key": "ui.messages.choices",
+          "label": "Message set choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.home.choices",
+          "label": "Home route choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-routes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         {
@@ -64158,6 +67031,22 @@
         },
         {
           "allowedScopes": [
+            "platform"
+          ],
+          "category": "realtime",
+          "default": 100,
+          "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+          "exposure": "platform",
+          "key": "realtime.delivery.max-batch-events",
+          "label": "Realtime events per delivery batch",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform",
             "tenant"
           ],
@@ -64613,6 +67502,25 @@
         },
         {
           "allowedScopes": [
+            "org-node"
+          ],
+          "category": "rate",
+          "default": null,
+          "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11 R17-R22). Set on an org node; the nearest node at or above a request's node that holds a value decides, and null there means no node cap for that subtree. Core reads it in the admission transaction. It does nothing until quota.api-calls-per-day is finite.",
+          "exposure": "admin",
+          "key": "rate.node-share",
+          "label": "Org node share of the tenant budget",
+          "schema": {
+            "exclusiveMaximum": 1,
+            "minimum": 0.001,
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
             "platform"
           ],
           "category": "quota",
@@ -64624,6 +67532,23 @@
           "label": "Member quotas per collection",
           "schema": {
             "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "quota",
+          "default": 50,
+          "description": "How many active node quotas (kn-dev spec p9/11 R1) one tenant may hold. A write that adds under a capped node locks and reads once for each quota it adds to.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "quotas.node.max-active",
+          "label": "Active node quotas per tenant",
+          "schema": {
+            "maximum": 200,
             "minimum": 1,
             "type": "integer"
           }
@@ -69316,6 +72241,554 @@
             "minimum": 30,
             "type": "integer"
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 25,
+          "description": "The tenant's custom domains, in every status (kn-dev spec p9/10 R8). Lowering it removes nothing.",
+          "exposure": "admin",
+          "key": "quota.max-custom-domains",
+          "label": "Custom domains",
+          "protected": true,
+          "quota": {
+            "collection": "org-node-domains",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "Custom domains added in the current UTC day (kn-dev spec p9/10 R8). A delete refunds nothing.",
+          "exposure": "admin",
+          "key": "quota.custom-domain-adds-per-day",
+          "label": "Custom domain adds per day",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "day"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 25,
+          "description": "The tenant's verified email domains, in every status (kn-dev spec p9/09 R8). Lowering it removes nothing.",
+          "exposure": "admin",
+          "key": "quota.max-email-domains",
+          "label": "Email domains",
+          "protected": true,
+          "quota": {
+            "collection": "org-node-email-domains",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "Email domains added in the current UTC day (kn-dev spec p9/09 R8). A delete refunds nothing.",
+          "exposure": "admin",
+          "key": "quota.email-domain-adds-per-day",
+          "label": "Email domain adds per day",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "day"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": "_kn-challenge",
+          "description": "The first label of a custom domain's TXT proof record, <label>.<host> (kn-dev spec p9/10 R9). Fixed on each row when it is added, so a change applies to new rows only.",
+          "exposure": "platform",
+          "key": "domains.challenge.label",
+          "label": "Domain proof label",
+          "protected": true,
+          "schema": {
+            "pattern": "^_[a-z0-9-]{1,62}$",
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "The recursive resolvers a domain check asks, every one of them, as ip:port (or host:port, resolved once through the OS); empty is the OS resolver (kn-dev spec p9/10 R10). Answers that differ are DNS_ERROR. A validating resolver is the deployment's choice.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.dns.resolvers",
+          "label": "Domain proof resolvers",
+          "protected": true,
+          "schema": {
+            "items": {
+              "maxLength": 260,
+              "minLength": 3,
+              "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 2000,
+          "description": "One DNS query's bound (kn-dev spec p9/10 R10, rule 8).",
+          "exposure": "platform",
+          "key": "domains.dns.timeout-ms",
+          "label": "Domain DNS query timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 10000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 2,
+          "description": "UDP attempts per resolver per check (kn-dev spec p9/10 R10).",
+          "exposure": "platform",
+          "key": "domains.dns.attempts",
+          "label": "Domain DNS attempts",
+          "protected": true,
+          "schema": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10,
+          "description": "The least time between two checks of one domain asked through the API (429 RATE_LIMIT_EXCEEDED); the scheduled job never checks a domain checked within it (kn-dev spec p9/10 R11, R13).",
+          "exposure": "platform",
+          "key": "domains.check.min-interval-seconds",
+          "label": "Domain check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10000,
+          "description": "A whole check's bound, every resolver included; below core's request deadline (kn-dev spec p9/10 R10, rule 8).",
+          "exposure": "platform",
+          "key": "domains.check.deadline-ms",
+          "label": "Domain check deadline",
+          "protected": true,
+          "schema": {
+            "maximum": 25000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 20,
+          "description": "The checks kept per domain (kn-dev spec p9/10 R11).",
+          "exposure": "platform",
+          "key": "domains.check.history-size",
+          "label": "Domain checks kept",
+          "protected": true,
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 300,
+          "description": "How long after a contender is first seen a second check may take a host whose holder's proof is gone (kn-dev spec p9/10 R12).",
+          "exposure": "platform",
+          "key": "domains.takeover.confirm-seconds",
+          "label": "Domain takeover confirmation",
+          "protected": true,
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 5,
+          "description": "How often the job checks a PENDING domain (kn-dev spec p9/10 R13).",
+          "exposure": "platform",
+          "key": "domains.check.pending-interval-minutes",
+          "label": "Pending domain check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 168,
+          "description": "A domain still PENDING this long after its add is deleted (kn-dev spec p9/10 R13).",
+          "exposure": "platform",
+          "key": "domains.pending-ttl-hours",
+          "label": "Pending domain lifetime",
+          "protected": true,
+          "schema": {
+            "maximum": 2160,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 24,
+          "description": "How often the job re-checks an ACTIVE or LAPSED domain (kn-dev spec p9/10 R14).",
+          "exposure": "platform",
+          "key": "domains.recheck-interval-hours",
+          "label": "Domain re-check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 72,
+          "description": "How long an ACTIVE domain's proof may be missing before it lapses; DNS errors never count (kn-dev spec p9/10 R14, C3).",
+          "exposure": "platform",
+          "key": "domains.lapse-after-hours",
+          "label": "Domain lapse grace",
+          "protected": true,
+          "schema": {
+            "maximum": 720,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "retention",
+          "default": 30,
+          "description": "A domain still LAPSED this long is deleted (kn-dev spec p9/10 R14).",
+          "exposure": "platform",
+          "key": "domains.lapsed-retention-days",
+          "label": "Lapsed domain retention",
+          "protected": true,
+          "schema": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "Hosts no tenant may add, each with every host under it, beside the platform's own hosts, the special-use names and the Public Suffix List (kn-dev spec p9/10 R2). An active domain whose host becomes reserved lapses at its next re-check.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.reserved-suffixes",
+          "label": "Reserved domain suffixes",
+          "protected": true,
+          "schema": {
+            "items": {
+              "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": null,
+          "description": "The host a customer points a custom domain at with a CNAME, shown as routing.cnameTarget; reserved with every host under it (kn-dev spec p9/10 R2, R3). Null shows none.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.routing-target",
+          "label": "Custom domain routing target",
+          "protected": true,
+          "schema": {
+            "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": null,
+          "description": "The ACME CA's directory URL; null issues no certificate (kn-dev spec p9/10 R15). Set it only when the edge has KN_EDGE_TLS_PORT.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.directory-url",
+          "label": "ACME directory",
+          "protected": true,
+          "schema": {
+            "maxLength": 2048,
+            "pattern": "^https://[^\\s?#@]+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": false,
+          "description": "The operator agreed to the CA's terms of service; false issues no certificate (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.terms-of-service-agreed",
+          "label": "ACME terms agreed",
+          "protected": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "The ACME account's contact URIs (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.contact",
+          "label": "ACME contact",
+          "protected": true,
+          "schema": {
+            "items": {
+              "maxLength": 320,
+              "pattern": "^mailto:[^\\s,]+@[^\\s,]+$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10000,
+          "description": "One ACME HTTP call's bound (kn-dev spec p9/10 R15, R6, rule 8).",
+          "exposure": "platform",
+          "key": "domains.acme.http-timeout-ms",
+          "label": "ACME call timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 300,
+          "description": "A whole order's bound (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "key": "domains.acme.order-timeout-seconds",
+          "label": "ACME order timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 3600,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 30,
+          "description": "Without a renewal window from the CA, a certificate is renewed when fewer days than this remain (kn-dev spec p9/10 R16).",
+          "exposure": "platform",
+          "key": "domains.acme.renew-before-days",
+          "label": "Certificate renewal threshold",
+          "protected": true,
+          "schema": {
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 50,
+          "description": "Orders platform-wide per hour; an order over the cap waits for the next hour (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "key": "domains.acme.max-orders-per-hour",
+          "label": "ACME orders per hour",
+          "protected": true,
+          "schema": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 60,
+          "description": "The wait after a failed order or revocation, doubling (kn-dev spec p9/10 R15, R6).",
+          "exposure": "platform",
+          "key": "domains.acme.backoff-initial-minutes",
+          "label": "ACME first backoff",
+          "protected": true,
+          "schema": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 24,
+          "description": "The longest wait between attempts (kn-dev spec p9/10 R15, R6).",
+          "exposure": "platform",
+          "key": "domains.acme.backoff-max-hours",
+          "label": "ACME longest backoff",
+          "protected": true,
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 5,
+          "description": "Attempts to revoke a released host's certificate before domain-certificate.revocation-failed (kn-dev spec p9/10 R6).",
+          "exposure": "platform",
+          "key": "domains.acme.revocation-attempts",
+          "label": "Certificate revocation attempts",
+          "protected": true,
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
         }
       ],
       "resource": "setting-definitions"
@@ -69466,6 +72939,102 @@
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": 10000
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 20
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 20
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 20
         }
       ],
       "resource": "setting-platform-values"
