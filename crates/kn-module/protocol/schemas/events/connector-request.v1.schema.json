@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/connector-request.v1.schema.json",
+  "title": "Connector request event v1",
+  "description": "The payload of `connector-request.created`, `.updated` and `.completed` (kn-dev spec p10/16 R27): ids, names, `status` and `error.name` only. Never the input, the output, a reference or a vendor's text.",
+  "type": "object",
+  "required": ["requestId", "connector", "operation", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "requestId": { "type": "string", "format": "uuid" },
+    "connector": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+    "operation": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+    "status": { "enum": ["QUEUED", "SENDING", "PENDING", "SUCCEEDED", "FAILED", "UNKNOWN", "EXPIRED", "CANCELLED"] },
+    "error": { "type": ["string", "null"], "pattern": "^Connector\\.[A-Za-z]+$" }
+  }
+}

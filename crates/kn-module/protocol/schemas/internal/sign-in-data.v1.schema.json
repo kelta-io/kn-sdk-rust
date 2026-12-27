@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1.6 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its theme and its identity copy; v1.5, kn-dev spec p9/08 R14: with the `orgNode` parameter, the theme, copy and `brandName` resolve at the tenant and that node's path (never a profile or user value), and `orgNodeId` names the node used. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB. v1.6, kn-dev spec p9/09 R20, R21, R25: each method's `id` and `orgNodeId` (null for a tenant-wide method), a node-bound oidc method's `emailDomains`, `discoveryPath` (the path of the `discoveryNode` parameter's node), `homeRealmForm`, and with the `homeRealmDomain` parameter `homeRealm`.",
+  "title": "Sign-in data v1.7 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.7, spec p10/14: an `oidc` object's `activatePending`, `acrValues`, `backchannelLogout` and `sessionMaxAgeSeconds`; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its theme and its identity copy; v1.5, kn-dev spec p9/08 R14: with the `orgNode` parameter, the theme, copy and `brandName` resolve at the tenant and that node's path (never a profile or user value), and `orgNodeId` names the node used. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB. v1.6, kn-dev spec p9/09 R20, R21, R25: each method's `id` and `orgNodeId` (null for a tenant-wide method), a node-bound oidc method's `emailDomains`, `discoveryPath` (the path of the `discoveryNode` parameter's node), `homeRealmForm`, and with the `homeRealmDomain` parameter `homeRealm`.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -378,6 +378,33 @@
               "type": "null"
             }
           ]
+        },
+        "activatePending": {
+          "type": "boolean",
+          "description": "(v1.7, kn-dev spec p10/14 R1) A first sign-in links and activates the one invited PENDING_ACTIVATION user whose email matches."
+        },
+        "acrValues": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": "(v1.7, kn-dev spec p10/14 R15) Sent space-joined as acr_values at every start when non-empty."
+        },
+        "backchannelLogout": {
+          "type": "boolean",
+          "description": "(v1.7, kn-dev spec p10/14 R18) The provider may post a back-channel logout token."
+        },
+        "sessionMaxAgeSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 300,
+          "maximum": 31536000,
+          "description": "(v1.7, kn-dev spec p10/14 R28) The cap on a session and refresh family opened through the provider, or null."
         },
         "emailDomains": {
           "type": "array",

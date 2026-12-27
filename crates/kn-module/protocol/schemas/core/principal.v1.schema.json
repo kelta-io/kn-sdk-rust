@@ -64,6 +64,26 @@
       ],
       "maxLength": 35,
       "description": "(kn-dev spec p8/14 R29) The BCP 47 locale views format in (`en-US`): the user's own `locale`, else the tenant's `users.locale.default`, with `_` turned into `-`; null when neither is set, and the client uses the device's locale. Core always sends it; optional for readers of earlier answers."
+    },
+    "firstName": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "(kn-dev spec p8/27 R20) The user's own first name; null when unset. `PATCH /api/me` changes it."
+    },
+    "lastName": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "(kn-dev spec p8/27 R20) The user's own last name; null when unset. `PATCH /api/me` changes it."
+    },
+    "timezone": {
+      "type": ["string", "null"],
+      "maxLength": 50,
+      "description": "(kn-dev spec p8/27 R20) The user's own IANA time zone, null while the tenant's default applies (`timeZone` is the one in force). `PATCH /api/me` changes it."
+    },
+    "ownLocale": {
+      "type": ["string", "null"],
+      "maxLength": 10,
+      "description": "(kn-dev spec p8/27 R20) The user's own locale code as stored (`en_US`), null while the tenant's default applies (`locale` is the BCP 47 one in force). `PATCH /api/me` changes it."
     }
   },
   "$defs": {
@@ -296,6 +316,33 @@
         }
       }
     },
+    "update": {
+      "description": "(kn-dev spec p8/27 R20) The body of `PATCH /api/me`: a `principals` resource with the members to change and no relationship. A member the caller may not change here answers `403`, an unknown one `400`.",
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id", "attributes"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "principals"},
+            "id": {"type": "string", "description": "The caller's own id as `GET /api/me` serves it; another answers `409`."},
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "firstName": {"type": ["string", "null"], "maxLength": 100},
+                "lastName": {"type": ["string", "null"], "maxLength": 100},
+                "locale": {"type": ["string", "null"], "maxLength": 10, "description": "One of `ui.locales`, or the value the user already has."},
+                "timezone": {"type": ["string", "null"], "maxLength": 50, "description": "An IANA time zone name."}
+              }
+            }
+          }
+        }
+      }
+    },
     "document": {
       "description": "The answer. With `include=permissions`, `included` holds the one `principal-permissions` resource; without it, no `included`.",
       "allOf": [
@@ -312,6 +359,35 @@
               "maxItems": 1,
               "items": {
                 "$ref": "principal-permissions.v1.schema.json#/$defs/resource"
+              }
+            },
+            "meta": {
+              "type": "object",
+              "properties": {
+                "editable": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {"enum": ["firstName", "lastName", "locale", "timezone"]},
+                  "description": "(kn-dev spec p8/27 R20, R22) The profile fields this credential may change with `PATCH /api/me`: the four, narrowed by the tenant's `users.self-edit.fields`; empty for a token or an impersonation (R24). Core always sends it."
+                },
+                "impersonation": {
+                  "type": "object",
+                  "description": "(kn-dev spec p10/14 R50) Present only on a request with an impersonation token: who acts as the caller and in which mode. Absent otherwise. `expiresAt` is not served: no assertion names it (deviation D1); the shell has it from the answer that opened the impersonation.",
+                  "required": ["by", "mode"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "by": {
+                      "type": "object",
+                      "required": ["id", "displayName"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {"type": "string", "format": "uuid", "description": "The staff user."},
+                        "displayName": {"type": ["string", "null"], "description": "Their display name, null if core cannot read them."}
+                      }
+                    },
+                    "mode": {"enum": ["read-only", "read-write"]}
+                  }
+                }
               }
             }
           }

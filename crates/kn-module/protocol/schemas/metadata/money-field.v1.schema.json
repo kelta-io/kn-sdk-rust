@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+  "title": "MoneyField",
+  "description": "The `money` attribute of a MONEY field (kn-dev spec p10/03 R2). `currency` is fixed to one code or variable over an optional allowed list; `min` and `max` are minor units and only a fixed-currency field takes them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["currency"],
+  "properties": {
+    "currency": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "code"],
+          "properties": {
+            "mode": {"const": "fixed"},
+            "code": {"type": "string", "pattern": "^[A-Z]{3}$", "x-kn-ref": "currencies"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": {"const": "variable"},
+            "allowed": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[A-Z]{3}$", "x-kn-ref": "currencies"},
+              "uniqueItems": true,
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "min": {"type": "integer"},
+    "max": {"type": "integer"}
+  }
+}

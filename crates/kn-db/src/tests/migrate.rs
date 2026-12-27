@@ -201,3 +201,49 @@ async fn protect_history_revokes_both_roles(pool: PgPoolOptions, connect: PgConn
         (false, false)
     );
 }
+
+/// Kn-dev spec p10/19 R28: a column-level `UPDATE` the app role holds (kn-core's audit tables,
+/// sealing's `block_no`) reaches the root role on that column and no other, and a column grant the
+/// app role does not hold is taken from the root role: the mirror never widens an audit table.
+#[sqlx::test(migrations = false)]
+async fn mirror_does_not_widen_audit_privileges(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let app = quote_identifier(tdb.app_role());
+    unmirrored(
+        &tdb,
+        &format!(
+            "CREATE SCHEMA mirrored; \
+             CREATE TABLE mirrored.ledger (id uuid PRIMARY KEY, details text, block_no bigint, block_pos int); \
+             GRANT USAGE ON SCHEMA mirrored TO {app}; \
+             GRANT SELECT, INSERT ON mirrored.ledger TO {app}; \
+             GRANT UPDATE (block_no, block_pos) ON mirrored.ledger TO {app}; \
+             GRANT UPDATE (details) ON mirrored.ledger TO kn_org_root"
+        ),
+    )
+    .await;
+    run(&tdb.database(), &[], &[], &DbOptions::default()).await.unwrap();
+    let mut admin = tdb.admin().await;
+    for (column, privilege, both) in [
+        ("block_no", "UPDATE", true),
+        ("block_pos", "UPDATE", true),
+        ("details", "UPDATE", false),
+        ("id", "UPDATE", false),
+        ("details", "SELECT", true),
+    ] {
+        let held: (bool, bool) = sqlx::query_as(
+            "SELECT has_column_privilege($1, 'mirrored.ledger', $2, $3), \
+                    has_column_privilege('kn_org_root', 'mirrored.ledger', $2, $3)",
+        )
+        .bind(tdb.app_role())
+        .bind(column)
+        .bind(privilege)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(held, (both, both), "{privilege} on {column}");
+    }
+    // Neither holds a table-level UPDATE or DELETE.
+    assert_eq!(holds(&tdb, "table", "mirrored.ledger", "DELETE").await, (false, false));
+    assert_eq!(holds(&tdb, "table", "mirrored.ledger", "UPDATE").await, (false, false));
+    admin.close().await.unwrap();
+}

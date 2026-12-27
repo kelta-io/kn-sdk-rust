@@ -18,7 +18,8 @@
     },
     "id": {
       "type": "string",
-      "format": "uuid"
+      "pattern": "^pat_[0-9A-Za-z]{22}$",
+      "x-kn-id-prefix": "pat"
     },
     "attributes": {
       "type": "object",
@@ -92,7 +93,8 @@
                     },
                     "id": {
                       "type": "string",
-                      "format": "uuid"
+                      "pattern": "^usr_[0-9A-Za-z]{22}$",
+                      "x-kn-id-prefix": "usr"
                     }
                   }
                 },
@@ -160,7 +162,7 @@
               "properties": {
                 "orgAssignment": {
                   "type": "object",
-                  "description": "The live org assignment of the owner the token acts as; default the owner's root assignment. Anything else answers `400` `reference` at `/data/relationships/orgAssignment`.",
+                  "description": "The live org assignment of the owner the token acts as; default the owner’s root assignment. An invalid wire id answers `400 INVALID_ID` at `/data/relationships/orgAssignment/data/id`; an assignment not held by the owner answers `400 reference` at `/data/relationships/orgAssignment`.",
                   "required": [
                     "data"
                   ],
@@ -177,7 +179,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^oas_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "oas"
                         }
                       }
                     }
@@ -236,7 +239,7 @@
   "examples": [
     {
       "type": "personal-access-tokens",
-      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+      "id": "pat_031TlqHo9sxXXgofFPdr1t",
       "attributes": {
         "name": "nightly export",
         "tokenPrefix": "klt_Ab3x",
@@ -248,17 +251,17 @@
         "createdBy": {
           "data": {
             "type": "users",
-            "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001"
+            "id": "usr_031TlpmRKhFJ7083G5NefR"
           }
         }
       },
       "links": {
-        "self": "/acme/api/me/tokens/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901"
+        "self": "/acme/api/me/tokens/pat_031TlqHo9sxXXgofFPdr1t"
       }
     },
     {
       "type": "personal-access-tokens",
-      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902",
+      "id": "pat_031TlqHo9sxXXgofFPdr1u",
       "attributes": {
         "name": "ci deploy",
         "tokenPrefix": "klt_Q9zP",
@@ -271,12 +274,12 @@
         "createdBy": {
           "data": {
             "type": "users",
-            "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001"
+            "id": "usr_031TlpmRKhFJ7083G5NefR"
           }
         }
       },
       "links": {
-        "self": "/acme/api/me/tokens/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902"
+        "self": "/acme/api/me/tokens/pat_031TlqHo9sxXXgofFPdr1u"
       }
     }
   ]

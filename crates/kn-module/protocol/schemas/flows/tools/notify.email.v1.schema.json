@@ -41,7 +41,7 @@
           "description": "The record the mail is about, stored as given and not read. Absent: the run's record (`$.record`), or none; `null`: none.",
           "properties": {
             "type": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 63, "description": "A collection name." },
-            "id": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The record's id, a UUID." }
+            "id": { "type": "string", "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$", "description": "The record's typed wire id (p10/09)." }
           }
         }
       }

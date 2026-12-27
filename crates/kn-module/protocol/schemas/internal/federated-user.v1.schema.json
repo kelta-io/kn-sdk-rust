@@ -136,8 +136,10 @@
         "mode": {
           "enum": [
             "create",
-            "reapply"
-          ]
+            "reapply",
+            "activate"
+          ],
+          "description": "(`activate`: kn-dev spec p10/14 R3) An invited PENDING_ACTIVATION user's first sign-in through a provider with activatePending: carries `userId` and no `email`; core writes status ACTIVE (and emailVerifiedAt when null) as FEDERATION and answers updated."
         },
         "provider": {
           "type": "string",
@@ -163,7 +165,7 @@
         "userId": {
           "type": "string",
           "format": "uuid",
-          "description": "Mode reapply only: the linked user."
+          "description": "Modes reapply and activate only: the linked or invited user."
         },
         "emailVerified": {
           "type": "boolean",
@@ -171,7 +173,7 @@
         },
         "claims": {
           "type": "object",
-          "maxProperties": 70,
+          "maxProperties": 71,
           "description": "The claim value of each pointer the provider's provisioning names (require, profile.rules, attributes), and no other; an absent claim is left out. A pointer the current row names and the body lacks is absent; a member the row does not name is ignored.",
           "propertyNames": {
             "maxLength": 255,

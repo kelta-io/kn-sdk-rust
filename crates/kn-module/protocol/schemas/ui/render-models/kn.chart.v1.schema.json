@@ -314,6 +314,27 @@
               }
             }
           }
+        },
+        "orientation": {
+          "const": "horizontal",
+          "description": "Present for horizontal bars only (kn-dev spec p8/36 R39): each bar has its label at the start and its value at its end, and there is no value axis."
+        },
+        "domain": {
+          "type": "object",
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false,
+          "description": "With `orientation`: the exact domain the bars are measured in, 0 always in it (a stacked chart's by its positive and negative sums).",
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
         }
       }
     }

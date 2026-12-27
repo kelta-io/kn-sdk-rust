@@ -35,8 +35,8 @@
     },
     "nodeId": {
       "type": "string",
-      "pattern": "^(\\$root|[A-Za-z][A-Za-z0-9_-]{0,63}(\\.[A-Za-z0-9_.-]{1,128})?)$",
-      "description": "A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), or `$root`. `.` and `$` are outside the view grammar, so no id collides."
+      "pattern": "^(\\$root|\\$drawer|\\$drawer-form|\\$split(-[A-Za-z][A-Za-z0-9_-]{0,63})?|\\$page\\.[A-Za-z][A-Za-z0-9_-]{0,63}|[A-Za-z][A-Za-z0-9_-]{0,63}(\\.[A-Za-z0-9_.-]{1,128})?)$",
+      "description": "A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`) or of spec p8/36 R22 (`$split` and its `$split-…` parts), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides."
     },
     "status": {
       "enum": ["ready", "pending", "error", "unsupported"],
@@ -140,10 +140,14 @@
           "required": ["title"],
           "additionalProperties": false,
           "description": "Present while the node is an open dialog target (`openDialog`): the renderer draws the node in a dialog; closing it sends `$close`. `title` is the node's resolved `title` prop when it is a string, else null (the renderer's default copy).",
-          "properties": { "title": { "type": ["string", "null"] } }
+          "properties": {
+            "title": { "type": ["string", "null"] },
+            "presentation": { "enum": ["dialog", "drawer"], "description": "Kn-dev spec p8/28 R21: `drawer` for a `kn.drawer` node and the composed create panel: a side panel from the inline end (a full-height sheet at compact). Absent is a dialog; a renderer that does not know the member draws a dialog." },
+            "size": { "enum": ["sm", "md", "lg"], "description": "A drawer's width (R1); absent with a dialog." }
+          }
         },
         "a11y": { "$ref": "#/$defs/a11y" },
-        "testId": { "type": "string", "description": "`view-node-<id>`; a renderer's inner ids follow the descriptor's `testIds`." }
+        "testId": { "type": "string", "description": "`view-node-<id>` for a node of the view, `view-frame-<first node id>` for an implicit page frame (kn-dev spec p8/35 R7); a renderer's inner ids follow the descriptor's `testIds`." }
       }
     },
     "text": {

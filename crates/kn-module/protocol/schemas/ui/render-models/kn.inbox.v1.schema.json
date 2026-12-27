@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.inbox.v1.schema.json",
+  "title": "kn.inbox render model v1",
+  "description": "The `model` of a `kn.inbox` node (kn-dev spec p8/27 R30): the caller's in-app inbox (`/api/notifications`, newest first, archived rows left out). `status`: `loading`; `ready`; `hidden` (the read answered `403` or `404`: draw nothing); `error` (`$retry` reads again). Props `limit` (1–20: `viewAll` is set, no `more`) and `unreadOnly`. A row's `unread` draws it distinctly (never by colour alone: `unreadLabel` is its text for assistive technology). Events: `open {key}` (the core marks the row read when it is unread, then navigates to its route with its params when the manifest lists that route; a row with `opens` false only marks), `more {}` (the next page by `links.next`), `markAll {}` (one `POST /api/notify/inbox-reads` with `before` the newest `createdAt` shown; `markAll` is null with nothing unread or after a `404`). Opening the page marks nothing read. A frame of `notifications` reads the first page again.",
+  "type": "object",
+  "required": [
+    "status",
+    "title"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "A destination as `{route, params}` (R44): a route the manifest lists."
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "unread",
+        "createdAt",
+        "createdText",
+        "opens"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The notification's id."
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unread": {
+          "type": "boolean"
+        },
+        "unreadLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "createdText": {
+          "type": "string"
+        },
+        "opens": {
+          "type": "boolean",
+          "description": "Whether the row has a route the manifest lists."
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "label",
+        "busy",
+        "failed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "failed": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "hidden",
+        "error"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "emptyText": {
+      "type": "string"
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "retryLabel": {
+      "type": "string"
+    },
+    "viewAll": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "link"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "link": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/link"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "more": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/action"
+        }
+      ]
+    },
+    "markAll": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/action"
+        }
+      ]
+    }
+  }
+}

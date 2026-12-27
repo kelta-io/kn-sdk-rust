@@ -40,7 +40,8 @@
           "enum": [
             "CREATED",
             "UPDATED",
-            "DELETED"
+            "DELETED",
+            "ERASED"
           ]
         },
         "changeSource": {
@@ -51,9 +52,12 @@
             "IMPORT",
             "APPLY",
             "APPROVAL",
-            "BULK"
+            "BULK",
+            "CALCULATION",
+            "ERASURE",
+            "REVALIDATION"
           ],
-          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship), `BULK` a bulk record job's row as the job's owner (kn-dev spec p6/09 C19, with the `bulkJob` relationship)."
+          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship), `BULK` a bulk record job's row as the job's owner (kn-dev spec p6/09 C19, with the `bulkJob` relationship), `CALCULATION` a calculation run's result row as the run's owner (kn-dev spec p10/06 R10), `ERASURE` an erasure's anonymizing write (kn-dev spec p10/08 R12; the version's `changeType` is `ERASED`), `REVALIDATION` a defined-values re-validation run's re-pin of a record as the caller (kn-dev spec p10/11 R39)."
         },
         "applyId": {
           "type": [

@@ -1,12 +1,12 @@
 {
   "protocolVersion": 2,
   "id": "kn-observability",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "Kelta observability",
   "description": "The tenant's request log, request detail, log viewer and metrics dashboards, read from the platform's trace, log and metrics stores with the tenant matcher the module adds itself.",
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "b5f0a8c1ccb039120987bc7767eef69613504b54aba4ed529b4cdf0b0a766862"
+    "sha256": "0a324e1cf3516d042bf9023371728c9018e6bd5102cb2900dd1b8fbf9d18db81"
   }
 }

@@ -297,16 +297,68 @@ async fn connects_to_the_checked_address_only() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "one lookup, none by the HTTP client");
     assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
     let again = egress.send(&open(server.port), Request::get(target), LIMITS).await;
-    assert_eq!(
+    // Linux may refuse an unused loopback address immediately; macOS may time out connecting.
+    // Either is a connection failure, while lookup count and the fixture's accepted socket count
+    // independently prove a fresh lookup and no pooled connection.
+    assert!(matches!(
         again.unwrap_err(),
-        EgressError::Unreachable,
-        "the next call uses its own lookup"
-    );
+        EgressError::Unreachable | EgressError::Timeout
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "the next call uses its own lookup");
     assert_eq!(
         server.accepted.load(Ordering::SeqCst),
         1,
         "no pooled connection outlives its call"
     );
+}
+
+#[tokio::test]
+async fn preflight_does_not_connect_and_send_pins_a_fresh_guarded_lookup() {
+    const REDIRECT: &str = "HTTP/1.1 307 Temporary Redirect\r\nlocation: https://evil.invalid/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+    let server = server(Behaviour::Answer(REDIRECT)).await;
+    // This test-only policy allows the ephemeral local TLS fixture port, with no host exemption.
+    let policy = open(server.port);
+    let target = url(&format!("https://localhost:{}/secret-endpoint", server.port));
+    let (answers, calls) = lookup(&[&["127.0.0.2"], &["127.0.0.1"], &["127.0.0.2"]]);
+    let egress = egress().with_lookup(answers);
+    egress
+        .validate_destination(&policy, &target, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 0);
+    let request = Request::get(target).private_path();
+    assert!(!format!("{request:?}").contains("secret-endpoint"));
+    let response = egress.send(&policy, request, LIMITS).await.unwrap();
+    assert_eq!(response.status.as_u16(), 307, "redirect is an answer, never followed");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "each operation resolves once; the pinned TLS connection does not resolve again"
+    );
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn headers_only_returns_status_and_retry_after_without_polling_oversize_body() {
+    for response in [
+        "HTTP/1.1 201 Created\r\ncontent-length: 99999999\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 429 Too Many Requests\r\nretry-after: 120\r\ncontent-length: 99999999\r\nconnection: close\r\n\r\n",
+    ] {
+        let server = server(Behaviour::Answer(response)).await;
+        let (answers, calls) = lookup(&[&["127.0.0.1"]]);
+        let egress = egress().with_lookup(answers);
+        let target = url(&format!("https://localhost:{}/", server.port));
+        let answer = egress
+            .send_head(&open(server.port), Request::get(target), LIMITS.connect, LIMITS.total)
+            .await
+            .unwrap();
+        let expected = if response.contains("201") { 201 } else { 429 };
+        assert_eq!(answer.status.as_u16(), expected);
+        if expected == 429 {
+            assert_eq!(answer.headers["retry-after"], "120");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }
 
 #[tokio::test]
@@ -760,11 +812,14 @@ async fn the_guard_holds_on_a_streamed_call() {
     let again = egress
         .send_streaming(&open(server.port), Request::get(target), STREAM)
         .await;
-    assert_eq!(
+    // Linux may refuse an unused loopback address immediately; macOS may time out connecting.
+    // Either is a connection failure, while lookup count and the fixture's accepted socket count
+    // independently prove a fresh lookup and no pooled connection.
+    assert!(matches!(
         again.unwrap_err(),
-        EgressError::Unreachable,
-        "the next call uses its own lookup"
-    );
+        EgressError::Unreachable | EgressError::Timeout
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "the next call uses its own lookup");
     assert_eq!(
         server.accepted.load(Ordering::SeqCst),
         1,
@@ -890,7 +945,14 @@ async fn the_guard_holds_on_an_upgraded_call() {
 
     // The next call looks up again, and the lookup now answers an address nothing listens on.
     let again = egress.upgrade(&open(server.port), handshake(target), STREAM).await;
-    assert_eq!(again.unwrap_err(), EgressError::Unreachable);
+    // Linux may refuse an unused loopback address immediately; macOS may time out connecting.
+    // Either is a connection failure, while lookup count and the fixture's accepted socket count
+    // independently prove a fresh lookup and no pooled connection.
+    assert!(matches!(
+        again.unwrap_err(),
+        EgressError::Unreachable | EgressError::Timeout
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "the next call uses its own lookup");
     assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
 
     // Any other status is an ordinary answer, and a redirect is not followed.

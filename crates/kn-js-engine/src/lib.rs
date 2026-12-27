@@ -1,5 +1,5 @@
 //! kn's JavaScript engine: a guest of the wasm sandbox that implements the world
-//! `kn:extension/js-engine@1.0.0` on javy's QuickJS (kn-dev spec p4/11 → JavaScript; the
+//! `kn:extension/js-engine@1.0.0` on QuickJS (kn-dev spec p4/11 → JavaScript; the
 //! binding is kn-protocol's `wit/README.md` → JavaScript).
 //!
 //! A module's JavaScript capability is a bundle: one ES module with no `import`. The platform
@@ -45,13 +45,13 @@ struct Engine;
 
 impl Guest for Engine {
     fn compile(source: String) -> Result<Compiled, JsError> {
-        engine::with(|runtime| compile::compile(runtime, &source))
+        engine::with(|context| compile::compile(context, &source))
     }
 
     fn before_save(code: Vec<u8>, write: Write) -> Result<SaveVerdict, JsError> {
-        engine::with(|runtime| {
+        engine::with(|context| {
             binding::call(
-                runtime,
+                context,
                 code,
                 write,
                 "beforeSave",
@@ -62,9 +62,9 @@ impl Guest for Engine {
     }
 
     fn before_delete(code: Vec<u8>, write: Write) -> Result<DeleteVerdict, JsError> {
-        engine::with(|runtime| {
+        engine::with(|context| {
             binding::call(
-                runtime,
+                context,
                 code,
                 write,
                 "beforeDelete",
@@ -75,7 +75,7 @@ impl Guest for Engine {
     }
 
     fn validate(code: Vec<u8>, write: Write) -> Result<Vec<Problem>, JsError> {
-        engine::with(|runtime| binding::call(runtime, code, write, "validate", Vec::new(), binding::problems))
+        engine::with(|context| binding::call(context, code, write, "validate", Vec::new(), binding::problems))
     }
 }
 

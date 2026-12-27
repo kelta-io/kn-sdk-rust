@@ -118,7 +118,8 @@
           "enum": [
             "app",
             "setup",
-            "user"
+            "user",
+            "bar"
           ],
           "title": "region",
           "type": "string",

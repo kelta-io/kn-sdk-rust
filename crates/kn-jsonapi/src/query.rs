@@ -26,6 +26,8 @@ enum Name<'a> {
     /// `page[size]`, of number pages and cursor pages alike.
     Size,
     Filter,
+    /// `select[<key>]`.
+    Select,
     /// A name with a character outside `a-z` that is not a family.
     Implementation(&'a str),
     /// An all-lowercase name that is not a family, or a malformed family member.
@@ -53,6 +55,13 @@ fn classify(name: &str) -> Name<'_> {
             Name::Reserved
         } else {
             Name::Filter
+        };
+    }
+    if let Some(rest) = name.strip_prefix("select[") {
+        return if rest.starts_with(']') || !rest.ends_with(']') || rest[..rest.len() - 1].contains(['[', ']']) {
+            Name::Reserved
+        } else {
+            Name::Select
         };
     }
     if name.is_empty()
@@ -98,6 +107,7 @@ pub fn admit(query: Option<&str>, policy: &Policy) -> Result<QueryParams, ErrorO
             Name::Cursor => policy.families.cursor,
             Name::Size => policy.families.page || policy.families.cursor,
             Name::Filter => policy.families.filter,
+            Name::Select => policy.families.select,
             Name::Implementation(n) => policy.params.contains(&n),
             Name::Reserved => return Err(refused(&name, format!("Unknown query parameter '{name}'"))),
         };

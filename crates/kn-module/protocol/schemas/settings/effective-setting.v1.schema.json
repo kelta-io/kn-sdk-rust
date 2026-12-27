@@ -84,7 +84,8 @@
                   },
                   "id": {
                     "type": "string",
-                    "format": "uuid"
+                    "pattern": "^sva_[0-9A-Za-z]{22}$",
+                    "x-kn-id-prefix": "sva"
                   }
                 }
               }
@@ -128,7 +129,7 @@
         },
         "scopeId": {
           "type": "string",
-          "description": "A user, profile, org node or tenant id, a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`."
+          "description": "The wire id of a user, profile, org node or tenant (kn-dev spec p10/09 R14), a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`."
         }
       }
     },
@@ -241,12 +242,12 @@
         "value": 50,
         "source": {
           "scope": "tenant",
-          "scopeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"
+          "scopeId": "tnt_031TlqHo9sxXXgofFPdqUr"
         },
         "chain": [
           {
             "scope": "tenant",
-            "scopeId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
+            "scopeId": "tnt_031TlqHo9sxXXgofFPdqUr",
             "set": true,
             "value": 50
           },

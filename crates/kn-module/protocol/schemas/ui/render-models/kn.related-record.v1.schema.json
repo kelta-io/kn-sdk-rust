@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json",
+  "title": "kn.related-record render model v1",
+  "description": "The `model` of a `kn.related-record` node (kn-dev spec p8/29 R1–R16): the referenced record of a to-one reference field of the nearest `kn.record-detail`'s record, as a `card` (inline) or a `chip` that shows the same card as a popover on hover or focus. `noRecord` outside a detail, `loading` until the record and field types are read, `hidden` when the caller may not read the field (or it does not apply and is blank: draw nothing), `unknown` (with `errorText`) when the collection has no such reference field. `ready` carries `peek` always. The chip's own text and link are `peek.value`. Events (on this node): `peek {field}` when the popover opens and the status is `loading`, `peekClose {field}` when it closes; a card reads on its own.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "noRecord",
+            "loading",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "errorText"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "unknown"
+        },
+        "errorText": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "variant",
+        "title",
+        "peek"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "variant": {
+          "enum": [
+            "card",
+            "chip"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "peek": {
+          "$ref": "#/$defs/peek"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "peek": {
+      "type": "object",
+      "required": [
+        "status",
+        "title"
+      ],
+      "additionalProperties": false,
+      "description": "The referenced record as the caller may see it (kn-dev spec p8/29 R5–R8, R14, R16), built once by the core and drawn alike by every renderer. `status`: `ready` (the target's `value` and its `rows`, with `open`), `loading` (the read of a target the page does not hold is out or not asked for yet: a skeleton named `loadingLabel`; `value` is there when the reference's label is known), `unavailable` (the target is unreadable, gone or its read failed, one state for every cause: no rows, no link; `value` is the reference display's unavailable one) and `empty` (a null reference: `value` is the text for none, no link). `title` is the field's label, or the block's `title` prop. A renderer that shows a peek of a value whose status is `loading` sends `peek {field}` and `peekClose {field}` when it hides it; a card needs no event.",
+      "properties": {
+        "status": {
+          "enum": [
+            "ready",
+            "loading",
+            "unavailable",
+            "empty"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display",
+          "description": "The target's display value with its collection icon (`icon`) and the record route (`link`), as a link on a chip; unavailable and empty ones as the reference's display draws them."
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 6,
+          "description": "R5, R6: each chosen field of the target the caller may read, in order, its value formatted as on a record page (p8/14: format, icon, tone, flags). A field with no value shows its dash (`empty`). Only on `ready`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        },
+        "open": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link",
+          "description": "The target's record route (R5); ready only, absent when the manifest has none the caller may open."
+        },
+        "openLabel": {
+          "type": "string",
+          "description": "The text of the Open control, with `open`."
+        },
+        "loadingLabel": {
+          "type": "string",
+          "description": "The accessible name of the skeleton, on `loading` with no rows."
+        }
+      }
+    }
+  }
+}

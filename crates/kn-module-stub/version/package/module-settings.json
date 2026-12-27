@@ -10,6 +10,16 @@
         "maxLength": 100
       },
       "default": "hello"
+    },
+    {
+      "key": "connector",
+      "displayName": "Connector name",
+      "description": "The connector the stub's connector port reports inbound events for (spec p10/16 R23).",
+      "schema": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "default": "conformance-stub"
     }
   ]
 }

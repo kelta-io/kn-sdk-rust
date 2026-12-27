@@ -1,0 +1,20 @@
+[package]
+name = "kn-wire-id"
+description = "The one codec of wire ids (kn-dev spec p10/09): a UUID written as `<prefix>_<22 base-62 characters>` where it leaves a service for a tenant's client, and parsed back where it enters."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+version = "0.48.0"
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+uuid = { workspace = true }
+
+[dev-dependencies]
+uuid = { workspace = true, features = ["v7"] }
+serde_json.workspace = true

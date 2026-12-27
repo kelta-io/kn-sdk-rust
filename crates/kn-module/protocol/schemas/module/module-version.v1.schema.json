@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "type": { "const": "module-versions" },
-    "id": { "type": "string", "format": "uuid" },
+    "id": { "type": "string", "pattern": "^mvr_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "mvr" },
     "attributes": { "$ref": "#/$defs/attributes" },
     "relationships": { "type": "object" },
     "links": {
@@ -124,7 +124,7 @@
           "additionalProperties": false,
           "properties": {
             "type": { "const": "module-versions" },
-            "id": { "type": "string", "format": "uuid" },
+            "id": { "type": "string", "pattern": "^mvr_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "mvr" },
             "attributes": {
               "type": "object",
               "additionalProperties": false,
@@ -139,7 +139,7 @@
   "examples": [
     {
       "type": "module-versions",
-      "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+      "id": "mvr_02ybot0mySb7zefvpq6oLz",
       "attributes": {
         "moduleId": "acme-example",
         "version": "1.0.0",
@@ -164,7 +164,7 @@
         "withdrawn": false,
         "createdAt": "2026-11-11T12:00:00Z"
       },
-      "links": { "self": "/tenant-a/api/module-versions/0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b" }
+      "links": { "self": "/tenant-a/api/module-versions/mvr_02ybot0mySb7zefvpq6oLz" }
     }
   ]
 }

@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/destination-verification.v1.schema.json",
+  "title": "Destination verification v1 (the destination-verifications resource)",
+  "description": "A pending verification of the caller's own destination (kn-dev spec p10/13 R16): `POST` sends a six-digit code over the channel and answers `201` with the pending resource; `PATCH` with the `code` sets `verifiedAt` on the destination. A code lives `notify.destinations.code-ttl-seconds`, allows 5 wrong attempts (`409 CODE_ATTEMPTS_EXHAUSTED`) and a user starts at most `notify.destinations.verify-max-per-hour`. The code is stored only as a hash and is never answered; the address is answered as a mask.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "destination-verifications"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "enum": [
+            "sms"
+          ]
+        },
+        "address": {
+          "type": "string",
+          "description": "E.164 on create; a mask on read."
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "VERIFIED",
+            "FAILED",
+            "EXPIRED"
+          ]
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "attemptsLeft": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/destination-verifications/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "userRelationship": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/userIdentifier"
+            }
+          ]
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "list": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "create": {
+      "description": "`POST /api/notify/destination-verifications`; a bad number is `400 pattern` at its pointer.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "destination-verifications"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "channel",
+                "address"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "channel": {
+                  "enum": [
+                    "sms"
+                  ]
+                },
+                "address": {
+                  "type": "string",
+                  "pattern": "^\\+[1-9][0-9]{6,14}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "confirm": {
+      "description": "`PATCH /api/notify/destination-verifications/{id}`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "destination-verifications"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "code"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^[0-9]{6}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

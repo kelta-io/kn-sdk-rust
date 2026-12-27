@@ -51,6 +51,8 @@ pub const PINGED: &str = "conformance-stub.pinged";
 pub const NOTIFY_PORT: &str = "kn-notify.send";
 /// The provided port (C33).
 pub const ECHO_PORT: &str = "conformance-stub.echo";
+/// The provided connector port (kn-dev spec p10/16 R4, R37): a module-backed connector's `call`.
+pub const CONNECTOR_PORT: &str = "conformance-stub.connector";
 /// The credential `hook` reads per call (C33).
 pub const HOOK_CREDENTIAL: &str = "hook-secret";
 /// The header `hook` verifies: `sha256=<hex HMAC-SHA256 of the raw body>` (C33).
@@ -260,6 +262,8 @@ pub fn builder(config: ModuleConfig) -> Builder {
         .subscription("records", records)
         .subscription("pings", pings)
         .port_op(ECHO_PORT, "echo", port_echo)
+        .port_op(CONNECTOR_PORT, "call", connector_call)
+        .port_op(CONNECTOR_PORT, "effects", connector_effects)
         .route("hello", hello)
         .sse("stream", stream)
         .ws("socket", [SOCKET_PROTOCOL], socket)
@@ -534,6 +538,133 @@ async fn port_echo(call: Call<PortCall<Value>>) -> Result<Value, PortError> {
         .await
         .map_err(|_| PortError::Unavailable)?;
     Ok(parameters(&call.body().input))
+}
+
+/// The stub's fake vendor (kn-dev spec p10/16 R37): per idempotency key, the input it saw and how
+/// many effects it performed. In memory, as the stub's install store is the only state it keeps.
+#[derive(Default)]
+struct Vendor {
+    seen: std::collections::HashMap<String, (Value, Value)>,
+    effects: std::collections::HashMap<String, u64>,
+}
+
+static VENDOR: std::sync::LazyLock<std::sync::Mutex<Vendor>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Vendor::default()));
+
+fn vendor() -> std::sync::MutexGuard<'static, Vendor> {
+    VENDOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+fn connector_error(name: &str, cause: &str) -> PortError {
+    PortError::business(name, cause)
+}
+
+/// `conformance-stub.connector` v1 `call` (spec p10/16 R4): the envelope is validated, the
+/// operation `charge` performs one effect per idempotency key, a repeat answers the stored answer,
+/// another input under a used key is `Connector.IdempotencyConflict`. The input members
+/// `delayMs` (the vendor's latency: past `timeoutMs` the stub answers `Connector.Timeout` inside
+/// it), `fail` (an error whose cause is static text, with the credential read) and `callback`
+/// (the module reports an inbound event through `connector-inbound`, R23) steer the kit's checks.
+async fn connector_call(call: Call<PortCall<Value>>) -> Result<Value, PortError> {
+    record_call(&call, "port", "connector", json!({"port": CONNECTOR_PORT}))
+        .await
+        .map_err(|_| PortError::Unavailable)?;
+    let envelope = &call.body().input;
+    let operation = envelope.get("operation").and_then(Value::as_str);
+    let key = envelope
+        .get("idempotencyKey")
+        .and_then(Value::as_str)
+        .filter(|key| !key.is_empty() && key.len() <= 200);
+    let request = envelope
+        .get("requestId")
+        .and_then(Value::as_str)
+        .filter(|id| is_uuid(id));
+    let input = envelope.get("input").filter(|input| input.is_object());
+    let timeout_ms = envelope.get("timeoutMs").and_then(Value::as_u64);
+    let (Some(operation), Some(key), Some(_request), Some(input)) = (operation, key, request, input) else {
+        return Err(connector_error("Connector.InputInvalid", "the envelope is not valid"));
+    };
+    if operation != "charge" {
+        return Err(connector_error("Connector.InputInvalid", "unknown operation"));
+    }
+    if let Some(delay) = input.get("delayMs").and_then(Value::as_u64) {
+        let timeout = timeout_ms.unwrap_or(30_000);
+        if delay >= timeout {
+            tokio::time::sleep(std::time::Duration::from_millis(timeout / 2)).await;
+            return Err(connector_error(
+                "Connector.Timeout",
+                "the vendor did not answer in time",
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    }
+    if input.get("fail").and_then(Value::as_bool) == Some(true) {
+        // The credential is read, as a module that calls its vendor would; nothing of it is said.
+        if let Some(platform) = call.platform() {
+            let _ = platform.read_credential(HOOK_CREDENTIAL, Some("connector")).await;
+        }
+        return Err(connector_error("Connector.Rejected", "the vendor refused the call"));
+    }
+    let answer = {
+        let mut state = vendor();
+        if let Some((first, answer)) = state.seen.get(key) {
+            if first != input {
+                return Err(connector_error(
+                    "Connector.IdempotencyConflict",
+                    "the key was used with another input",
+                ));
+            }
+            answer.clone()
+        } else {
+            let reference = format!("stub-{key}");
+            let answer =
+                json!({"status": "PENDING", "output": {"chargeId": reference}, "externalReference": reference});
+            state.seen.insert(key.to_owned(), (input.clone(), answer.clone()));
+            *state.effects.entry(key.to_owned()).or_default() += 1;
+            answer
+        }
+    };
+    if input.get("callback").and_then(Value::as_bool) == Some(true)
+        && let Some(platform) = call.platform()
+    {
+        let connector = call
+            .settings()
+            .get("connector")
+            .and_then(Value::as_str)
+            .unwrap_or("conformance-stub")
+            .to_owned();
+        let document = json!({"data": {"type": "connector-inbound", "attributes": {
+            "connector": connector,
+            "reference": answer["externalReference"],
+            "status": "SUCCEEDED",
+            "eventId": format!("event-{key}"),
+            "output": {"chargeId": answer["externalReference"]},
+        }}});
+        platform
+            .create("connector-inbound", &document)
+            .await
+            .map_err(|_| PortError::Unavailable)?;
+    }
+    Ok(answer)
+}
+
+/// `conformance-stub.connector` v1 `effects`: `{"count": n}`, the effects performed under the
+/// input's `idempotencyKey` (a test observer, spec p10/16 R37's "counted by the stand-in").
+async fn connector_effects(call: Call<PortCall<Value>>) -> Result<Value, PortError> {
+    let key = call.body().input.get("idempotencyKey").and_then(Value::as_str);
+    let count = key.map_or(0, |key| vendor().effects.get(key).copied().unwrap_or(0));
+    Ok(json!({"count": count}))
 }
 
 // ---------------------------------------------------------------------------------------------

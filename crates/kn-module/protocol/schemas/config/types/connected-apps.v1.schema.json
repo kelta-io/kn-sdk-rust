@@ -154,6 +154,15 @@
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9
     },
+    "browserSessionBound": {
+      "default": true,
+      "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.",
+      "title": "browserSessionBound",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 17
+    },
     "clientId": {
       "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
       "maxLength": 30,
@@ -161,7 +170,7 @@
       "title": "clientId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15,
+      "x-kn-order": 22,
       "x-kn-unique": true
     },
     "clientType": {
@@ -192,6 +201,15 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
+    },
+    "firstParty": {
+      "default": false,
+      "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
+      "title": "firstParty",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 15
     },
     "grantTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
@@ -237,7 +255,26 @@
       "title": "principalId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 23
+    },
+    "rateLimitPerMinute": {
+      "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
+      "maximum": 1000000,
+      "minimum": 1,
+      "title": "rateLimitPerMinute",
+      "type": "integer",
+      "x-kn-access": true,
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 21
+    },
+    "realtime": {
+      "default": false,
+      "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.",
+      "title": "realtime",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 20
     },
     "redirectUris": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
@@ -248,6 +285,26 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
+    "refreshIdleTimeoutSeconds": {
+      "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
+      "maximum": 31536000,
+      "minimum": 300,
+      "title": "refreshIdleTimeoutSeconds",
+      "type": "integer",
+      "x-kn-access": true,
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 18
+    },
+    "refreshMaxAgeSeconds": {
+      "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
+      "maximum": 31536000,
+      "minimum": 300,
+      "title": "refreshMaxAgeSeconds",
+      "type": "integer",
+      "x-kn-access": true,
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 19
+    },
     "requireConsent": {
       "default": true,
       "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
@@ -256,6 +313,15 @@
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
+    },
+    "requireDpop": {
+      "default": false,
+      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.",
+      "title": "requireDpop",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 16
     },
     "scopes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",

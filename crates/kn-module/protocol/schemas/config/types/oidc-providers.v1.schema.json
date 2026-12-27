@@ -50,7 +50,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
       "additionalProperties": false,
-      "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list.",
+      "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list. v1.2 (kn-dev spec p10/14 R5-R7): `placement`, and `ceiling` also on a tenant-wide provider whose placement is not root.",
       "properties": {
         "attributes": {
           "additionalProperties": false,
@@ -77,7 +77,7 @@
         },
         "ceiling": {
           "$ref": "#/$defs/profile",
-          "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6)."
+          "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6). Also required on a tenant-wide provider whose placement is emailDomain or claim (kn-dev spec p10/14 R7)."
         },
         "create": {
           "description": "Whether a verified first sign-in that matches no user creates one.",
@@ -94,6 +94,50 @@
           "minItems": 1,
           "type": "array",
           "uniqueItems": true
+        },
+        "placement": {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "else": {
+                "not": {
+                  "required": [
+                    "claim"
+                  ]
+                }
+              },
+              "if": {
+                "properties": {
+                  "by": {
+                    "const": "claim"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "claim"
+                ]
+              }
+            }
+          ],
+          "description": "(v1.2, kn-dev spec p10/14 R5) Where a tenant-wide provider places a user it creates or reapplies: at the root (absent or by root, spec p5/07), at the node of the user's ACTIVE email-domain row (emailDomain), or at the node whose externalKey equals the claim's string value (claim; `claim` is required with it and refused otherwise: notApplicable). Refused on a node-bound provider (notApplicable). With by other than root, `ceiling` is required (OIDC_PROVIDER_CEILING_REQUIRED) and judged as a node-bound provider's is (R7).",
+          "properties": {
+            "by": {
+              "default": "root",
+              "enum": [
+                "root",
+                "emailDomain",
+                "claim"
+              ]
+            },
+            "claim": {
+              "$ref": "#/$defs/pointer"
+            }
+          },
+          "required": [
+            "by"
+          ],
+          "type": "object"
         },
         "profile": {
           "additionalProperties": false,
@@ -166,7 +210,7 @@
         "profile",
         "reapply"
       ],
-      "title": "OIDC provider provisioning v1.1 (oidc-providers.provisioning)",
+      "title": "OIDC provider provisioning v1.2 (oidc-providers.provisioning)",
       "type": "object"
     },
     "oidc-provider-scopes.v1": {
@@ -190,6 +234,23 @@
   "additionalProperties": false,
   "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
   "properties": {
+    "acrValues": {
+      "default": [],
+      "description": "Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.",
+      "title": "acrValues",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 10
+    },
+    "activatePending": {
+      "default": false,
+      "description": "Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).",
+      "title": "activatePending",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 9
+    },
     "authorizationEndpoint": {
       "description": "From the discovery document of the current issuer; null while not ready.",
       "maxLength": 500,
@@ -197,7 +258,34 @@
       "title": "authorizationEndpoint",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 16
+    },
+    "backchannelLogout": {
+      "default": false,
+      "description": "Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.",
+      "title": "backchannelLogout",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 11
+    },
+    "backchannelLogoutSessionSupported": {
+      "default": false,
+      "description": "The discovery document's backchannel_logout_session_supported.",
+      "readOnly": true,
+      "title": "backchannelLogoutSessionSupported",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 23
+    },
+    "backchannelLogoutSupported": {
+      "default": false,
+      "description": "The discovery document's backchannel_logout_supported.",
+      "readOnly": true,
+      "title": "backchannelLogoutSupported",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 22
     },
     "clientId": {
       "description": "This tenant's client_id at the provider, without control characters.",
@@ -231,7 +319,7 @@
       "title": "discoveredAt",
       "type": "string",
       "x-kn-field-type": "DATETIME",
-      "x-kn-order": 11
+      "x-kn-order": 15
     },
     "discoveryError": {
       "description": "The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null.",
@@ -240,7 +328,7 @@
       "title": "discoveryError",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10
+      "x-kn-order": 14
     },
     "discoveryStatus": {
       "default": "pending",
@@ -254,7 +342,7 @@
       "title": "discoveryStatus",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 9
+      "x-kn-order": 13
     },
     "displayName": {
       "description": "The admin's name for the provider, plain text; the sign-in button's default label says Continue with it.",
@@ -283,7 +371,7 @@
       "readOnly": true,
       "title": "idTokenSigningAlgs",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 20
     },
     "issParameterSupported": {
       "default": false,
@@ -292,7 +380,7 @@
       "title": "issParameterSupported",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 17
+      "x-kn-order": 21
     },
     "issuer": {
       "description": "The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds.",
@@ -311,7 +399,7 @@
       "title": "jwksUri",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 14
+      "x-kn-order": 18
     },
     "linkRule": {
       "default": "confirm-password",
@@ -346,7 +434,7 @@
       "x-kn-access": true,
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
-      "x-kn-order": 18,
+      "x-kn-order": 24,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",
@@ -374,6 +462,16 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
+    "sessionMaxAgeSeconds": {
+      "description": "Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).",
+      "maximum": 31536000,
+      "minimum": 300,
+      "title": "sessionMaxAgeSeconds",
+      "type": "integer",
+      "x-kn-access": true,
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 12
+    },
     "tokenEndpoint": {
       "description": "From the discovery document of the current issuer; null while not ready.",
       "maxLength": 500,
@@ -381,7 +479,7 @@
       "title": "tokenEndpoint",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 13
+      "x-kn-order": 17
     },
     "tokenEndpointAuthMethod": {
       "description": "How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first).",
@@ -393,7 +491,7 @@
       "title": "tokenEndpointAuthMethod",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 19
     }
   },
   "required": [

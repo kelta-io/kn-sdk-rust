@@ -1,0 +1,71 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive currency is refused on new values and still served for stored ones.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 5
+    },
+    "code": {
+      "description": "Three capitals; the natural key. Immutable.",
+      "pattern": "^[A-Z]{3}$",
+      "title": "code",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "exponent": {
+      "description": "Digits after the point. Immutable.",
+      "maximum": 8,
+      "minimum": 0,
+      "title": "exponent",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-immutable": true,
+      "x-kn-order": 4
+    },
+    "name": {
+      "maxLength": 200,
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "numericCode": {
+      "description": "The ISO 4217 numeric code, if any.",
+      "pattern": "^[0-9]{3}$",
+      "title": "numericCode",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "symbol": {
+      "maxLength": 10,
+      "title": "symbol",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    }
+  },
+  "required": [
+    "code",
+    "name",
+    "exponent"
+  ],
+  "title": "Currencies",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "code"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "currencies"
+}

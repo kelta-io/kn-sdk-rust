@@ -426,6 +426,22 @@ impl<T: Send + Sync> ConfigRegistry<T> {
         seen.contains(id) || seen.pending.contains(&id)
     }
 
+    /// Runs a short synchronous observation only when this event is neither applied nor being
+    /// applied. The observation is atomic with registration of an in-flight apply, so a duplicate
+    /// cannot invalidate a value after the original event has published it.
+    pub fn observe_unseen(&self, delivery: &ConfigDelivery, observe: impl FnOnce()) -> bool {
+        let Some(id) = delivery.event_id() else {
+            observe();
+            return true;
+        };
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.contains(id) || seen.pending.contains(&id) {
+            return false;
+        }
+        observe();
+        true
+    }
+
     /// Applies `delivery`: `update` gets the current value and the delivery and returns the
     /// next value (re-read or upserted by id, so a second apply after the window is harmless).
     /// Applies run one at a time. An event already applied inside the window is skipped and
@@ -1210,6 +1226,29 @@ mod tests {
         release.notify_one();
         dispatch.await.unwrap().unwrap();
         assert!(ready.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn unseen_observation_is_atomic_with_apply_registration() {
+        let registry = ConfigRegistry::new(0);
+        let event = delivery("fields");
+        assert!(registry.observe_unseen(&event, || {
+            assert!(
+                registry.seen.try_lock().is_err(),
+                "the observation holds the dedupe lock"
+            );
+        }));
+        assert!(
+            registry
+                .apply(&event, |_, _| async {
+                    assert!(!registry.observe_unseen(&event, || panic!("pending event observed")));
+                    Ok::<_, &'static str>(1)
+                })
+                .await
+                .unwrap()
+        );
+        assert!(!registry.observe_unseen(&event, || panic!("applied event observed")));
+        assert_eq!(*registry.get(), 1);
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@
     "approval-process.v1": {
       "$defs": {
         "approver": {
-          "description": "One approver entry: exactly one of `user`, `field` and `submitterManager` (C2).",
+          "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject` (C2; kn-dev spec p10/10 R3).",
           "oneOf": [
             {
               "additionalProperties": false,
@@ -61,6 +61,41 @@
                 "submitterManager"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "reach": {
+                  "description": "A `reach-relations` item by name (kn-dev spec p10/10 R3): the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
+                  "maxLength": 100,
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "reach-relations"
+                  }
+                },
+                "subject": {
+                  "description": "A single-valued field of the process's collection whose target is the relation's `subjectField` target (`400 reachSubjectMismatch` otherwise): the record's value when the step starts.",
+                  "maxLength": 63,
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "fields",
+                    "within": {
+                      "attribute": "collection"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "reach",
+                "subject"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -79,6 +114,26 @@
             },
             "submit": {
               "$ref": "#/$defs/updates"
+            }
+          },
+          "type": "object",
+          "x-kn-access": true
+        },
+        "outcomeTransitions": {
+          "additionalProperties": false,
+          "description": "The lifecycle transition each outcome fires on the record (kn-dev spec p10/01 R22): the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
+          "properties": {
+            "approve": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "recall": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "reject": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "submit": {
+              "$ref": "#/$defs/transitionRef"
             }
           },
           "type": "object",
@@ -110,11 +165,36 @@
               "default": false,
               "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step (R3, C5, C7).",
               "type": "boolean"
+            },
+            "touch": {
+              "default": false,
+              "description": "True: a decision on this step is always one `touch.flow-step` audit entry, whatever the approver's profile (kn-dev spec p10/19 R13).",
+              "type": "boolean"
             }
           },
           "required": [
             "name",
             "approvers"
+          ],
+          "type": "object"
+        },
+        "transitionRef": {
+          "additionalProperties": false,
+          "properties": {
+            "lifecycle": {
+              "description": "A lifecycle of the process's collection, by name.",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "transition": {
+              "description": "One of the lifecycle's transitions, by name.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "transition"
           ],
           "type": "object"
         },
@@ -208,6 +288,9 @@
           "default": 0,
           "description": "Without a named process, submit takes the collection's first active process that applies, by `order`, then `name` (C3).",
           "type": "integer"
+        },
+        "outcomeTransitions": {
+          "$ref": "#/$defs/outcomeTransitions"
         },
         "recordEditability": {
           "default": "LOCKED",
@@ -351,6 +434,14 @@
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5
     },
+    "outcomeTransitions": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/outcomeTransitions",
+      "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22).",
+      "title": "outcomeTransitions",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
     "recordEditability": {
       "default": "LOCKED",
       "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2).",
@@ -370,7 +461,7 @@
       "title": "steps",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "submitterField": {
       "description": "A single-valued LOOKUP to users on the collection: when set, only the user it names may submit.",

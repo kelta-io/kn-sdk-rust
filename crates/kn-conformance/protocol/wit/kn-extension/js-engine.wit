@@ -4,5 +4,6 @@ package kn:extension@1.0.0;
 world js-engine {
     import log;
     import records;
+    import write-context;
     export javascript;
 }

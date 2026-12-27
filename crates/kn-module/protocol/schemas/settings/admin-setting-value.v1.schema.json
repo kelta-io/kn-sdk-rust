@@ -58,7 +58,8 @@
         },
         "id": {
           "type": "string",
-          "format": "uuid"
+          "pattern": "^sva_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "sva"
         },
         "attributes": {
           "$ref": "#"
@@ -110,7 +111,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^prf_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "prf"
             }
           }
         }
@@ -136,7 +138,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^org_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "org"
             }
           }
         }
@@ -226,7 +229,7 @@
               "profileId": {
                 "data": {
                   "type": "profiles",
-                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0102"
+                  "id": "prf_031TlqHo9sxXXgofFPdqUs"
                 }
               }
             }
@@ -244,7 +247,7 @@
               "orgNodeId": {
                 "data": {
                   "type": "org-nodes",
-                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+                  "id": "org_031TlqHo9sxXXgofFPdqYz"
                 }
               }
             }

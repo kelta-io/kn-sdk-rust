@@ -194,7 +194,7 @@
               "$ref": "#/$defs/aggregateFields"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "filter": {
               "$ref": "#/$defs/filter"
@@ -252,6 +252,18 @@
             }
           ]
         },
+        "collectionName": {
+          "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+          "maxLength": 100,
+          "not": {
+            "enum": [
+              "links",
+              "relationships"
+            ]
+          },
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
         "componentNode": {
           "additionalProperties": false,
           "properties": {
@@ -301,6 +313,9 @@
             },
             "visible": {
               "$ref": "#/$defs/visible"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/when"
             }
           },
           "required": [
@@ -698,7 +713,7 @@
               "$ref": "#/$defs/activation"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "filter": {
               "$ref": "#/$defs/filter"
@@ -750,7 +765,7 @@
               "$ref": "#/$defs/activation"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "id": {
               "oneOf": [
@@ -1039,6 +1054,12 @@
               "$ref": "#/$defs/binding"
             }
           ]
+        },
+        "when": {
+          "description": "Kn-dev spec p8/24: a BOOLEAN formula (p2/16) over the record of the nearest enclosing `kn.record-detail` or `kn.record-form`, and nothing else: its context is the fields of that block's literal `collection`, the record as read on a detail and the live values on a form. The node draws only while this and `visible` are true; an error hides it (`VIEW_VISIBILITY_FAILED`). Refused outside a record block or under a bound `collection` (`VIEW_WHEN_SCOPE`), unless it is a BOOLEAN formula reading no protected field (`VIEW_WHEN_INVALID`), and, on a form, above a required field with no default or `applicableWhen` (`VIEW_WHEN_REQUIRED_HIDDEN`). Presentation only.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
         }
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
@@ -1125,7 +1146,7 @@
       "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "description": {
       "description": "What the view is for.",
@@ -1197,6 +1218,15 @@
         "scope": "tenant",
         "type": "permissions"
       }
+    },
+    "systemView": {
+      "default": false,
+      "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it.",
+      "readOnly": true,
+      "title": "systemView",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 9
     }
   },
   "required": [

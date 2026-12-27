@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-manifest.v1.schema.json",
   "title": "UI manifest v1 (the ui-manifests singleton)",
-  "description": "The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.",
+  "description": "The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `recordActions` (`ui-record-actions`, kn-dev spec p8/23 R17) holds the record actions that apply to this caller (see the relationship). `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.",
   "type": "object",
   "required": ["jsonapi", "data", "included"],
   "additionalProperties": false,
@@ -21,6 +21,7 @@
           { "$ref": "#/$defs/setupCategory" },
           { "$ref": "#/$defs/menu" },
           { "$ref": "#/$defs/slotAssignment" },
+          { "$ref": "#/$defs/recordAction" },
           { "$ref": "#/$defs/theme" }
         ]
       }
@@ -127,7 +128,7 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes"] },
+        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-record-actions", "ui-themes"] },
         "id": { "type": "string", "format": "uuid" }
       }
     },
@@ -248,6 +249,22 @@
                 }
               }
             },
+            "recordActions": {
+              "type": "object",
+              "description": "Kn-dev spec p8/23 R17: the record actions that apply to this caller, always present (empty when none): active, of a collection the caller may read, with no profile or the caller's, by `sortOrder`, then `name`. `visibleWhen` and the kind's own gates are judged by the page's core, which reads the record. A client that does not know the member ignores it.",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-record-actions" } } }
+                    ]
+                  }
+                }
+              }
+            },
             "favorites": {
               "type": "object",
               "required": ["data"],
@@ -354,6 +371,35 @@
             "collection": { "type": ["string", "null"] },
             "target": { "$ref": "ui-slot-target.v1.schema.json" },
             "title": { "type": ["string", "null"] },
+            "sortOrder": { "type": "integer" }
+          }
+        },
+        "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "recordAction": {
+      "type": "object",
+      "required": ["type", "id", "attributes", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ui-record-actions" },
+        "id": { "type": "string", "pattern": "^ura_[0-9A-Za-z]{22}$", "description": "The row's wire id (`ura_` and 22 characters, schemas/wire-id.v1.schema.json)." },
+        "attributes": {
+          "type": "object",
+          "description": "The row without `profile` and `active`: both are decided before it is served (kn-dev spec p8/23 R17).",
+          "required": ["name", "collection", "label", "icon", "kind", "config", "visibleWhen", "confirm", "placement", "sortOrder"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "collection": { "type": "string" },
+            "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "icon": { "type": ["string", "null"] },
+            "kind": { "enum": ["route", "update", "flow", "module", "create-related", "log-activity"] },
+            "config": { "$ref": "ui-record-action-config.v1.schema.json" },
+            "visibleWhen": { "type": ["string", "null"] },
+            "confirm": { "oneOf": [{ "type": "null" }, { "$ref": "ui-record-action-confirm.v1.schema.json" }] },
+            "placement": { "enum": ["primary", "menu"] },
+            "scope": { "enum": ["record", "selection"], "description": "Kn-dev spec p8/26 R8: `record` (absent means this) is a record page's action; `selection` is a list's bulk action (kinds `update` and `flow` only, no `visibleWhen`, no `$record` token), served only to a caller who holds `RUN_BULK_ACTIONS` and drawn only in the list's bar; a record page ignores it." },
             "sortOrder": { "type": "integer" }
           }
         },

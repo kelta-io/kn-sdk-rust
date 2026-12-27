@@ -275,6 +275,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: false
@@ -339,6 +340,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -393,6 +395,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -446,6 +449,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -538,6 +542,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: false
@@ -552,7 +557,8 @@ paths:
               $ref: ../schemas/modules/port-call.v1.schema.json
       responses:
         '200':
-          description: The call's outcome, exactly `{"output": <object>}` or `{"error": {name, cause?}}`; a named error is a business result the caller handles.
+          description: >-
+            The call's outcome, exactly `{"output": <object>}` or `{"error": {name, cause?}}`; a named error is a business result the caller handles.
           content:
             application/json:
               schema:

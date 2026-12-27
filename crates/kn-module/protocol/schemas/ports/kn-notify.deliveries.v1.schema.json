@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.deliveries.v1.schema.json",
+  "title": "Port kn-notify.deliveries v1",
+  "description": "kn-notify's port `kn-notify.deliveries`, version 1 (kn-dev spec p10/13 R46, C8): one operation, `report`, at `POST {native address}/ports/kn-notify.deliveries/report`. A module that holds a vendor's webhook reports a delivery's later outcome. kn-notify moves the delivery `SENT` to `DELIVERED` or `BOUNCED`; receipts are monotonic, one for a delivery already terminal in a different final state is ignored and counted. A module may report only deliveries it has a right to name: a delivery of the call's tenant on a connector provider (a tenant module `requires` the port, p4/07 C3). Core does not check this schema (p4/07 D3). The root is the `report` input.",
+  "$ref": "#/$defs/reportInput",
+  "$defs": {
+    "reportInput": {
+      "type": "object",
+      "required": [
+        "delivery",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The `deliveries` id."
+        },
+        "status": {
+          "enum": [
+            "DELIVERED",
+            "BOUNCED"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "description": "An optional allowlisted code of the bounce; never a vendor's text."
+        }
+      }
+    },
+    "reportOutput": {
+      "type": "object",
+      "required": [
+        "applied"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "description": "False when the receipt was ignored (a repeat or a terminal delivery in another final state)."
+        }
+      }
+    },
+    "errorName": {
+      "enum": [
+        "Notify.Invalid",
+        "Notify.UnknownDelivery"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "delivery": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f02",
+      "status": "DELIVERED"
+    }
+  ]
+}

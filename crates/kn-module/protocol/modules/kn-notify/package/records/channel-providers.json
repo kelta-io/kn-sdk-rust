@@ -1,0 +1,41 @@
+{
+  "collection": "channel-providers",
+  "records": [
+    {
+      "name": "smtp",
+      "channel": "email",
+      "kind": "native",
+      "native": "smtp",
+      "priority": 100,
+      "enabled": true,
+      "unitCost": "0"
+    },
+    {
+      "name": "apns",
+      "channel": "push",
+      "kind": "native",
+      "native": "apns",
+      "priority": 100,
+      "enabled": true,
+      "unitCost": "0"
+    },
+    {
+      "name": "fcm",
+      "channel": "push",
+      "kind": "native",
+      "native": "fcm",
+      "priority": 110,
+      "enabled": true,
+      "unitCost": "0"
+    },
+    {
+      "name": "inbox",
+      "channel": "in-app",
+      "kind": "native",
+      "native": "inbox",
+      "priority": 100,
+      "enabled": true,
+      "unitCost": "0"
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive relation resolves nobody.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 2
+    },
+    "activeWhen": {
+      "description": "An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts.",
+      "title": "activeWhen",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 6,
+      "x-kn-widget": "formula.boolean"
+    },
+    "collection": {
+      "description": "The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it.",
+      "maxLength": 63,
+      "title": "collection",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "description": {
+      "maxLength": 1000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "The natural key, unique per tenant. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "subjectField": {
+      "description": "A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it.",
+      "maxLength": 63,
+      "title": "subjectField",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      }
+    },
+    "userField": {
+      "description": "A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it.",
+      "maxLength": 63,
+      "title": "userField",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      }
+    }
+  },
+  "required": [
+    "name",
+    "collection",
+    "userField",
+    "subjectField"
+  ],
+  "title": "Reach relations",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "reach-relations"
+}

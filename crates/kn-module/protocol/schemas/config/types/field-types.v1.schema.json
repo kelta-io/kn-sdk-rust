@@ -10,13 +10,24 @@
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 18
+      "x-kn-order": 19
     },
     "aliases": {
       "description": "Input names accepted for this key.",
       "title": "aliases",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
+    },
+    "behavior": {
+      "description": "The one behavior code recognises in a type; none when absent.",
+      "enum": [
+        "none",
+        "defined-values"
+      ],
+      "title": "behavior",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 18
     },
     "codec": {
       "description": "On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values.",
@@ -150,7 +161,8 @@
         "uuid",
         "vector",
         "bytes",
-        "reference"
+        "reference",
+        "money"
       ],
       "title": "storageType",
       "type": "string",

@@ -140,6 +140,25 @@
       "setupCategory": "monitoring",
       "sortOrder": 10,
       "enabled": true
+    },
+    {
+      "name": "kn-observability.analytics",
+      "path": "/m/kn-observability/analytics",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.analytics"
+      },
+      "title": "Platform analytics health",
+      "description": "Platform-wide extraction health, lag, drift and reader checks",
+      "icon": "database",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 25,
+      "enabled": true
     }
   ]
 }

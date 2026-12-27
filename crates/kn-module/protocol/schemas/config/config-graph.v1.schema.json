@@ -412,8 +412,9 @@
             "string",
             "null"
           ],
-          "format": "uuid",
-          "description": "The row's id in its collection (`/api/<type>/<recordId>`), for a client that opens the item's record screen, whose route takes the record id and not the natural key (kn-dev spec p4/09 C12). `null` for a deleted package item, which has no row."
+          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "from-type",
+          "description": "The row's wire id in its collection (`/api/<type>/<recordId>`), for a client that opens the item's record screen, whose route takes the record id and not the natural key (kn-dev spec p4/09 C12). `null` for a deleted package item, which has no row."
         },
         "content": {
           "type": "object"

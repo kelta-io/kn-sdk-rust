@@ -134,6 +134,7 @@ impl Process {
         let mut body_limit = None;
         let mut payload_too_large = None;
         let mut trace_keys = None;
+        let mut deprecations = None;
         let mut startup_tasks = Vec::new();
         let mut background_tasks = Vec::new();
         let mut before_ready_tasks = Vec::new();
@@ -160,6 +161,9 @@ impl Process {
             }
             if trace_keys.is_none() {
                 trace_keys = service.trace_keys;
+            }
+            if deprecations.is_none() {
+                deprecations = service.deprecations;
             }
             startup_tasks.extend(service.startup_tasks);
             background_tasks.extend(service.background_tasks);
@@ -188,7 +192,7 @@ impl Process {
             limit: body_limit.unwrap_or_default(),
             answer: payload_too_large,
         };
-        let app = router::listener_router(routes, fallback, limits, health, trace_keys);
+        let app = router::listener_router(routes, fallback, limits, health, trace_keys, deprecations);
 
         let http_stop = CancellationToken::new();
         let mut servers: JoinSet<Result<(), BoxError>> = JoinSet::new();

@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "type": { "const": "tenant-modules" },
-    "id": { "type": "string", "format": "uuid", "description": "UUIDv7, assigned before the principal is created (C14), so the principal's profile is `module-<id>` (spec p4/02 C15)." },
+    "id": { "type": "string", "pattern": "^tmo_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "tmo", "description": "UUIDv7, assigned before the principal is created (C14), so the principal's profile is `module-<id>` (spec p4/02 C15)." },
     "attributes": { "$ref": "#/$defs/attributes" },
     "relationships": { "$ref": "#/$defs/relationships" },
     "links": {
@@ -187,7 +187,7 @@
               "type": "object",
               "required": ["type", "id"],
               "additionalProperties": false,
-              "properties": { "type": { "type": "string" }, "id": { "type": "string", "format": "uuid" } }
+              "properties": { "type": { "type": "string" }, "id": { "type": "string", "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "from-type" } }
             },
             { "type": "null" }
           ]
@@ -292,7 +292,7 @@
           "additionalProperties": false,
           "properties": {
             "type": { "const": "tenant-modules" },
-            "id": { "type": "string", "format": "uuid" },
+            "id": { "type": "string", "pattern": "^tmo_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "tmo" },
             "attributes": {
               "type": "object",
               "minProperties": 1,
@@ -306,15 +306,15 @@
         }
       },
       "examples": [
-        { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b", "attributes": { "enabled": false } } },
-        { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b", "attributes": { "settings": { "region": "us" } } } }
+        { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x", "attributes": { "enabled": false } } },
+        { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x", "attributes": { "settings": { "region": "us" } } } }
       ]
     }
   },
   "examples": [
     {
       "type": "tenant-modules",
-      "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+      "id": "tmo_02ybpFej9g3Uu89blVma8x",
       "attributes": {
         "moduleId": "acc-example",
         "name": "Example",
@@ -344,16 +344,16 @@
         "updatedAt": "2026-11-12T09:30:02Z"
       },
       "relationships": {
-        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b" }, "meta": { "source": "tenant" } },
-        "principal": { "data": { "type": "users", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c" } },
-        "installedBy": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
-        "lastApply": { "data": { "type": "tenant-module-applies", "id": "0193f5c1-0000-7000-8000-000000000001" } }
+        "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybot0mySb7zefvpq6oLz" }, "meta": { "source": "tenant" } },
+        "principal": { "data": { "type": "users", "id": "usr_02ybpFej9g3Uu89blVma8y" } },
+        "installedBy": { "data": { "type": "users", "id": "usr_02yZQQRQS4lXQZPb0QAbtB" } },
+        "lastApply": { "data": { "type": "tenant-module-applies", "id": "tma_02ybphj3md5L4I0Gvg0GPp" } }
       },
-      "links": { "self": "/tenant-a/api/tenant-modules/0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }
+      "links": { "self": "/tenant-a/api/tenant-modules/tmo_02ybpFej9g3Uu89blVma8x" }
     },
     {
       "type": "tenant-modules",
-      "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1b",
+      "id": "tmo_02ybpFej9g3Uu89blVma9D",
       "attributes": {
         "moduleId": "acc-relay",
         "name": "Relay",
@@ -379,12 +379,12 @@
         "updatedAt": "2026-11-11T12:00:03Z"
       },
       "relationships": {
-        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a9b" }, "meta": { "source": "platform" } },
-        "principal": { "data": { "type": "users", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1c" } },
-        "installedBy": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
-        "lastApply": { "data": { "type": "tenant-module-applies", "id": "0193f5c1-0000-7000-8000-000000000002" } }
+        "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybot0mySb7zefvpq6oMF" }, "meta": { "source": "platform" } },
+        "principal": { "data": { "type": "users", "id": "usr_02ybpFej9g3Uu89blVma9E" } },
+        "installedBy": { "data": { "type": "users", "id": "usr_02yZQQRQS4lXQZPb0QAbtB" } },
+        "lastApply": { "data": { "type": "tenant-module-applies", "id": "tma_02ybphj3md5L4I0Gvg0GPq" } }
       },
-      "links": { "self": "/tenant-a/api/tenant-modules/0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a1b" }
+      "links": { "self": "/tenant-a/api/tenant-modules/tmo_02ybpFej9g3Uu89blVma9D" }
     }
   ]
 }

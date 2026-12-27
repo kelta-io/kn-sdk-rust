@@ -31,6 +31,7 @@ pub struct Service {
     pub(crate) body_limit: Option<BodyLimit>,
     pub(crate) payload_too_large: Option<TooLargeAnswer>,
     pub(crate) trace_keys: Option<std::sync::Arc<crate::assertion::AssertionKeys>>,
+    pub(crate) deprecations: Option<std::sync::Arc<crate::deprecation::Deprecations>>,
 }
 
 impl Service {
@@ -51,7 +52,17 @@ impl Service {
             body_limit: None,
             payload_too_large: None,
             trace_keys: None,
+            deprecations: None,
         }
+    }
+
+    /// The deprecated operations of the contract (kn-dev spec p10/15 R27, R28): a response of one
+    /// carries `Deprecation`, `Sunset` and `Link`, and the call is counted. The process takes the
+    /// first service's table; every route it serves is looked up in it.
+    #[must_use]
+    pub fn deprecations(mut self, table: crate::deprecation::Deprecations) -> Self {
+        self.deprecations = Some(std::sync::Arc::new(table));
+        self
     }
 
     /// The edge's assertion keys: a request whose `Kn-Assertion` one of them signed joins the

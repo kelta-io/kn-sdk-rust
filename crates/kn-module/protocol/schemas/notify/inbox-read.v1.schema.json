@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/inbox-read.v1.schema.json",
+  "title": "Inbox read v1 (the inbox-reads resource)",
+  "description": "One bulk mark-read of the caller's inbox (kn-dev spec p10/13 R32): every unread `notifications` row of the caller created at or before `before` is read; `meta.updated` of the answer is the count. The caller's own inbox only.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "inbox-reads"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/inbox-reads/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "userRelationship": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/userIdentifier"
+            }
+          ]
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "list": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "create": {
+      "description": "`POST /api/notify/inbox-reads`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "inbox-reads"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "before": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Default now."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

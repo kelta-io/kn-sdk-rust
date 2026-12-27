@@ -17,7 +17,8 @@
     },
     "id": {
       "type": "string",
-      "format": "uuid"
+      "pattern": "^tmd_[0-9A-Za-z]{22}$",
+      "x-kn-id-prefix": "tmd"
     },
     "attributes": {
       "type": "object",
@@ -45,6 +46,7 @@
             "null"
           ],
           "format": "uuid",
+          "x-kn-internal-id": true,
           "description": "The source event's id."
         },
         "deliveries": {
@@ -90,7 +92,8 @@
                 },
                 "id": {
                   "type": "string",
-                  "format": "uuid"
+                  "pattern": "^tmo_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "tmo"
                 }
               }
             }
@@ -105,7 +108,7 @@
   "examples": [
     {
       "type": "tenant-module-dead-letters",
-      "id": "0193f5c0-0000-7000-8000-000000000020",
+      "id": "tmd_02ybpg41KKvqksSLKY4d7I",
       "attributes": {
         "subscription": "orders-changed",
         "eventType": "record.updated",
@@ -118,7 +121,7 @@
         "tenantModule": {
           "data": {
             "type": "tenant-modules",
-            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+            "id": "tmo_02ybpFej9g3Uu89blVma8x"
           }
         }
       }

@@ -1,0 +1,20 @@
+{
+  "$comment": "Wire id vectors (kn-dev spec p10/09 R2, R3). kn-wire-id (Rust) and @kn/sdk ids.ts (TypeScript) both read this file.",
+  "encode": [
+    { "prefix": "usr", "uuid": "00000000-0000-0000-0000-000000000000", "wire": "usr_0000000000000000000000" },
+    { "prefix": "usr", "uuid": "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6", "wire": "usr_02y92jMBzpuyVNAm2mKVwk" },
+    { "prefix": "usr", "uuid": "ffffffff-ffff-ffff-ffff-ffffffffffff", "wire": "usr_7n42DGM5Tflk9n8mt7Fhc7" }
+  ],
+  "malformed": [
+    "",
+    "usr",
+    "usr_",
+    "usr_0",
+    "USR_0000000000000000000000",
+    "usr-0000000000000000000000",
+    "usr_00000000000000000000000",
+    "usr_7n42DGM5Tflk9n8mt7Fhc8",
+    "usr_zzzzzzzzzzzzzzzzzzzzzz"
+  ],
+  "bareUuid": ["0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"]
+}

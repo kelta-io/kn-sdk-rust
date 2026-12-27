@@ -20,7 +20,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::{Host, Url};
 
 use crate::Roots;
-use crate::policy::{Blocked, Policy};
+use crate::policy::{Blocked, Policy, Target};
 
 /// How a host's addresses are found. [`SystemLookup`] in services; tests answer as they need.
 pub trait Lookup: Send + Sync + 'static {
@@ -65,6 +65,7 @@ pub struct Request {
     /// Query pairs that carry a secret (kn-dev spec p6/10 C18): joined into the URL only when the
     /// request is handed to the HTTP client, never shown.
     secret_query: Vec<(String, Secret<String>)>,
+    private_path: bool,
 }
 
 impl fmt::Debug for Request {
@@ -76,7 +77,14 @@ impl fmt::Debug for Request {
             .field("scheme", &self.url.scheme())
             .field("host", &self.url.host_str())
             .field("port", &self.url.port_or_known_default())
-            .field("path", &self.url.path())
+            .field(
+                "path",
+                &if self.private_path {
+                    "[redacted]"
+                } else {
+                    self.url.path()
+                },
+            )
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .finish_non_exhaustive()
     }
@@ -91,7 +99,15 @@ impl Request {
             headers: HeaderMap::new(),
             body: None,
             secret_query: Vec::new(),
+            private_path: false,
         }
+    }
+
+    /// Mark the destination path as sensitive (for capability URLs, including Web Push).
+    /// Debug still reports the method and origin but never the path or query.
+    pub fn private_path(mut self) -> Self {
+        self.private_path = true;
+        self
     }
 
     /// A `GET`.
@@ -168,6 +184,22 @@ pub struct Response {
     pub body: Bytes,
 }
 
+/// The response head only. The untrusted body is dropped without being read, and the header
+/// values are not included in Debug because the provider could echo a credential.
+pub struct ResponseHead {
+    /// The status.
+    pub status: StatusCode,
+    /// Response headers; potentially sensitive/untrusted.
+    pub headers: HeaderMap,
+}
+impl fmt::Debug for ResponseHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseHead")
+            .field("status", &self.status)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Why a call failed. No variant holds the URL, a header or the destination's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum EgressError {
@@ -238,6 +270,28 @@ impl Egress {
     /// The resolver, for the TCP connector.
     pub(crate) fn resolver(&self) -> &dyn Lookup {
         self.lookup.as_ref()
+    }
+
+    /// Send a guarded request and return only the response head, bounded by connect and total
+    /// deadlines. The provider's body is dropped immediately without polling it, regardless of
+    /// its announced length. Uses the same checked DNS/TLS/no-redirect client as other sends.
+    pub async fn send_head(
+        &self,
+        policy: &Policy,
+        request: Request,
+        connect: Duration,
+        total: Duration,
+    ) -> Result<ResponseHead, EgressError> {
+        tokio::time::timeout(total, async {
+            let client = self.client(policy, &request.url, connect, Some(total), false).await?;
+            let answer = outbound(&client, request).send().await.map_err(classify)?;
+            Ok(ResponseHead {
+                status: answer.status(),
+                headers: answer.headers().clone(),
+            })
+        })
+        .await
+        .map_err(|_| EgressError::Timeout)?
     }
 
     /// Sends `request` if `policy` allows its destination, within `limits`.
@@ -328,16 +382,16 @@ impl Egress {
         .map_err(|_| EgressError::Timeout)?
     }
 
-    /// The guard, shared by every send: the policy's verdict on the URL, one lookup, every
-    /// address checked, and a client that can connect only to the checked addresses.
-    async fn client(
-        &self,
-        policy: &Policy,
-        url: &Url,
-        connect: Duration,
-        total: Option<Duration>,
-        http1_only: bool,
-    ) -> Result<reqwest::Client, EgressError> {
+    /// Resolve and validate a destination without connecting. This is a preflight only: a
+    /// subsequent send performs a fresh guarded lookup and pins its own checked addresses.
+    pub async fn validate_destination(&self, policy: &Policy, url: &Url, timeout: Duration) -> Result<(), EgressError> {
+        tokio::time::timeout(timeout, self.checked_destination(policy, url))
+            .await
+            .map_err(|_| EgressError::Timeout)??;
+        Ok(())
+    }
+
+    async fn checked_destination(&self, policy: &Policy, url: &Url) -> Result<(Target, Vec<SocketAddr>), EgressError> {
         let target = policy.target(url).map_err(EgressError::Blocked)?;
         let addresses = match &target.host {
             Host::Ipv4(ip) => vec![IpAddr::V4(*ip)],
@@ -354,7 +408,21 @@ impl Egress {
         if !target.listed && !addresses.iter().all(|ip| policy.address_allowed(*ip)) {
             return Err(EgressError::Blocked(Blocked::Address));
         }
-        let checked: Vec<SocketAddr> = addresses.iter().map(|ip| SocketAddr::new(*ip, target.port)).collect();
+        let checked = addresses.iter().map(|ip| SocketAddr::new(*ip, target.port)).collect();
+        Ok((target, checked))
+    }
+
+    /// The guard, shared by every send: the policy's verdict on the URL, one lookup, every
+    /// address checked, and a client that can connect only to the checked addresses.
+    async fn client(
+        &self,
+        policy: &Policy,
+        url: &Url,
+        connect: Duration,
+        total: Option<Duration>,
+        http1_only: bool,
+    ) -> Result<reqwest::Client, EgressError> {
+        let (target, checked) = self.checked_destination(policy, url).await?;
 
         // A preconfigured TLS config reaches the connection as it is: reqwest sets no ALPN on
         // it. An upgrade offers `http/1.1` alone, so a destination that also speaks `h2` agrees
@@ -395,6 +463,7 @@ fn outbound(client: &reqwest::Client, request: Request) -> reqwest::RequestBuild
         headers,
         body,
         secret_query,
+        private_path: _,
     } = request;
     if !secret_query.is_empty() {
         let mut pairs = url.query_pairs_mut();

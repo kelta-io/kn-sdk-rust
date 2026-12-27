@@ -406,6 +406,39 @@ impl Db {
         self.begin_platform_mode(label, false, Location::caller())
     }
 
+    /// Builds the extraction cursor index of `table` for `scope`'s tenant with
+    /// `CREATE INDEX CONCURRENTLY` (kn-dev spec p10/17 R20): the job `analytics.index`'s one
+    /// statement that cannot run in a transaction. It runs on a connection of its own, as
+    /// `kn_platform` (the tables' owner) with no statement timeout, and the connection is closed
+    /// after, never returned to the pool with that role. A leftover invalid index of an
+    /// interrupted build is dropped first. Writers are not blocked.
+    pub async fn build_analytics_cursor_index(&self, scope: &TenantScope, table: &str) -> Result<()> {
+        let (invalid, drop, create) = crate::analytics::render_concurrent_cursor_index(scope.data_schema(), table)?;
+        let index = format!(
+            "{}.{}",
+            scope.data_schema().quoted(),
+            crate::tenant::quote_identifier(&crate::analytics::cursor_index(table))
+        );
+        let mut conn = self.pool.acquire().await?.detach();
+        let built: std::result::Result<(), sqlx::Error> = async {
+            conn.execute(AssertSqlSafe(format!("SET ROLE {PLATFORM_ROLE}"))).await?;
+            conn.execute("SET statement_timeout = 0").await?;
+            conn.execute("SET lock_timeout = '10s'").await?;
+            let broken: Option<i32> = sqlx::query_scalar(AssertSqlSafe(invalid))
+                .bind(&index)
+                .fetch_optional(&mut conn)
+                .await?;
+            if broken.is_some() {
+                conn.execute(AssertSqlSafe(drop)).await?;
+            }
+            conn.execute(AssertSqlSafe(create)).await?;
+            Ok(())
+        }
+        .await;
+        let _ = sqlx::Connection::close(conn).await;
+        Ok(built?)
+    }
+
     /// A labelled administrative observation on one READ COMMITTED READ ONLY transaction.
     /// Access mode and isolation are installed by BEGIN, before role/timeout setup SELECTs.
     /// Uses the same pool/live timeouts as begin_platform; no new privilege is granted.
@@ -617,7 +650,45 @@ impl<'db> TenantTx<'db> {
     /// the root, which adds no condition (R20). Row-level security stays the guarantee; this
     /// second, independent filter keeps statements inside the reach when RLS is off.
     pub fn node_predicate(&self) -> Option<crate::NodePredicate> {
-        (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node))
+        (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node, self.assignment))
+    }
+
+    /// The node ids the bound assignment's live extra nodes reach (kn-dev spec p10/10 R12, R15):
+    /// at most `limit`, ordered; empty without an assignment.
+    pub async fn extra_node_ids(&mut self, limit: i64) -> std::result::Result<Vec<Uuid>, sqlx::Error> {
+        let Some(assignment) = self.assignment else {
+            return Ok(Vec::new());
+        };
+        let sql = format!(
+            "{} ORDER BY c.descendant_id LIMIT $3",
+            crate::policy::extras_subquery("$1", "$2", false)
+        );
+        sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(self.scope.id().as_uuid())
+            .bind(assignment)
+            .bind(limit)
+            .fetch_all(self.conn())
+            .await
+    }
+
+    /// Whether `node` is reached by a live `write` extra node of the bound assignment (kn-dev spec
+    /// p10/10 R13); with `lock`, the node row is also locked `FOR KEY SHARE`.
+    pub async fn writes_node_by_extra(&mut self, node: Uuid, lock: bool) -> std::result::Result<bool, sqlx::Error> {
+        let Some(assignment) = self.assignment else {
+            return Ok(false);
+        };
+        let extras = crate::policy::extras_subquery("$1", "$2", true);
+        let lock = if lock { " FOR KEY SHARE OF n" } else { "" };
+        let sql = format!(
+            "SELECT n.id FROM public.org_node n WHERE n.tenant_id = $1 AND n.id = $3 AND n.id IN ({extras}){lock}"
+        );
+        let found: Option<Uuid> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(self.scope.id().as_uuid())
+            .bind(assignment)
+            .bind(node)
+            .fetch_optional(self.conn())
+            .await?;
+        Ok(found.is_some())
     }
 
     /// The statement that puts this transaction back in its bound role (R4).
@@ -628,6 +699,20 @@ impl<'db> TenantTx<'db> {
     /// The tenant's data schema.
     pub fn data_schema(&self) -> &SchemaName {
         self.scope.data_schema()
+    }
+
+    /// Flags the rest of this transaction as an erasure's write (kn-dev spec p10/08 R44): the
+    /// ledger's append-only guard lets an `UPDATE` through while it is set, nothing else. It is
+    /// transaction-local, so it never outlives the erasure's `TenantTx`.
+    pub async fn erasure_write(&mut self) -> Result<()> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        sqlx::query("SELECT set_config('kn.erasure_write', 'on', true)")
+            .execute(&mut *self.tx)
+            .await?;
+        Ok(())
     }
 
     /// The executor for statements in this transaction. Static SQL through it must carry

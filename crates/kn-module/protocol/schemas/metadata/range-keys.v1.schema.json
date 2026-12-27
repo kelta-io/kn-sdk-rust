@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
+  "title": "Range keys v1",
+  "description": "A collection's `rangeKeys` (kn-dev spec p2/48): each item says that no two records with equal `key` values may cover overlapping dates, `from` to `to`. The database enforces it with an exclusion constraint, in the same statement as the write (`409 RANGE_OVERLAP`), so two concurrent writers cannot both pass. An empty `to` is open-ended. For `DATE` fields the range is closed at both ends (`[from, to]`: a record ending 2026-12-31 and one starting 2027-01-01 do not overlap, one starting 2026-12-31 does); for `DATETIME` fields it is half-open (`[from, to)`). `from` and `to` are both `DATE` or both `DATETIME`, and `from` is `required`. A null key value never conflicts. Every name is a reference to a field of the same collection (spec p2/08 \u2192 x-kn-ref `within: self`): a field an item names cannot be deleted (`409 IN_USE`). `scope` is as `unique-constraints.v1`'s (kn-dev spec p9/03 R31): `node` (the default) holds per org node, `tenant` tenant-wide. At most `metadata.range-keys.max-per-collection` items per collection; a system collection takes none.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "key",
+      "from",
+      "to"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "type": "array",
+        "minItems": 0,
+        "maxItems": 8,
+        "uniqueItems": true,
+        "description": "The fields whose values must be equal for two records to compete for the same period, 0 to 8 distinct names. An empty key means one active range per collection (per node under `scope: node`).",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": "self"
+          }
+        }
+      },
+      "from": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": "self"
+        },
+        "description": "The `DATE` or `DATETIME` field that starts the period. Required (`400 rangeKeyFromRequired` otherwise)."
+      },
+      "to": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": "self"
+        },
+        "description": "The field that ends the period, of the same type as `from`. A record without a value is open-ended."
+      },
+      "scope": {
+        "enum": [
+          "node",
+          "tenant"
+        ],
+        "default": "node",
+        "description": "Where the key holds (kn-dev spec p9/03 R31, as `unique-constraints.v1`): `node`, per org node (the default), or `tenant`, tenant-wide. A key of scope `tenant` tells every writer that an overlapping period exists somewhere in the tenant, out of the writer's reach included."
+      }
+    }
+  },
+  "examples": [
+    [
+      {
+        "key": [
+          "plan",
+          "region"
+        ],
+        "from": "validFrom",
+        "to": "validTo"
+      },
+      {
+        "key": [],
+        "from": "effectiveFrom",
+        "to": "effectiveTo",
+        "scope": "tenant"
+      }
+    ]
+  ]
+}

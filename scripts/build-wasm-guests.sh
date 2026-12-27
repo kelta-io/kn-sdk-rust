@@ -62,7 +62,7 @@ remap="--remap-path-prefix=$repo=/kn-dev --remap-path-prefix=$root=/kn-sdk-rust 
 
 digest() {
   sha256sum "$1" | cut -d' ' -f1 > "$1.sha256"
-  echo "$(basename "$1") $(cat "$1.sha256") $(stat -c %s "$1") bytes"
+  echo "$(basename "$1") $(cat "$1.sha256") $(wc -c < "$1" | tr -d '[:space:]') bytes"
 }
 
 stub() { # <package> <artifact name>

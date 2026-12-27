@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/connectors/connector-calls.v1.schema.json",
+  "title": "Connector calls v1 (POST /api/connector-calls, POST /internal/connector-calls)",
+  "description": "One call of a connector's operation through the one call function (kn-dev spec p10/16 R30; `openapi/core/connector-calls.yaml`, `openapi/internal/connectors.yaml`). A tenant module's install principal asks with `POST /{slug}/api/connector-calls` (JSON:API, `$defs/create`); a system module asks with `POST /internal/connector-calls` (plain JSON, `$defs/systemRequest`, signed by `Kn-System-Call`). The answer is a `connector-calls` resource whose `id` is the request record's id, not stored under that type, `Cache-Control: no-store`. `input`, `output` and `error.cause` never reach a log, a span or a metric (R6): the output is the operation's allowlisted projection, never a vendor body.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "connector-calls" },
+    "id": { "type": "string", "format": "uuid", "description": "The `connector_request` record's id." },
+    "attributes": { "$ref": "#/$defs/result" }
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,200}$",
+      "description": "The caller's key for one effect (R10). The same key with the same input replays the recorded outcome; the same key with another input is `409 IDEMPOTENCY_KEY_REUSED`."
+    },
+    "correlation": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "description": "What the caller correlates the request to; an inbound result carrying the same reference reaches the awaiting caller (R26).",
+      "properties": { "kind": { "type": "string", "maxLength": 64 }, "id": { "type": "string", "maxLength": 200 } }
+    },
+    "requestAttributes": {
+      "type": "object",
+      "required": ["connector", "operation", "idempotencyKey"],
+      "additionalProperties": false,
+      "properties": {
+        "connector": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+        "operation": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+        "input": { "type": "object", "description": "Checked against the operation's `inputSchema`. Sensitive." },
+        "idempotencyKey": { "$ref": "#/$defs/idempotencyKey" },
+        "correlation": { "$ref": "#/$defs/correlation" },
+        "mode": { "enum": ["sync", "async"], "default": "sync", "description": "`async` answers `QUEUED` and sends from a job (R14)." },
+        "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 120000 }
+      }
+    },
+    "create": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "connector-calls" }, "attributes": { "$ref": "#/$defs/requestAttributes" } }
+        }
+      },
+      "examples": [
+        { "data": { "type": "connector-calls", "attributes": { "connector": "screening", "operation": "check", "input": { "name": "Ada" }, "idempotencyKey": "order-17" } } }
+      ]
+    },
+    "systemRequest": { "$ref": "#/$defs/requestAttributes" },
+    "failure": {
+      "type": "object",
+      "required": ["name", "cause", "retryable"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^Connector\\.[A-Za-z]+$" },
+        "cause": { "type": "string", "maxLength": 64, "description": "A static cause word; never a vendor's text." },
+        "retryable": { "type": "boolean" },
+        "retryAfterSeconds": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["requestId", "status", "replayed"],
+      "additionalProperties": false,
+      "properties": {
+        "requestId": { "type": "string", "format": "uuid" },
+        "status": { "enum": ["QUEUED", "SENDING", "PENDING", "SUCCEEDED", "FAILED", "UNKNOWN", "EXPIRED", "CANCELLED"] },
+        "output": { "type": ["object", "null"] },
+        "externalReference": { "type": ["string", "null"], "maxLength": 200 },
+        "replayed": { "type": "boolean" },
+        "double": { "type": "boolean" },
+        "error": { "oneOf": [{ "$ref": "#/$defs/failure" }, { "type": "null" }] }
+      }
+    },
+    "testResult": {
+      "type": "object",
+      "required": ["credential", "operation", "inbound"],
+      "additionalProperties": false,
+      "description": "The self-test (R38): each part is `PASSED`, `NOT_APPLICABLE`, `SKIPPED` or a code.",
+      "properties": { "credential": { "type": "string" }, "operation": { "type": "string" }, "inbound": { "type": "string" } }
+    },
+    "inboundReport": {
+      "type": "object",
+      "required": ["connector", "reference", "status", "eventId"],
+      "additionalProperties": false,
+      "description": "`POST /api/connector-inbound` (R23): a module-backed connector's module reports a result.",
+      "properties": {
+        "connector": { "type": "string" },
+        "reference": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 100 },
+        "eventId": { "type": "string", "maxLength": 200 },
+        "output": { "type": "object" }
+      }
+    },
+    "notifyRequest": {
+      "description": "The body of `POST /internal/notify/connector-calls` (kn-dev spec p10/13 R6; amends p10/16 R30 (c)): `requestAttributes` plus the `tenantId`, because that route carries no system call to name the tenant. The caller is fixed as `kn-notify`.",
+      "allOf": [{ "$ref": "#/$defs/requestAttributes" }, { "type": "object", "required": ["tenantId"], "properties": { "tenantId": { "type": "string", "format": "uuid" } } }],
+      "unevaluatedProperties": false
+    }
+  }
+}

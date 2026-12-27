@@ -72,11 +72,42 @@ impl Predicate {
 pub struct NodePredicate {
     tenant: TenantId,
     node: Uuid,
+    assignment: Option<Uuid>,
 }
 
 impl NodePredicate {
-    pub(crate) fn new(tenant: TenantId, node: Uuid) -> Self {
-        Self { tenant, node }
+    pub(crate) fn new(tenant: TenantId, node: Uuid, assignment: Option<Uuid>) -> Self {
+        Self {
+            tenant,
+            node,
+            assignment,
+        }
+    }
+
+    /// The bound assignment, whose extra nodes (kn-dev spec p10/10 R12) widen the reach.
+    pub fn assignment(&self) -> Option<Uuid> {
+        self.assignment
+    }
+
+    /// For sea-query: the extra branch of the reach on `table`'s `org_node_id` (kn-dev spec p10/10
+    /// R14, R15), the text [`crate::policy::extras_expression`] gives the policy, with `write`
+    /// only the rows that grant write. `None` when the binding names no assignment: it has no
+    /// extras.
+    pub fn extras_on(&self, table: Option<&str>, write: bool) -> Option<Expr> {
+        let assignment = self.assignment?;
+        Some(Expr::cust_with_values(
+            crate::policy::extras_expression(&Self::column(table), "$1", "$2", write),
+            [self.tenant(), assignment],
+        ))
+    }
+
+    /// [`NodePredicate::extras_on`] for a reach a caller holds as plain ids (`core_query`'s
+    /// `Reach::Subtree`, kn-dev spec p10/10 R15).
+    pub fn extras_for(tenant: Uuid, assignment: Uuid, table: Option<&str>, write: bool) -> Expr {
+        Expr::cust_with_values(
+            crate::policy::extras_expression(&Self::column(table), "$1", "$2", write),
+            [tenant, assignment],
+        )
     }
 
     /// The bound tenant.
@@ -175,7 +206,7 @@ mod tests {
     fn node_predicate_renders_the_policy_text() {
         let tenant = TenantId::parse("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").unwrap();
         let node = Uuid::parse_str("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d7").unwrap();
-        let p = NodePredicate::new(tenant, node);
+        let p = NodePredicate::new(tenant, node, None);
         let (sql, values) = Query::select()
             .column(Alias::new("id"))
             .from_as(Alias::new("item"), Alias::new("t"))

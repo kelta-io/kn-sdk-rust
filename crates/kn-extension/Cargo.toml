@@ -27,4 +27,5 @@ print_stdout = "warn"
 
 [dependencies]
 serde_json.workspace = true
+sha2.workspace = true
 wit-bindgen.workspace = true

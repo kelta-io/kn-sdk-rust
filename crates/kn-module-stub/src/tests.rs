@@ -45,6 +45,18 @@ fn package_and_manifests_pack() {
     let routes = main.module_routes().unwrap().expect("module-routes.json");
     let keys: Vec<_> = routes.routes.iter().map(|route| route.key.as_str()).collect();
     assert_eq!(keys, ["hello", "stream", "socket", "own", "hook"]);
+    // Pack the stable collection prefixes required for a fresh install (p10/09 R9).
+    let collections: Value = serde_json::from_slice(main.package_file("records/collections.json").unwrap()).unwrap();
+    let prefixes: Vec<_> = collections["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["name"].as_str().unwrap(), row["idPrefix"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        prefixes,
+        [("conformance_stub_calls", "csc"), ("conformance_stub_items", "csi")]
+    );
     // Every embedded source is a package file of the packed document.
     for (path, _) in MAIN_FILES {
         if let Some(rest) = path.strip_prefix("package/") {

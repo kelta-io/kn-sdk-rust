@@ -16,9 +16,8 @@
 //! second import always fails, so the probe never runs, and neither does the bundle; the error
 //! names `kn:empty` when the bundle has the export, and the bundle when it does not.
 
-use javy::Runtime;
 use rquickjs::module::{Declared, WriteOptions};
-use rquickjs::{Ctx, Module};
+use rquickjs::{Context, Ctx, Module};
 
 use crate::BUNDLE;
 use crate::binding::thrown_text;
@@ -28,8 +27,8 @@ use crate::engine::{self, EMPTY, PROBE, PROBED};
 /// The functions a bundle may export, in the order `compiled.exports` lists them.
 const EXPORTS: [&str; 3] = ["beforeSave", "beforeDelete", "validate"];
 
-pub(crate) fn compile(runtime: &Runtime, source: &str) -> Result<Compiled, JsError> {
-    runtime.context().with(|ctx| {
+pub(crate) fn compile(context: &Context, source: &str) -> Result<Compiled, JsError> {
+    context.with(|ctx| {
         let bytecode = Module::declare(ctx.clone(), BUNDLE, source)
             .and_then(|module| {
                 module.write(WriteOptions {

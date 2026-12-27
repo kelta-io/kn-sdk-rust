@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four, `team` and the reference `assignee` to `users` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`; kn-dev spec p8/15 R28: a query source's `include`). Its `tasks`, a ticket's lines, has `ticket` (a reference to `tickets`) and `title`, which a create must supply, the stored numbers `position` and `hours`, the self lookup `parent`, the formula `total`, the auto-number `number` and the date `dueOn` (kn-dev spec p8/15 R1, R2: a line grid's props are judged against these facts, which only the server holds, so those refusals are `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31). A prop marked `x-kn-icon` takes only an icon of kn-protocol `ui/icons/icon-names.json`: a name, an alias or a listed `flag:<code>` (kn-dev spec p8/14 R5).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four, `team` and the reference `assignee` to `users` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`; kn-dev spec p8/15 R28: a query source's `include`). Its `tasks`, a ticket's lines, has `ticket` (a reference to `tickets`) and `title`, which a create must supply, the stored numbers `position` and `hours`, the self lookup `parent`, the formula `total`, the auto-number `number` and the date `dueOn` (kn-dev spec p8/15 R1, R2: a line grid's props are judged against these facts, which only the server holds, so those refusals are `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. For `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14) `tickets` types `openedAt` date-time, `dueOn` date, `amount` integer, `status` text, `team` picklist and `assignee` lookup; a client's check knows none, so the refusals that need them are `serverOnly`. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31). A prop marked `x-kn-icon` takes only an icon of kn-protocol `ui/icons/icon-names.json`: a name, an alias or a listed `flag:<code>` (kn-dev spec p8/14 R5).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -468,6 +468,21 @@
                 }
               }
             }
+          },
+          "orientation": {
+            "type": "string",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "line",
+              "area"
+            ]
           }
         }
       },
@@ -1133,6 +1148,13 @@
         {
           "name": "sections",
           "multiple": true
+        },
+        {
+          "name": "lines",
+          "multiple": true,
+          "accepts": [
+            "kn.related-list"
+          ]
         }
       ],
       "surface": "runtime",
@@ -1450,6 +1472,11 @@
               }
             }
           },
+          "minRows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20
+          },
           "totalsOf": {
             "type": "string",
             "enum": [
@@ -1512,6 +1539,288 @@
       "surface": "runtime",
       "renderers": [
         "web"
+      ]
+    },
+    {
+      "key": "kn.drawer",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "size": {
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ]
+          },
+          "openState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [
+        {
+          "name": "children",
+          "description": "Content.",
+          "multiple": true
+        },
+        {
+          "name": "footer",
+          "description": "Buttons.",
+          "multiple": true
+        }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "key": "kn.related-record",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "uniqueItems": true
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "variant": {
+            "enum": [
+              "card",
+              "chip"
+            ]
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "key": "kn.record-list",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "selectState": {
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "key": "kn.record-pager",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "selectionState"
+        ],
+        "properties": {
+          "selectionState": {
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "key": "kn.interval-tree",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "x-kn-source": true
+          },
+          "start": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "end": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "duration": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "group": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "parent": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "from": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "to": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "move": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "startField"
+            ],
+            "properties": {
+              "startField": {
+                "type": "string"
+              },
+              "endField": {
+                "type": "string"
+              },
+              "laneField": {
+                "type": "string"
+              },
+              "snapMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "lanes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
       ]
     }
   ],
@@ -4251,6 +4560,125 @@
         }
       ],
       "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "chart-horizontal-line",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                }
+              ],
+              "kind": "line",
+              "orientation": "horizontal"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/orientation"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "chart-horizontal-bar",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                }
+              ],
+              "orientation": "horizontal"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
       "schemaValid": true
     },
     {
@@ -7178,6 +7606,2791 @@
         }
       ],
       "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "visible-when-on-a-record-section",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "status == 'open'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-outside-a-record-block",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "more",
+            "type": "kn.record-section",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {},
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-on-the-record-block-itself",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {},
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-under-a-bound-collection",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "true"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-on-a-text-node",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "text",
+            "id": "note",
+            "value": "Hi",
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_INVALID",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "visible-when-empty",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": ""
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "visible-when-not-boolean",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "amount + 1"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "visible-when-unknown-field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "missing == 'x'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "drawer with a state entry",
+      "description": "Kn-dev spec p8/28 R1, R3: a drawer opens by a string state entry.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer needs a title",
+      "description": "Kn-dev spec p8/28 R1.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_REQUIRED",
+          "pointer": "/nodes/0/props/title"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer with an openState refuses openDialog",
+      "description": "Kn-dev spec p8/28 R3: one source of truth for open.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "openDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_STATE_AND_ACTION",
+          "pointer": "/actions/go/nodeId"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer with an openState refuses closeDialog",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "stop": {
+            "kind": "closeDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_STATE_AND_ACTION",
+          "pointer": "/actions/stop/nodeId"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer without openState takes openDialog",
+      "description": "Kn-dev spec p8/28 R3.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "openDialog",
+            "nodeId": "side"
+          },
+          "stop": {
+            "kind": "closeDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer inside a drawer",
+      "description": "Kn-dev spec p8/28 R5.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "outer",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "One"
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "inner",
+                  "type": "kn.drawer",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Two"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_NESTED",
+          "pointer": "/nodes/0/slots/children/0/type"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "two drawers side by side",
+      "description": "Kn-dev spec p8/28 R5: only nesting is refused; one opens at a time at run time.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "one",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "One"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "two",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Two"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "related record names a reference and its target's fields",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "status",
+                      "team"
+                    ],
+                    "variant": "chip"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related record needs a record detail",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "peek",
+            "type": "kn.related-record",
+            "componentVersion": "1.0.0",
+            "props": {
+              "field": "ticket"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_COMPONENT_PLACEMENT",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related record field is unknown",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "gone"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/body/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related record field is not a reference",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "title"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related record fields name the target's fields",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "status",
+                      "nope"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/body/0/props/fields/1"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "a pager over the one list that writes its entry",
+      "description": "Kn-dev spec p8/30 R2.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager with no list for its entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "other"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/1/props/selectionState"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager with two lists for its entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "second",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/1/props/selectionState"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager in a view with no list",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "first",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/0/props/selectionState"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "related list in a form's lines",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "title",
+                      "hours"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related list in a form section",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "sections": [
+                {
+                  "kind": "component",
+                  "id": "section",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Lines"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "lines",
+                        "type": "kn.related-list",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "collection": "tickets",
+                          "field": "assignee"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/sections/0/slots/children/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "lines slot takes only related lists",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "section",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Lines"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SLOT_INVALID",
+          "pointer": "/nodes/0/slots/lines/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related list in a form targets the form's collection",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "parent",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "title",
+                      "ticket"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/lines/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "lines of a form need the required columns",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "hours"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FORM_REQUIRED_FIELD_MISSING",
+          "pointer": "/nodes/0/slots/lines/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related list min rows is at most 20",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "minRows": 21
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/lines/0/props/minRows"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree with move, its axis and lanes",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "assignee",
+                "snapMinutes": 30,
+                "lanes": {
+                  "source": "people",
+                  "label": "name"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree without move takes its own start, end and group",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "start": [
+                "openedAt"
+              ],
+              "end": [
+                "dueOn"
+              ],
+              "group": [
+                "team"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's move refuses the props that place a bar",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt"
+              },
+              "start": [
+                "a"
+              ],
+              "end": [
+                "b"
+              ],
+              "duration": [
+                "c"
+              ],
+              "group": [
+                "d"
+              ],
+              "parent": [
+                "e"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/start"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/end"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/duration"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/group"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/parent"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's move needs from and to",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "move": {
+                "startField": "openedAt"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/from"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/to"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's move reads a query source",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "one",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/source"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's lanes need a lane field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "lanes": {
+                  "source": "people"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/lanes"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's lanes source is declared",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "assignee",
+                "lanes": {
+                  "source": "nope"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/lanes/source"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's lanes source is a query source",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "assignee",
+                "lanes": {
+                  "source": "one"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/lanes/source"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's snapMinutes is at least one",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "snapMinutes": 0
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/snapMinutes"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's snapMinutes is at most a day",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "snapMinutes": 1441
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/snapMinutes"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "an interval tree's start field is in the collection",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "nope"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/props/move/startField"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's start field is a date",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "status"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/startField"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's end field takes the start field's type",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "endField": "dueOn"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/endField"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's end field is not the start field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "endField": "openedAt"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/endField"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's lane field is a reference or a picklist",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "amount"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/laneField"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's picklist lanes take no source",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "team",
+                "lanes": {
+                  "source": "people"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/lanes"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "an interval tree's lanes source reads the lane field's target",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [],
+            "pageSize": 50
+          },
+          "people": {
+            "kind": "query",
+            "collection": "users",
+            "select": [],
+            "pageSize": 50
+          },
+          "one": {
+            "kind": "record",
+            "collection": "tickets",
+            "id": "x",
+            "select": []
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "timeline",
+            "type": "kn.interval-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "rows",
+              "from": "2026-12-21T00:00:00Z",
+              "to": "2026-12-28T00:00:00Z",
+              "move": {
+                "startField": "openedAt",
+                "laneField": "assignee",
+                "lanes": {
+                  "source": "rows"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/move/lanes/source"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "source-collection-hyphenated",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work-orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work-orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work-orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-underscored",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work_orders2",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work_orders2",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work_orders2",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-prototype-word",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "constructor",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "constructor",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "constructor",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-upper-case",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "Work-Orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "Work-Orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "Work-Orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-leading-hyphen",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "-orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "-orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "-orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-dotted",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work.orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work.orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work.orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-reserved",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "links",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "links",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "links",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
       "onlyErrors": true
     }
   ]

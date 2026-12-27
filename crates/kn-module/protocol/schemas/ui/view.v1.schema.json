@@ -60,6 +60,13 @@
       "maxLength": 100,
       "not": { "enum": ["links", "relationships"] }
     },
+    "collectionName": {
+      "type": "string",
+      "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100,
+      "not": { "enum": ["links", "relationships"] }
+    },
     "nodeList": { "type": "array", "items": { "$ref": "#/$defs/node" } },
     "node": {
       "oneOf": [{ "$ref": "#/$defs/componentNode" }, { "$ref": "#/$defs/textNode" }]
@@ -78,6 +85,7 @@
           "description": "The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3)."
         },
         "visible": { "$ref": "#/$defs/visible" },
+        "visibleWhen": { "$ref": "#/$defs/when" },
         "props": {
           "type": "object",
           "description": "Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`.",
@@ -112,6 +120,12 @@
           "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/binding" }]
         }
       }
+    },
+    "when": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "Kn-dev spec p8/24: a BOOLEAN formula (p2/16) over the record of the nearest enclosing `kn.record-detail` or `kn.record-form`, and nothing else: its context is the fields of that block's literal `collection`, the record as read on a detail and the live values on a form. The node draws only while this and `visible` are true; an error hides it (`VIEW_VISIBILITY_FAILED`). Refused outside a record block or under a bound `collection` (`VIEW_WHEN_SCOPE`), unless it is a BOOLEAN formula reading no protected field (`VIEW_WHEN_INVALID`), and, on a form, above a required field with no default or `applicableWhen` (`VIEW_WHEN_REQUIRED_HIDDEN`). Presentation only."
     },
     "visible": {
       "description": "Presentation only. The subtree mounts only for strict boolean true.",
@@ -317,7 +331,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "aggregate" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "groupBy": { "$ref": "#/$defs/aggregateFields", "maxItems": 5 },
         "timeBucket": {
           "oneOf": [
@@ -387,7 +401,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "query" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "select": { "$ref": "#/$defs/select" },
         "filter": { "$ref": "#/$defs/filter" },
         "sort": {
@@ -414,7 +428,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "record" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "id": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "$ref": "#/$defs/binding" }] },
         "select": { "$ref": "#/$defs/select" },
         "activation": { "$ref": "#/$defs/activation" }

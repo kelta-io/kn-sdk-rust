@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json",
+  "title": "decision-tables item v1",
+  "description": "The attributes of a `decision-tables` row (kn-dev spec p10/05 R17-R25, R33): a config type with natural key `name`, saved and versioned as one document, in the config tree with history, diff and revert. Rows of conditions to outputs with a hit policy, evaluated with no clock, no read and no randomness. Read with `VIEW_SETUP`, written with `CUSTOMIZE_APPLICATION`. A save is checked whole and runs the embedded tests (`422 DECISION_TEST_FAILED`); a config plan and a git apply run them too (R34). `properties/inputs`, `properties/outputs`, `properties/rows` and `properties/tests` are the JSON attributes' own schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "inputs",
+    "outputs",
+    "rows"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,99}$",
+      "maxLength": 100,
+      "description": "The natural key, unique per tenant. Immutable."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "An inactive table is not found by `DECIDE`, the flow tool or the dry run."
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "1 to `decisions.max-inputs` inputs (R18). A name is a formula identifier, unique across inputs and outputs. A null `required` input at evaluation is `Decision.InputInvalid`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,49}$",
+            "maxLength": 50
+          },
+          "type": {
+            "enum": [
+              "TEXT",
+              "NUMBER",
+              "BOOLEAN",
+              "DATE",
+              "DATETIME",
+              "MONEY"
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "1 to `decisions.max-outputs` outputs (R18).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,49}$",
+            "maxLength": 50
+          },
+          "type": {
+            "enum": [
+              "TEXT",
+              "NUMBER",
+              "BOOLEAN",
+              "DATE",
+              "DATETIME",
+              "MONEY"
+            ]
+          }
+        }
+      }
+    },
+    "hitPolicy": {
+      "enum": [
+        "first",
+        "unique",
+        "collect"
+      ],
+      "default": "first",
+      "description": "`first`: the first true row. `unique`: exactly one row may be true (`Decision.Ambiguous` otherwise). `collect`: every true row, in order."
+    },
+    "noMatch": {
+      "enum": [
+        "empty",
+        "error"
+      ],
+      "default": "empty",
+      "description": "`empty`: `matched: false` and null outputs. `error`: `Decision.NoMatch`."
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "description": "1 to `decisions.max-rows` rows, in order (R19). `when` is a BOOLEAN formula over the inputs and nothing else: no `TODAY`, `NOW`, `LOOKUP`, `LOOKUPREQUIRED`, `DECIDE`, `CONVERT`, `FXRATE` or `PRIORVALUE` (`DECISION_PURE`). `then` holds a literal of the output's type for every output. A row whose `when` is literally `true` is a default row.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "when",
+          "then"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 2000,
+            "x-kn-widget": "formula.boolean"
+          },
+          "then": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "0 to `decisions.max-tests` tests (R33). A save runs every test against the table as saved and refuses on a failure (`422 DECISION_TEST_FAILED`). `expect` is `{matched, outputs}` for `first` and `unique`, `{matched, results: [{outputs}]}` for `collect`, or `{error: \"NoMatch\" | \"Ambiguous\"}`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "inputs",
+          "expect"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "inputs": {
+            "type": "object"
+          },
+          "expect": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

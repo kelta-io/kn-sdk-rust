@@ -30,7 +30,7 @@
             "additionalProperties": false,
             "properties": {
               "field": { "type": "string", "minLength": 1, "maxLength": 100 },
-              "op": { "const": "eq" },
+              "op": { "enum": ["eq", "isnull"], "description": "`isnull` (kn-dev spec p8/27 R14) takes a boolean value: `true` matches null." },
               "value": {
                 "description": "A string, number or boolean, or the closed token `{\"$user\": \"id\"}`: the signed-in user's id.",
                 "anyOf": [
@@ -90,7 +90,7 @@
           "description": "Expanded per caller in the manifest. setup-categories is top level only."
         },
         "action": {
-          "enum": ["shell.switch-workspace", "shell.switch-assignment", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
+          "enum": ["shell.profile", "shell.switch-workspace", "shell.switch-assignment", "shell.api-tokens", "shell.impersonate", "shell.theme-mode", "shell.density", "shell.sign-out"],
           "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change."
         }
       },

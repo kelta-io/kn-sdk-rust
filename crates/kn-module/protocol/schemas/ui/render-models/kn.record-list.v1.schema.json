@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json",
   "title": "kn.record-list render model v1",
-  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.",
+  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label. The board and the calendar move records (kn-dev spec p8/31): each card and chip says `movable`, and `busy` while its write runs. The renderer offers no drag or Move on one that is not movable, and sends `move {key, to}` (`to` is `{lane}` on a board, `{day}` on a calendar; `lane` null is the empty lane), `undoMove`, `dismissUndo`, `dismissMoveError`, `moveOpen {key}`, `moveChange {field, value}`, `moveConfirm` and `moveCancel`.",
   "type": "object",
   "required": [
     "status",
@@ -10,6 +10,12 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "barAction": {
+      "type": "object",
+      "required": ["key", "label"],
+      "additionalProperties": false,
+      "properties": { "key": { "type": "string" }, "label": { "type": "string" }, "icon": { "type": "string" } }
+    },
     "link": {
       "type": "object",
       "required": [
@@ -68,6 +74,10 @@
         },
         "richText": {
           "type": "object"
+        },
+        "definedValues": {
+          "$ref": "kn.defined-values.v1.schema.json",
+          "description": "A record detail's read-only dynamic values, using the record's pinned definition set."
         },
         "error": {
           "type": "string"
@@ -277,6 +287,9 @@
             }
           ]
         },
+        "selected": { "type": "boolean", "description": "Kn-dev spec p8/28 R4a: with `selectState` a gallery card is chosen, not followed (no `link`); `selected` says its id is the entry's value." },
+        "movable": { "type": "boolean" },
+        "busy": { "const": true },
         "image": {
           "type": [
             "string",
@@ -285,6 +298,118 @@
         },
         "fields": {
           "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/$defs/display"
+              }
+            }
+          }
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "rows",
+          "count",
+          "sums"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sums": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "splitRow": {
+      "type": "object",
+      "description": "A split list's row (kn-dev spec p8/36 R23): the display value with the stage field's `badge` at the end, then up to three more fields.",
+      "required": [
+        "key",
+        "title",
+        "link",
+        "fields",
+        "selected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "link": {
+          "type": "null"
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "badge": {
+          "$ref": "#/$defs/display"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 3,
           "items": {
             "type": "object",
             "required": [
@@ -312,8 +437,26 @@
         "error",
         "misconfigured",
         "noUser",
-        "ready"
-      ]
+        "ready",
+        "hidden"
+      ],
+      "description": "`hidden` (kn-dev spec p8/27 R3): a list with `limit` whose definition or rows answered `403` or `404`: draw nothing, no error."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Kn-dev spec p8/27 R3: present when the `limit` prop is set. The model then has no `create`, `search` (null), `filters` (empty), `favorite`, `pagination`, `selection` or row actions, and `viewAll`."
+    },
+    "viewAll": {
+      "type": "object",
+      "required": ["label", "link"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "link": { "oneOf": [{ "$ref": "#/$defs/link" }, { "type": "null" }] }
+      },
+      "description": "Kn-dev spec p8/27 R3: with `limit`, the \"View all\" link to `routes.list` with the `collection` (null when the manifest does not list it: draw no link)."
     },
     "title": {
       "type": "string"
@@ -580,7 +723,11 @@
           },
           "selected": {
             "type": "boolean",
-            "description": "With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id."
+            "description": "With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. With a `selection` (kn-dev spec p8/26): the row is chosen (every row of a `filter` selection)."
+          },
+          "title": {
+            "type": "string",
+            "description": "With a `selection`: the row's title, the accessible name of its checkbox after `selection.rowLabel`."
           }
         }
       }
@@ -787,6 +934,7 @@
         "value": {
           "enum": [
             "table",
+            "split",
             "kanban",
             "calendar",
             "gallery"
@@ -926,12 +1074,30 @@
         }
       }
     },
+    "chips": {
+      "type": "array",
+      "description": "With `views`: the applied filter conditions in order (ops/ui-ledger R25, kn-dev spec p8/34 R5). `label` is field, operator and value, relative values in words; the remove button's name is `removeLabel` and it sends `filterRemoveApplied {key}`. Test ids `list-filter-chips`, `filter-chip-<i>`, `filter-chip-remove-<i>`.",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "removeLabel"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "integer", "minimum": 0 },
+          "label": { "type": "string" },
+          "removeLabel": { "type": "string" }
+        }
+      }
+    },
     "notice": {
       "type": "string"
     },
     "moveError": {
       "type": "string"
     },
+    "undo": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/undo"},
+    "moving": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/moving"},
+    "moveLabel": {"type": "string"},
+    "note": {"type": "string"},
     "dialog": {
       "type": "object",
       "required": [
@@ -1072,8 +1238,143 @@
         }
       }
     },
+    "selection": {
+      "type": "object",
+      "required": ["mode", "count", "total", "allOnPage", "headerState", "headerLabel", "rowLabel", "announce", "limit"],
+      "additionalProperties": false,
+      "description": "Present when the list is `selectable`, in table mode, with something to do with a selection (kn-dev spec p8/26 R1, R7): draw a leading checkbox column (a WAI-ARIA multi-select grid, R6). Rows carry `selected` and `title`. Events: `select {key}` (a row's checkbox, Space), `selectRange {from, to}` (Shift+Space, Shift+arrow: row keys), `selectPage {on?}` (the header checkbox toggles; Ctrl/Cmd+A sends `on: true`), `selectAllMatching`, `clearSelection` (Escape, Clear). Absent in a read-only session and in kanban, calendar and gallery modes.",
+      "properties": {
+        "mode": { "enum": ["none", "ids", "filter"] },
+        "count": { "type": "integer", "minimum": 0 },
+        "total": { "type": ["integer", "null"], "description": "`filter`: the N matching rows; else the list's `meta.page.total` when known." },
+        "allOnPage": { "type": "boolean" },
+        "headerState": { "enum": ["checked", "mixed", "unchecked"] },
+        "headerLabel": { "type": "string" },
+        "rowLabel": { "type": "string" },
+        "announce": { "type": ["string", "null"], "description": "The polite live region's text, e.g. `3 selected`." },
+        "limit": { "type": "integer", "minimum": 1, "description": "`list.selection.max`." }
+      }
+    },
+    "bar": {
+      "type": "object",
+      "required": ["label", "countText", "count", "clearLabel", "selectAll", "notice", "actions", "menu", "menuLabel"],
+      "additionalProperties": false,
+      "description": "The bulk bar, present with a selection or a `notice` (kn-dev spec p8/26 R3, R4, R9): a labelled region. `selectAll` offers `selectAllMatching`; `notice` says a selection is over the limit; `actions` (the first three) are buttons and `menu` the rest, each sending `barAction {key}`; `clearSelection` is `clearLabel`. Not present while a `bulkConfirm` or `bulkJob` is.",
+      "properties": {
+        "label": { "type": "string" },
+        "countText": { "type": "string" },
+        "count": { "type": "integer" },
+        "clearLabel": { "type": "string" },
+        "selectAll": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }] },
+        "notice": { "type": ["string", "null"] },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/barAction" } },
+        "menu": { "type": "array", "items": { "$ref": "#/$defs/barAction" } },
+        "menuLabel": { "type": "string" }
+      }
+    },
+    "bulkConfirm": {
+      "type": "object",
+      "required": ["action", "title", "message", "count", "titles", "more", "confirmLabel", "cancelLabel", "check", "busy", "error"],
+      "additionalProperties": false,
+      "description": "The one confirmation of a selection action (kn-dev spec p8/26 R9, R18): a modal with `title`, `message`, the first three record `titles` and `more` (`and N more`). `confirmBulk {}` runs it; `check` (an `update` over 25 rows) is `confirmBulk {dryRun: true}`; `cancelBulk` closes it. While `busy` the create is out. A refusal shows in `error` and keeps the dialog.",
+      "properties": {
+        "action": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "count": { "type": "integer" },
+        "titles": { "type": "array", "items": { "type": "string" } },
+        "more": { "type": ["string", "null"] },
+        "confirmLabel": { "type": "string" },
+        "cancelLabel": { "type": "string" },
+        "check": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }] },
+        "busy": { "type": "boolean" },
+        "error": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["title", "detail"], "additionalProperties": false, "properties": { "title": { "type": "string" }, "detail": { "type": ["string", "null"] } } }] }
+      }
+    },
+    "bulkJob": {
+      "type": "object",
+      "required": ["status", "dryRun", "label", "text", "processed", "total", "succeeded", "failed", "percent", "narrowed", "outcome", "final", "cancel", "failures", "download", "retry", "runForReal", "dismissLabel"],
+      "additionalProperties": false,
+      "description": "The job's progress and result panel in place of the bar (kn-dev spec p8/26 R11): `text` (`120 of 300 · 118 done · 2 failed`), a bar at `percent`, `narrowed` (`300 → 297 records you can edit`), `cancel` (`cancelJob`) until the job ends, then `outcome`, the `failures` (row title, message, field; `moreFailures` shows 20 more), `download` (`downloadResults`: a `files.save` of the results CSV), `retry` (`retryFailed`: opens the confirmation again for the failed rows, which stay selected), `runForReal` (after a dry run: `runForReal`), and `dismissJob`.",
+      "properties": {
+        "status": { "enum": ["queued", "running", "completed", "failed", "cancelled"] },
+        "dryRun": { "type": "boolean" },
+        "label": { "type": "string" },
+        "text": { "type": ["string", "null"] },
+        "processed": { "type": "integer" },
+        "total": { "type": "integer" },
+        "succeeded": { "type": "integer" },
+        "failed": { "type": "integer" },
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "narrowed": { "type": ["string", "null"] },
+        "outcome": { "type": "string" },
+        "final": { "type": "boolean" },
+        "cancel": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label", "busy"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "busy": { "type": "boolean" } } }] },
+        "failures": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["status", "title", "rows", "more", "loadingText", "errorText"],
+              "additionalProperties": false,
+              "properties": {
+                "status": { "enum": ["loading", "ready", "error"] },
+                "title": { "type": "string" },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["key", "title", "message", "code", "field"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": { "type": "string" },
+                      "title": { "type": "string" },
+                      "message": { "type": "string" },
+                      "code": { "type": "string" },
+                      "field": { "type": ["string", "null"] }
+                    }
+                  }
+                },
+                "more": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label", "count"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "count": { "type": "integer" } } }] },
+                "loadingText": { "type": "string" },
+                "errorText": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "download": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }] },
+        "retry": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label", "count"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "count": { "type": "integer" } } }] },
+        "runForReal": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }] },
+        "dismissLabel": { "type": "string" }
+      }
+    },
+    "export": {
+      "type": "object",
+      "required": ["label", "items", "formats", "notice", "disabled"],
+      "additionalProperties": false,
+      "description": "The toolbar's Export menu (kn-dev spec p8/26 R26), present when the caller holds `EXPORT_RECORDS` and may read the collection, selectable or not. `export {scope: \"view\"|\"selected\", format: \"csv\"|\"json\"}` makes the core emit a `files.save` of `GET /api/{collection}/_export` built from the list's own query and columns; `selected` is offered with a chosen-ids selection (disabled over 200 ids). `disabled` (a read-only session or a preview): draw inert; a press reports `inert`.",
+      "properties": {
+        "label": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "enum": ["view", "selected"] },
+              "label": { "type": "string" },
+              "disabled": { "type": "object", "required": ["reason"], "additionalProperties": false, "properties": { "reason": { "type": "string" } } }
+            }
+          }
+        },
+        "formats": { "type": "array", "items": { "type": "object", "required": ["value", "label"], "additionalProperties": false, "properties": { "value": { "enum": ["csv", "json"] }, "label": { "type": "string" } } } },
+        "notice": { "type": ["string", "null"] },
+        "disabled": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["reason"], "additionalProperties": false, "properties": { "reason": { "type": "string" } } }] }
+      }
+    },
     "body": {
-      "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
+      "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `split` (kn-dev spec p8/36: the list beside its record; `open {key}` chooses, `groups` as the table's), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
       "oneOf": [
         {
           "type": "object",
@@ -1229,67 +1530,7 @@
               "type": "string"
             },
             "groups": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "key",
-                  "label",
-                  "rows",
-                  "count",
-                  "sums"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "key": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "label": {
-                    "type": "string"
-                  },
-                  "rows": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "count": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "sums": {
-                    "oneOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "required": [
-                            "label",
-                            "value"
-                          ],
-                          "additionalProperties": false,
-                          "properties": {
-                            "label": {
-                              "type": "string"
-                            },
-                            "value": {
-                              "type": "string"
-                            }
-                          }
-                        }
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
+              "$ref": "#/$defs/groups"
             }
           }
         },
@@ -1467,10 +1708,13 @@
                         "required": [
                           "key",
                           "title",
-                          "link"
+                          "link",
+                          "movable"
                         ],
                         "additionalProperties": false,
                         "properties": {
+                          "movable": { "type": "boolean" },
+                          "busy": { "const": true },
                           "key": {
                             "type": "string"
                           },
@@ -1505,6 +1749,42 @@
                 "string",
                 "null"
               ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "label",
+            "cards",
+            "fetching"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "split"
+            },
+            "fetching": {
+              "type": "boolean"
+            },
+            "pagination": {
+              "$ref": "#/properties/pagination"
+            },
+            "label": {
+              "type": "string"
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/splitRow"
+              }
+            },
+            "groupNotice": {
+              "type": "string"
+            },
+            "groups": {
+              "$ref": "#/$defs/groups"
             }
           }
         }

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-export.v1.schema.json",
+  "title": "Audit export v1 (the audit-exports resource)",
+  "description": "One audit export (kn-dev spec p10/19 R36): the bundle `kn audit verify` takes, built as parts by the job `core.audit.export`; part 1 is `manifest.json`. Parts are fetched by the requester only and erased `audit.export.keep-days` after completion.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "audit-exports"
+    },
+    "id": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "status",
+        "format"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "PENDING",
+            "COMPLETE",
+            "FAILED",
+            "ERASED"
+          ]
+        },
+        "errorCode": {
+          "enum": [
+            "EXPORT_TOO_LARGE",
+            "EXPORT_ERROR",
+            null
+          ]
+        },
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "format": {
+          "const": "kn-audit-export.v1"
+        },
+        "blockCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rowCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "requestedBy": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "audit-exports"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "class": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,32}$"
+                },
+                "from": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "to": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "format": {
+                  "const": "kn-audit-export.v1"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

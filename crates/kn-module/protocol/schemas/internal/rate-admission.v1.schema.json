@@ -202,6 +202,12 @@
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
+        "appId": {
+          "description": "The client id of the connected app an `amr` `app` token was issued to (kn-dev spec p10/15 R17): core adds the app's key from its registry's budget, else from `edge.rate-limit.app-per-minute`. Absent for every other credential.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
         "orgNodeId": {
           "description": "The credential's verified nid (kn-dev spec p9/11 R21): core adds the node key of the nearest rate.node-share at or above it.",
           "type": "string",
@@ -454,6 +460,7 @@
             "tenant",
             "user",
             "node",
+            "app",
             "guest-calls",
             "guest-records"
           ]
@@ -557,6 +564,8 @@
                   "pat-ip",
                   "tenant",
                   "user",
+                  "node",
+                  "app",
                   "guest-calls",
                   "guest-records"
                 ]
@@ -653,6 +662,8 @@
                   "none",
                   "tenant",
                   "user",
+                  "node",
+                  "app",
                   "guest-calls",
                   "guest-records"
                 ]

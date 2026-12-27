@@ -3,11 +3,13 @@
   "records": [
     {
       "name": "conformance_stub_calls",
+      "idPrefix": "csc",
       "displayName": "Conformance stub calls",
       "description": "One record per call the conformance stub got, written by its principal: what it was called with, never a token."
     },
     {
       "name": "conformance_stub_items",
+      "idPrefix": "csi",
       "displayName": "Conformance stub items",
       "description": "Records a case writes so the stub's records subscription is told."
     }

@@ -247,11 +247,15 @@ IDENTICAL to approved Dev224: its digest vectors prove hash framing ONLY, not se
 20-sidecar-hash-vectors.json separately binds ASCII `kn-config-sidecar` NUL `v1` NUL then three
 BE-u64-length/UTF8 fields(type,key,pointer). No hashed natural item key substitutes.
 
-Paths follow approved `<type>/k~<key>.json`, maximal180-byte encoded token chunks and
-`<type>/k~<chunk1>/.../k~<chunkN>/item.json`, every chunk prefixed, max8192 ASCII bytes/64chunks.
-Only lowercase ASCII/digits/_/- stay literal in keys; every other UTF8 byte uppercase%HH;
-never split an escape, normalize Unicode or permit a device/traversal alias. Type directories
-also need reserved-name validation. Env leaf `environments/e~<label>.json`, label lowercase
+Short item paths use `<type>/k~<key>.json` with literal ASCII letters, digits, `_`, `-` and
+`.`; remaining UTF8 bytes use uppercase `%HH`. Keys with uppercase ASCII letters append `~`
+and a lowercase hexadecimal bitmap of uppercase ASCII letter positions (first ASCII letter
+is bit0, ignoring nonletters). This preserves case-fold uniqueness. If the payload exceeds180
+bytes, use the original encoding (only lowercase ASCII/digits/_/- literal) in maximal
+180-byte token-aligned chunks: `<type>/k~<chunk1>/.../k~<chunkN>/item.json` for multiple chunks.
+Readers also accept the original short paths. Each chunk is prefixed, with max8192 ASCII
+bytes/64chunks; never split an escape, normalize Unicode or permit a device/traversal alias.
+Type directories also need reserved-name validation. Env leaf `environments/e~<label>.json`, label lowercase
 `[a-z][a-z0-9-]{0,62}`. Sidecars `sidecars/s~<64lowerhex>.EXT`, EXT lowercasealnum1..12.
 The coarse wire path regex alone is NOT canonical-path or filesystem admission.
 

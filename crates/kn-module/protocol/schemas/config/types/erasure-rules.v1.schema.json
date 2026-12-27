@@ -1,0 +1,59 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+  "properties": {
+    "action": {
+      "description": "include pulls the referencing record into the erasure set; exclude keeps a master-detail child out.",
+      "enum": [
+        "include",
+        "exclude"
+      ],
+      "maxLength": 7,
+      "title": "action",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "collectionId": {
+      "description": "The collection whose reference field the rule names. Immutable.",
+      "title": "collectionId",
+      "type": "string",
+      "x-kn-field-type": "MASTER_DETAIL",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "cascade",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "referenceField": {
+      "description": "A LOOKUP or MASTER_DETAIL field of the collection.",
+      "maxLength": 100,
+      "title": "referenceField",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 1
+    }
+  },
+  "required": [
+    "collectionId",
+    "referenceField",
+    "action"
+  ],
+  "title": "Erasure rules",
+  "type": "object",
+  "x-kn-display-field": "referenceField",
+  "x-kn-natural-key": [
+    "collectionId",
+    "referenceField"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "erasure-rules"
+}

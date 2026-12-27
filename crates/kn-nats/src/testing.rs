@@ -446,6 +446,12 @@ const SHARED_READY_TIMEOUT: Duration = Duration::from_secs(120);
 const SHARED_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Passes of an account's emptying before the lease fails.
 const SHARED_EMPTY_ATTEMPTS: u32 = 3;
+/// The shared server's `max_file_store`. Unset, NATS takes three quarters of the free disk, so
+/// the limit followed the node the job ran on. Each stream with `max_bytes` reserves that much of
+/// it, and an account keeps its streams until the next lease empties it: with `KN_AUDIT` at its
+/// seeded 256 MiB (`audit.queue.max-bytes`), every account can reserve 32 GiB together. Twice that
+/// leaves room for another bounded stream. A reservation is bookkeeping: tests write very little.
+const SHARED_MAX_FILE_STORE: u64 = 64 << 30;
 
 /// One pass of [`SharedNats::empty`]: list the account's streams, delete each.
 async fn empty_pass(jetstream: &async_nats::jetstream::Context) -> Result<(), String> {
@@ -463,9 +469,10 @@ async fn empty_pass(jetstream: &async_nats::jetstream::Context) -> Result<(), St
     Ok(())
 }
 
-/// The server config: one JetStream account per slot, each with the user of the same name.
+/// The server config: the store limit, and one JetStream account per slot, each with the user of
+/// the same name.
 fn shared_config() -> String {
-    let mut config = String::from("accounts {\n");
+    let mut config = format!("jetstream {{ max_file_store: {SHARED_MAX_FILE_STORE} }}\naccounts {{\n");
     for slot in 0..SHARED_ACCOUNTS {
         config.push_str(&format!(
             "  s{slot} {{ jetstream: enabled, users: [{{user: s{slot}, password: \"{SHARED_PASSWORD}\"}}] }}\n"
@@ -550,31 +557,56 @@ fn shared_endpoint() -> Result<(String, u16, u16), String> {
     shared_endpoint_named(&shared_name())
 }
 
-/// Concurrent callers (one per nextest process) race on the container name: Docker lets one
-/// create it, and the others wait for it to run. Every path loops until [`SHARED_READY_TIMEOUT`],
-/// never a count of attempts, and the error names the last Docker failure and the last state
-/// seen. A caller removes a container only by the id it inspected, and only once that instance
-/// stayed in one non-running state for [`SHARED_STUCK_AFTER`]: never one another caller is
-/// still starting, nor a newer instance of the same name.
+fn shared_dir(name: &str) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+fn running_endpoint(name: &str) -> Result<(String, u16, u16), String> {
+    let (host, port) = published(name, 4222)?;
+    let (_, monitor_port) = published(name, 8222)?;
+    endpoint_ready(&host, port, monitor_port)?;
+    Ok((host, port, monitor_port))
+}
+
+/// A running fixture serves callers directly. When a fixture needs to start, one process on
+/// the runner creates or recovers it while the others wait on the same lock as its creator.
 fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
+    if shared_state(name)?.is_some_and(|instance| instance.status == "running")
+        && let Ok(endpoint) = running_endpoint(name)
+    {
+        return Ok(endpoint);
+    }
+    let path = shared_dir(name)?.join("startup");
+    let bootstrap = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    bootstrap.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+    wait_for_shared(name)
+}
+
+/// Only the bootstrap lock's holder starts a fixture or replaces a stuck instance. The wait
+/// rechecks Docker after taking the lock because its previous holder may have started the server.
+fn wait_for_shared(name: &str) -> Result<(String, u16, u16), String> {
     let started = Instant::now();
     let deadline = started + SHARED_READY_TIMEOUT;
+    let mut readiness_deadline = None;
     let mut last_error = String::from("none");
     let mut last_state = String::from("not looked at");
     let mut looks = 0_u32;
     // The instance in a non-running state and since when it has been in it.
     let mut waiting: Option<(SharedInstance, Instant)> = None;
-    while Instant::now() < deadline {
+    while Instant::now() < readiness_deadline.map_or(deadline, |ready| deadline.max(ready)) {
         looks += 1;
         match shared_state(name)? {
             Some(instance) if instance.status == "running" => {
                 last_state = format!("running ({})", short_id(&instance.id));
                 waiting = None;
-                let ready = published(name, 4222).and_then(|(host, port)| {
-                    let (_, monitor_port) = published(name, 8222)?;
-                    endpoint_ready(&host, port, monitor_port).map(|()| (host, port, monitor_port))
-                });
-                match ready {
+                match running_endpoint(name) {
                     Ok(endpoint) => return Ok(endpoint),
                     Err(e) => last_error = e,
                 }
@@ -604,7 +636,11 @@ fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
                 last_state = String::from("absent");
                 waiting = None;
                 match start_shared(name) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        // A loaded Docker daemon can return from start after the setup deadline.
+                        // Give the new server its normal readiness window once, after that start.
+                        readiness_deadline.get_or_insert_with(|| Instant::now() + READY_TIMEOUT);
+                    }
                     // Another caller won the name (`Conflict … already in use`): wait for it.
                     Err(e) => last_error = e,
                 }
@@ -719,8 +755,7 @@ impl SharedNats {
         let (host, port, monitor_port) = tokio::task::spawn_blocking(shared_endpoint)
             .await
             .map_err(|e| e.to_string())??;
-        let dir = std::env::temp_dir().join(shared_name());
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = shared_dir(&shared_name())?;
         let deadline = Instant::now() + SHARED_LEASE_TIMEOUT;
         let (slot, lease) = loop {
             let start = usize::try_from(Uuid::new_v4().as_u128() % SHARED_ACCOUNTS as u128).unwrap_or(0);
@@ -928,6 +963,9 @@ mod tests {
             assert!(config.contains(&format!("user: s{slot},")));
         }
         assert_eq!(config.matches("jetstream: enabled").count(), SHARED_ACCOUNTS);
+        // An explicit store limit that holds every account's seeded KN_AUDIT reservation.
+        assert!(config.starts_with(&format!("jetstream {{ max_file_store: {SHARED_MAX_FILE_STORE} }}\n")));
+        const { assert!(SHARED_MAX_FILE_STORE >= SHARED_ACCOUNTS as u64 * (256 << 20)) };
         assert!(shared_name().starts_with("kn-nats-shared-"));
         assert_eq!(shared_name(), shared_name());
     }

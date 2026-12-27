@@ -50,6 +50,13 @@
         "type": "collections"
       }
     },
+    "ownerCustodian": {
+      "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.",
+      "title": "ownerCustodian",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
+    },
     "profileId": {
       "description": "The profile.",
       "title": "profileId",

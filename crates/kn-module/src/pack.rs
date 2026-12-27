@@ -17,7 +17,7 @@
 //!   A module's UI is catalog views in its package, with no UI code;
 //! - the manifest as [`check_manifest`] checks it for [`Source::Seed`]: `protocolVersion`, then
 //!   `manifest.v2.schema.json`, then the cross-references of kn-protocol's
-//!   `scripts/module-manifest.mjs` (`unique`, `wasmComponentUnknown`, `writesOnStar`,
+//!   `scripts/module-manifest.mjs` (`unique`, `wasmComponentUnknown`, `calculatorWorld`, `pureAction`, `writesOnStar`,
 //!   `baseUrlRequired`, `portNamespace`, `portSelf`, `apiAccessImplied`), then the reserved ids.
 //!   The other source rules (`TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, a `kn-` id) depend on who
 //!   registers the version, which a packer cannot know: the platform applies them at fetch, and
@@ -937,6 +937,48 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
                     "names no `wasmComponents[].key`",
                 ));
             }
+        }
+    }
+    // Kn-dev spec p10/06 R3: a calculator runs a component of the calculation world, and no other
+    // capability may run one.
+    let worlds: Vec<(&Value, Option<&str>)> = list(manifest, "wasmComponents")
+        .iter()
+        .filter_map(|c| Some((c.get("key")?, c.get("world").and_then(Value::as_str))))
+        .collect();
+    for member in ["hooks", "validators", "calculators"] {
+        for (i, entry) in list(manifest, member).iter().enumerate() {
+            let Some(component) = entry.get("wasm").and_then(|w| w.get("component")) else {
+                continue;
+            };
+            let Some((_, world)) = worlds.iter().find(|(key, _)| *key == component) else {
+                continue;
+            };
+            if (member == "calculators") != (*world == Some("kn:extension/calculation@1.0.0")) {
+                out.push(Problem::manifest(
+                    Code::InvalidManifest,
+                    Some("calculatorWorld"),
+                    format!("/{member}/{i}/wasm/component"),
+                    "only a calculator runs a component of the calculation world, and a calculator runs no other",
+                ));
+            }
+        }
+    }
+    // Kn-dev spec p10/06 R2: a pure action is a plain http action.
+    for (i, action) in list(manifest, "actions").iter().enumerate() {
+        if action.get("pure").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        let plain = action.get("runtime").and_then(Value::as_str).unwrap_or("http") == "http"
+            && action.get("permission").is_none()
+            && action.get("async").is_none()
+            && action.get("direct").and_then(Value::as_bool) != Some(true);
+        if !plain {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("pureAction"),
+                format!("/actions/{i}/pure"),
+                "a pure action is an http action with no permission, no async wait and no direct call",
+            ));
         }
     }
     for (i, hook) in list(manifest, "hooks").iter().enumerate() {

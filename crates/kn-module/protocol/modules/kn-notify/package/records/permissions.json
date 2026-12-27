@@ -44,6 +44,16 @@
       "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
+    },
+    {
+      "name": "SEND_NOTIFICATIONS",
+      "displayName": "Send notifications",
+      "description": "Send one templated notification to a user on every channel they allow, through the public API",
+      "category": "Email",
+      "sortOrder": 50,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
     }
   ]
 }

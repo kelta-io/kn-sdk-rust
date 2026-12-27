@@ -1,0 +1,115 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
+  "properties": {
+    "description": {
+      "description": "What the surface is for.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "displayName": {
+      "description": "The label.",
+      "maxLength": 100,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "drift": {
+      "default": "NONE",
+      "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform.",
+      "pattern": "^(NONE|MISSING_VIEW|DEFINITION_CHANGED|ORPHAN_OBJECT|BLOCKED_COLUMN)$",
+      "title": "drift",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9
+    },
+    "lastChangeAt": {
+      "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty.",
+      "format": "date-time",
+      "title": "lastChangeAt",
+      "type": "string",
+      "x-kn-field-type": "DATETIME",
+      "x-kn-order": 10
+    },
+    "name": {
+      "description": "The declaration's name. Immutable; the published schema's name carries it.",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "policy": {
+      "default": {},
+      "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers} (R9).",
+      "title": "policy",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "status": {
+      "default": "active",
+      "description": "active, deprecated or retired (R30), or applying or blocked (set by the platform).",
+      "pattern": "^(active|deprecated|retired|applying|blocked)$",
+      "title": "status",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
+    },
+    "sunsetAt": {
+      "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30).",
+      "format": "date",
+      "title": "sunsetAt",
+      "type": "string",
+      "x-kn-field-type": "DATE",
+      "x-kn-order": 6
+    },
+    "supersedes": {
+      "description": "The version this one replaces.",
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "supersedes",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 5
+    },
+    "version": {
+      "description": "The version, 1 or more. Immutable; a breaking change is the next version (R28).",
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "version",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-immutable": true,
+      "x-kn-order": 1
+    },
+    "views": {
+      "default": [],
+      "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3).",
+      "title": "views",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    }
+  },
+  "required": [
+    "name",
+    "version"
+  ],
+  "title": "Analytics schemas",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name",
+    "version"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "analytics-schemas"
+}

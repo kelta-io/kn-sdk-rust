@@ -2,11 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.timeline.v1.schema.json",
   "title": "kn.timeline render model v1",
-  "description": "The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode the web draws the record's activity itself.",
+  "description": "The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode (kn-dev spec p8/25 R20–R22) the core reads the record's `activity-sources` and merges them; `data: none` draws nothing (no record in context, or a system collection), `pending` a placeholder. Events: `more`, `retry {source?}` (none: the list of sources), `edit`, `remove`, `toggleDone`, `confirmRemove`, `cancelRemove`, `download` with `{key}`, and an edit's `change {field, value}`, `search {field, text}`, `save`, `cancel`.",
   "oneOf": [
     {
       "type": "object",
       "required": [
+        "data",
         "label",
         "mode"
       ],
@@ -16,6 +17,388 @@
           "const": "activity"
         },
         "label": {
+          "type": "string"
+        },
+        "data": {
+          "const": "none"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "data",
+        "empty",
+        "emptyText",
+        "entries",
+        "failures",
+        "label",
+        "listFailed",
+        "mode",
+        "more",
+        "moreLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "activity"
+        },
+        "label": {
+          "type": "string"
+        },
+        "data": {
+          "enum": [
+            "pending",
+            "ready"
+          ]
+        },
+        "empty": {
+          "type": "boolean"
+        },
+        "emptyText": {
+          "type": "string"
+        },
+        "listFailed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "retryLabel",
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "retryLabel": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "retryLabel",
+              "source",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "retryLabel": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "actor",
+              "detail",
+              "download",
+              "key",
+              "kind",
+              "note",
+              "source",
+              "time",
+              "timeText",
+              "title",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "entry",
+                  "note",
+                  "stamp",
+                  "task",
+                  "version"
+                ]
+              },
+              "time": {
+                "type": "string"
+              },
+              "timeText": {
+                "type": "string"
+              },
+              "actor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "number"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "number": {
+                        "type": "integer"
+                      }
+                    },
+                    "description": "A version entry: its title opens the History tab at this version."
+                  }
+                ]
+              },
+              "download": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "The source's `link`: `download {key}` saves the file."
+                  }
+                ]
+              },
+              "note": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "actions",
+                      "body",
+                      "busy",
+                      "confirm",
+                      "editedText",
+                      "editing",
+                      "id",
+                      "task"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "description": "The body as `rich-text.v1`, drawn as text, never as HTML; null when empty.",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "editedText": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "task": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "assignee",
+                              "done",
+                              "dueDate",
+                              "dueText",
+                              "overdue"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "done": {
+                                "type": "boolean"
+                              },
+                              "dueDate": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "dueText": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "overdue": {
+                                "type": "boolean"
+                              },
+                              "assignee": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "actions": {
+                        "type": "object",
+                        "required": [
+                          "edit",
+                          "remove",
+                          "toggleDone"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "edit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "remove": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "toggleDone": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "description": "Each control's label, null when the caller may not (R10–R13). Events `edit`, `remove`, `toggleDone` with `{key}`."
+                      },
+                      "busy": {
+                        "type": "boolean"
+                      },
+                      "confirm": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "cancel",
+                              "confirm",
+                              "title"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "title": {
+                                "type": "string"
+                              },
+                              "confirm": {
+                                "type": "string"
+                              },
+                              "cancel": {
+                                "type": "string"
+                              }
+                            },
+                            "description": "Asked after `remove`: `confirmRemove {key}` or `cancelRemove`."
+                          }
+                        ]
+                      },
+                      "editing": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "busy",
+                              "canSave",
+                              "cancelLabel",
+                              "failure",
+                              "fields",
+                              "saveLabel"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "fields": {
+                                "type": "array",
+                                "items": {
+                                  "$ref": "#/$defs/control"
+                                }
+                              },
+                              "busy": {
+                                "type": "boolean"
+                              },
+                              "canSave": {
+                                "type": "boolean"
+                              },
+                              "failure": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "saveLabel": {
+                                "type": "string"
+                              },
+                              "cancelLabel": {
+                                "type": "string"
+                              }
+                            },
+                            "description": "The inline edit: `change {field, value}`, `search {field, text}`, `save`, `cancel`."
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "moreLabel": {
           "type": "string"
         }
       }
@@ -185,5 +568,99 @@
         "selected": {}
       }
     }
-  ]
+  ],
+  "$defs": {
+    "control": {
+      "type": "object",
+      "required": [
+        "disabled",
+        "error",
+        "field",
+        "help",
+        "label",
+        "renderer",
+        "required",
+        "value"
+      ],
+      "description": "One field's control, as `kn.record-control`'s: `renderer` picks the widget (`rich_text` holds the document's JSON text, `reference` carries `reference`, `date` an ISO date), `value` its value.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "value": {},
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "help": {},
+        "disabled": {
+          "type": "boolean"
+        },
+        "reference": {
+          "type": "object",
+          "required": [
+            "collection",
+            "options",
+            "placeholder",
+            "selectedLabel",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "selectedLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "idle",
+                "loading",
+                "ready",
+                "error"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

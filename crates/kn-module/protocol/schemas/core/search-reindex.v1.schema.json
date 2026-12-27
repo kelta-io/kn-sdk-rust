@@ -17,7 +17,8 @@
     },
     "id": {
       "type": "string",
-      "format": "uuid"
+      "pattern": "^sri_[0-9A-Za-z]{22}$",
+      "x-kn-id-prefix": "sri"
     },
     "attributes": {
       "$ref": "#/$defs/attributes"
@@ -30,7 +31,7 @@
       "properties": {
         "self": {
           "type": "string",
-          "pattern": "^/[^/]+/api/admin/search-reindexes/"
+          "pattern": "^/[^/]+/api/admin/search-reindexes/sri_[0-9A-Za-z]{22}$"
         }
       }
     }
@@ -181,7 +182,7 @@
   "examples": [
     {
       "type": "search-reindexes",
-      "id": "019a4b2c-3d4e-7f50-8a61-000000000301",
+      "id": "sri_031VI8jcgSx8cFoV0mJeLZ",
       "attributes": {
         "collection": "tickets",
         "state": "RUNNING",
@@ -192,12 +193,12 @@
         "finishedAt": null
       },
       "links": {
-        "self": "/acme/api/admin/search-reindexes/019a4b2c-3d4e-7f50-8a61-000000000301"
+        "self": "/acme/api/admin/search-reindexes/sri_031VI8jcgSx8cFoV0mJeLZ"
       }
     },
     {
       "type": "search-reindexes",
-      "id": "019a4b2c-3d4e-7f50-8a61-000000000302",
+      "id": "sri_031VI8jcgSx8cFoV0mJeLa",
       "attributes": {
         "collection": null,
         "state": "DONE",
@@ -208,7 +209,7 @@
         "finishedAt": "2026-11-07T03:02:10Z"
       },
       "links": {
-        "self": "/acme/api/admin/search-reindexes/019a4b2c-3d4e-7f50-8a61-000000000302"
+        "self": "/acme/api/admin/search-reindexes/sri_031VI8jcgSx8cFoV0mJeLa"
       }
     }
   ]

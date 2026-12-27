@@ -9,12 +9,16 @@
   "properties": {
     "actor": {
       "type": "object",
-      "required": ["type", "userId", "tenantId", "login"],
+      "required": ["type", "kind", "userId", "tenantId", "login"],
       "additionalProperties": false,
       "properties": {
         "type": {
           "enum": ["user", "platform-admin", "operator", "system", "anonymous"],
           "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in."
+        },
+        "kind": {
+          "enum": ["person", "token", "app", "service", "delegated", "agent", "platform-admin", "operator", "system", "anonymous"],
+          "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type."
         },
         "userId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
         "tenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }], "description": "Set only for a platform admin on a platform event." },
@@ -24,19 +28,16 @@
           "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window."
         },
         "via": {
-          "oneOf": [
-            {
-              "type": "object",
-              "required": ["type", "userId"],
-              "additionalProperties": false,
-              "properties": {
-                "type": { "const": "module" },
-                "userId": { "type": "string", "format": "uuid", "description": "The install's service principal (the delegated token's `act.sub`)." }
-              }
-            },
-            { "type": "null" }
-          ],
-          "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent."
+          "type": ["object", "null"],
+          "required": ["type", "userId"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["module", "staff"], "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor." },
+            "userId": { "type": "string", "format": "uuid", "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`)." },
+            "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it." },
+            "kind": { "enum": ["integration", "agent"], "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`." }
+          },
+          "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)"
         },
         "orgNode": {
           "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
@@ -59,7 +60,7 @@
           "required": ["type", "id", "name"],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment", "org-node-domain", "org-node-email-domain"] },
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "collection", "document", "org-node", "org-assignment", "org-assignment-node", "org-node-domain", "org-node-email-domain", "org-node-offboarding", "record", "seal-rule", "lifecycle", "data-snapshot", "snapshot-spec", "calculation-run", "flow-run", "audit-export", "audit-verification", "audit-chain", "audit-signing-key", "connector", "analytics-schema", "analytics-grant", "analytics", "erasure-request", "erasure-rule", "legal-hold", "retention-policy", "field-definition-set", "field-definition", "llm-model", "llm-call"] },
             "id": { "type": "string", "minLength": 1, "maxLength": 200 },
             "name": { "type": ["string", "null"], "maxLength": 320 }
           }

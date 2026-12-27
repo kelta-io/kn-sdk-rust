@@ -196,12 +196,28 @@
     "list-view-modes.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
       "additionalProperties": false,
-      "description": "Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.",
+      "description": "Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `endDateField` (kn-dev spec p8/31 R12) of the same type as `dateField` and another field, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type. `split` (kn-dev spec p8/36) needs no field.",
       "properties": {
         "calendar": {
           "additionalProperties": false,
           "properties": {
             "dateField": {
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": {
+                  "attribute": "collectionId"
+                }
+              }
+            },
+            "endDateField": {
+              "description": "Kn-dev spec p8/31 R12: the field a calendar move of `dateField` shifts by the same difference.",
               "maxLength": 100,
               "minLength": 1,
               "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
@@ -312,6 +328,33 @@
                   "attribute": "collectionId"
                 }
               }
+            }
+          },
+          "type": "object"
+        },
+        "split": {
+          "additionalProperties": false,
+          "properties": {
+            "lineFields": {
+              "description": "Kn-dev spec p8/36 R23: the fields on a row's second line, in order. Without it, the first visible columns that are neither the display field nor the stage field.",
+              "items": {
+                "maxLength": 100,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "fields",
+                  "within": {
+                    "attribute": "collectionId"
+                  }
+                }
+              },
+              "maxItems": 3,
+              "type": "array",
+              "uniqueItems": true
             }
           },
           "type": "object"
@@ -630,7 +673,8 @@
         "table",
         "kanban",
         "calendar",
-        "gallery"
+        "gallery",
+        "split"
       ],
       "title": "mode",
       "type": "string",

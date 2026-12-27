@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/audit.record.v1.schema.json",
+  "title": "audit.record v1",
+  "description": "The core tool `audit.record` (kn-dev spec p10/19 R17): one audit row of the tenant's own custom.* type as the run's actor, with the checks of `POST /api/audit-records`. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventType"
+      ],
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+          "maxLength": 120,
+          "description": "The tenant's own audit type (`audit-custom-types`), `custom.<segment>`."
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 256
+            }
+          }
+        },
+        "details": {
+          "type": "object",
+          "description": "At most 8 KiB, checked against the type's `detailsSchema`."
+        },
+        "occurredAt": {
+          "type": "string",
+          "description": "Within `audit.record.max-skew-seconds` of now; default now."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

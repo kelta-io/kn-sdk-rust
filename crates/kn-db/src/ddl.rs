@@ -137,6 +137,32 @@ pub mod names {
         }
     }
 
+    /// The exclusion constraint of a range key ([`DdlOp::CreateRangeKey`], kn-dev spec p2/48
+    /// R11): `rk_<t>_<h>`, where `<h>` is the first 12 hex digits of the SHA-256 of the item: its
+    /// scope, its range kind, its `from` and `to` columns and its key columns, in order, each
+    /// field followed by a NUL byte (so joined names cannot collide). Computed from the
+    /// definition to find a constraint (reconcile, a `23P01`'s constraint), never parsed.
+    pub fn range_key<S: AsRef<str>>(
+        table: &str,
+        key: &[S],
+        from: &str,
+        to: &str,
+        kind: RangeKind,
+        scope: UniqueScope,
+    ) -> String {
+        let mut hasher = Sha256::new();
+        for part in [scope.tag(), kind.tag(), from, to] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+        for column in key {
+            hasher.update(column.as_ref().as_bytes());
+            hasher.update([0]);
+        }
+        let hex: String = hasher.finalize().iter().take(6).map(|b| format!("{b:02x}")).collect();
+        bounded(&format!("rk_{table}_{hex}"))
+    }
+
     /// The foreign key of a reference column.
     pub fn reference(table: &str, column: &str) -> String {
         bounded(&format!("fk_{table}_{column}"))
@@ -150,6 +176,15 @@ pub mod names {
     /// The unique index of a unique field's column.
     pub fn unique(table: &str, column: &str) -> String {
         bounded(&format!("uq_{table}_{column}"))
+    }
+
+    /// The expression index of a defined-values column's part ([`DdlOp::CreateExpressionIndex`],
+    /// kn-dev spec p10/11 R34): `ex_<t>_<c>_<h>`, `<h>` the first 12 hex digits of the SHA-256 of
+    /// the part's text (`set`, or `key:<key>:<cast>`). Compute it from the definition, never parse it.
+    pub fn expression_index(table: &str, column: &str, part: &ExpressionPart) -> String {
+        let digest = Sha256::digest(part.text().as_bytes());
+        let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        bounded(&format!("ex_{table}_{column}_{hex}"))
     }
 
     /// The unique index of a unique key ([`DdlOp::CreateUniqueKey`], spec p2/05 D6):
@@ -166,9 +201,84 @@ pub mod names {
     }
 }
 
+/// The part of a `DEFINED_VALUES` column an expression index covers (kn-dev spec p10/11 R34).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ExpressionPart {
+    /// `(<c> ->> 'set')`: the pin, which finds the records of a set (R16).
+    Set,
+    /// `((<c> #>> '{values,<key>}')<cast>)`: one declared filter key.
+    Key {
+        /// The item key (`^[a-z][A-Za-z0-9_]{0,63}$`).
+        key: String,
+        /// The cast to the key's declared type.
+        cast: KeyCast,
+    },
+}
+
+/// The cast of an indexed key: only casts PostgreSQL marks immutable, so an index can hold them. A
+/// date or an instant is indexed as its ISO text, which orders as the date does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyCast {
+    /// No cast: text, and ISO dates and instants.
+    Text,
+    /// `::bigint`.
+    Integer,
+    /// `::numeric`.
+    Numeric,
+    /// `::double precision`.
+    Float,
+    /// `::boolean`.
+    Boolean,
+}
+
+impl KeyCast {
+    /// The cast's SQL suffix.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Text => "",
+            Self::Integer => "::bigint",
+            Self::Numeric => "::numeric",
+            Self::Float => "::double precision",
+            Self::Boolean => "::boolean",
+        }
+    }
+}
+
+impl ExpressionPart {
+    fn text(&self) -> String {
+        match self {
+            Self::Set => "set".to_owned(),
+            Self::Key { key, cast } => format!("key:{key}:{}", cast.suffix()),
+        }
+    }
+
+    /// The expression over `column` (already quoted, optionally table-qualified), as the index
+    /// and every query that uses it write it.
+    pub fn expression(&self, column: &str) -> Result<String> {
+        Ok(match self {
+            Self::Set => format!("(({column}) ->> 'set')"),
+            Self::Key { key, cast } => {
+                let valid = key.len() <= 64
+                    && key.starts_with(|c: char| c.is_ascii_lowercase())
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                if !valid {
+                    return Err(DbError::InvalidName {
+                        kind: "defined key",
+                        reason: "a key is a lowercase letter and up to 63 letters, digits or underscores",
+                    });
+                }
+                format!("((({column}) #>> '{{values,{key}}}'){})", cast.suffix())
+            }
+        })
+    }
+}
+
 /// The most columns a unique key takes: PostgreSQL's 32 index columns, one taken by
 /// `tenant_id` (spec p2/05, Unique constraints contract).
 pub const UNIQUE_KEY_MAX_COLUMNS: usize = 31;
+
+/// The most key columns a range key takes besides its range (kn-dev spec p2/48 R1, §5 Q4).
+pub const RANGE_KEY_MAX_COLUMNS: usize = 8;
 
 /// The largest precision of a [`ColumnType::Numeric`] (spec p2/05, Storage contract additions).
 pub const NUMERIC_MAX_PRECISION: u8 = 38;
@@ -200,6 +310,8 @@ pub enum ColumnType {
     /// `bytea`: an encrypted field's envelope (spec p2/21). No storage type maps to it: a field
     /// takes it only from its `encrypted` attribute.
     Bytea,
+    /// `character(3)`: the currency code beside a money amount's minor units (spec p10/03 R3, C7).
+    Char3,
     /// `numeric(<precision>,<scale>)`: precision 1 to 38, scale 0 to the precision. A value
     /// outside that is refused by [`render`] (construct it with [`ColumnType::numeric`] to check
     /// early).
@@ -213,7 +325,7 @@ pub enum ColumnType {
 
 impl ColumnType {
     /// Every column type without a type modifier ([`ColumnType::Numeric`] is the one with one).
-    pub const ALL: [ColumnType; 11] = [
+    pub const ALL: [ColumnType; 12] = [
         ColumnType::Text,
         ColumnType::TextArray,
         ColumnType::Integer,
@@ -225,6 +337,7 @@ impl ColumnType {
         ColumnType::Jsonb,
         ColumnType::Uuid,
         ColumnType::Bytea,
+        ColumnType::Char3,
     ];
 
     /// `numeric(<precision>,<scale>)`, checked: precision 1 to 38, scale 0 to the precision.
@@ -269,6 +382,7 @@ impl ColumnType {
             ColumnType::Jsonb => "jsonb",
             ColumnType::Uuid => "uuid",
             ColumnType::Bytea => "bytea",
+            ColumnType::Char3 => "character(3)",
             ColumnType::Numeric { precision, scale } => {
                 return Cow::Owned(format!("numeric({precision},{scale})"));
             }
@@ -312,17 +426,21 @@ pub enum SystemColumn {
     UpdatedAt,
     /// `updated_by uuid`, no foreign key.
     UpdatedBy,
+    /// `erased_at timestamptz`, null until an erasure anonymizes the record (kn-dev spec p10/08
+    /// R36).
+    ErasedAt,
 }
 
 impl SystemColumn {
     /// The template's columns, in table order.
-    pub const ALL: [SystemColumn; 6] = [
+    pub const ALL: [SystemColumn; 7] = [
         SystemColumn::Id,
         SystemColumn::TenantId,
         SystemColumn::CreatedAt,
         SystemColumn::CreatedBy,
         SystemColumn::UpdatedAt,
         SystemColumn::UpdatedBy,
+        SystemColumn::ErasedAt,
     ];
 
     /// The column name.
@@ -334,20 +452,24 @@ impl SystemColumn {
             SystemColumn::CreatedBy => "created_by",
             SystemColumn::UpdatedAt => "updated_at",
             SystemColumn::UpdatedBy => "updated_by",
+            SystemColumn::ErasedAt => "erased_at",
         }
     }
 
     /// The column type.
     pub fn column_type(self) -> ColumnType {
         match self {
-            SystemColumn::CreatedAt | SystemColumn::UpdatedAt => ColumnType::Timestamptz,
+            SystemColumn::CreatedAt | SystemColumn::UpdatedAt | SystemColumn::ErasedAt => ColumnType::Timestamptz,
             _ => ColumnType::Uuid,
         }
     }
 
     /// Whether the column is `NOT NULL`.
     pub fn not_null(self) -> bool {
-        !matches!(self, SystemColumn::CreatedBy | SystemColumn::UpdatedBy)
+        !matches!(
+            self,
+            SystemColumn::CreatedBy | SystemColumn::UpdatedBy | SystemColumn::ErasedAt
+        )
     }
 
     /// The default expression as the catalog shows it, if any.
@@ -429,6 +551,9 @@ pub enum OnDelete {
     SetNull,
     /// `ON DELETE CASCADE`: a `MASTER_DETAIL`.
     Cascade,
+    /// `ON DELETE RESTRICT`: any reference out of a ledger collection (kn-dev spec p10/04 R5), so
+    /// a delete never updates or deletes an entry.
+    Restrict,
 }
 
 /// Where a unique key or a unique field's index holds (kn-dev spec p9/03 R31, C15): per node
@@ -443,6 +568,14 @@ pub enum UniqueScope {
 }
 
 impl UniqueScope {
+    /// The scope's name in a hashed item ([`names::range_key`]).
+    fn tag(self) -> &'static str {
+        match self {
+            UniqueScope::Node => "node",
+            UniqueScope::Tenant => "tenant",
+        }
+    }
+
     /// The index's leading columns after `tenant_id`.
     fn leading(self) -> &'static str {
         match self {
@@ -456,6 +589,35 @@ impl UniqueScope {
         match self {
             UniqueScope::Node => &["tenant_id", "org_node_id"],
             UniqueScope::Tenant => &["tenant_id"],
+        }
+    }
+}
+
+/// The type of a range key's `from` and `to` columns, and so its bounds (kn-dev spec p2/48 R5):
+/// the stored value's meaning, not a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RangeKind {
+    /// `date` columns: `daterange(from, to, '[]')`, closed at both ends. An empty `to` is
+    /// unbounded.
+    Date,
+    /// `timestamptz` columns: `tstzrange(from, to, '[)')`, half-open. An empty `to` is unbounded.
+    DateTime,
+}
+
+impl RangeKind {
+    /// The kind's name in a hashed item ([`names::range_key`]).
+    fn tag(self) -> &'static str {
+        match self {
+            RangeKind::Date => "date",
+            RangeKind::DateTime => "datetime",
+        }
+    }
+
+    /// The range expression of `from` and `to` (quoted columns).
+    fn expression(self, from: &str, to: &str) -> String {
+        match self {
+            RangeKind::Date => format!("daterange({from}, {to}, '[]')"),
+            RangeKind::DateTime => format!("tstzrange({from}, {to}, '[)')"),
         }
     }
 }
@@ -583,6 +745,60 @@ pub enum DdlOp {
         /// The key's scope, as created.
         scope: UniqueScope,
     },
+    /// `rk_<t>_<h>` ([`names::range_key`], kn-dev spec p2/48 R7): `ALTER TABLE … ADD CONSTRAINT …
+    /// EXCLUDE USING gist (tenant_id WITH =, [org_node_id WITH =,] <key columns> WITH =,
+    /// <range of from and to> WITH &&)`. Needs the `btree_gist` extension. Rows that already
+    /// overlap fail it with `23P01` ([`DbError::ExclusionViolation`] naming the constraint).
+    CreateRangeKey {
+        /// The table.
+        table: String,
+        /// 0 to 8 distinct key columns, in order: field columns or audit columns, never `id` or
+        /// `tenant_id`.
+        key: Vec<String>,
+        /// The column that starts the range.
+        from: String,
+        /// The column that ends the range (empty is unbounded).
+        to: String,
+        /// The columns' type: `date` (closed) or `timestamptz` (half-open).
+        kind: RangeKind,
+        /// Per node (`org_node_id` after `tenant_id`) or tenant-wide, as a unique key.
+        scope: UniqueScope,
+    },
+    /// Drops the constraint [`DdlOp::CreateRangeKey`] made for the same item.
+    DropRangeKey {
+        /// The table.
+        table: String,
+        /// The key columns, as created.
+        key: Vec<String>,
+        /// The column that starts the range, as created.
+        from: String,
+        /// The column that ends the range, as created.
+        to: String,
+        /// The columns' type, as created.
+        kind: RangeKind,
+        /// The scope, as created.
+        scope: UniqueScope,
+    },
+    /// `ex_<t>_<c>_<h>` ([`names::expression_index`], kn-dev spec p10/11 R34): `CREATE INDEX … ON
+    /// <table> (tenant_id, <expression of the column's part>)`, on a `jsonb` `DEFINED_VALUES`
+    /// column. The part is the pin (R16) or one declared filter key (R34).
+    CreateExpressionIndex {
+        /// The table.
+        table: String,
+        /// The `DEFINED_VALUES` column.
+        column: String,
+        /// What it indexes.
+        part: ExpressionPart,
+    },
+    /// Drops the index [`DdlOp::CreateExpressionIndex`] made for the same part.
+    DropExpressionIndex {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// The part, as created.
+        part: ExpressionPart,
+    },
     /// The column `org_node_id uuid NOT NULL`, every existing row at the tenant's root, then no
     /// default: `ADD COLUMN … DEFAULT '<tenant>'` and `DROP DEFAULT` in one session, a fast
     /// default with no rewrite (kn-dev spec p9/03 C9, R15, R18). No foreign key (R15).
@@ -627,6 +843,44 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// The row trigger `kn_org_node_frozen` (kn-dev spec p9/12 R27): `BEFORE INSERT OR UPDATE OR
+    /// DELETE … FOR EACH ROW EXECUTE FUNCTION public.kn_org_node_frozen()`, which refuses a write
+    /// at a node an offboarding froze with SQLSTATE `KN409` ([`crate::DbError::OrgNodeOffboarding`]).
+    /// Dropped first, so it is rerunnable.
+    CreateFrozenTrigger {
+        /// The table.
+        table: String,
+    },
+    /// A ledger table's guards (kn-dev spec p10/04 R2, R21): the row trigger `kn_ledger_row_guard`
+    /// (`BEFORE UPDATE OR DELETE`) and the statement trigger `kn_ledger_truncate_guard` (`BEFORE
+    /// TRUNCATE`), both executing `public.kn_ledger_append_only()` (SQLSTATE `P0001`, message
+    /// [`LEDGER_APPEND_ONLY_MESSAGE`]), the deferrable constraint trigger `kn_ledger_balance`
+    /// (`AFTER INSERT`, `INITIALLY DEFERRED`) executing `public.kn_ledger_balanced(...)` (message
+    /// [`LEDGER_UNBALANCED_MESSAGE`]), and the balance index `le_<table>` and the group index
+    /// `lg_<table>`. Dropped first, so it is rerunnable. No role is exempt: the table's owner and
+    /// the platform role fire them alike.
+    CreateLedgerGuards {
+        /// The table.
+        table: String,
+        /// The amount's column (signed minor units).
+        amount_column: String,
+        /// The amount's currency column.
+        currency_column: String,
+        /// The `postingKey` column.
+        posting_key_column: String,
+        /// The `entryGroup` column.
+        entry_group_column: String,
+        /// The `line` column.
+        line_column: String,
+        /// The balance index's columns after `tenant_id`: the account, the dimensions, the
+        /// amount's currency, the effective date.
+        balance_index: Vec<String>,
+    },
+    /// Drops [`DdlOp::CreateLedgerGuards`]'s triggers and indexes, those that exist.
+    DropLedgerGuards {
+        /// The table.
+        table: String,
+    },
     /// The three statement-level triggers that keep a table's meters (kn-dev spec p9/11 R9):
     /// `kn_node_meter_ins`, `_upd` and `_del`, `AFTER … FOR EACH STATEMENT` with their transition
     /// tables (`kn_new`, `kn_old`), each executing `public.kn_node_meter()`, the function core's
@@ -658,6 +912,9 @@ pub enum DdlOp {
     /// `SHARE` mode, so no assignment or user write is in flight. The only value rendered is the
     /// session's tenant.
     RebuildSeatMeters,
+    /// A published analytics schema's statements (kn-dev spec p10/17 C12): the schema, its views
+    /// and grants, the cursor index. See [`crate::analytics`].
+    Analytics(crate::analytics::AnalyticsOp),
 }
 
 /// A meter a [`DdlOp::RebuildNodeMeter`] rebuilds (kn-dev spec p9/11 R9, and the member counts of
@@ -677,6 +934,17 @@ pub const NODE_METER_TRIGGERS: [(&str, &str, &str); 3] = [
     ("kn_node_meter_upd", "UPDATE", "OLD TABLE AS kn_old NEW TABLE AS kn_new"),
     ("kn_node_meter_del", "DELETE", "OLD TABLE AS kn_old"),
 ];
+
+/// The message of the ledger guard's `P0001` refusal of an update, a delete or a truncate.
+pub const LEDGER_APPEND_ONLY_MESSAGE: &str = "kn.ledger.append_only";
+/// The message of the deferred balance trigger's `P0001` refusal.
+pub const LEDGER_UNBALANCED_MESSAGE: &str = "kn.ledger.unbalanced";
+/// The row guard trigger, the truncate guard and the deferred balance trigger of
+/// [`DdlOp::CreateLedgerGuards`].
+pub const LEDGER_TRIGGERS: [&str; 3] = ["kn_ledger_row_guard", "kn_ledger_truncate_guard", "kn_ledger_balance"];
+
+/// The name of the freeze trigger of [`DdlOp::CreateFrozenTrigger`] (kn-dev spec p9/12 R27).
+pub const FROZEN_TRIGGER: &str = "kn_org_node_frozen";
 
 /// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
 /// [`crate::UserTable`]).
@@ -733,6 +1001,39 @@ fn unique_key_columns(columns: &[String]) -> Result<Vec<String>> {
         }
     }
     Ok(columns.to_vec())
+}
+
+/// Checks a range key's columns: 0 to 8 distinct key columns, then `from` and `to`, all distinct,
+/// each a field column or an audit column.
+fn range_key_columns(key: &[String], from: &str, to: &str) -> Result<()> {
+    if key.len() > RANGE_KEY_MAX_COLUMNS {
+        return Err(DbError::InvalidName {
+            kind: "range key",
+            reason: "must have 0 to 8 key columns",
+        });
+    }
+    let mut seen = BTreeSet::new();
+    for column in key.iter().map(String::as_str).chain([from, to]) {
+        match SystemColumn::named(column) {
+            Some(SystemColumn::Id | SystemColumn::TenantId) => {
+                return Err(DbError::InvalidName {
+                    kind: "column",
+                    reason: "id and tenant_id cannot be part of a range key",
+                });
+            }
+            Some(_) => {}
+            None => {
+                field_column(column)?;
+            }
+        }
+        if !seen.insert(column) {
+            return Err(DbError::InvalidName {
+                kind: "range key",
+                reason: "lists a column twice",
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Checks a `public` reference target: a lower-case snake_case table other than `tenant`.
@@ -856,6 +1157,7 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             let action = match on_delete {
                 OnDelete::SetNull => format!("SET NULL ({})", q(&column)),
                 OnDelete::Cascade => "CASCADE".to_owned(),
+                OnDelete::Restrict => "RESTRICT".to_owned(),
             };
             vec![format!(
                 "ALTER TABLE {} ADD CONSTRAINT {} FOREIGN KEY (\"tenant_id\", {}) REFERENCES {target} (\"tenant_id\", \"id\") ON DELETE {action}",
@@ -894,6 +1196,26 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             };
             vec![format!("DROP INDEX {}.{}", schema.quoted(), q(&name))]
         }
+        DdlOp::CreateExpressionIndex { table, column, part } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!(
+                "CREATE INDEX {} ON {} ({}, {})",
+                q(&names::expression_index(&table, &column, part)),
+                qualified(&table),
+                q("tenant_id"),
+                part.expression(&q(&column))?
+            )]
+        }
+        DdlOp::DropExpressionIndex { table, column, part } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!(
+                "DROP INDEX {}.{}",
+                schema.quoted(),
+                q(&names::expression_index(&table, &column, part))
+            )]
+        }
         DdlOp::CreateUniqueKey { table, columns, scope } => {
             let table = table_name(table)?;
             let columns = unique_key_columns(columns)?;
@@ -913,6 +1235,42 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 "DROP INDEX {}.{}",
                 schema.quoted(),
                 q(&names::unique_key_scoped(&table, &columns, *scope))
+            )]
+        }
+        DdlOp::CreateRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => {
+            let table = table_name(table)?;
+            range_key_columns(key, from, to)?;
+            let mut parts = vec![format!("{} WITH =", scope.leading().replace(", ", " WITH =, "))];
+            parts.extend(key.iter().map(|c| format!("{} WITH =", q(c))));
+            parts.push(format!("{} WITH &&", kind.expression(&q(from), &q(to))));
+            vec![format!(
+                "ALTER TABLE {} ADD CONSTRAINT {} EXCLUDE USING gist ({})",
+                qualified(&table),
+                q(&names::range_key(&table, key, from, to, *kind, *scope)),
+                parts.join(", ")
+            )]
+        }
+        DdlOp::DropRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => {
+            let table = table_name(table)?;
+            range_key_columns(key, from, to)?;
+            vec![format!(
+                "ALTER TABLE {} DROP CONSTRAINT {}",
+                qualified(&table),
+                q(&names::range_key(&table, key, from, to, *kind, *scope))
             )]
         }
         DdlOp::AddOrgNodeColumn { table } => {
@@ -980,6 +1338,79 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
         DdlOp::LockTableShare { table } => {
             vec![format!("LOCK TABLE {} IN SHARE MODE", qualified(&table_name(table)?))]
         }
+        DdlOp::CreateFrozenTrigger { table } => {
+            let table = qualified(&table_name(table)?);
+            vec![
+                format!("DROP TRIGGER IF EXISTS {FROZEN_TRIGGER} ON {table}"),
+                format!(
+                    "CREATE TRIGGER {FROZEN_TRIGGER} BEFORE INSERT OR UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.{FROZEN_TRIGGER}()"
+                ),
+            ]
+        }
+        DdlOp::CreateLedgerGuards {
+            table,
+            amount_column,
+            currency_column,
+            posting_key_column,
+            entry_group_column,
+            line_column,
+            balance_index,
+        } => {
+            let table_name = table_name(table)?;
+            let table = qualified(&table_name);
+            let [row, truncate, balance] = LEDGER_TRIGGERS;
+            let mut index = Vec::new();
+            for column in balance_index {
+                index.push(q(&field_column(column)?));
+            }
+            let literal = |column: &String| -> Result<String> { Ok(format!("'{}'", field_column(column)?)) };
+            let arguments = [amount_column, currency_column, posting_key_column]
+                .into_iter()
+                .map(literal)
+                .collect::<Result<Vec<_>>>()?
+                .join(", ");
+            let entry_group = q(&field_column(entry_group_column)?);
+            let line = q(&field_column(line_column)?);
+            let balance_name = names::bounded(&format!("le_{table_name}"));
+            let group_name = names::bounded(&format!("lg_{table_name}"));
+            let schema_q = schema.quoted();
+            vec![
+                format!("DROP TRIGGER IF EXISTS {row} ON {table}"),
+                format!("DROP TRIGGER IF EXISTS {truncate} ON {table}"),
+                format!("DROP TRIGGER IF EXISTS {balance} ON {table}"),
+                format!(
+                    "CREATE TRIGGER {row} BEFORE UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE TRIGGER {truncate} BEFORE TRUNCATE ON {table} \
+                     FOR EACH STATEMENT EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE CONSTRAINT TRIGGER {balance} AFTER INSERT ON {table} DEFERRABLE INITIALLY DEFERRED \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_balanced({arguments})"
+                ),
+                format!("DROP INDEX IF EXISTS {schema_q}.{}", q(&balance_name)),
+                format!(
+                    "CREATE INDEX {} ON {table} (\"tenant_id\", {})",
+                    q(&balance_name),
+                    index.join(", ")
+                ),
+                format!("DROP INDEX IF EXISTS {schema_q}.{}", q(&group_name)),
+                format!(
+                    "CREATE INDEX {} ON {table} (\"tenant_id\", \"org_node_id\", {entry_group}, {line})",
+                    q(&group_name)
+                ),
+            ]
+        }
+        DdlOp::DropLedgerGuards { table } => {
+            let table = qualified(&table_name(table)?);
+            LEDGER_TRIGGERS
+                .iter()
+                .map(|name| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect()
+        }
         DdlOp::AddNodeMeter { table } => {
             let table = qualified(&table_name(table)?);
             NODE_METER_TRIGGERS
@@ -999,6 +1430,7 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 .map(|(name, _, _)| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
                 .collect()
         }
+        DdlOp::Analytics(op) => return crate::analytics::render_op(scope, op),
         DdlOp::RebuildSeatMeters => {
             let tenant = tenant.as_uuid();
             vec![
@@ -1097,6 +1529,8 @@ pub struct CatalogTable {
     pub tree_scope: Option<TreeScope>,
     /// Whether the table has any policy named like a tree policy.
     pub has_tree_policies: bool,
+    /// The names of its user triggers (kn-dev spec p9/12 R27: [`FROZEN_TRIGGER`]).
+    pub triggers: Vec<String>,
 }
 
 impl CatalogTable {
@@ -1165,7 +1599,9 @@ pub enum ConstraintKind {
     ForeignKey,
     /// `CHECK`.
     Check,
-    /// Anything else (exclusion, trigger).
+    /// `EXCLUDE` (a range key's `rk_<t>_<h>`, kn-dev spec p2/48).
+    Exclusion,
+    /// Anything else (trigger).
     Other,
 }
 
@@ -1508,6 +1944,7 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
             "u" => ConstraintKind::Unique,
             "f" => ConstraintKind::ForeignKey,
             "c" => ConstraintKind::Check,
+            "x" => ConstraintKind::Exclusion,
             _ => ConstraintKind::Other,
         };
         if let Some(t) = catalog.tables.get_mut(&table) {
@@ -1551,6 +1988,20 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
                 columns: row.try_get("columns")?,
                 backs_constraint: row.try_get("backs_constraint")?,
             });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, t.tgname::text AS name \
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND NOT t.tgisinternal ORDER BY c.relname, t.tgname",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.triggers.push(row.try_get("name")?);
         }
     }
     let contract = contract_policy(conn).await?;
@@ -1667,6 +2118,72 @@ mod tests {
         assert!(render(&s, &DdlOp::AddNodeMeter { table: "a\"b".into() }).is_err());
     }
 
+    /// Kn-dev spec p10/04 R2, R21: the ledger's guards, golden: the row guard, the truncate guard,
+    /// the deferred balance trigger naming its three columns, the balance and group indexes (each
+    /// dropped first, so it reruns), and the matching drop.
+    #[test]
+    fn ledger_guard_golden_sql() {
+        let s = schema();
+        let op = DdlOp::CreateLedgerGuards {
+            table: "books".into(),
+            amount_column: "f_amount".into(),
+            currency_column: "f_amount_currency".into(),
+            posting_key_column: "f_posting_key".into(),
+            entry_group_column: "f_entry_group".into(),
+            line_column: "f_line".into(),
+            balance_index: vec!["f_account".into(), "f_amount_currency".into(), "f_effective".into()],
+        };
+        let table = "\"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"books\"";
+        let sql = render(&s, &op).unwrap();
+        assert_eq!(
+            sql,
+            vec![
+                format!("DROP TRIGGER IF EXISTS kn_ledger_row_guard ON {table}"),
+                format!("DROP TRIGGER IF EXISTS kn_ledger_truncate_guard ON {table}"),
+                format!("DROP TRIGGER IF EXISTS kn_ledger_balance ON {table}"),
+                format!(
+                    "CREATE TRIGGER kn_ledger_row_guard BEFORE UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE TRIGGER kn_ledger_truncate_guard BEFORE TRUNCATE ON {table} \
+                     FOR EACH STATEMENT EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE CONSTRAINT TRIGGER kn_ledger_balance AFTER INSERT ON {table} DEFERRABLE INITIALLY DEFERRED \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_balanced('f_amount', 'f_amount_currency', 'f_posting_key')"
+                ),
+                "DROP INDEX IF EXISTS \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"le_books\"".to_owned(),
+                format!(
+                    "CREATE INDEX \"le_books\" ON {table} (\"tenant_id\", \"f_account\", \"f_amount_currency\", \"f_effective\")"
+                ),
+                "DROP INDEX IF EXISTS \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lg_books\"".to_owned(),
+                format!(
+                    "CREATE INDEX \"lg_books\" ON {table} (\"tenant_id\", \"org_node_id\", \"f_entry_group\", \"f_line\")"
+                ),
+            ]
+        );
+        let drop = render(&s, &DdlOp::DropLedgerGuards { table: "books".into() }).unwrap();
+        assert_eq!(
+            drop,
+            LEDGER_TRIGGERS
+                .iter()
+                .map(|name| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect::<Vec<_>>()
+        );
+        // A hostile column name never reaches the statement.
+        let hostile = DdlOp::CreateLedgerGuards {
+            table: "books".into(),
+            amount_column: "f_amount'); DROP".into(),
+            currency_column: "c".into(),
+            posting_key_column: "k".into(),
+            entry_group_column: "g".into(),
+            line_column: "l".into(),
+            balance_index: vec!["a".into()],
+        };
+        assert!(render(&s, &hostile).is_err());
+    }
+
     /// Kn-dev spec p9/11 R10: a rebuild names only the session's tenant and the quota's id, and
     /// without `fill` only empties the meter.
     #[test]
@@ -1747,6 +2264,7 @@ mod tests {
             "CREATE TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"work-orders\" (\"id\" uuid NOT NULL, \
              \"tenant_id\" uuid NOT NULL, \"created_at\" timestamp with time zone NOT NULL DEFAULT now(), \
              \"created_by\" uuid, \"updated_at\" timestamp with time zone NOT NULL, \"updated_by\" uuid, \
+             \"erased_at\" timestamp with time zone, \
              CONSTRAINT \"pk_work-orders\" PRIMARY KEY (\"id\"), \
              CONSTRAINT \"tk_work-orders\" UNIQUE (\"tenant_id\", \"id\"), \
              CONSTRAINT \"ck_work-orders_tenant\" CHECK (\"tenant_id\" = '0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e'::uuid));\n\
@@ -1992,6 +2510,14 @@ mod tests {
         assert_ne!(ddl_lock_key(a), ddl_lock_key(b));
     }
 
+    /// Spec p10/03 C7: the currency column is `character(3)`.
+    #[test]
+    fn char3_column() {
+        assert_eq!(ColumnType::Char3.sql(), "character(3)");
+        assert_eq!(ColumnType::from_catalog("character(3)"), Some(ColumnType::Char3));
+        assert_eq!(ColumnType::from_catalog("character(4)"), None);
+    }
+
     #[test]
     fn column_types_round_trip_through_the_catalog_name() {
         for t in ColumnType::ALL.into_iter().chain([ColumnType::Numeric {
@@ -2067,6 +2593,28 @@ mod tests {
         );
     }
 
+    /// Spec p10/03 C1, C7: a money field's two columns, `bigint` and `character(3)`.
+    #[test]
+    fn golden_money_column_sql() {
+        let s = schema();
+        for (column, column_type, sql) in [
+            ("price", ColumnType::BigInt, "bigint"),
+            ("price_currency", ColumnType::Char3, "character(3)"),
+        ] {
+            let op = DdlOp::AddColumn {
+                table: "orders".into(),
+                column: column.into(),
+                column_type,
+            };
+            assert_eq!(
+                render(&s, &op).unwrap(),
+                [format!(
+                    r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "{column}" {sql}"#
+                )]
+            );
+        }
+    }
+
     /// Spec p2/05 D6: `uc_<t>_<h>`, `<h>` the first 12 hex digits of the SHA-256 of the columns
     /// joined by `,`. Joined names that would collide differ, the order matters, a long name is
     /// bounded to 63 bytes, and the name is the same every time.
@@ -2095,6 +2643,166 @@ mod tests {
         assert!(long.starts_with("uc_aaa"), "{long}");
         assert_eq!(long, names::unique_key(&table, &["x"]));
         assert_ne!(long, names::unique_key(&table, &["y"]));
+    }
+
+    #[test]
+    fn range_key_names_and_golden_sql() {
+        let s = schema();
+        let key = vec!["plan".to_owned(), "region".to_owned()];
+        let name = |k: &[String], kind, scope| names::range_key("prices", k, "valid_from", "valid_to", kind, scope);
+        let node = name(&key, RangeKind::Date, UniqueScope::Node);
+        assert!(node.starts_with("rk_prices_"), "{node}");
+        assert_eq!(node.len(), "rk_prices_".len() + 12);
+        assert_eq!(node, name(&key, RangeKind::Date, UniqueScope::Node), "deterministic");
+        // Every part of the item is in the hash.
+        let reordered = vec!["region".to_owned(), "plan".to_owned()];
+        for other in [
+            name(&key, RangeKind::Date, UniqueScope::Tenant),
+            name(&key, RangeKind::DateTime, UniqueScope::Node),
+            name(&reordered, RangeKind::Date, UniqueScope::Node),
+            name(&key[..1], RangeKind::Date, UniqueScope::Node),
+            names::range_key(
+                "prices",
+                &key,
+                "valid_to",
+                "valid_from",
+                RangeKind::Date,
+                UniqueScope::Node,
+            ),
+            names::range_key(
+                "other",
+                &key,
+                "valid_from",
+                "valid_to",
+                RangeKind::Date,
+                UniqueScope::Node,
+            ),
+        ] {
+            assert_ne!(node, other);
+        }
+        // Joined names cannot collide.
+        assert_ne!(
+            name(&["a_b".to_owned(), "c".to_owned()], RangeKind::Date, UniqueScope::Node),
+            name(&["a".to_owned(), "b_c".to_owned()], RangeKind::Date, UniqueScope::Node)
+        );
+
+        let create = |key: Vec<String>, kind, scope| DdlOp::CreateRangeKey {
+            table: "prices".into(),
+            key,
+            from: "valid_from".into(),
+            to: "valid_to".into(),
+            kind,
+            scope,
+        };
+        assert_eq!(
+            render(&s, &create(key.clone(), RangeKind::Date, UniqueScope::Node)).unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" ADD CONSTRAINT "{node}" EXCLUDE USING gist ("tenant_id" WITH =, "org_node_id" WITH =, "plan" WITH =, "region" WITH =, daterange("valid_from", "valid_to", '[]') WITH &&)"#
+            )]
+        );
+        let tenant = name(&[], RangeKind::DateTime, UniqueScope::Tenant);
+        assert_eq!(
+            render(&s, &create(vec![], RangeKind::DateTime, UniqueScope::Tenant)).unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" ADD CONSTRAINT "{tenant}" EXCLUDE USING gist ("tenant_id" WITH =, tstzrange("valid_from", "valid_to", '[)') WITH &&)"#
+            )]
+        );
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::DropRangeKey {
+                    table: "prices".into(),
+                    key: vec![],
+                    from: "valid_from".into(),
+                    to: "valid_to".into(),
+                    kind: RangeKind::DateTime,
+                    scope: UniqueScope::Tenant,
+                }
+            )
+            .unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" DROP CONSTRAINT "{tenant}""#
+            )]
+        );
+
+        let too_many: Vec<String> = (0..=RANGE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        let max: Vec<String> = (0..RANGE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        assert!(render(&s, &create(max, RangeKind::Date, UniqueScope::Node)).is_ok());
+        for key in [
+            too_many,
+            vec!["plan".to_owned(), "plan".to_owned()],
+            vec!["valid_from".to_owned()],
+            vec!["id".to_owned()],
+            vec!["tenant_id".to_owned()],
+            vec!["Plan".to_owned()],
+            vec!["x\" ON pg_class (\"oid".to_owned()],
+        ] {
+            assert!(
+                render(&s, &create(key.clone(), RangeKind::Date, UniqueScope::Node)).is_err(),
+                "{key:?}"
+            );
+        }
+        let same = DdlOp::CreateRangeKey {
+            table: "prices".into(),
+            key: vec![],
+            from: "valid_from".into(),
+            to: "valid_from".into(),
+            kind: RangeKind::Date,
+            scope: UniqueScope::Node,
+        };
+        assert!(render(&s, &same).is_err(), "from and to are distinct");
+    }
+
+    /// Kn-dev spec p10/11 R34: the expression indexes of a defined-values column are rendered from
+    /// names alone, a key outside its pattern is refused, and the name is stable.
+    #[test]
+    fn expression_index_names_and_golden_sql() {
+        let s = schema();
+        let set = DdlOp::CreateExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part: ExpressionPart::Set,
+        };
+        let name = names::expression_index("workers", "details", &ExpressionPart::Set);
+        assert_eq!(
+            render(&s, &set).unwrap(),
+            [format!(
+                r#"CREATE INDEX "{name}" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."workers" ("tenant_id", (("details") ->> 'set'))"#
+            )]
+        );
+        let part = ExpressionPart::Key {
+            key: "taxId".into(),
+            cast: KeyCast::Integer,
+        };
+        let create = DdlOp::CreateExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part: part.clone(),
+        };
+        assert!(
+            render(&s, &create).unwrap()[0].ends_with(r#"("tenant_id", ((("details") #>> '{values,taxId}')::bigint))"#)
+        );
+        assert_ne!(name, names::expression_index("workers", "details", &part));
+        let drop = DdlOp::DropExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part,
+        };
+        assert!(
+            render(&s, &drop).unwrap()[0]
+                .starts_with(r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."ex_workers_details_"#)
+        );
+        for key in ["", "Tax", "a'b", "a}b", "x\" y", "1a"] {
+            let op = DdlOp::CreateExpressionIndex {
+                table: "workers".into(),
+                column: "details".into(),
+                part: ExpressionPart::Key {
+                    key: key.into(),
+                    cast: KeyCast::Text,
+                },
+            };
+            assert!(matches!(render(&s, &op), Err(DbError::InvalidName { .. })), "{key:?}");
+        }
     }
 
     #[test]
@@ -2221,9 +2929,16 @@ mod tests {
         let e2 = format!(
             "org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node})"
         );
-        let up = format!(
-            "({e2} OR org_node_id IN (SELECT c.ancestor_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.descendant_id = {node}))"
+        let node_value = "NULLIF(current_setting('app.current_org_node', true), '')::uuid";
+        let own = format!(
+            "EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node_value} AND c.descendant_id = org_node_id)"
         );
+        let up = format!(
+            "({own} OR EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = org_node_id AND c.descendant_id = {node_value}))"
+        );
+        let assignment = "(SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid)";
+        let read_extras = crate::policy::extras_expression("org_node_id", tenant, assignment, false);
+        let write_extras = crate::policy::extras_expression("org_node_id", tenant, assignment, true);
         let policy = |name: &str, command: &str, to: &str, rest: String| {
             format!("CREATE POLICY {name} ON {QUALIFIED} AS RESTRICTIVE FOR {command} TO {to} {rest}")
         };
@@ -2241,33 +2956,31 @@ mod tests {
                 format!("USING (true) WITH CHECK ({e1})"),
             ),
         ];
-        let mut down = vec![policy(
-            "org_node_reach",
-            "ALL",
-            "SESSION_USER",
-            format!("USING ({e2}) WITH CHECK ({e1})"),
-        )];
+        let writes = |down: &str| {
+            vec![
+                policy(
+                    "org_node_reach",
+                    "ALL",
+                    "SESSION_USER",
+                    format!("USING (({down} OR {read_extras})) WITH CHECK (({e1} OR {write_extras}))"),
+                ),
+                policy(
+                    "org_node_reach_update",
+                    "UPDATE",
+                    "SESSION_USER",
+                    format!("USING (({own} OR {write_extras}))"),
+                ),
+                policy(
+                    "org_node_reach_delete",
+                    "DELETE",
+                    "SESSION_USER",
+                    format!("USING (({e2} OR {write_extras}))"),
+                ),
+            ]
+        };
+        let mut down = writes(&own);
         down.extend(root_writes.clone());
-        let mut down_and_up = vec![
-            policy(
-                "org_node_reach",
-                "ALL",
-                "SESSION_USER",
-                format!("USING ({up}) WITH CHECK ({e1})"),
-            ),
-            policy(
-                "org_node_reach_update",
-                "UPDATE",
-                "SESSION_USER",
-                format!("USING ({e2})"),
-            ),
-            policy(
-                "org_node_reach_delete",
-                "DELETE",
-                "SESSION_USER",
-                format!("USING ({e2})"),
-            ),
-        ];
+        let mut down_and_up = writes(&up);
         down_and_up.extend(root_writes);
         let tenant_set = vec![
             policy(

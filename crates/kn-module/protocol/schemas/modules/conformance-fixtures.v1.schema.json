@@ -112,6 +112,46 @@
         }
       }
     },
+    "connector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "input"
+      ],
+      "description": "The connector kit's inputs (kn-dev spec p10/16 R37), for a version that provides the port `<module-id>.connector`. `operation` and `input` are one valid call of the port's operation `call`; the other inputs are optional and a check that needs one is skipped without it.",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "input": {
+          "type": "object",
+          "description": "A valid input of `operation`."
+        },
+        "conflictInput": {
+          "type": "object",
+          "description": "Another valid input of `operation`, sent under a key already used with `input`."
+        },
+        "slowInput": {
+          "type": "object",
+          "description": "An input that makes the module's vendor answer later than any `timeoutMs` the kit sends; the module must answer inside `timeoutMs` with `Connector.Timeout`."
+        },
+        "failInput": {
+          "type": "object",
+          "description": "An input that makes the module answer an error, with the credentials' planted secrets in reach; the answer must hold none of them."
+        },
+        "callbackInput": {
+          "type": "object",
+          "description": "An input that makes the module report an inbound event through `POST /api/connector-inbound` (R23)."
+        },
+        "effectsOperation": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "A port operation of the same port that answers `{\"count\": n}`, the vendor effects performed under the input's `idempotencyKey`. Without it the replay check compares answers only and is skipped."
+        }
+      }
+    },
     "routes": {
       "type": "object",
       "maxProperties": 200,

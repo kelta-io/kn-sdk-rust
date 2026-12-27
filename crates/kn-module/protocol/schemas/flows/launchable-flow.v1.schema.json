@@ -27,7 +27,7 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "launchable-flows" },
-        "id": { "type": "string", "format": "uuid", "description": "The flow's id: what a launch names as `flow`." },
+        "id": { "type": "string", "pattern": "^flw_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "flw", "description": "The flow's wire id: what a launch names as `flow`." },
         "attributes": { "$ref": "#/$defs/attributes" },
         "links": {
           "type": "object",

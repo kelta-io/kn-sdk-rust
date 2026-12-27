@@ -51,7 +51,7 @@
       "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "description": {
       "anyOf": [
@@ -153,6 +153,22 @@
             "scope": "tenant",
             "type": "permissions"
           }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "systemView": {
+      "anyOf": [
+        {
+          "default": false,
+          "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it.",
+          "readOnly": true,
+          "title": "systemView",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 9
         },
         {
           "type": "null"

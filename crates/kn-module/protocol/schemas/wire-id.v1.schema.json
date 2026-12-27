@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kelta.io/schemas/wire-id.v1.schema.json",
+  "title": "Wire id",
+  "description": "A typed id (kn-dev spec p10/09 R1): a three-letter lowercase prefix naming the resource, an underscore, and 22 base-62 characters holding the UUID's 128 bits big-endian. Case sensitive; exactly one string names each UUID for a prefix. A property that serves an id names its prefix in `x-kn-id-prefix` (a prefix, or `from-type` where the prefix is the one of the resource's own collection).",
+  "type": "string",
+  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+  "minLength": 26,
+  "maxLength": 26
+}

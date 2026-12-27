@@ -17,6 +17,66 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/analytics-grants",
+      "method": "GET",
+      "operationId": "listAnalyticsGrants",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants",
+      "method": "POST",
+      "operationId": "createAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "GET",
+      "operationId": "getAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "PATCH",
+      "operationId": "updateAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "DELETE",
+      "operationId": "deleteAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/audit-events",
       "method": "GET",
       "operationId": "listPlatformAuditEvents",
@@ -33,6 +93,114 @@
       "method": "GET",
       "operationId": "getPlatformAuditEvent",
       "file": "openapi/core/audit.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports",
+      "method": "GET",
+      "operationId": "adminListAuditExports",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports",
+      "method": "POST",
+      "operationId": "adminStartAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}",
+      "method": "GET",
+      "operationId": "adminGetAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}",
+      "method": "DELETE",
+      "operationId": "adminEraseAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}/parts/{n}",
+      "method": "GET",
+      "operationId": "adminDownloadAuditExportPart",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-signing-keys",
+      "method": "GET",
+      "operationId": "adminListAuditSigningKeys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications",
+      "method": "GET",
+      "operationId": "adminListAuditVerifications",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications",
+      "method": "POST",
+      "operationId": "adminStartAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications/{id}",
+      "method": "GET",
+      "operationId": "adminGetAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
       "tree": {
         "scope": "root-only"
       }
@@ -237,6 +405,66 @@
       "method": "GET",
       "operationId": "getPackagedConfigItem",
       "file": "openapi/core/config.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-key-actions",
+      "method": "GET",
+      "operationId": "listDataKeyActions",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-key-actions",
+      "method": "POST",
+      "operationId": "createDataKeyAction",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-key-actions/{id}",
+      "method": "GET",
+      "operationId": "getDataKeyAction",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-keys",
+      "method": "GET",
+      "operationId": "listDataKeys",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-keys/{id}",
+      "method": "GET",
+      "operationId": "getDataKey",
+      "file": "openapi/core/data-keys.yaml",
       "tree": {
         "scope": "root-only"
       }
@@ -1109,6 +1337,174 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/audit-custom-types",
+      "method": "GET",
+      "operationId": "listAuditCustomTypes",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types",
+      "method": "POST",
+      "operationId": "createAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types/{id}",
+      "method": "GET",
+      "operationId": "getAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types/{id}",
+      "method": "DELETE",
+      "operationId": "deleteAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports",
+      "method": "GET",
+      "operationId": "listAuditExports",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports",
+      "method": "POST",
+      "operationId": "startAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}",
+      "method": "GET",
+      "operationId": "getAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}",
+      "method": "DELETE",
+      "operationId": "eraseAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}/parts/{n}",
+      "method": "GET",
+      "operationId": "downloadAuditExportPart",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-records",
+      "method": "POST",
+      "operationId": "createAuditRecord",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-signing-keys",
+      "method": "GET",
+      "operationId": "listAuditSigningKeys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications",
+      "method": "GET",
+      "operationId": "listAuditVerifications",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications",
+      "method": "POST",
+      "operationId": "startAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications/{id}",
+      "method": "GET",
+      "operationId": "getAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/bulk-jobs",
       "method": "GET",
       "operationId": "listBulkJobs",
@@ -1137,6 +1533,102 @@
       "method": "GET",
       "operationId": "listBulkJobResults",
       "file": "openapi/core/bulk-jobs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs",
+      "method": "GET",
+      "operationId": "listCalculationRuns",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs",
+      "method": "POST",
+      "operationId": "createCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "GET",
+      "operationId": "getCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "PATCH",
+      "operationId": "patchCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "DELETE",
+      "operationId": "deleteCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}/subject-retries",
+      "method": "POST",
+      "operationId": "retryCalculationSubjects",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}/subjects",
+      "method": "GET",
+      "operationId": "listCalculationSubjects",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calendar-evaluations",
+      "method": "POST",
+      "operationId": "createCalendarEvaluation",
+      "file": "openapi/core/calendars.yaml",
       "tree": {
         "scope": "reach"
       }
@@ -1209,6 +1701,42 @@
       "method": "GET",
       "operationId": "getConfigGitPush",
       "file": "openapi/core/config-git.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/connector-calls",
+      "method": "POST",
+      "operationId": "createConnectorCall",
+      "file": "openapi/core/connector-calls.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/connector-inbound",
+      "method": "POST",
+      "operationId": "createConnectorInbound",
+      "file": "openapi/core/connector-calls.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/connector-tests",
+      "method": "POST",
+      "operationId": "createConnectorTest",
+      "file": "openapi/core/connector-calls.yaml",
       "tree": {
         "scope": "root-only"
       }
@@ -1337,6 +1865,138 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/data-snapshots",
+      "method": "GET",
+      "operationId": "listDataSnapshots",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots",
+      "method": "POST",
+      "operationId": "captureDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "GET",
+      "operationId": "getDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "PATCH",
+      "operationId": "patchDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "DELETE",
+      "operationId": "deleteDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/_diff",
+      "method": "GET",
+      "operationId": "diffDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/_verify",
+      "method": "GET",
+      "operationId": "verifyDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/items",
+      "method": "GET",
+      "operationId": "listDataSnapshotItems",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/decision-table-evaluations",
+      "method": "POST",
+      "operationId": "createDecisionTableEvaluation",
+      "file": "openapi/core/decisions.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/defined-value-revalidations",
+      "method": "POST",
+      "operationId": "createDefinedValueRevalidation",
+      "file": "openapi/core/defined-fields.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/defined-value-revalidations/{id}",
+      "method": "GET",
+      "operationId": "getDefinedValueRevalidation",
+      "file": "openapi/core/defined-fields.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/document-previews",
       "method": "POST",
       "operationId": "previewDocument",
@@ -1437,6 +2097,18 @@
       "method": "GET",
       "operationId": "getDocumentPage",
       "file": "openapi/core/documents.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/field-definition-sets/{id}/_publish",
+      "method": "POST",
+      "operationId": "publishFieldDefinitionSet",
+      "file": "openapi/core/defined-fields.yaml",
       "tree": {
         "scope": "reach"
       }
@@ -1616,6 +2288,18 @@
       "pattern": "/api/me",
       "method": "GET",
       "operationId": "getMe",
+      "file": "openapi/core/me.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/me",
+      "method": "PATCH",
+      "operationId": "updateMe",
       "file": "openapi/core/me.yaml",
       "tree": {
         "scope": "self"
@@ -2145,6 +2829,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/openapi.json",
+      "method": "GET",
+      "operationId": "getTenantOpenApi",
+      "file": "openapi/core/openapi.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/operation-plans",
       "method": "GET",
       "operationId": "listOperationPlans",
@@ -2187,6 +2883,18 @@
       "file": "openapi/core/operation-plans.yaml",
       "tree": {
         "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/operations",
+      "method": "POST",
+      "operationId": "createAtomicOperations",
+      "file": "openapi/core/operations.yaml",
+      "tree": {
+        "scope": "reach"
       }
     },
     {
@@ -2457,6 +3165,186 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-offboardings",
+      "method": "GET",
+      "operationId": "listOrgNodeOffboardings",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings",
+      "method": "POST",
+      "operationId": "startOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export",
+      "method": "DELETE",
+      "operationId": "eraseOrgNodeExport",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export/manifest",
+      "method": "GET",
+      "operationId": "downloadOrgNodeExportManifest",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export/parts/{n}",
+      "method": "GET",
+      "operationId": "downloadOrgNodeExportPart",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-provisions",
+      "method": "POST",
+      "operationId": "provisionOrgNode",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates",
+      "method": "GET",
+      "operationId": "listOrgNodeTemplates",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates",
+      "method": "POST",
+      "operationId": "createOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-tombstones",
+      "method": "GET",
+      "operationId": "listOrgNodeTombstones",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-tombstones/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeTombstone",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-node-types",
       "method": "GET",
       "operationId": "listOrgNodeTypesAsNodeAdmin",
@@ -2607,6 +3495,30 @@
       "file": "openapi/core/port-calls.yaml",
       "tree": {
         "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/record-transitions",
+      "method": "GET",
+      "operationId": "listRecordTransitions",
+      "file": "openapi/core/record-transitions.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/record-transitions",
+      "method": "POST",
+      "operationId": "createRecordTransition",
+      "file": "openapi/core/record-transitions.yaml",
+      "tree": {
+        "scope": "reach"
       }
     },
     {
@@ -3021,6 +3933,30 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/{collection}/_defined-fields/{field}",
+      "method": "GET",
+      "operationId": "resolveDefinedFields",
+      "file": "openapi/core/defined-fields.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/{collection}/_export",
+      "method": "GET",
+      "operationId": "exportRecords",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/{collection}/_history",
       "method": "GET",
       "operationId": "listCollectionVersions",
@@ -3028,6 +3964,30 @@
       "tree": {
         "scope": "root-only",
         "detail": "needs an all-row read (spec p2/30 C15)"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/{collection}/_postings",
+      "method": "POST",
+      "operationId": "postLedgerEntries",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/{collection}/_reversals",
+      "method": "POST",
+      "operationId": "reverseLedgerGroup",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
       }
     },
     {
@@ -3112,7 +4072,19 @@
       "file": "openapi/core/records.yaml",
       "tree": {
         "scope": "root-only",
-        "detail": "reverts system collections only (spec p2/30 §4)"
+        "detail": "reverts system collections and collections with defined values (spec p10/11 R32)"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/connector-events/{connector}",
+      "method": "POST",
+      "operationId": "deliverConnectorEvent",
+      "file": "openapi/core/connector-events.yaml",
+      "tree": {
+        "scope": "public"
       }
     },
     {
@@ -3575,6 +4547,42 @@
       "owner": "kn-identity",
       "base": "issuer",
       "tenant": true,
+      "pattern": "/impersonations",
+      "method": "GET",
+      "operationId": "listImpersonations",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/impersonations",
+      "method": "POST",
+      "operationId": "openImpersonation",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/impersonations/{id}",
+      "method": "DELETE",
+      "operationId": "endImpersonation",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
       "pattern": "/login",
       "method": "GET",
       "operationId": "signInForm",
@@ -3887,6 +4895,66 @@
       "owner": "kn-notify",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/notify/channel-usage",
+      "method": "GET",
+      "operationId": "listChannelUsage",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/deliveries",
+      "method": "GET",
+      "operationId": "listDeliveries",
+      "file": "openapi/notify/deliveries.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/deliveries/{id}",
+      "method": "GET",
+      "operationId": "getDelivery",
+      "file": "openapi/notify/deliveries.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/destination-verifications",
+      "method": "POST",
+      "operationId": "startDestinationVerification",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/destination-verifications/{id}",
+      "method": "PATCH",
+      "operationId": "confirmDestinationVerification",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/notify/email-messages",
       "method": "GET",
       "operationId": "listEmailMessages",
@@ -3915,6 +4983,30 @@
       "method": "GET",
       "operationId": "getEmailMessage",
       "file": "openapi/notify/email-messages.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/inbox-reads",
+      "method": "POST",
+      "operationId": "markInboxRead",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/notifications",
+      "method": "POST",
+      "operationId": "sendNotification",
+      "file": "openapi/notify/notifications.yaml",
       "tree": {
         "scope": "root-only"
       }
@@ -3977,6 +5069,18 @@
       "file": "openapi/notify/push.yaml",
       "tree": {
         "scope": "root-only"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/web-push-keys/{appId}",
+      "method": "GET",
+      "operationId": "getWebPushKey",
+      "file": "openapi/notify/push.yaml",
+      "tree": {
+        "scope": "self"
       }
     },
     {
@@ -4085,6 +5189,18 @@
       "file": "openapi/modules/kn-mcp.yaml",
       "tree": {
         "scope": "reach"
+      }
+    },
+    {
+      "owner": "module:kn-observability",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-observability/analytics/health",
+      "method": "GET",
+      "operationId": "platformAnalyticsHealth",
+      "file": "openapi/modules/kn-observability.yaml",
+      "tree": {
+        "scope": "root-only"
       }
     },
     {

@@ -1,0 +1,106 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
+  "properties": {
+    "finishReason": {
+      "description": "stop, length, content-filter or other.",
+      "maxLength": 20,
+      "title": "finishReason",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7
+    },
+    "promptName": {
+      "description": "The prompt's name.",
+      "maxLength": 60,
+      "title": "promptName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "promptVersion": {
+      "description": "The prompt version.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "promptVersion",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 4
+    },
+    "protocol": {
+      "description": "The protocol key.",
+      "maxLength": 60,
+      "title": "protocol",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "providerModel": {
+      "description": "The provider's model id.",
+      "maxLength": 200,
+      "title": "providerModel",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "recordedAt": {
+      "description": "When it was recorded or imported.",
+      "format": "date-time",
+      "title": "recordedAt",
+      "type": "string",
+      "x-kn-field-type": "DATETIME",
+      "x-kn-order": 9
+    },
+    "requestHash": {
+      "description": "The canonical request hash (R32).",
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "requestHash",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "response": {
+      "description": "The protocol-normalized answer text.",
+      "title": "response",
+      "type": "string",
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 5
+    },
+    "source": {
+      "default": "IMPORTED",
+      "description": "RECORDED or IMPORTED.",
+      "maxLength": 10,
+      "title": "source",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    },
+    "usage": {
+      "description": "{inputTokens, outputTokens, estimated}.",
+      "title": "usage",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    }
+  },
+  "required": [
+    "requestHash",
+    "protocol",
+    "providerModel",
+    "response"
+  ],
+  "title": "LLM recordings",
+  "type": "object",
+  "x-kn-display-field": "requestHash",
+  "x-kn-natural-key": [
+    "requestHash"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "llm-recordings"
+}

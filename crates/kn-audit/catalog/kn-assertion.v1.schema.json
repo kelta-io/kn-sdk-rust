@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/kn-assertion.v1.schema.json",
+  "title": "Kn-Assertion v1 (the edge-signed caller assertion)",
+  "description": "The claims of the short-lived JWT kn-edge (slice p1/10) signs for every request it forwards to a service, in the request header `Kn-Assertion` (spec p1/06 → Caller identity contract, C22; spec p1/10 → Forwarding, X12). A service learns its caller only from it: core never reads `X-User-*`, `X-Tenant-*` or any similar header, and a request without a verified `sub` is anonymous, never internal. The edge strips any client-supplied `Kn-Assertion` and identity-like header first. JWS compact form; the JOSE header is `$defs/header`: `alg` ES256 (P-256, signed with `aws-lc-rs`), `kid` the RFC 7638 JWK thumbprint (base64url, no padding) of the signing key's public key. Every service verifies with kn-sdk-rust's `kn_service::assertion` against the bootstrap value `KN_ASSERTION_PUBLIC_KEYS` (one or more PEM P-256 public keys; the `kid` picks the key, an unknown `kid` fails). Rotation: every service lists the new public key, then the edge signs with the new private key, then the old public key is removed. The verifier checks the signature, `iss`, `aud` against its own service name, `exp` with 5 s of clock skew, `exp - iat` at most 60 s, `htm` and `htu` against the request it serves (before it strips any prefix), and that `tid` is the tenant of the URL the request addresses. It ignores `cexp`, `cjti`, `cpid` and `capp` (spec p2/02): only the realtime socket, core's module routes (kn-dev spec p4/06 C10, C18, C19; spec p5/01 C13) and a route tagged `credential-source` (kn-dev spec p6/09 C2: a bulk job records the PAT or connected app that created it) read them. `cexp` needs exactly one of `cjti` (with `amr` `oidc`, or `app` with `rsrc`, kn-dev spec p8/07 C6) and `cpid` (with `amr` `pat`); `rsrc` needs `amr` `app` and `cjti`; `capp` needs `amr` `app`; `act` is present exactly when `amr` is `delegated`; `nid` and `aid` are present exactly when `sub` is (kn-dev spec p9/02 C13). Any failure answers `401` `UNAUTHORIZED`. The edge signs `exp` = `iat` + 30 s.",
+  "type": "object",
+  "required": ["iss", "aud", "iat", "exp", "tid", "htm", "htu"],
+  "additionalProperties": false,
+  "properties": {
+    "iss": { "const": "kn-edge" },
+    "aud": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The target service name (the route's `target.service`): `kn-core`, `kn-identity`, …"
+    },
+    "iat": { "type": "integer", "minimum": 0, "description": "Issued at, seconds since the epoch." },
+    "exp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Expiry, seconds since the epoch; at most 60 s after `iat` (the edge uses 30 s)."
+    },
+    "tid": { "type": "string", "format": "uuid", "description": "The tenant the edge resolved from the URL." },
+    "sub": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The signed-in user's id; present only when the request carried a verified credential."
+    },
+    "amr": {
+      "enum": ["oidc", "pat", "service", "delegated", "app", "impersonation"],
+      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user), or a delegated token (`delegated`, kn-dev spec p5/01 C14: `sub` the caller, `act` the install's principal acting for them), or a connected app's user token (`app`, kn-dev spec p5/08 C17: a person acting through an app). A rule that refuses or limits `pat` refuses or limits `service`, `delegated` and `app` too: each is written as `amr != oidc`."
+    },
+    "act": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p5/01 C14, p10/14 R45) The service principal (`delegated`) or staff user (`impersonation`) acting for `sub`: present exactly when `amr` is `delegated` or `impersonation`, and never equal to `sub`. A service decides such a request for both: `sub` as themself and the principal's delegation profile as a grant set."
+    },
+    "ro": {
+      "const": true,
+      "description": "(kn-dev spec p10/14 R45, R46) Only with `amr` `impersonation`: the token is `read-only`, and core's write pipeline refuses every write of it. Absent on a `read-write` one."
+    },
+    "nid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p9/02 C13, R26) The org node of the assignment the credential is bound to: the access token's `org_node`, or the PAT's node. Present exactly when `sub` is, with `aid`. The tenant's root node has the tenant's id. Every verifier refuses `sub` without `nid` and `aid` (`401`), so an edge that predates the org tree is refused, not trusted."
+    },
+    "aid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p9/02 C13, R26) The assignment the credential is bound to: the access token's `org_assignment`, or the PAT's assignment. Present exactly when `sub` is, with `nid`. Core reads it in the request's `TenantTx` and refuses one that is missing, another user's, at another node or not live; a re-created assignment at the same node has another id, so it never stands for a removed one."
+    },
+    "hnid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p9/10 R23) The host node: the org node of the custom host the request arrived on, from the edge's host registry. Present only on a request the edge forwarded for a custom host. Core uses it only to bind a guest; it never changes a signed-in caller's binding (`nid`, `aid`), and kn-identity ignores it."
+    },
+    "htm": {
+      "type": "string",
+      "pattern": "^[A-Z]+$",
+      "description": "The request's method, upper case."
+    },
+    "htu": {
+      "type": "string",
+      "pattern": "^/",
+      "description": "The path and query exactly as forwarded to the service, before the service strips any prefix (`/<slug>/api/…?…`). On a `ws` route the edge removes the `token` query parameter first (spec p2/02 E10), so the credential never reaches the service."
+    },
+    "cip": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 45,
+      "description": "(spec p2/11 C16) The client address the edge resolved (spec p1/10 → Forwarding): audit records it and kn-identity's pre-authentication admission keys on it. A service never reads the address from `X-Forwarded-For`, which is outside this signature. Absent when the edge resolved none."
+    },
+    "cexp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "(spec p2/02 E10) The verified credential's expiry, seconds since the epoch. With `cjti` and `amr` `oidc`: the access token's `exp`, on a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes) or an acting module route (kn-dev spec p5/01 C13). With `cpid` and `amr` `pat`: the PAT's `expiresAt`, only on an acting module route or a `credential-source` route (kn-dev spec p6/09 C2). The service closes the socket with 4001, or ends the event stream, at this time."
+    },
+    "cjti": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp` and `amr` `oidc`, or `amr` `app` on a resource route (kn-dev spec p8/07 C6): the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
+    },
+    "rsrc": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^https?://",
+      "description": "(kn-dev spec p8/07 C5) The resource URI the edge checked a resource token's `aud` against: present only for a resource token (an access token whose `aud` is exactly `[<resource URI>]`) on its own resource route (a module route with `oauthResource: true`). Needs `amr` `app` and `cjti`. Core admits such a caller as a delegation source on that route only (C6)."
+    },
+    "capp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x21-\\x7e]+$",
+      "description": "(kn-dev spec p6/09 C2) The client id of the connected app whose user token (`amr` `app`) the edge verified. Only with `amr` `app`, and only on a route tagged `credential-source`: core records it as the creating credential and checks, before each later batch, that the app still exists and is active."
+    },
+    "cpid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "(kn-dev spec p5/01 C13) The verified PAT's id. Only with `cexp` and `amr` `pat`, and only on an acting module route (`actsFor: \"caller\"`) or a route tagged `credential-source` (kn-dev spec p6/09 C2). On an acting route core binds the delegated token to it, and ends an acting `sse` stream when the revocation view holds `pid.<cpid>`; on a `credential-source` route core records it as the creating credential."
+    }
+  },
+  "allOf": [
+    { "if": { "required": ["cexp"] }, "then": { "required": ["sub"], "oneOf": [{ "required": ["cjti"] }, { "required": ["cpid"] }] } },
+    { "if": { "required": ["amr"], "properties": { "amr": { "enum": ["delegated", "impersonation"] } } }, "then": { "required": ["act"] } },
+    { "if": { "required": ["ro"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "impersonation" } } } },
+    { "if": { "required": ["rsrc"] }, "then": { "required": ["amr", "cjti"], "properties": { "amr": { "const": "app" } } } },
+    { "if": { "required": ["capp"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "app" } } } }
+  ],
+  "dependentRequired": {
+    "sub": ["amr", "nid", "aid"],
+    "nid": ["sub", "aid"],
+    "aid": ["sub", "nid"],
+    "amr": ["sub"],
+    "act": ["amr"],
+    "cjti": ["cexp"],
+    "cpid": ["cexp"],
+    "rsrc": ["cjti"]
+  },
+  "$defs": {
+    "header": {
+      "description": "The JOSE header of the assertion.",
+      "type": "object",
+      "required": ["alg", "kid"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "typ": { "const": "JWT" },
+        "kid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "RFC 7638 thumbprint (SHA-256, base64url without padding) of the signing key's public JWK."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "amr": "oidc",
+      "nid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "aid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+      "htm": "GET",
+      "htu": "/acme/api/me"
+    },
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "htm": "GET",
+      "htu": "/acme/api/tenants?fields%5Btenants%5D=name,slug"
+    },
+    {
+      "iss": "kn-edge",
+      "aud": "kn-core",
+      "iat": 1793500000,
+      "exp": 1793500030,
+      "tid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
+      "amr": "oidc",
+      "nid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "aid": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+      "htm": "GET",
+      "htu": "/acme/ws/realtime",
+      "cexp": 1793500900,
+      "cjti": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901"
+    }
+  ]
+}

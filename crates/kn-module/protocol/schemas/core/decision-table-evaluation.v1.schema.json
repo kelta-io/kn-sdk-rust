@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/decision-table-evaluation.v1.schema.json",
+  "title": "Nonpersisted decision-table evaluations v1",
+  "description": "A dry run of a decision table (kn-dev spec p10/05 R31): nothing is stored. Needs `VIEW_SETUP`.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "decision-table-evaluations"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "inputs"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,99}$",
+              "description": "The name of an active decision table of the tenant. An unknown name is `404`."
+            },
+            "inputs": {
+              "type": "object",
+              "description": "The input values by name; unknown inputs are refused, a wrong type is `DECISION_INPUT_INVALID` (R30)."
+            }
+          }
+        }
+      },
+      "required": [
+        "type",
+        "attributes"
+      ]
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "decision-table-evaluations"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "table",
+                "inputs"
+              ],
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                  "description": "The name of an active decision table of the tenant. An unknown name is `404`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "The input values by name; unknown inputs are refused, a wrong type is `DECISION_INPUT_INVALID` (R30)."
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "attributes"
+          ]
+        }
+      },
+      "required": [
+        "data"
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "decision-table-evaluations"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "table"
+              ],
+              "properties": {
+                "table": {
+                  "type": "string"
+                },
+                "inputs": {
+                  "type": "object"
+                },
+                "result": {
+                  "type": "object",
+                  "description": "The R22 result: `{matched, row, outputs}` for `first` and `unique`, `{matched, results}` for `collect`, with `meta` `{table, version}`.",
+                  "properties": {
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "error": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "Decision.NoMatch",
+                        "Decision.Ambiguous",
+                        "Decision.Limit"
+                      ]
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  },
+                  "description": "An evaluation error, answered `201` so a tester sees why."
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ]
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ]
+    }
+  }
+}

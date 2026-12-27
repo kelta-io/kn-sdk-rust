@@ -108,6 +108,13 @@
       ],
       "description": "(kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version."
     },
+    "framesPage": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "(kn-dev spec p8/35 R7) Whether the component draws the page's own frame, its margins included. A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent, null or false: it does not. A change to it alone keeps `version`: a placed node's contract is the same."
+    },
     "authorPermission": {
       "type": [
         "string",
@@ -471,14 +478,19 @@
           "enum": [
             "boolean",
             "integer",
+            "object",
             "string",
             "string-array"
           ],
-          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
+          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `object` (kn-dev spec p10/11 R36), `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
         },
         "x-kn-icon": {
           "const": true,
           "description": "The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`."
+        },
+        "x-kn-inline": {
+          "const": true,
+          "description": "The builder edits the prop's text in place on its stage (kn-dev spec p2/35 R33): a double click on the node opens a text field when the value is a literal string or a `$message` binding. A string prop only. An annotation: it never changes what validates."
         },
         "x-kn-value-format": {
           "const": true,

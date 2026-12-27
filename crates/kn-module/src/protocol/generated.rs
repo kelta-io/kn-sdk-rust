@@ -19,6 +19,9 @@ pub mod manifest {
         ///A system permission the run's identity must hold to call the action (kn-dev spec p4/04 C7): a name of the tenant's catalog or of the module's own package (`PERMISSION_UNKNOWN` at plan otherwise). Checked by the platform before the call; a run without it raises `Module.Forbidden` and the module is not called. Absent: every run may call the action.
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub permission: ::std::option::Option<ActionPermission>,
+        ///(kn-dev spec p10/06 R2, R31) `true`: the action is a pure function of its parameters, so a calculation kind may name it as its engine. The module promises determinism; the platform checks it by sampled replay.
+        #[serde(default)]
+        pub pure: bool,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub runtime: ::std::option::Option<RemoteRuntime>,
         #[serde(
@@ -91,6 +94,69 @@ pub mod manifest {
                 .map_err(|e: self::error::ConversionError| {
                     <D::Error as ::serde::de::Error>::custom(e.to_string())
                 })
+        }
+    }
+    ///`Calculator`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct Calculator {
+        pub key: Key,
+        ///A calculator is wasm only: determinism by construction (kn-dev spec p10/06 R3).
+        pub runtime: CalculatorRuntime,
+        ///The most one subject's call may take; `calc.subject-timeout-ms` and the platform's hard caps lower it.
+        #[serde(rename = "timeoutMs", default = "defaults::default_u64::<i64, 5000>")]
+        pub timeout_ms: i64,
+        pub wasm: Wasm,
+    }
+    ///A calculator is wasm only: determinism by construction (kn-dev spec p10/06 R3).
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum CalculatorRuntime {
+        #[serde(rename = "wasm")]
+        Wasm,
+    }
+    impl ::std::fmt::Display for CalculatorRuntime {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Wasm => f.write_str("wasm"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for CalculatorRuntime {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "wasm" => Ok(Self::Wasm),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for CalculatorRuntime {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for CalculatorRuntime {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
         }
     }
     ///A collection's `name`: the pattern and length of `collection-definition.v1`'s `name`, so a core collection (`user-entitlements`, `tenant-modules`) and a tenant's hyphenated one are both named. It types a permission or field grant's `collection`, a subscription's `collections` and a hook's `reads`.
@@ -1176,6 +1242,9 @@ pub mod manifest {
     pub struct Manifest {
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub actions: ::std::vec::Vec<Action>,
+        ///(kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time.
+        #[serde(rename = "actorKind", default = "defaults::manifest_actor_kind")]
+        pub actor_kind: ManifestActorKind,
         ///Display only.
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub author: ::std::option::Option<ManifestAuthor>,
@@ -1185,6 +1254,9 @@ pub mod manifest {
             skip_serializing_if = "::std::option::Option::is_none"
         )]
         pub base_url: ::std::option::Option<ManifestBaseUrl>,
+        ///The pure functions calculation kinds name as `engine: {type: wasm, capability: <key>}` (kn-dev spec p10/06 R2, R3). Keys are unique (`unique`); each `wasm.component` is a `wasmComponents` entry of world `kn:extension/calculation@1.0.0` (`calculatorWorld`).
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        pub calculators: ::std::vec::Vec<Calculator>,
         ///The named credentials the module reads (slice p4/04). Keys are unique (`unique`).
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub credentials: ::std::vec::Vec<Credential>,
@@ -1234,6 +1306,66 @@ pub mod manifest {
             skip_serializing_if = "::std::vec::Vec::is_empty"
         )]
         pub wasm_components: ::std::vec::Vec<WasmComponent>,
+    }
+    ///(kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum ManifestActorKind {
+        #[serde(rename = "integration")]
+        Integration,
+        #[serde(rename = "agent")]
+        Agent,
+    }
+    impl ::std::fmt::Display for ManifestActorKind {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Integration => f.write_str("integration"),
+                Self::Agent => f.write_str("agent"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for ManifestActorKind {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "integration" => Ok(Self::Integration),
+                "agent" => Ok(Self::Agent),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for ManifestActorKind {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for ManifestActorKind {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::default::Default for ManifestActorKind {
+        fn default() -> Self {
+            ManifestActorKind::Integration
+        }
     }
     ///Display only.
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2605,7 +2737,7 @@ pub mod manifest {
         ///A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes.
         #[serde(rename = "type", default = "defaults::wasm_component_type")]
         pub type_: WasmComponentType,
-        ///The WIT world the component implements (spec p4/11); its minor versions join the enum.
+        ///The WIT world the component implements (spec p4/11; kn-dev spec p10/06 R3 for `calculation`: imports `log` only); its minor versions join the enum.
         pub world: WasmComponentWorld,
     }
     ///What the module asks for; the lowest of these, the platform's settings and its hard caps applies (spec p4/11).
@@ -2680,7 +2812,7 @@ pub mod manifest {
             WasmComponentType::Component
         }
     }
-    ///The WIT world the component implements (spec p4/11); its minor versions join the enum.
+    ///The WIT world the component implements (spec p4/11; kn-dev spec p10/06 R3 for `calculation`: imports `log` only); its minor versions join the enum.
     #[derive(
         ::serde::Deserialize,
         ::serde::Serialize,
@@ -2696,11 +2828,16 @@ pub mod manifest {
     pub enum WasmComponentWorld {
         #[serde(rename = "kn:extension/write@1.0.0")]
         KnExtensionWrite100,
+        #[serde(rename = "kn:extension/calculation@1.0.0")]
+        KnExtensionCalculation100,
     }
     impl ::std::fmt::Display for WasmComponentWorld {
         fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
             match *self {
                 Self::KnExtensionWrite100 => f.write_str("kn:extension/write@1.0.0"),
+                Self::KnExtensionCalculation100 => {
+                    f.write_str("kn:extension/calculation@1.0.0")
+                }
             }
         }
     }
@@ -2711,6 +2848,7 @@ pub mod manifest {
         ) -> ::std::result::Result<Self, self::error::ConversionError> {
             match value {
                 "kn:extension/write@1.0.0" => Ok(Self::KnExtensionWrite100),
+                "kn:extension/calculation@1.0.0" => Ok(Self::KnExtensionCalculation100),
                 _ => Err("invalid value".into()),
             }
         }
@@ -2757,6 +2895,9 @@ pub mod manifest {
         }
         pub(super) fn hook_writes() -> ::std::vec::Vec<super::FieldName> {
             vec![]
+        }
+        pub(super) fn manifest_actor_kind() -> super::ManifestActorKind {
+            super::ManifestActorKind::Integration
         }
         pub(super) fn manifest_tier() -> super::ManifestTier {
             super::ManifestTier::Tenant
@@ -8443,6 +8584,8 @@ pub mod conformance_fixtures {
             ::std::string::String,
             ConformanceFixturesActionsValue,
         >,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub connector: ::std::option::Option<ConformanceFixturesConnector>,
         ///The credentials the recording API answers `POST /api/module-credential-reads` with, by the manifest's credential key: the secret object (shaped by the type's `secretSchema`).
         #[serde(
             default,
@@ -8564,6 +8707,173 @@ pub mod conformance_fixtures {
             value: ::std::string::String,
         ) -> ::std::result::Result<Self, self::error::ConversionError> {
             value.parse()
+        }
+    }
+    ///The connector kit's inputs (kn-dev spec p10/16 R37), for a version that provides the port `<module-id>.connector`. `operation` and `input` are one valid call of the port's operation `call`; the other inputs are optional and a check that needs one is skipped without it.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct ConformanceFixturesConnector {
+        ///An input that makes the module report an inbound event through `POST /api/connector-inbound` (R23).
+        #[serde(
+            rename = "callbackInput",
+            default,
+            skip_serializing_if = "::serde_json::Map::is_empty"
+        )]
+        pub callback_input: ::serde_json::Map<
+            ::std::string::String,
+            ::serde_json::Value,
+        >,
+        ///Another valid input of `operation`, sent under a key already used with `input`.
+        #[serde(
+            rename = "conflictInput",
+            default,
+            skip_serializing_if = "::serde_json::Map::is_empty"
+        )]
+        pub conflict_input: ::serde_json::Map<
+            ::std::string::String,
+            ::serde_json::Value,
+        >,
+        ///A port operation of the same port that answers `{"count": n}`, the vendor effects performed under the input's `idempotencyKey`. Without it the replay check compares answers only and is skipped.
+        #[serde(
+            rename = "effectsOperation",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub effects_operation: ::std::option::Option<
+            ConformanceFixturesConnectorEffectsOperation,
+        >,
+        ///An input that makes the module answer an error, with the credentials' planted secrets in reach; the answer must hold none of them.
+        #[serde(
+            rename = "failInput",
+            default,
+            skip_serializing_if = "::serde_json::Map::is_empty"
+        )]
+        pub fail_input: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        ///A valid input of `operation`.
+        pub input: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+        pub operation: ConformanceFixturesConnectorOperation,
+        ///An input that makes the module's vendor answer later than any `timeoutMs` the kit sends; the module must answer inside `timeoutMs` with `Connector.Timeout`.
+        #[serde(
+            rename = "slowInput",
+            default,
+            skip_serializing_if = "::serde_json::Map::is_empty"
+        )]
+        pub slow_input: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+    }
+    ///A port operation of the same port that answers `{"count": n}`, the vendor effects performed under the input's `idempotencyKey`. Without it the replay check compares answers only and is skipped.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct ConformanceFixturesConnectorEffectsOperation(::std::string::String);
+    impl ::std::ops::Deref for ConformanceFixturesConnectorEffectsOperation {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<ConformanceFixturesConnectorEffectsOperation>
+    for ::std::string::String {
+        fn from(value: ConformanceFixturesConnectorEffectsOperation) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for ConformanceFixturesConnectorEffectsOperation {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{0,62}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{0,62}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for ConformanceFixturesConnectorEffectsOperation {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for ConformanceFixturesConnectorEffectsOperation {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de>
+    for ConformanceFixturesConnectorEffectsOperation {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`ConformanceFixturesConnectorOperation`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct ConformanceFixturesConnectorOperation(::std::string::String);
+    impl ::std::ops::Deref for ConformanceFixturesConnectorOperation {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<ConformanceFixturesConnectorOperation>
+    for ::std::string::String {
+        fn from(value: ConformanceFixturesConnectorOperation) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for ConformanceFixturesConnectorOperation {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{0,62}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{0,62}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for ConformanceFixturesConnectorOperation {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for ConformanceFixturesConnectorOperation {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for ConformanceFixturesConnectorOperation {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
         }
     }
     ///`ConformanceFixturesCredentialsValue`

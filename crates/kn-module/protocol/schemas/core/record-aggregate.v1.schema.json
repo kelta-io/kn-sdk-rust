@@ -37,7 +37,7 @@
               "additionalProperties": false,
               "properties": {
                 "type": { "const": "collections" },
-                "id": { "type": "string", "format": "uuid" }
+                "id": { "type": "string", "pattern": "^col_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "col" }
               }
             }
           }
@@ -105,7 +105,7 @@
           { "key": { "status": null }, "count": 1, "avg": { "rating": 1 }, "sum": { "rating": 1 } }
         ]
       },
-      "relationships": { "collection": { "data": { "type": "collections", "id": "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70" } } },
+      "relationships": { "collection": { "data": { "type": "collections", "id": "col_02yZUmTs6Qh190PCnJ0dwu" } } },
       "links": { "self": "/acme/api/tickets/_aggregate?avgOf=rating&groupBy=status&sumOf=rating" }
     },
     {
@@ -116,7 +116,7 @@
         "total": 0,
         "groups": [{ "key": {}, "count": 0, "max": { "opened": null } }]
       },
-      "relationships": { "collection": { "data": { "type": "collections", "id": "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70" } } },
+      "relationships": { "collection": { "data": { "type": "collections", "id": "col_02yZUmTs6Qh190PCnJ0dwu" } } },
       "links": { "self": "/acme/api/tickets/_aggregate?filter%5Bstatus%5D%5Beq%5D=nobody&maxOf=opened" }
     }
   ]

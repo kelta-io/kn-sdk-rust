@@ -1,0 +1,47 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive reason is not offered.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "What a person reads.",
+      "maxLength": 200,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "key": {
+      "description": "The natural key. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]{0,99}$",
+      "title": "key",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    }
+  },
+  "required": [
+    "key",
+    "displayName"
+  ],
+  "title": "Erasure reasons",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "key"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "erasure-reasons"
+}

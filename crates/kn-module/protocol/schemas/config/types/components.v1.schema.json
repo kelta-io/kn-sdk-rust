@@ -239,6 +239,10 @@
               "const": true,
               "description": "The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`."
             },
+            "x-kn-inline": {
+              "const": true,
+              "description": "The builder edits the prop's text in place on its stage (kn-dev spec p2/35 R33): a double click on the node opens a text field when the value is a literal string or a `$message` binding. A string prop only. An annotation: it never changes what validates."
+            },
             "x-kn-order": {
               "description": "The prop's position in the inspector, from 0.",
               "minimum": 0,
@@ -252,10 +256,11 @@
               "description": "The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself."
             },
             "x-kn-state": {
-              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
+              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `object` (kn-dev spec p10/11 R36), `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
               "enum": [
                 "boolean",
                 "integer",
+                "object",
                 "string",
                 "string-array"
               ]
@@ -595,6 +600,13 @@
             "$ref": "#/$defs/event"
           },
           "type": "array"
+        },
+        "framesPage": {
+          "description": "(kn-dev spec p8/35 R7) Whether the component draws the page's own frame, its margins included. A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent, null or false: it does not. A change to it alone keeps `version`: a placed node's contract is the same.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "icon": {
           "description": "An icon name of `@kn/ui`'s set; an unknown name shows the default icon.",
@@ -1405,7 +1417,7 @@
       "description": "a11y",
       "title": "a11y",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "authorPermission": {
       "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
@@ -1414,7 +1426,7 @@
       "title": "authorPermission",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "bundle": {
       "description": "`setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own.",
@@ -1465,6 +1477,13 @@
       "title": "events",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
+    },
+    "framesPage": {
+      "description": "Whether the component draws the page's own frame, its margins included (kn-dev spec p8/35 R7). A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent: it does not.",
+      "title": "framesPage",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 15
     },
     "icon": {
       "description": "An icon name of `@kn/ui`'s set; an unknown name shows the default icon.",
@@ -1539,7 +1558,7 @@
       "description": "testIds",
       "title": "testIds",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "version": {
       "description": "The component's contract version (semver).",

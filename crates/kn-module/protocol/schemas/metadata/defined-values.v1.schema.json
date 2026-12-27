@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/defined-values.v1.schema.json",
+  "title": "Defined values v1",
+  "description": "A `DEFINED_VALUES` field's value, its config and an item's conditions (kn-dev spec p10/11 R9, R10, R19). The value is `values` (an object whose members are the item keys of the set the record resolves to) and `set`, the wire id of the `field-definition-sets` row the values were checked against, maintained by the server (R13): a client may send it only equal to the resolved set (`400 definedSetMismatch`).",
+  "$defs": {
+    "Condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "key",
+            "op"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "neq",
+                "in",
+                "notNull"
+              ]
+            },
+            "value": {}
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "any": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Value": {
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "string",
+          "description": "The pinned set (`fds` wire id)."
+        },
+        "values": {
+          "type": "object",
+          "description": "Item key to value."
+        }
+      }
+    },
+    "FieldConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "`fieldTypeConfig` of a `DEFINED_VALUES` field (R9).",
+      "required": [
+        "select"
+      ],
+      "properties": {
+        "select": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 4,
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Selector key to the field of the same collection that supplies it."
+        },
+        "asOf": {
+          "type": "string",
+          "description": "A DATE or DATETIME field of the collection; absent: the write's date."
+        },
+        "fallback": {
+          "enum": [
+            "default",
+            "none"
+          ],
+          "default": "default"
+        },
+        "nodeInheritance": {
+          "enum": [
+            "nearest",
+            "none"
+          ],
+          "default": "none"
+        },
+        "filterKeys": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "type"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "revalidate": {
+          "enum": [
+            "manual",
+            "onPublish"
+          ],
+          "default": "manual"
+        }
+      }
+    }
+  },
+  "$ref": "#/$defs/Value"
+}

@@ -1,0 +1,367 @@
+{
+  "$defs": {
+    "lifecycle.v1": {
+      "$defs": {
+        "createStates": {
+          "description": "The states a record may be created in; default `[initialState]` (R12).",
+          "items": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true,
+          "x-kn-access": true
+        },
+        "need": {
+          "default": "none",
+          "enum": [
+            "none",
+            "optional",
+            "required"
+          ]
+        },
+        "state": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "final": {
+              "default": false,
+              "description": "True: no transition leaves the state.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "An option of the field's picklist.",
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "transition": {
+          "additionalProperties": false,
+          "properties": {
+            "approvalOnly": {
+              "default": false,
+              "description": "True: only an approval outcome fires it (R8).",
+              "type": "boolean"
+            },
+            "displayName": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "effectiveDate": {
+              "$ref": "#/$defs/need"
+            },
+            "from": {
+              "description": "The states it leaves; never a final one.",
+              "items": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "guard": {
+              "description": "A BOOLEAN formula over the record as it would be after the transition's own changes (`inputs` and `set` applied); `PRIORVALUE` and `ISCHANGED` are valid; a null result is false (R5).",
+              "maxLength": 4000,
+              "type": "string",
+              "x-kn-widget": "formula.boolean"
+            },
+            "guardMessage": {
+              "description": "Served as written when the guard is false.",
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "inputs": {
+              "description": "Fields of the collection the request may set in the same write (R7).",
+              "items": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "name": {
+              "description": "Unique in the lifecycle: what a firing names.",
+              "maxLength": 100,
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "type": "string"
+            },
+            "permission": {
+              "description": "A system permission the caller must hold to fire it, by name; absent, `edit` on the record is enough (R6).",
+              "maxLength": 100,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "permissions"
+              }
+            },
+            "reason": {
+              "$ref": "#/$defs/need"
+            },
+            "set": {
+              "description": "Fixed field changes applied on every firing, in order (R7).",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "maxLength": 63,
+                    "type": "string"
+                  },
+                  "value": {}
+                },
+                "required": [
+                  "field",
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "to": {
+              "description": "The state it enters; not one of `from`.",
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The attributes of a `lifecycles` row (kn-dev spec p10/01 R1-R10): a config type with natural key `name`, saved and versioned as one document, in the config tree with history, diff and revert. It binds one single-valued restricted `PICKLIST` field of a user collection to a graph of states and named transitions. Written with `CUSTOMIZE_APPLICATION`; every attribute but `displayName` and `description` is an access attribute (`x-kn-access`, spec p2/31 R21, R49): a plan that changes one lists it in its `access` section, and a PAT needs consent. A save is checked whole (R9): `400 lifecycleField`, `lifecycleState`, `lifecycleTransition`, `FORMULA_INVALID` (a guard, with `meta.diagnostics`), `400 reference` (a permission), `400 unknownAttribute` and `400 fieldUpdateNotAllowed`, each at its pointer. The limits are settings (`lifecycles.max-per-collection`, `lifecycles.max-states`, `lifecycles.max-transitions`). `$defs/state` and `$defs/transition` are the JSON attributes' own schemas.",
+      "properties": {
+        "active": {
+          "default": true,
+          "description": "An inactive lifecycle binds nothing: its field is an ordinary picklist again (R9).",
+          "type": "boolean",
+          "x-kn-access": true
+        },
+        "collection": {
+          "description": "The user collection it governs, by name. Immutable after create (`400 immutable`); the collection cannot be deleted while a lifecycle names it (`409 IN_USE`).",
+          "maxLength": 63,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
+        },
+        "createStates": {
+          "$ref": "#/$defs/createStates"
+        },
+        "description": {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        "displayName": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "field": {
+          "description": "The bound field: a single-valued `PICKLIST` with a restricted option source, not system-maintained, computed, encrypted or immutable, and not the owner field (R2). Immutable; the field cannot be deleted while bound.",
+          "maxLength": 63,
+          "type": "string",
+          "x-kn-access": true,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          }
+        },
+        "initialState": {
+          "description": "The state a create that sends none takes (R12).",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-access": true
+        },
+        "name": {
+          "description": "The natural key, unique per tenant; what a request's `lifecycle` and an approval process's `outcomeTransitions` name. Immutable.",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+          "type": "string"
+        },
+        "states": {
+          "description": "The states: every active option of the picklist, each once (R3).",
+          "items": {
+            "$ref": "#/$defs/state"
+          },
+          "minItems": 1,
+          "type": "array",
+          "x-kn-access": true
+        },
+        "transitions": {
+          "description": "The named transitions (R4).",
+          "items": {
+            "$ref": "#/$defs/transition"
+          },
+          "type": "array",
+          "x-kn-access": true
+        }
+      },
+      "required": [
+        "name",
+        "collection",
+        "field",
+        "initialState",
+        "states",
+        "transitions"
+      ],
+      "title": "lifecycles item v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A declarative state machine on a user collection (kn-dev spec p10/01): one item binds a picklist field to a graph of states and named transitions, each with its guard, permission and required statement. While it is active the field changes only through a transition (`POST /api/record-transitions`). One item is the whole graph, saved and checked as one.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive lifecycle binds nothing: its field is an ordinary picklist again.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 3
+    },
+    "collection": {
+      "description": "The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it.",
+      "maxLength": 63,
+      "title": "collection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "createStates": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/$defs/createStates",
+      "description": "The states a record may be created in; default the initial state.",
+      "title": "createStates",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "description": {
+      "maxLength": 1000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "field": {
+      "description": "The bound picklist field. Immutable; it cannot be deleted while bound.",
+      "maxLength": 63,
+      "title": "field",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 5,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      }
+    },
+    "initialState": {
+      "description": "The state a create that sends none takes.",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "initialState",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "name": {
+      "description": "The natural key, unique per tenant. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "states": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/states",
+      "description": "The states: every active option of the picklist, each once.",
+      "title": "states",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "transitions": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/transitions",
+      "default": [],
+      "description": "The named transitions.",
+      "title": "transitions",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 9
+    }
+  },
+  "required": [
+    "name",
+    "collection",
+    "field",
+    "initialState",
+    "states"
+  ],
+  "title": "Lifecycles",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "lifecycles"
+}

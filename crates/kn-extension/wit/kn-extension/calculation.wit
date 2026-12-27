@@ -1,0 +1,8 @@
+package kn:extension@1.0.0;
+
+/// The world of a calculation capability (kn-dev spec p10/06 R3). It imports `log` and nothing
+/// else of the platform's: no `records`, no clock and no network.
+world calculation {
+    import log;
+    export calculator;
+}

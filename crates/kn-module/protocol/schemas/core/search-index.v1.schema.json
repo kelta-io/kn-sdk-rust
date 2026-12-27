@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/search-index.v1.schema.json",
   "title": "Search index status v1 (search-indexes)",
-  "description": "One `search-indexes` resource of `GET /api/admin/search-indexes` (kn-dev spec p2/32 → §9.7, §9.8, R12, C16): the index status of one active user collection, `id` the collection's id. The counts are the last finished coverage check's (`search_coverage`), never a partial walk; `failedRecords` counts the collection's capped `search_retry` rows. `checkedAt` is null until the first check finishes. `reindex` is the collection's active `search-reindexes` job, or null. `$defs/list` is the answer, with `meta.totalIndexed` the sum of `indexedRecords`.",
+  "description": "One `search-indexes` resource of `GET /api/admin/search-indexes` (kn-dev spec p2/32 → §9.7, §9.8, R12, C16): the index status of one active user collection, `id` the registered `six_` wire ID derived from the collection's stored UUID. The counts are the last finished coverage check's (`search_coverage`), never a partial walk; `failedRecords` counts the collection's capped `search_retry` rows. `checkedAt` is null until the first check finishes. `reindex` is the collection's active `search-reindexes` job, or null. `$defs/list` is the answer, with `meta.totalIndexed` the sum of `indexedRecords`.",
   "type": "object",
   "required": [
     "type",
@@ -18,8 +18,9 @@
     },
     "id": {
       "type": "string",
-      "format": "uuid",
-      "description": "The collection's id."
+      "pattern": "^six_[0-9A-Za-z]{22}$",
+      "x-kn-id-prefix": "six",
+      "description": "The search-indexes wire ID for the collection's stored UUID."
     },
     "attributes": {
       "$ref": "#/$defs/attributes"
@@ -52,7 +53,8 @@
                     },
                     "id": {
                       "type": "string",
-                      "format": "uuid"
+                      "pattern": "^sri_[0-9A-Za-z]{22}$",
+                      "x-kn-id-prefix": "sri"
                     }
                   }
                 },
@@ -198,7 +200,7 @@
   "examples": [
     {
       "type": "search-indexes",
-      "id": "019a4b2c-3d4e-7f50-8a61-000000000201",
+      "id": "six_031VI8jcgSx8cFoV0mJeHR",
       "attributes": {
         "collection": "tickets",
         "indexableRecords": 1200,
@@ -213,17 +215,17 @@
         "reindex": {
           "data": {
             "type": "search-reindexes",
-            "id": "019a4b2c-3d4e-7f50-8a61-000000000301"
+            "id": "sri_031VI8jcgSx8cFoV0mJeLZ"
           }
         }
       },
       "links": {
-        "self": "/acme/api/admin/search-indexes/019a4b2c-3d4e-7f50-8a61-000000000201"
+        "self": "/acme/api/admin/search-indexes"
       }
     },
     {
       "type": "search-indexes",
-      "id": "019a4b2c-3d4e-7f50-8a61-000000000202",
+      "id": "six_031VI8jcgSx8cFoV0mJeHS",
       "attributes": {
         "collection": "invoices",
         "indexableRecords": 0,
@@ -240,7 +242,7 @@
         }
       },
       "links": {
-        "self": "/acme/api/admin/search-indexes/019a4b2c-3d4e-7f50-8a61-000000000202"
+        "self": "/acme/api/admin/search-indexes"
       }
     }
   ]

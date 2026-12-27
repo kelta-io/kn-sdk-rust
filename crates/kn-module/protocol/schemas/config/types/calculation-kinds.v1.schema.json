@@ -1,0 +1,139 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
+  "properties": {
+    "asOfRequired": {
+      "default": true,
+      "description": "Whether a run needs asOf.",
+      "title": "asOfRequired",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 7
+    },
+    "description": {
+      "description": "What a run computes.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The label.",
+      "maxLength": 100,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "engine": {
+      "description": "{type:'wasm',capability} or {type:'action',tool} (R2).",
+      "title": "engine",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 4
+    },
+    "inputs": {
+      "description": "Input assembly: [{name, collection, filter, limit?, fields?}] (R9).",
+      "title": "inputs",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "key": {
+      "description": "The kind's key: a run's kind.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "title": "key",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "outputs": {
+      "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10).",
+      "title": "outputs",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 10
+    },
+    "owner": {
+      "description": "core, or module:<id>.",
+      "maxLength": 100,
+      "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+      "title": "owner",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "params": {
+      "description": "JSON Schema of a run's params.",
+      "title": "params",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "permission": {
+      "default": "RUN_CALCULATIONS",
+      "description": "The permission that starts a run of this kind (R22).",
+      "maxLength": 100,
+      "title": "permission",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 11
+    },
+    "pins": {
+      "description": "The snapshot-specs item captured at planning (R11).",
+      "maxLength": 100,
+      "title": "pins",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9
+    },
+    "since": {
+      "description": "The package version that added the kind.",
+      "maxLength": 50,
+      "title": "since",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 13
+    },
+    "subjectCollection": {
+      "description": "The collection a run's subjects are records of.",
+      "maxLength": 63,
+      "title": "subjectCollection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5
+    },
+    "timeoutSeconds": {
+      "description": "A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "timeoutSeconds",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 12
+    }
+  },
+  "readOnly": true,
+  "required": [
+    "key",
+    "displayName",
+    "description",
+    "owner",
+    "engine",
+    "subjectCollection",
+    "params",
+    "inputs",
+    "outputs"
+  ],
+  "title": "Calculation kinds",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "key"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "calculation-kinds"
+}

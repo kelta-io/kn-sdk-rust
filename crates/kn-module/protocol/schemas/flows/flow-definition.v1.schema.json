@@ -888,6 +888,10 @@
           "minimum": 1,
           "description": "At most the tool's `maxTimeoutSeconds`; default the tool's `timeoutSeconds`."
         },
+        "await": {
+          "type": "boolean",
+          "description": "A `connector-operation` task only (kn-dev spec p10/16 R26): when the vendor accepts the request and its result comes later (`PENDING`), the task waits for it: the run is `WAITING` on the signal `connector-result` keyed by the request id, and the task's result is `{status, output, externalReference}`. `callbackTimeoutSeconds` bounds the wait (`States.Timeout`). Cancelling the run cancels the request."
+        },
         "retry": {
           "type": "array",
           "items": {

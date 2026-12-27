@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
+  "title": "Org node template seed v1 (org-node-templates.seed)",
+  "description": "The seed records a provision writes at the node it creates (kn-dev spec p9/12 R4, R11): spec p2/36 seed records, each with its collection. `collection` names a user collection with `treeScope: node` (`400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`); `key` is unique per collection in the template (`400 uniqueItems` at `/data/attributes/seed/<i>/key`); a reference names another seed of the same template by `{collection, key}` (`400 seedReference` at `/data/attributes/seed/<i>/references/<field>`: a template holds no ids); the seeds' references form no cycle (`400 seedCycle` at `/data/attributes/seed`). `attributes` are validated by the record pipeline at each provision, as the provisioning caller, since field rules change after a save. A seed's id is the UUIDv5 of the namespace `kn-org-node-seed` over `<node id>/<collection>/<key>`. A collection a template names cannot be deleted (`409 IN_USE`).",
+  "type": "array",
+  "maxItems": 200,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "collection",
+      "key"
+    ],
+    "properties": {
+      "collection": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]*$",
+        "maxLength": 63,
+        "description": "The user collection the record is written to, by name.",
+        "x-kn-ref": {
+          "type": "collections",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict"
+        }
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The seed's key, unique per collection in the template; with the node it makes the record's id."
+      },
+      "attributes": {
+        "type": "object",
+        "maxProperties": 500,
+        "description": "The record's attributes, as a create's `data.attributes`. Default `{}`."
+      },
+      "references": {
+        "type": "object",
+        "maxProperties": 100,
+        "description": "Reference fields (a LOOKUP or MASTER_DETAIL field name to the seed it names), each naming another seed of the template. Not `relationships`: JSON:API 1.1 reserves that member name inside an attribute value.",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "collection",
+            "key"
+          ],
+          "properties": {
+            "collection": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 63
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    [],
+    [
+      {
+        "collection": "projects",
+        "key": "welcome",
+        "attributes": {
+          "name": "Welcome"
+        }
+      },
+      {
+        "collection": "tasks",
+        "key": "first-task",
+        "attributes": {
+          "name": "Read the guide"
+        },
+        "references": {
+          "project": {
+            "collection": "projects",
+            "key": "welcome"
+          }
+        }
+      }
+    ]
+  ]
+}

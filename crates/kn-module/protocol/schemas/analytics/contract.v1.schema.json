@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/analytics/contract.v1.schema.json",
+  "title": "Analytics extraction contract v1",
+  "description": "The shapes a replication tool reads from a published analytics schema (kn-dev spec p10/17 R16-R19, R28): the closed column type list, the `_change_kind` values, one `_columns` row, one `_meta` row and the applied contract core stores per declaration version. Appending a view or a column is additive; everything else within a version is frozen (R28).",
+  "$defs": {
+    "dataType": {
+      "enum": [
+        "text",
+        "bigint",
+        "numeric",
+        "boolean",
+        "date",
+        "timestamp with time zone",
+        "uuid",
+        "jsonb"
+      ],
+      "description": "R4's closed list; `numeric` carries its precision and scale as `numeric(p,s)`."
+    },
+    "changeKind": {
+      "enum": [
+        "upsert",
+        "delete"
+      ],
+      "description": "`_change_kind`: `delete` rows come from tombstones (R16), `upsert` rows from the live table."
+    },
+    "classification": {
+      "enum": [
+        "none",
+        "pii",
+        "sensitive"
+      ],
+      "description": "Read from the field at apply time; secret, encrypted and server-only fields are never published (R6)."
+    },
+    "columnRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view_name",
+        "column_name",
+        "ordinal",
+        "data_type",
+        "nullable",
+        "description",
+        "classification",
+        "redaction"
+      ],
+      "properties": {
+        "view_name": {
+          "type": "string"
+        },
+        "column_name": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "data_type": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "classification": {
+          "$ref": "#/$defs/classification"
+        },
+        "redaction": {
+          "type": "string",
+          "pattern": "^(none|null|hash|mask\\(\\d+,\\d+\\)|truncate\\((year|quarter|month|day)\\)|bucket\\(\\d+\\))$"
+        }
+      }
+    },
+    "metaRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declaration",
+        "version",
+        "status",
+        "contract_sha256",
+        "applied_at",
+        "watermark"
+      ],
+      "properties": {
+        "declaration": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "active",
+            "deprecated",
+            "retired"
+          ]
+        },
+        "sunset_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "contract_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "applied_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "watermark": {
+          "type": "string",
+          "format": "date-time",
+          "description": "now() minus analytics.watermark-lag-seconds: rows with updated_at at or before it are final (R18)."
+        },
+        "tenant_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "contract": {
+      "type": "object",
+      "required": [
+        "views"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "views": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "collection",
+              "columns"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "filter": {},
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "data_type",
+                    "description",
+                    "classification",
+                    "redaction",
+                    "nullable",
+                    "source_field"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data_type": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "classification": {
+                      "$ref": "#/$defs/classification"
+                    },
+                    "redaction": {
+                      "type": "string"
+                    },
+                    "nullable": {
+                      "type": "boolean"
+                    },
+                    "source_field": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

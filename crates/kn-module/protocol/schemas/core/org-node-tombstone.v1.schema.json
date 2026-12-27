@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-tombstone.v1.schema.json",
+  "title": "Org node tombstone v1 (the org-node-tombstones resource)",
+  "description": "What is left of a purged node (kn-dev spec p9/12 R53): its id, kept forever so no id is reused, its parent, type, `externalKey` and depth, the offboarding and when it was purged. Never the node's name or description. Read-only.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "org-node-tombstones"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "nodeType",
+        "depth",
+        "purgedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "nodeType": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "externalKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "purgedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "properties": {
+        "offboarding": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-node-offboardings"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

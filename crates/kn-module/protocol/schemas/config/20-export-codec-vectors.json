@@ -9,7 +9,8 @@
     {
       "type": "profiles",
       "key": "A/B..%con",
-      "path": "profiles/k~%41%2F%42%2E%2E%25con.json"
+      "path": "profiles/k~A%2FB..%25con~3.json",
+      "legacyPath": "profiles/k~%41%2F%42%2E%2E%25con.json"
     },
     {
       "type": "profiles",

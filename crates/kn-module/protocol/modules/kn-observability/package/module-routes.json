@@ -104,6 +104,18 @@
       "delegatedCallers": true,
       "timeoutMs": 35000,
       "maxBodyBytes": 1024
+    },
+    {
+      "key": "analytics-dashboard",
+      "path": "/analytics/health",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "MANAGE_TENANTS",
+      "kind": "http",
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
     }
   ]
 }

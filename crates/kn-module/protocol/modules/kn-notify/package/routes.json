@@ -76,6 +76,35 @@
       "permission": "SEND_PUSH"
     },
     {
+      "id": "notify.notifications.send",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/notify/notifications",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "required",
+      "permission": "SEND_NOTIFICATIONS"
+    },
+    {
+      "id": "notify.channel-usage.list",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/notify/channel-usage",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "required",
+      "permission": "VIEW_NOTIFICATION_LOG"
+    },
+    {
       "id": "notify.api",
       "base": "root",
       "tenant": true,

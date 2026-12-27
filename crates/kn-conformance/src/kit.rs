@@ -26,6 +26,8 @@ use kn_module::testing::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod connector;
+
 use crate::checks::{CALLS, Selection};
 use crate::fixtures::Fixtures;
 use crate::report::{CallRecord, CheckResult, ModuleInfo, Outcome, Report};
@@ -455,6 +457,13 @@ impl Runner {
             "event.unknown-subscription" => self.event_unknown().await,
             "port.answer-shape" => self.port_answer_shape().await,
             "port.idempotent" => self.port_idempotent().await,
+            "connector.envelope-validated" => self.connector_envelope().await,
+            "connector.idempotent-replay" => self.connector_replay().await,
+            "connector.key-conflict" => self.connector_conflict().await,
+            "connector.error-names" => self.connector_error_names().await,
+            "connector.timeout-inside" => self.connector_timeout().await,
+            "connector.no-canary" => self.connector_canary().await,
+            "connector.inbound-fields" => self.connector_inbound().await,
             "health.ok" => self.health_ok().await,
             "route.raw-body" => self.route_raw_body().await,
             "route.ui-claim" => self.route_ui_claim().await,

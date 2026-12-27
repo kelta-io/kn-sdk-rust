@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+  "description": "A collection's `composer` (kn-dev spec p8/25 R9): what a record of the collection takes from its composer.",
+  "type": "array",
+  "maxItems": 3,
+  "uniqueItems": true,
+  "items": {
+    "enum": [
+      "note",
+      "task",
+      "file"
+    ]
+  }
+}

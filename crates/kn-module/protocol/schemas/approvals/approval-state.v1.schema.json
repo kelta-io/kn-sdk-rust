@@ -21,12 +21,13 @@
       "required": ["request", "submittedBy", "currentStep", "recallable", "cancellable", "locked"],
       "additionalProperties": false,
       "properties": {
-        "request": { "type": "string", "format": "uuid", "description": "The `PENDING` approval request's id." },
-        "submittedBy": { "type": "string", "format": "uuid", "description": "The submitter, a user id." },
+        "request": { "type": "string", "pattern": "^apr_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "apr", "description": "The `PENDING` approval request's id." },
+        "submittedBy": { "type": "string", "pattern": "^usr_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "usr", "description": "The submitter, a user id." },
         "currentStep": { "type": "string", "description": "The current step's name." },
         "assignment": {
           "type": "string",
-          "format": "uuid",
+          "pattern": "^aas_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "aas",
           "description": "The caller's own `PENDING` assignment on the current step, only while the caller is still available to decide (spec p3/11 C6). Absent otherwise."
         },
         "recallable": {
@@ -52,10 +53,10 @@
     {
       "submittable": false,
       "pending": {
-        "request": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a80",
-        "submittedBy": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a81",
+        "request": "apr_02ySdo9FhHsq6yBqEQ9imO",
+        "submittedBy": "usr_02ySdo9FhHsq6yBqEQ9imP",
         "currentStep": "Review",
-        "assignment": "0193a2b4-6c1e-7d5a-9f3b-2c4d5e6f7a82",
+        "assignment": "aas_02ySdo9FhHsq6yBqEQ9imQ",
         "recallable": false,
         "cancellable": false,
         "locked": { "update": true, "delete": true }

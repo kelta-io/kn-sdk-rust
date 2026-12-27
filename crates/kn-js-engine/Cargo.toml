@@ -1,10 +1,10 @@
 # kn's JavaScript engine (kn-dev spec p4/11 → JavaScript): a guest that implements the world
-# `kn:extension/js-engine` on javy's QuickJS. A security path: kn-core vendors and runs the built
+# `kn:extension/js-engine` on QuickJS. A security path: kn-core vendors and runs the built
 # component. It is its own workspace, with its own lock file: the guest's release profile, and the
 # build tool `host/`, which links wasmtime. BUILD.md pins every build input.
 [package]
 name = "kn-js-engine"
-description = "kn's JavaScript engine: the world kn:extension/js-engine on javy's QuickJS, as a WebAssembly component (kn-dev spec p4/11)."
+description = "kn's JavaScript engine: the world kn:extension/js-engine on QuickJS, as a WebAssembly component (kn-dev spec p4/11)."
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
@@ -22,9 +22,8 @@ workspace = true
 # Exact versions: each is an input of the engine's digest (BUILD.md).
 getrandom = "=0.3.4"
 fastrand = "=2.4.1"
-javy = { version = "=8.1.0", default-features = false }
-# javy's QuickJS binding, with the module loader the engine refuses imports through.
-rquickjs = { version = "=0.12.2", features = ["loader"] }
+# The QuickJS binding, with the module loader the engine refuses imports through.
+rquickjs = { version = "=0.15.0", features = ["array-buffer", "bindgen", "disable-assertions", "loader"] }
 wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
 
 [workspace]

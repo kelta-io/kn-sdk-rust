@@ -52,11 +52,25 @@ pub struct StreamDecl {
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// Record-change events (internal; kn-edge's realtime bridge forwards them to clients).
+/// Record events (internal): `kelta.record.changed.<tenantId>.<collection>`, one per record
+/// write (the realtime bridge forwards them to clients); and an offboarding's batches (kn-dev
+/// spec p9/12 R54), `kelta.record.purged.<tenantId>.<collection>` (`records.purged`) and
+/// `kelta.record.erased.<tenantId>.<collection>` (`records.erased`); and a lifecycle firing (kn-dev spec p10/01 R20), `kelta.record.transitioned.<tenantId>.<collection>` (`record.transitioned`). Every consumer filters the
+/// subjects it takes; none takes the whole stream.
 pub const KELTA_RECORDS: StreamDecl = StreamDecl {
     name: "KELTA_RECORDS",
-    subjects: &["kelta.record.changed.>"],
-    tenancy: &[("kelta.record.changed.>", Tenancy::Tenant)],
+    subjects: &[
+        "kelta.record.changed.>",
+        "kelta.record.purged.>",
+        "kelta.record.erased.>",
+        "kelta.record.transitioned.>",
+    ],
+    tenancy: &[
+        ("kelta.record.changed.>", Tenancy::Tenant),
+        ("kelta.record.purged.>", Tenancy::Tenant),
+        ("kelta.record.erased.>", Tenancy::Tenant),
+        ("kelta.record.transitioned.>", Tenancy::Tenant),
+    ],
     max_age: DAY,
     duplicate_window: MIN_DUPLICATE_WINDOW,
 };
@@ -660,11 +674,46 @@ mod tests {
 
     #[test]
     fn core_streams_keep_the_reference_values() {
-        assert_eq!(KELTA_RECORDS.subjects, ["kelta.record.changed.>"]);
+        assert_eq!(
+            KELTA_RECORDS.subjects,
+            [
+                "kelta.record.changed.>",
+                "kelta.record.purged.>",
+                "kelta.record.erased.>",
+                "kelta.record.transitioned.>"
+            ]
+        );
         assert_eq!(KN_CONFIG.max_age, DAY);
         assert_eq!(KN_INVAL.max_age, Duration::from_secs(300));
         for decl in CORE_STREAMS {
             assert!(decl.config(decl.defaults()).is_ok(), "{}", decl.name);
+        }
+    }
+
+    /// kn-dev spec p9/12 R54: an offboarding's `records.purged` and `records.erased` are tenant
+    /// events on `KELTA_RECORDS`, beside the record changes, and the stream's config carries them.
+    #[test]
+    fn kelta_records_holds_the_offboarding_subjects_as_tenant_events() {
+        let tenant = "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00";
+        for kind in ["changed", "purged", "erased"] {
+            let subject = format!("kelta.record.{kind}.{tenant}.cases");
+            assert!(
+                KELTA_RECORDS
+                    .subjects
+                    .iter()
+                    .any(|pattern| subject_matches(pattern, &subject)),
+                "{subject}"
+            );
+            assert_eq!(KELTA_RECORDS.tenancy_of(&subject), Some(Tenancy::Tenant), "{subject}");
+        }
+        assert_eq!(
+            KELTA_RECORDS.tenancy_of(&format!("kelta.record.other.{tenant}.cases")),
+            None
+        );
+        let config = KELTA_RECORDS.config(KELTA_RECORDS.defaults()).unwrap();
+        assert_eq!(config.subjects, KELTA_RECORDS.subjects);
+        for (pattern, _) in KELTA_RECORDS.tenancy {
+            assert!(KELTA_RECORDS.subjects.contains(pattern), "{pattern}");
         }
     }
 

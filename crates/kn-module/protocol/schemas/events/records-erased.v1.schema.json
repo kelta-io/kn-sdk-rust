@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/records-erased.v1.schema.json",
+  "title": "RecordsErased v1 (payload of records.erased)",
+  "description": "The payload of `records.erased` (kn-dev spec p9/12 R37, R47, R54; p10/08 R15), inside a platform-event.v1 envelope on `kelta.record.erased.<tenantId>.<collection>` (stream `KELTA_RECORDS`). Two producers. (1) An offboarding's export erased (p9/12): `offboarding` names the row; the `orgNodeId` is the offboarded node; the records were purged earlier. (2) An erasure of personal data (p10/08): `mode`, `attachments` and the `request` or `policy` that caused it; the ids are records anonymized or deleted. kn-files deletes each record's attachments as for a deleted parent (p6/04 C11) unless `attachments` is `false`. The payload holds ids and names, never a value. Keys in this order: collection, ids, offboarding, mode, attachments, request, policy.",
+  "type": "object",
+  "required": [
+    "collection",
+    "ids"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 63,
+      "description": "The collection's `name`; also the last subject token."
+    },
+    "ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": "The records' ids, at most 500 per event (`retention.batch-size` pages are split)."
+    },
+    "offboarding": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The `org-node-offboardings` row whose purge or export erasure this is."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "anonymize",
+        "delete"
+      ],
+      "description": "p10/08 R15: what the erasure did. Absent on an offboarding's event."
+    },
+    "attachments": {
+      "type": "boolean",
+      "description": "p10/08 R15: whether the records' attachments go. `true` for a delete, and for an anonymize whose request or policy says `delete`. Absent means `true` (an offboarding's)."
+    },
+    "request": {
+      "type": "string",
+      "format": "uuid",
+      "description": "p10/08 R15: the `erasure-requests` row, for a subject request."
+    },
+    "policy": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "p10/08 R15: the retention policy's name, for a retention run."
+    }
+  }
+}

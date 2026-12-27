@@ -60,6 +60,7 @@ impl TestDatabase {
         let app_password = uuid::Uuid::new_v4().simple().to_string();
         create_app_role(&mut admin, &name, &app_role, &app_password).await;
         setup(admin.close().await, "close");
+        create_extensions(&connect).await;
         Self {
             name,
             admin: connect,
@@ -151,6 +152,7 @@ impl TestDatabase {
             setup(admin.execute(AssertSqlSafe(create)).await, "create the template");
             require_c_collation(&mut admin, &building).await;
             create_app_role(&mut admin, &building, &app_role, &app_password).await;
+            create_extensions(&connect.clone().database(&building)).await;
             let tdb = Self {
                 admin: connect.clone().database(&building),
                 name: building.clone(),
@@ -326,6 +328,31 @@ impl TestDatabase {
         setup(admin.close().await, "close");
     }
 
+    /// Runs `sql` as the `DATABASE_URL` superuser and reports the database's refusal instead of
+    /// failing the test (a guard test asserts on it; kn-dev spec p10/04 R2): a trigger binds the
+    /// superuser like every role.
+    pub async fn try_as_superuser(&self, sql: &str) -> Result<(), sqlx::Error> {
+        let mut admin = self.admin().await;
+        admin.execute(AssertSqlSafe(sql.to_owned())).await.map(|_| ())
+    }
+
+    /// Runs the query `sql` as the `DATABASE_URL` superuser and returns every column of every row
+    /// as text (`NULL` is `None`): for a test that reads what the database holds, such as a
+    /// published analytics view (kn-dev spec p10/17).
+    pub async fn rows_as_superuser(&self, sql: &str) -> Vec<Vec<Option<String>>> {
+        use sqlx::Row as _;
+        let mut admin = self.admin().await;
+        let rows = setup(
+            admin
+                .fetch_all(AssertSqlSafe(format!(
+                    "SELECT ARRAY(SELECT e.value FROM json_each_text(row_to_json(q)) e) FROM ({sql}) q"
+                )))
+                .await,
+            "read rows as the superuser",
+        );
+        rows.iter().map(|row| row.get::<Vec<Option<String>>, _>(0)).collect()
+    }
+
     /// Runs `sql` as `migrate` does: the app role after `SET ROLE kn_platform`. Objects it
     /// creates belong to `kn_platform`, and `session_user` is the app role.
     ///
@@ -438,6 +465,13 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
          DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{root}' AND rolinherit) \
          THEN ALTER ROLE {root} NOINHERIT; END IF; \
          EXCEPTION WHEN internal_error THEN NULL; END $$; \
+         DO $$ BEGIN CREATE ROLE {reader} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB NOREPLICATION; \
+         EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; \
+         DO $$ BEGIN ALTER ROLE {reader} SET default_transaction_read_only = on; \
+         ALTER ROLE {reader} SET statement_timeout = '300s'; \
+         ALTER ROLE {reader} SET idle_in_transaction_session_timeout = '60s'; \
+         ALTER ROLE {reader} SET lock_timeout = '10s'; \
+         EXCEPTION WHEN internal_error OR unique_violation THEN NULL; END $$; \
          DROP ROLE IF EXISTS {role}; \
          CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{password}'; \
          GRANT {PLATFORM_ROLE} TO {role}; \
@@ -445,12 +479,24 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
          ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
         role = quote_identifier(role),
         db = quote_identifier(database),
+        reader = crate::analytics::ANALYTICS_READER_ROLE,
     );
     setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
 }
 
+/// Creates the extensions the database init script creates (kn-dev spec p2/48 R8, `btree_gist`
+/// for range keys) in the database `connect` names, as the superuser.
+async fn create_extensions(connect: &PgConnectOptions) {
+    let mut conn = setup(PgConnection::connect_with(connect).await, "connect as DATABASE_URL");
+    setup(
+        conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist").await,
+        "create btree_gist",
+    );
+    setup(conn.close().await, "close");
+}
+
 /// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
-const TEMPLATE_REVISION: u32 = 2;
+const TEMPLATE_REVISION: u32 = 4;
 
 fn template_digest(fingerprint: &str) -> [u8; 32] {
     Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()
@@ -767,6 +813,8 @@ pub async fn check_catalog(
     let tenant_tables: BTreeSet<String> = setup(tenant_tables(tx).await, "list the tenant tables");
     let tenant_tables: BTreeSet<&str> = tenant_tables.iter().map(String::as_str).collect();
 
+    let schema_tenants = setup(data_schema_tenants(tx).await, "read the tenants' data schemas");
+
     let mut found = Vec::new();
     for (name, table) in &tables {
         let mut violation = |convention: Convention, problem: String| {
@@ -804,9 +852,12 @@ pub async fn check_catalog(
         check_ids(table, &mut violation);
         check_types(table, &mut violation);
         if scoped_on == Some("tenant_id") {
-            // A tenant's data schema is `t_<tenant id hex>`; a module's own schema (`identity`)
-            // keeps the `public` rule.
-            let data_schema_tenant = name.split_once('.').and_then(|(schema, _)| schema_tenant(schema));
+            // A tenant's data schema is the `tenant` row's `data_schema` (`t_<slug>`; a fixture
+            // may still name it `t_<id hex>`); a module's own schema (`identity`) keeps the
+            // `public` rule.
+            let data_schema_tenant = name
+                .split_once('.')
+                .and_then(|(schema, _)| schema_tenants.get(schema).copied().or_else(|| schema_tenant(schema)));
             check_tenant_table(table, data_schema_tenant, &tenant_tables, &mut violation);
             if let Some(tree) = trees.get(name) {
                 check_tree(name, table, tree, &tree_forms, &mut violation);
@@ -1154,8 +1205,8 @@ fn check_types(table: &Table, violation: &mut impl FnMut(Convention, String)) {
     }
 }
 
-/// The tenant whose data schema is `schema`: its name is `t_` and the id's 32 hex digits (spec
-/// p1/07, Storage contract item 1).
+/// The tenant a fixture's data schema names by `t_` and the id's 32 hex digits, for a schema with
+/// no `tenant` row (the registry's `data_schema` is `t_<slug>`, spec p1/07 Storage contract 1).
 fn schema_tenant(schema: &str) -> Option<TenantId> {
     let hex = schema.strip_prefix("t_")?;
     if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -1274,6 +1325,26 @@ fn qualified(schema: &str, table: &str) -> String {
 
 /// Every table, in any schema but the system ones, with a `tenant_id` column, as [`qualified`]
 /// names it.
+/// Each tenant's data schema and its id, from the `tenant` table; empty where there is none.
+async fn data_schema_tenants(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<String, TenantId>, sqlx::Error> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.tenant') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_attribute \
+         WHERE attrelid = to_regclass('public.tenant') AND attname = 'data_schema' AND NOT attisdropped)",
+    )
+    .fetch_one(tx.raw())
+    .await?;
+    if !exists {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<(String, uuid::Uuid)> = sqlx::query_as("SELECT data_schema, id FROM public.tenant")
+        .fetch_all(tx.raw())
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(schema, id)| TenantId::from_uuid(id).ok().map(|t| (schema, t)))
+        .collect())
+}
+
 async fn tenant_tables(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeSet<String>, sqlx::Error> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT n.nspname::text, c.relname::text FROM pg_attribute a \

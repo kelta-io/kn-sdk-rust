@@ -685,6 +685,29 @@
       "exposure": "admin"
     },
     {
+      "key": "notify.push.app-ids",
+      "label": "Push app ids of this workspace",
+      "description": "The workspace's own native app ids a device may register for push: an Apple <TEAMID>.<bundle id> or an Android package name (kn-dev spec p10/15 R30 b). A registration is admitted when its app id is here or in the platform's native.apple.app-ids or native.android.app-ids. Those platform lists are also the platform client's redirect schemes (kn-dev spec p8/03 R3), so a workspace's app ids are a key of their own: this one extends no redirect scheme. A send to a workspace's own app still needs a platform credential bound to its app id.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,254}$",
+          "maxLength": 255
+        },
+        "uniqueItems": true,
+        "maxItems": 100
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "notify.push.apns.production-url",
       "label": "APNs production endpoint",
       "description": "The APNs provider API kn-notify sends a production device's push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",
@@ -733,6 +756,795 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "notify.channels.email.enabled",
+      "label": "Email channel on",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.email.max-per-hour",
+      "label": "Email sends per hour",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.email.max-per-day",
+      "label": "Email sends per day",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.email.max-cost-per-day",
+      "label": "Email cost per day",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.email.max-per-user-per-day",
+      "label": "Email per user per day",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.sms.enabled",
+      "label": "Text message channel on",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.sms.max-per-hour",
+      "label": "Text message sends per hour",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.sms.max-per-day",
+      "label": "Text message sends per day",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100000000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.sms.max-cost-per-day",
+      "label": "Text message cost per day",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.sms.max-per-user-per-day",
+      "label": "Text message per user per day",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.push.enabled",
+      "label": "Push channel on",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.push.max-per-hour",
+      "label": "Push sends per hour",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.push.max-per-day",
+      "label": "Push sends per day",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.push.max-cost-per-day",
+      "label": "Push cost per day",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.push.max-per-user-per-day",
+      "label": "Push per user per day",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.in-app.enabled",
+      "label": "In-app channel on",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.in-app.max-per-hour",
+      "label": "In-app sends per hour",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.in-app.max-per-day",
+      "label": "In-app sends per day",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.in-app.max-cost-per-day",
+      "label": "In-app cost per day",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.in-app.max-per-user-per-day",
+      "label": "In-app per user per day",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.chat.enabled",
+      "label": "Chat channel on",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channels.chat.max-per-hour",
+      "label": "Chat sends per hour",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.chat.max-per-day",
+      "label": "Chat sends per day",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100000000
+      },
+      "default": 6000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.chat.max-cost-per-day",
+      "label": "Chat cost per day",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "notify.channels.chat.max-per-user-per-day",
+      "label": "Chat per user per day",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.provider.breaker-failures",
+      "label": "Provider breaker failures",
+      "description": "Consecutive provider-class failures that open a provider's breaker (R7). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.provider.breaker-seconds",
+      "label": "Provider breaker seconds",
+      "description": "Seconds an open provider breaker waits before a probe (R7). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.push.fcm.url",
+      "label": "FCM endpoint",
+      "description": "The FCM HTTP v1 API kn-notify sends Android pushes to (R41). HTTPS only. A guard setting: a personal access token cannot change it. (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "string",
+        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+        "maxLength": 255
+      },
+      "default": "https://fcm.googleapis.com",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.push.fcm.token-url",
+      "label": "FCM token endpoint",
+      "description": "The OAuth 2.0 token endpoint a service account's JWT-bearer grant is exchanged at (R41). HTTPS only; a guard setting. (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "string",
+        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$",
+        "maxLength": 255
+      },
+      "default": "https://oauth2.googleapis.com/token",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.push.fcm.timeout-ms",
+      "label": "FCM request timeout",
+      "description": "The deadline of one FCM or token request (R41, rule 8). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.inbox.retention-days",
+      "label": "Inbox retention",
+      "description": "Days an inbox row is kept (R34). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 7,
+        "maximum": 3650
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.inbox.max-per-user",
+      "label": "Inbox size per user",
+      "description": "The newest rows kept per user (R34). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.inbox.retention-dry-run",
+      "label": "Inbox retention dry run",
+      "description": "Count only, delete nothing, until armed (R34). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.deliveries.retention-days",
+      "label": "Delivery log retention",
+      "description": "Days a channel delivery is kept (R48). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 7,
+        "maximum": 3650
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.deliveries.retention-dry-run",
+      "label": "Delivery log retention dry run",
+      "description": "Count only, delete nothing, until armed (R48). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.destinations.code-ttl-seconds",
+      "label": "Verification code life",
+      "description": "Seconds a destination verification code lives (R16). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.destinations.verify-max-per-hour",
+      "label": "Verifications per hour",
+      "description": "The most destination verifications one user starts in an hour (R16). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.quiet-hours.max-defer-hours",
+      "label": "Quiet hours longest deferral",
+      "description": "The most hours a quiet-hours deferral holds a delivery (R22). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.sms.max-chars",
+      "label": "Text message length",
+      "description": "The longest rendered `sms` part in characters (R9). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 1600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.sms.segment-chars",
+      "label": "Text message segment",
+      "description": "Characters per billed segment of GSM text; non-GSM text counts 70 (R50). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 160,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.channel.part.max-bytes",
+      "label": "Channel part size",
+      "description": "The largest source of one channel template part in bytes (R9). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.idempotency.ttl-hours",
+      "label": "Idempotency window",
+      "description": "Hours a send's idempotency key is remembered (R28). (kn-dev spec p10/13)",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

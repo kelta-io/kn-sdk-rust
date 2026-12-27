@@ -1,0 +1,172 @@
+{
+  "$defs": {
+    "org-node-template-seed.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
+      "description": "The seed records a provision writes at the node it creates (kn-dev spec p9/12 R4, R11): spec p2/36 seed records, each with its collection. `collection` names a user collection with `treeScope: node` (`400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`); `key` is unique per collection in the template (`400 uniqueItems` at `/data/attributes/seed/<i>/key`); a reference names another seed of the same template by `{collection, key}` (`400 seedReference` at `/data/attributes/seed/<i>/references/<field>`: a template holds no ids); the seeds' references form no cycle (`400 seedCycle` at `/data/attributes/seed`). `attributes` are validated by the record pipeline at each provision, as the provisioning caller, since field rules change after a save. A seed's id is the UUIDv5 of the namespace `kn-org-node-seed` over `<node id>/<collection>/<key>`. A collection a template names cannot be deleted (`409 IN_USE`).",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "description": "The record's attributes, as a create's `data.attributes`. Default `{}`.",
+            "maxProperties": 500,
+            "type": "object"
+          },
+          "collection": {
+            "description": "The user collection the record is written to, by name.",
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "collections"
+            }
+          },
+          "key": {
+            "description": "The seed's key, unique per collection in the template; with the node it makes the record's id.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "references": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "maxLength": 63,
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "type": "string"
+                },
+                "key": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "collection",
+                "key"
+              ],
+              "type": "object"
+            },
+            "description": "Reference fields (a LOOKUP or MASTER_DETAIL field name to the seed it names), each naming another seed of the template. Not `relationships`: JSON:API 1.1 reserves that member name inside an attribute value.",
+            "maxProperties": 100,
+            "type": "object"
+          }
+        },
+        "required": [
+          "collection",
+          "key"
+        ],
+        "type": "object"
+      },
+      "maxItems": 200,
+      "title": "Org node template seed v1 (org-node-templates.seed)",
+      "type": "array"
+    },
+    "org-node-template-settings.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-settings.v1.schema.json",
+      "description": "The node values a provision writes at the node it creates (kn-dev spec p9/12 R3, R10): 0-50 setting keys, each to its value. A key names a setting definition whose allowed scopes include `org-node` and that is not `protected` (`400 settingNotNodeScoped` at `/data/attributes/settings/<key>`); each value passes the definition's schema and reference checks at save, and the template's writer must be allowed to write it at a node (`403 FORBIDDEN` at `/data/attributes/settings/<key>`). The pipeline checks these.",
+      "maxProperties": 50,
+      "propertyNames": {
+        "maxLength": 200,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$"
+      },
+      "title": "Org node template settings v1 (org-node-templates.settings)",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a new node of the tenant's org tree starts with (kn-dev spec p9/12 R1-R6): its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.",
+  "properties": {
+    "adminProfile": {
+      "description": "The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`.",
+      "maxLength": 100,
+      "title": "adminProfile",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "profiles"
+      }
+    },
+    "description": {
+      "description": "What a node made from it is for.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The template's label.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "The natural key a provision names. Immutable.",
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "nodeType": {
+      "description": "The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2).",
+      "maxLength": 63,
+      "title": "nodeType",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "org-node-types"
+      }
+    },
+    "seed": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
+      "default": [],
+      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`).",
+      "title": "seed",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "settings": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-settings.v1.schema.json",
+      "default": {},
+      "description": "Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it.",
+      "title": "settings",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 4
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "nodeType"
+  ],
+  "title": "Org node templates",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "org-node-templates"
+}

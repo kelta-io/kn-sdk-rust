@@ -97,6 +97,20 @@
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
+    },
+    "touchMode": {
+      "default": "none",
+      "description": "Whether the audit log records a touch for what this profile's holders do: none, their record writes, or their record reads and writes (one entry per window per record).",
+      "enum": [
+        "none",
+        "writes",
+        "reads-and-writes"
+      ],
+      "maxLength": 20,
+      "title": "touchMode",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9
     }
   },
   "required": [

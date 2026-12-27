@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-settings.v1.schema.json",
+  "title": "Org node template settings v1 (org-node-templates.settings)",
+  "description": "The node values a provision writes at the node it creates (kn-dev spec p9/12 R3, R10): 0-50 setting keys, each to its value. A key names a setting definition whose allowed scopes include `org-node` and that is not `protected` (`400 settingNotNodeScoped` at `/data/attributes/settings/<key>`); each value passes the definition's schema and reference checks at save, and the template's writer must be allowed to write it at a node (`403 FORBIDDEN` at `/data/attributes/settings/<key>`). The pipeline checks these.",
+  "type": "object",
+  "maxProperties": 50,
+  "propertyNames": {
+    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+    "maxLength": 200
+  },
+  "examples": [
+    {},
+    {
+      "ui.brand.name": "Acme Support"
+    }
+  ]
+}

@@ -187,6 +187,11 @@ pub struct Postauth {
     /// nearest share at or above it. Absent forms no node key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_node_id: Option<Uuid>,
+    /// The client id of the connected app an `amr` `app` token was issued to (kn-dev spec p10/15
+    /// R17): core forms the app key from its own registry's budget, else from
+    /// `edge.rate-limit.app-per-minute`. Absent for every other credential.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
 }
 
 /// An anonymous bundle: a tenant and no user.
@@ -331,6 +336,8 @@ pub enum LimitingKey {
     User,
     /// See [`KeyKind::Node`].
     Node,
+    /// See [`KeyKind::App`].
+    App,
     /// See [`KeyKind::GuestCalls`].
     GuestCalls,
     /// See [`KeyKind::GuestRecords`].
@@ -346,6 +353,7 @@ impl From<KeyKind> for LimitingKey {
             KeyKind::Tenant => Self::Tenant,
             KeyKind::User => Self::User,
             KeyKind::Node => Self::Node,
+            KeyKind::App => Self::App,
             KeyKind::GuestCalls => Self::GuestCalls,
             KeyKind::GuestRecords => Self::GuestRecords,
         }

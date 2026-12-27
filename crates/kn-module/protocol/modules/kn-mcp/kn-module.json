@@ -1,9 +1,10 @@
 {
   "protocolVersion": 2,
   "id": "kn-mcp",
-  "version": "1.21.0",
+  "version": "1.31.0",
   "name": "Kelta MCP",
   "description": "An MCP server for agents acting as the signed-in user: record, flow, approval, search, action, operation, draft and config tools. It writes at most these config types: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, metrics, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive); VIEW_SETUP: none (setting-values never). GENERATE_DOCUMENTS generates; VIEW_CREDENTIALS, VIEW_EMAIL_LOG, KN_FILES__USE, KN_OBSERVABILITY__READ read (no secret); SEND_EMAIL only drafts. Read only: MANAGE_USERS, MANAGE_CONNECTED_APPS, MANAGE_SANDBOXES. Security changes wait for kelta approve. It shows Kelta views that read your data as you, and the saved views and record pages your admins offer; describe_view_components, kn://components read blocks.",
+  "actorKind": "agent",
   "tier": "tenant",
   "package": {
     "path": "kn-package.json",
@@ -16,8 +17,13 @@
         "CUSTOMIZE_APPLICATION",
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
+        "VIEW_ANALYTICS",
+        "RUN_CALCULATIONS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
+        "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
+        "VIEW_NOTIFICATION_LOG",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
@@ -59,6 +65,12 @@
           ]
         },
         {
+          "collection": "analytics-schemas",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "apis",
           "actions": [
             "read"
@@ -95,6 +107,42 @@
           ]
         },
         {
+          "collection": "calculation-kinds",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calculation-runs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendar-days",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendar-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendars",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "channel-providers",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
           "actions": [
             "read"
@@ -125,6 +173,24 @@
           ]
         },
         {
+          "collection": "connector-events",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connector-requests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connectors",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "credential-tests",
           "actions": [
             "read"
@@ -138,6 +204,36 @@
         },
         {
           "collection": "credentials",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "currencies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "cutoff-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "data-snapshots",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "decision-tables",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "defined-value-revalidation-results",
           "actions": [
             "read"
           ]
@@ -167,7 +263,31 @@
           ]
         },
         {
+          "collection": "erasure-reasons",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "erasure-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "event-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definition-sets",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definitions",
           "actions": [
             "read"
           ]
@@ -215,6 +335,12 @@
           ]
         },
         {
+          "collection": "fx-rates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "global-picklists",
           "actions": [
             "read"
@@ -233,7 +359,43 @@
           ]
         },
         {
+          "collection": "lifecycles",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "list-views",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-calls",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-models",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-prompts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-protocols",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-recordings",
           "actions": [
             "read"
           ]
@@ -275,7 +437,37 @@
           ]
         },
         {
+          "collection": "notification-categories",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-channels",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-preferences",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notifications",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "oidc-providers",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-assignment-nodes",
           "actions": [
             "read"
           ]
@@ -311,6 +503,12 @@
           ]
         },
         {
+          "collection": "org-node-templates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "org-node-types",
           "actions": [
             "read"
@@ -318,6 +516,12 @@
         },
         {
           "collection": "org-nodes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "period-schedules",
           "actions": [
             "read"
           ]
@@ -353,6 +557,32 @@
           ]
         },
         {
+          "collection": "reach-relations",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "record-entries",
+          "actions": [
+            "read",
+            "create",
+            "edit"
+          ]
+        },
+        {
+          "collection": "record-transitions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "retention-policies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "sandboxes",
           "actions": [
             "read"
@@ -365,7 +595,19 @@
           ]
         },
         {
+          "collection": "seal-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "setting-values",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "snapshot-specs",
           "actions": [
             "read"
           ]
@@ -419,6 +661,12 @@
           ]
         },
         {
+          "collection": "ui-record-actions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "ui-routes",
           "actions": [
             "read"
@@ -438,6 +686,12 @@
         },
         {
           "collection": "ui-themes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "ui-view-templates",
           "actions": [
             "read"
           ]

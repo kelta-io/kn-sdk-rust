@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
+  "title": "View template definition v1",
+  "description": "The `definition` of a `ui-view-templates` row (kn-dev spec p8/33 R2): a `view.v1` definition with four additions that a fill against one collection removes: the value marker `{\"$fill\": <selector>}` wherever a literal prop or source member may stand, the node list marker `{\"$nodes\": <selector>}` as an item of a slot array, and the node members `when`, `unless` and `optional`. This schema checks the envelope and the four additions and leaves every other member open: `view.v1` judges the filled view when it is saved.",
+  "type": "object",
+  "required": ["schemaVersion", "nodes"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "nodes": { "$ref": "#/$defs/nodeList" }
+  },
+  "additionalProperties": { "$ref": "#/$defs/value" },
+  "$defs": {
+    "valueSelector": {
+      "enum": ["collection", "displayField", "stageField", "keyFields", "listColumns", "referenceField"],
+      "description": "R3: what a `$fill` puts in place of itself. A selector with nothing to give is empty and `$fill` removes its member."
+    },
+    "nodeSelector": {
+      "enum": ["fields.key", "fields.rest", "fields.audit", "fields.all", "relatedTabs"],
+      "description": "R4: the nodes a `$nodes` expands to."
+    },
+    "selector": {
+      "anyOf": [{ "$ref": "#/$defs/valueSelector" }, { "$ref": "#/$defs/nodeSelector" }],
+      "description": "R5: any value or node selector, for `when` and `unless`."
+    },
+    "fill": {
+      "type": "object",
+      "required": ["$fill"],
+      "additionalProperties": false,
+      "properties": { "$fill": { "$ref": "#/$defs/valueSelector" } }
+    },
+    "value": {
+      "if": { "type": "object", "required": ["$fill"] },
+      "then": { "$ref": "#/$defs/fill" },
+      "else": {
+        "if": { "type": "object", "required": ["$nodes"] },
+        "then": false,
+        "else": {
+          "if": { "type": "object" },
+          "then": { "additionalProperties": { "$ref": "#/$defs/value" } },
+          "else": { "items": { "$ref": "#/$defs/value" } }
+        }
+      }
+    },
+    "nodeList": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+    "node": {
+      "type": "object",
+      "if": { "required": ["$nodes"] },
+      "then": {
+        "additionalProperties": false,
+        "properties": { "$nodes": { "$ref": "#/$defs/nodeSelector" } }
+      },
+      "else": {
+        "not": { "required": ["$fill"] },
+        "properties": {
+          "when": { "$ref": "#/$defs/selector" },
+          "unless": { "$ref": "#/$defs/selector" },
+          "optional": { "type": "boolean" },
+          "slots": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/$defs/nodeList" }
+          }
+        },
+        "additionalProperties": { "$ref": "#/$defs/value" }
+      }
+    }
+  }
+}

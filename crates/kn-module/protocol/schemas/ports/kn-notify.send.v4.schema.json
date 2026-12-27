@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v4.schema.json",
+  "title": "Port kn-notify.send v4",
+  "description": "kn-notify's port `kn-notify.send`, version 4 (kn-dev spec p10/13 R27, C8): version 3 (`kn-notify.send.v3.schema.json`) unchanged plus one operation, `notify`, at `POST {native address}/ports/kn-notify.send/notify` (`port-call.v1`, `version: 4`, `op: notify`). `notify` takes the attributes of `POST /api/notify/notifications` (`notification.v1.schema.json#/$defs/input`) with `recipient` as a user id string (or a `target`), is subject to the module's caps and idempotency of spec p4/07 C22 (the call id is the idempotency key unless `idempotencyKey` is given, R28), and answers `$defs/notifyOutput`. A provider of version 4 serves versions 1 to 3 unchanged (p4/07 C1). Core does not check this schema (p4/07 D3). The root is the `send` input.",
+  "$ref": "kn-notify.send.v3.schema.json",
+  "$defs": {
+    "input": {
+      "$ref": "kn-notify.send.v3.schema.json#/$defs/input"
+    },
+    "output": {
+      "$ref": "kn-notify.send.v3.schema.json#/$defs/output"
+    },
+    "notifyInput": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "The `notify` input: R25's attributes; exactly one of `recipient` and `target` (`Notify.Invalid` with `cause` `required at /recipient` otherwise). There is no address member (R54).",
+      "properties": {
+        "recipient": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The user's id."
+        },
+        "target": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/target"
+        },
+        "templateKey": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/templateKey"
+        },
+        "locale": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/locale"
+        },
+        "variables": {
+          "type": "object"
+        },
+        "channels": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/channels"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "record": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/record"
+        },
+        "collapseKey": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/collapseKey"
+        },
+        "params": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/params"
+        }
+      }
+    },
+    "notifyOutput": {
+      "$ref": "notification.v1.schema.json#/$defs/output"
+    },
+    "statusesInput": {
+      "$ref": "kn-notify.send.v3.schema.json#/$defs/statusesInput"
+    },
+    "statusesOutput": {
+      "$ref": "kn-notify.send.v3.schema.json#/$defs/statusesOutput"
+    },
+    "errorName": {
+      "enum": [
+        "Notify.UnknownTemplate",
+        "Notify.Invalid",
+        "Notify.LimitExceeded",
+        "Notify.RecipientInactive"
+      ],
+      "description": "Version 3's names plus `Notify.RecipientInactive` (`notify` only)."
+    }
+  },
+  "examples": [
+    {
+      "to": "ada@example.com",
+      "templateKey": "acc_shop.welcome"
+    }
+  ]
+}

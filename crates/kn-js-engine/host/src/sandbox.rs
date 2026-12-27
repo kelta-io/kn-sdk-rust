@@ -36,6 +36,7 @@ pub mod write {
             "kn:extension/types": super::engine::kn::extension::types,
             "kn:extension/log": super::engine::kn::extension::log,
             "kn:extension/records": super::engine::kn::extension::records,
+            "kn:extension/write-context": super::engine::kn::extension::write_context,
         },
     });
 }
@@ -46,10 +47,11 @@ pub use engine::kn::extension::types::{Caller, CallerKind, DeleteVerdict, Operat
 
 /// The interfaces a module's code may import, without their versions: kn-protocol
 /// `wit/README.md` → Allowed imports, and kn-core `core_wasm::check::ALLOWED_IMPORTS`.
-pub const ALLOWED_IMPORTS: [&str; 23] = [
+pub const ALLOWED_IMPORTS: [&str; 24] = [
     "kn:extension/types",
     "kn:extension/log",
     "kn:extension/records",
+    "kn:extension/write-context",
     "wasi:cli/environment",
     "wasi:cli/exit",
     "wasi:cli/stdin",
@@ -87,6 +89,8 @@ pub struct Options {
     pub memory: usize,
     /// What the wall clock reads, since the Unix epoch.
     pub now: Duration,
+    /// Whether the write is an atomic preview.
+    pub dry_run: bool,
     /// What `records` answers, by collection: its records (each a JSON text with an `id`), or
     /// the read error. A collection that is not listed is `not-declared`.
     pub collections: BTreeMap<String, Result<Vec<String>, ReadError>>,
@@ -99,6 +103,7 @@ impl Default for Options {
             memory: 64 << 20,
             // 2026-11-12T09:30:00.123456Z
             now: Duration::new(1_794_475_800, 123_456_000),
+            dry_run: false,
             collections: BTreeMap::new(),
         }
     }
@@ -109,6 +114,7 @@ pub struct Host {
     wasi: WasiCtx,
     table: ResourceTable,
     memory: usize,
+    dry_run: bool,
     collections: BTreeMap<String, Result<Vec<String>, ReadError>>,
     /// The `log` lines the guest wrote.
     pub logs: Vec<(Level, String)>,
@@ -143,6 +149,12 @@ impl ResourceLimiter for Host {
 }
 
 impl engine::kn::extension::types::Host for Host {}
+
+impl engine::kn::extension::write_context::Host for Host {
+    fn dry_run(&mut self) -> bool {
+        self.dry_run
+    }
+}
 
 impl engine::kn::extension::log::Host for Host {
     fn write(&mut self, level: Level, message: String) {
@@ -213,6 +225,7 @@ impl Sandbox {
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
         engine::kn::extension::log::add_to_linker::<Host, HasSelf<Host>>(&mut linker, |host| host)?;
         engine::kn::extension::records::add_to_linker::<Host, HasSelf<Host>>(&mut linker, |host| host)?;
+        engine::kn::extension::write_context::add_to_linker::<Host, HasSelf<Host>>(&mut linker, |host| host)?;
         Ok(Self {
             engine,
             component,
@@ -230,6 +243,7 @@ impl Sandbox {
             wasi: WasiCtxBuilder::new().wall_clock(Fixed(options.now)).build(),
             table: ResourceTable::new(),
             memory: options.memory,
+            dry_run: options.dry_run,
             collections: options.collections,
             logs: Vec::new(),
             reads: Vec::new(),

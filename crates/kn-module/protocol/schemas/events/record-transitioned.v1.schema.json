@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/record-transitioned.v1.schema.json",
+  "title": "RecordTransitioned v1 (payload of record.transitioned)",
+  "description": "The payload of a lifecycle transition's event (kn-dev spec p10/01 R20), inside a platform-event.v1 envelope on `kelta.record.transitioned.<tenantId>.<collectionName>` (stream `KELTA_RECORDS`). No free text: the reason is not in it.",
+  "type": "object",
+  "required": [
+    "collection",
+    "recordId",
+    "lifecycle",
+    "transition",
+    "fromState",
+    "toState",
+    "transitionId",
+    "effectiveDate",
+    "actor",
+    "changeSource"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recordId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "lifecycle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "transition": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fromState": {
+      "type": "string"
+    },
+    "toState": {
+      "type": "string"
+    },
+    "transitionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "effectiveDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "actor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "changeSource": {
+      "enum": [
+        "API",
+        "WORKFLOW",
+        "SYSTEM",
+        "IMPORT",
+        "APPLY",
+        "APPROVAL",
+        "BULK",
+        "CALCULATION"
+      ]
+    }
+  }
+}

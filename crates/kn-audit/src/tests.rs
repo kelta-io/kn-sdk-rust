@@ -427,7 +427,7 @@ async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) 
         "eventId": Uuid::now_v7(), "eventType": "user.profile-changed", "tenantId": tenant,
         "orgNodeId": tenant,
         "correlationId": null, "userId": null, "timestamp": "2026-12-13T12:00:00.000000Z",
-        "payload": {"actor": {"type": "system", "userId": null, "tenantId": null, "login": null,
+        "payload": {"actor": {"type": "system", "kind": "system", "userId": null, "tenantId": null, "login": null,
             "orgNode": tenant, "orgAssignment": assignment},
             "user": user, "target": null, "client": null, "details": {"from": null, "to": "a"}}
     }))

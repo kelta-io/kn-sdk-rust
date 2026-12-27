@@ -62,7 +62,20 @@
                 "type": "string"
               },
               "from": {},
-              "to": {}
+              "to": {},
+              "meta": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["keys"],
+                "properties": {
+                  "keys": {
+                    "description": "Visible DEFINED_VALUES keys whose value or presence changed.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": { "type": "string" }
+                  }
+                }
+              }
             }
           }
         }

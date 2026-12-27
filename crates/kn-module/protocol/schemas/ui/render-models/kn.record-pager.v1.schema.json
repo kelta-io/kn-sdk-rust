@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-pager.v1.schema.json",
+  "title": "kn.record-pager render model v1",
+  "description": "The `model` of a `kn.record-pager` node (kn-dev spec p8/30): Previous, the position and Next over the list whose `selectState` is the node's `selectionState`, in that list's own order. `position` is \"12 of 57\", or \"— of 57\" when the chosen record left the list or nothing is chosen; absent while no list is mounted or the list has no single order (`reason` says why: kanban, calendar or hierarchy). `busy` while the list turns a page for a step. `announce` is the text a polite live region says after a step. `keys` names the keys a renderer maps to the two events, only with focus in the split view that holds the pager (or in the pager), outside text entry and with no modifier. Events: `next`, `previous`, `open`.",
+  "type": "object",
+  "required": ["previous", "next", "busy", "keys"],
+  "additionalProperties": false,
+  "properties": {
+    "previous": { "$ref": "#/$defs/button" },
+    "next": { "$ref": "#/$defs/button" },
+    "position": { "type": "string" },
+    "busy": { "type": "boolean" },
+    "keys": {
+      "type": "object",
+      "required": ["next", "previous"],
+      "additionalProperties": false,
+      "properties": {
+        "next": { "type": "string" },
+        "previous": { "type": "string" }
+      }
+    },
+    "reason": { "type": "string" },
+    "announce": { "type": "string" },
+    "fullPage": {
+      "type": "object",
+      "description": "In a split list (kn-dev spec p8/36 R25): the record's own page, drawn as a link; a plain click sends `open`.",
+      "required": [
+        "link",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "button": {
+      "type": "object",
+      "required": ["label", "disabled"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "disabled": { "type": "boolean" }
+      }
+    }
+  }
+}

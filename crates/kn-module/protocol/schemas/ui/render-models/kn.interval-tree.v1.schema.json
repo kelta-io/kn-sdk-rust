@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json",
   "title": "kn.interval-tree render model v1",
-  "description": "The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.",
+  "description": "The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`. With the node's `move` prop (kn-dev spec p8/31) the axis runs from `from` to `to` (`span` and each tick's `at` are milliseconds from `from`; `left` and `width` are percentages of it), rows are in lane order then by start, each in its `lane` and `track` (overlapping bars of a lane get different tracks), `movable` or not, `busy` while its write runs, `marker` (width 0) when it has no end, `clipped` when it starts before `from` (its drawn edge is not its start, so a drag changes only the lane); `lanes` are the drawn lanes in order (`key` null: unassigned, or the only lane). The renderer offers no drag or Move on a row that is not `movable`, and drag only at medium and expanded sizes. It sends `move {key, to: {lane?, at?}}` (`at` is the new start as a fraction 0-1 of the axis, left out when the horizontal place did not change; `lane` left out when unchanged), `undoMove`, `dismissUndo`, `dismissMoveError`, `moveOpen {key}`, `moveChange {field, value}`, `moveSearch {field, text}` (a reference control), `moveConfirm` and `moveCancel`.",
   "type": "object",
   "required": ["data"],
   "additionalProperties": false,
@@ -23,7 +23,18 @@
           "durationText": { "type": "string" },
           "left": { "type": "number", "minimum": 0, "maximum": 100 },
           "width": { "type": "number", "minimum": 0, "maximum": 100 },
-          "selected": { "type": "boolean" }
+          "group": { "type": "string" },
+          "detail": { "type": "string" },
+          "flag": { "type": "string" },
+          "startText": { "type": "string" },
+          "endText": { "type": "string" },
+          "selected": { "type": "boolean" },
+          "lane": {"type": ["string", "null"]},
+          "track": {"type": "integer", "minimum": 0},
+          "movable": {"type": "boolean"},
+          "busy": {"const": true},
+          "marker": {"const": true},
+          "clipped": {"const": true}
         }
       }
     },
@@ -37,8 +48,22 @@
         "properties": { "at": { "type": "number" }, "text": { "type": "string" } }
       }
     },
-    "selectable": { "type": "boolean" }
+    "selectable": { "type": "boolean" },
+    "lanes": {"type": "array", "items": {"type": "object", "required": ["key", "label", "tracks"], "additionalProperties": false, "properties": {"key": {"type": ["string", "null"]}, "label": {"type": "string"}, "tracks": {"type": "integer", "minimum": 1}}}},
+    "from": {"type": "string", "format": "date-time"},
+    "to": {"type": "string", "format": "date-time"},
+    "snap": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "Minutes; 1440 for a DATE field."},
+    "lanesTruncated": {"type": "string"},
+    "moveLabel": {"type": "string", "description": "The text of the \"Move…\" menu item; absent when nothing is movable."},
+    "note": {"type": "string", "description": "A lifecycle-bound field: it changes only through a transition."},
+    "undo": {"$ref": "#/$defs/undo"},
+    "error": {"type": "string", "description": "A refused move, announced assertively; `dismissMoveError` removes it."},
+    "moving": {"$ref": "#/$defs/moving"}
   },
   "if": { "properties": { "data": { "const": "ready" } } },
-  "then": { "required": ["empty", "rows", "span", "ticks", "selectable"] }
+  "then": { "required": ["empty", "rows", "span", "ticks", "selectable"] },
+  "$defs": {
+    "undo": {"type": "object", "required": ["text", "label", "dismissLabel"], "additionalProperties": false, "description": "The Undo bar of the last move: `label` is the Undo button (`undoMove`), `dismissLabel` names the dismiss button (`dismissUndo`).", "properties": {"text": {"type": "string"}, "label": {"type": "string"}, "dismissLabel": {"type": "string"}}},
+    "moving": {"type": "object", "required": ["key", "title", "controls", "confirmLabel", "cancelLabel"], "additionalProperties": false, "description": "The open \"Move…\" dialog: the record form's controls for the fields a move writes.", "properties": {"key": {"type": "string"}, "title": {"type": "string"}, "controls": {"type": "array", "items": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control"}}, "confirmLabel": {"type": "string"}, "cancelLabel": {"type": "string"}}}
+  }
 }

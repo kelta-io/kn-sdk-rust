@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.47.0"
+version = "0.48.0"
 license = "Apache-2.0"
 
 [lints]
@@ -16,10 +16,13 @@ workspace = true
 testing = []
 
 [dependencies]
+base64.workspace = true
 bytes.workspace = true
+flate2 = "1"
 futures.workspace = true
 jiff.workspace = true
 jiff.features = ["serde"]
+kn-jose.workspace = true
 kn-db.workspace = true
 kn-outbox.workspace = true
 opentelemetry.workspace = true

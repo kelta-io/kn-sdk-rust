@@ -46,6 +46,12 @@
             "type": "object",
             "description": "Audit entries only: the JSON Schema of the payload's `details` object. Every example's `details` validates against it, and each producer's details type is checked against it."
           },
+          "retentionClass": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "default": "default",
+            "description": "Audit entries only (kn-dev spec p10/19 R22a): which chain and which retention window its rows belong to. `default` unless set; the touch entries are `touch`. The setting `audit.retention.class-days` overrides `audit.retention-days` per class."
+          },
           "owner": {
             "type": "string",
             "pattern": "^module:[a-z][a-z0-9-]{1,62}$",
@@ -78,7 +84,7 @@
               "then": { "required": ["lane"] },
               "else": { "not": { "required": ["lane"] } }
             },
-            "else": { "not": { "anyOf": [{ "required": ["severity"] }, { "required": ["detailsSchema"] }, { "required": ["lane"] }] } }
+            "else": { "not": { "anyOf": [{ "required": ["severity"] }, { "required": ["detailsSchema"] }, { "required": ["lane"] }, { "required": ["retentionClass"] }] } }
           },
           {
             "if": { "properties": { "triggerable": { "const": true } }, "required": ["triggerable"] },

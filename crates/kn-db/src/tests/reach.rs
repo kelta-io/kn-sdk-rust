@@ -18,6 +18,34 @@ ALTER TABLE ONLY org_node_closure FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON org_node_closure FOR ALL
     USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
     WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+-- The two tables the extra-nodes branch reads (kn-dev spec p10/10 R12, R14): a node's status and an
+-- assignment's extra nodes, in the shape of kn-core's migrations without their keys.
+CREATE TABLE org_node (
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    id uuid NOT NULL,
+    status text NOT NULL DEFAULT 'ACTIVE',
+    PRIMARY KEY (tenant_id, id)
+);
+ALTER TABLE org_node ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY org_node FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON org_node FOR ALL
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE TABLE org_assignment_node (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    assignment_id uuid NOT NULL,
+    node_id uuid NOT NULL,
+    access text NOT NULL DEFAULT 'read' CHECK (access IN ('read', 'write')),
+    expires_at timestamptz,
+    org_node_id uuid NOT NULL,
+    UNIQUE (tenant_id, id)
+);
+ALTER TABLE org_assignment_node ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY org_assignment_node FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON org_assignment_node FOR ALL
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 "#;
 
 /// A tenant's tree: the root, two siblings `a1` and `a2`, and `a11` below `a1`.
@@ -420,12 +448,20 @@ async fn tree_tables_pass_convention_8(pool: PgPoolOptions, connect: PgConnectOp
     let r = reach(pool, connect).await;
     let schema = r.f.a.data_schema().as_str();
     let mut tx = r.f.db.begin_platform("test: catalog").await.unwrap();
-    let mut exceptions = untreed(&["item", "item_line", "org_node_closure"]);
-    exceptions.push(Exception::new(
+    let mut exceptions = untreed(&[
+        "item",
+        "item_line",
         "org_node_closure",
-        Convention::Types,
-        "no created_at: a move rewrites rows",
-    ));
+        "org_node",
+        "org_assignment_node",
+    ]);
+    for table in ["org_node_closure", "org_node", "org_assignment_node"] {
+        exceptions.push(Exception::new(
+            table,
+            Convention::Types,
+            "a fixture without audit columns",
+        ));
+    }
     check_catalog(&mut tx, &["public", schema], &exceptions).await.unwrap();
     tx.rollback().await.unwrap();
 
@@ -1102,4 +1138,98 @@ async fn spike_r16_the_policy_must_be_restrictive(pool: PgPoolOptions, connect: 
         reach.sort();
         reach
     });
+}
+
+/// An assignment's extra node row, written as the platform (the fixture's stand-in for kn-core's
+/// `org-assignment-nodes` writes).
+async fn extra(r: &Reach, assignment: Uuid, node: Uuid, access: &str, expires: &str) {
+    let tenant = r.f.a.id().as_uuid();
+    r.f.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO org_assignment_node (id, tenant_id, assignment_id, node_id, access, expires_at, org_node_id) \
+             VALUES ('{}', '{tenant}', '{assignment}', '{node}', '{access}', {expires}, '{tenant}')",
+            Uuid::now_v7()
+        ))
+        .await;
+}
+
+/// Kn-dev spec p10/10 R12–R14: a binding's reach is its node's subtree plus the subtrees of its
+/// assignment's live extra nodes. A `read` extra reads and refuses every write (an insert, an
+/// update, a delete); a `write` extra writes. An expired row, a suspended node, another
+/// assignment's row and a binding with no assignment add nothing.
+#[sqlx::test(migrations = false)]
+async fn extras_widen_read_only_and_check_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let r = reach(pool, connect).await;
+    let t = &r.t;
+    let (mine, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let bound = NodeBinding::assigned(t.a11, mine);
+    let at_a2 = r.insert(root(), "docs", t.a2).await.unwrap();
+    let at_a1 = r.insert(root(), "docs", t.a1).await.unwrap();
+    let at_a11 = r.insert(root(), "docs", t.a11).await.unwrap();
+    let _ = at_a11;
+
+    // No extra: a11 reads only itself.
+    assert_eq!(r.read(bound, "docs").await, vec![t.a11]);
+
+    // A read extra at a2: read, and no write of any kind.
+    extra(&r, mine, t.a2, "read", "NULL").await;
+    extra(&r, other, t.a1, "write", "NULL").await;
+    let mut expected = vec![t.a11, t.a2];
+    expected.sort();
+    assert_eq!(r.read(bound, "docs").await, expected);
+    assert_eq!(
+        r.write(bound, "docs", "update", at_a2).await.unwrap(),
+        0,
+        "a read extra is read-only"
+    );
+    assert_eq!(r.write(bound, "docs", "delete", at_a2).await.unwrap(), 0);
+    let error = r.insert(bound, "docs", t.a2).await.unwrap_err();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+    assert_eq!(
+        r.read(bound, "docs").await,
+        expected,
+        "another assignment's row is not mine"
+    );
+    assert_eq!(r.write(bound, "docs", "update", at_a1).await.unwrap(), 0);
+    // A binding with no assignment, or another's, has no extras.
+    assert_eq!(r.read(NodeBinding::node(t.a11), "docs").await, vec![t.a11]);
+    assert_eq!(
+        r.read(NodeBinding::assigned(t.a11, Uuid::now_v7()), "docs").await,
+        vec![t.a11]
+    );
+
+    // An expired row adds nothing; a live one with a future expiry does.
+    r.f.tdb
+        .run_as_platform(
+            "UPDATE org_assignment_node SET expires_at = now() - interval '1 minute' WHERE access = 'read'",
+        )
+        .await;
+    assert_eq!(r.read(bound, "docs").await, vec![t.a11]);
+    r.f.tdb
+        .run_as_platform("UPDATE org_assignment_node SET expires_at = now() + interval '1 day' WHERE access = 'read'")
+        .await;
+    assert_eq!(r.read(bound, "docs").await, expected);
+
+    // A write extra writes: update, delete, insert under it, but not above or beside it.
+    r.f.tdb
+        .run_as_platform("UPDATE org_assignment_node SET access = 'write' WHERE access = 'read'")
+        .await;
+    assert_eq!(r.write(bound, "docs", "update", at_a2).await.unwrap(), 1);
+    let created = r.insert(bound, "docs", t.a2).await.unwrap();
+    assert_eq!(r.write(bound, "docs", "delete", created).await.unwrap(), 1);
+    let error = r.insert(bound, "docs", t.a1).await.unwrap_err();
+    assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
+    // The extra node's suspension ends its extras.
+    let tenant = r.f.a.id().as_uuid();
+    r.f.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO org_node (tenant_id, id, status) VALUES ('{tenant}', '{}', 'SUSPENDED')",
+            t.a2
+        ))
+        .await;
+    assert_eq!(
+        r.read(bound, "docs").await,
+        vec![t.a11],
+        "a suspended extra node reaches nothing"
+    );
 }

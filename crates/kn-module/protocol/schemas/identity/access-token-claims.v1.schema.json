@@ -17,13 +17,14 @@
     "profile_id": { "type": "string", "format": "uuid", "description": "The bound assignment's profile at mint (kn-dev spec p9/02 R18): informational, never read for authorization (C1)." },
     "profile_name": { "type": "string" },
     "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
-    "auth_method": { "enum": ["internal", "service", "delegated", "app"] },
+    "auth_method": { "enum": ["internal", "service", "delegated", "app", "impersonation"] },
+    "mode": { "enum": ["read-only", "read-write"], "description": "(kn-dev spec p10/14 R41) Only on an `impersonation` token: whether the staff user may only read. The edge signs it as `ro` and refuses a write on `read-only` (`IMPERSONATION_READ_ONLY`)." },
     "act": {
       "type": "object",
       "required": ["sub"],
       "additionalProperties": false,
       "properties": { "sub": { "type": "string", "format": "uuid" } },
-      "description": "RFC 8693 §4.1, only on a `delegated` token: the install's service principal acting for `sub`."
+      "description": "RFC 8693 §4.1, only on a `delegated` token (the install's service principal acting for `sub`) or an `impersonation` token (kn-dev spec p10/14 R41: the staff user acting as `sub`)."
     },
     "source": {
       "oneOf": [
@@ -52,7 +53,20 @@
         },
         "not": { "anyOf": [{ "required": ["email"] }, { "required": ["preferred_username"] }, { "required": ["sid"] }] }
       },
-      "else": { "not": { "anyOf": [{ "required": ["act"] }, { "required": ["source"] }] } }
+      "else": { "not": { "anyOf": [{ "required": ["source"] }, { "required": ["act"], "properties": { "auth_method": { "not": { "const": "impersonation" } } } }] } }
+    },
+    {
+      "if": { "properties": { "auth_method": { "const": "impersonation" } }, "required": ["auth_method"] },
+      "then": {
+        "required": ["act", "mode"],
+        "properties": {
+          "user_type": { "enum": ["INTERNAL", "PORTAL"] },
+          "client_id": { "const": "kn-impersonation" },
+          "scope": { "maxItems": 0 }
+        },
+        "not": { "anyOf": [{ "required": ["source"] }, { "required": ["email"] }, { "required": ["preferred_username"] }, { "required": ["sid"] }] }
+      },
+      "else": { "not": { "required": ["mode"] } }
     },
     {
       "if": { "properties": { "auth_method": { "const": "service" } }, "required": ["auth_method"] },

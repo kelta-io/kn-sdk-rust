@@ -16,6 +16,14 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "idPrefix": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{3}$",
+      "description": "The prefix of the collection's wire ids (kn-dev spec p10/09 R7)."
+    },
     "name": {
       "type": "string"
     },
@@ -39,6 +47,14 @@
       ],
       "maxLength": 50,
       "description": "The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none."
+    },
+    "deprecated": {
+      "type": "boolean",
+      "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false."
+    },
+    "inNewMenu": {
+      "type": "boolean",
+      "description": "The collection is offered in the app's New menu (kn-dev spec p8/27 R10). Core always sends it; false on a system collection."
     },
     "displayField": {
       "type": [
@@ -83,6 +99,21 @@
         null
       ]
     },
+    "rangeKeys": {
+      "description": "The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json"
+    },
+    "ledger": {
+      "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`), or `null`: the shell shows it in the collection editor's help. `null` on a collection without one and on every system collection.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json"
+        }
+      ]
+    },
     "fields": {
       "type": "array",
       "items": {
@@ -100,7 +131,7 @@
     },
     "relatedLists": {
       "type": "array",
-      "description": "Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
+      "description": "Kn-dev spec p8/23 R3: the collection's own `relatedLists` (the related lists its default record page draws), in its order, limited to the entries whose child collection and field the caller's profile may read, so a member can build the record page without setup access. A reverse reference the collection does not list is not served. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
       "items": {
         "type": "object",
         "required": [
@@ -115,14 +146,62 @@
           },
           "displayName": {
             "type": "string",
-            "description": "The child collection's label."
+            "description": "The tab's label: the entry's `label`, else the child collection's display name."
           },
           "field": {
             "type": "string",
             "description": "The child's reference field to this collection."
+          },
+          "label": {
+            "type": "string",
+            "description": "The entry's own label, as stored."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The child's fields the list shows, in order."
+          },
+          "sortField": {
+            "type": "string",
+            "description": "The child's field the list sorts on."
+          },
+          "sortDirection": {
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "The rows shown before `Show all`; the page uses 5 when absent."
+          },
+          "visibleWhen": {
+            "type": "string",
+            "description": "Kn-dev spec p8/24 R19: the BOOLEAN formula on this collection's record while which the list's tab shows, as stored."
+          },
+          "edit": {
+            "type": "object",
+            "description": "The line grid's members (kn-dev spec p8/15, p8/32 R4; typed by `related-lists.v1`), as stored.",
+            "additionalProperties": true
+          },
+          "onCreate": {
+            "type": "boolean",
+            "description": "Kn-dev spec p8/32 R4: the default create page offers these rows too."
           }
         }
       }
+    },
+    "keyFields": {
+      "description": "Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
+    },
+    "composer": {
+      "description": "Kn-dev spec p8/25 R9: what the collection's records take from the composer (`note`, `task`, `file`), as stored. `[]` offers none.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json"
     },
     "validationRules": {
       "type": "array",
@@ -181,6 +260,10 @@
           "maxLength": 1048576,
           "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
         },
+        "money": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+          "description": "A MONEY field's currency rule and bounds (kn-dev spec p10/03 R2)."
+        },
         "derive": {
           "type": "object",
           "description": "The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none.",
@@ -207,8 +290,16 @@
           "type": "boolean",
           "description": "Set on create only; an update that changes it is refused."
         },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false."
+        },
         "isRelationship": {
           "type": "boolean"
+        },
+        "lifecycle": {
+          "type": "string",
+          "description": "Kn-dev spec p8/31 R3a: the active lifecycle that binds the field (p10/01 R11): the value changes only through a transition, so a client offers no direct edit by a move. Absent on an unbound field."
         },
         "description": {
           "type": [
@@ -557,6 +648,7 @@
   "examples": [
     {
       "name": "projects",
+      "idPrefix": "prj",
       "displayName": "Projects",
       "systemCollection": false,
       "readOnly": false,

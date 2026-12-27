@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-composer.v1.schema.json",
+  "title": "kn.record-composer render model v1",
+  "description": "The `model` of a `kn.record-composer` node (kn-dev spec p8/25 R23, R24). `shown: false`: draw nothing (no type the caller may create and no attach, a read-only session, or the record's definition not read yet). Collapsed (`expanded: false`) it is one line, `placeholder`, and sends `expand` when focused; expanded it draws `types`, `fields`, `failure` and the buttons. A `type` of null means attach only. Events: `expand`, `setType {type}`, `change {field, value}`, `search {field, text}`, `submit`, `attach`, `cancel`.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "shown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {
+          "const": false
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "attach",
+        "busy",
+        "canSubmit",
+        "cancelLabel",
+        "expanded",
+        "failure",
+        "fields",
+        "label",
+        "placeholder",
+        "shown",
+        "submitLabel",
+        "type",
+        "types"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {
+          "const": true
+        },
+        "label": {
+          "type": "string"
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "enum": [
+                  "note",
+                  "task"
+                ]
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "type": {
+          "enum": [
+            "note",
+            "task",
+            null
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/control"
+          }
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "canSubmit": {
+          "type": "boolean"
+        },
+        "submitLabel": {
+          "type": "string"
+        },
+        "cancelLabel": {
+          "type": "string"
+        },
+        "failure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attach": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "busy",
+                "done",
+                "failure",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "busy": {
+                  "type": "boolean"
+                },
+                "failure": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "text": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "done": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "description": "kn-files' upload chain, as `kn.upload-button`'s."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "control": {
+      "type": "object",
+      "required": [
+        "disabled",
+        "error",
+        "field",
+        "help",
+        "label",
+        "renderer",
+        "required",
+        "value"
+      ],
+      "description": "One field's control, as `kn.record-control`'s: `renderer` picks the widget (`rich_text` holds the document's JSON text, `reference` carries `reference`, `date` an ISO date), `value` its value.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "value": {},
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "help": {},
+        "disabled": {
+          "type": "boolean"
+        },
+        "reference": {
+          "type": "object",
+          "required": [
+            "collection",
+            "options",
+            "placeholder",
+            "selectedLabel",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "selectedLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "idle",
+                "loading",
+                "ready",
+                "error"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

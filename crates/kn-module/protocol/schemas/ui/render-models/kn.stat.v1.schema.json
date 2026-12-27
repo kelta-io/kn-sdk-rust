@@ -2,11 +2,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.stat.v1.schema.json",
   "title": "kn.stat render model v1",
-  "description": "The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.",
+  "description": "The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages. `link` stands beside them when the node has a `route` (kn-dev spec p8/36 R36): the label is the one link, or null when the caller may not open the route; a click sends `open`.",
   "type": "object",
   "required": ["value", "compare", "delta"],
   "additionalProperties": false,
   "properties": {
+    "link": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["params", "route"],
+          "additionalProperties": false,
+          "properties": {
+            "route": { "type": "string" },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      ]
+    },
     "value": {
       "type": "object",
       "required": ["raw", "text", "readable"],

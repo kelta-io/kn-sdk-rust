@@ -33,6 +33,9 @@ pub const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
 /// The JSON:API media type, sent as `Accept` and `Content-Type`.
 pub const JSON_API: &str = "application/vnd.api+json";
 
+/// The media type of an atomic request and its answer (kn-dev spec p10/02 R1).
+pub const ATOMIC_MEDIA: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
+
 /// The code of a `409` on a conditional write whose `If-Match` is no longer the record's `ETag`
 /// (kn-dev spec p1/08 R30): [`ClientError::Stale`].
 pub const STALE_WRITE: &str = "STALE_WRITE";
@@ -407,6 +410,23 @@ impl PlatformClient<'_> {
         accept: &'static str,
         max_body: usize,
     ) -> Result<Inbound, ClientError> {
+        self.exchange_full(method, url, body, if_match, accept, max_body, JSON_API, None)
+            .await
+    }
+
+    /// [`Self::exchange_with`] with the body's `Content-Type` and an `Idempotency-Key`.
+    #[allow(clippy::too_many_arguments)]
+    async fn exchange_full(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+        accept: &'static str,
+        max_body: usize,
+        content_type: &'static str,
+        key: Option<&str>,
+    ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
             return Err(ClientError::Timeout);
@@ -418,7 +438,12 @@ impl PlatformClient<'_> {
         headers.insert(http::header::AUTHORIZATION, authorization);
         headers.insert(http::header::ACCEPT, HeaderValue::from_static(accept));
         if body.is_some() {
-            headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
+            headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        }
+        if let Some(key) = key {
+            let value = HeaderValue::from_str(key)
+                .map_err(|_| ClientError::Request("the idempotency key is not a header value".into()))?;
+            headers.insert("idempotency-key", value);
         }
         if let Some(value) = self.traceparent.and_then(|value| HeaderValue::from_str(value).ok()) {
             headers.insert("traceparent", value);
@@ -886,6 +911,46 @@ impl PlatformClient<'_> {
             .and_then(|text| Uuid::parse_str(text).ok())
             .or(id)
             .ok_or_else(|| ClientError::Answer("the event has no id".into()))
+    }
+
+    /// `POST /api/operations` (kn-dev spec p10/02 R26): `operations` (JSON:API Atomic Operations,
+    /// `{"op": "add" | "update" | "remove", "ref"?, "data"?}`) in one transaction as the call's
+    /// principal, all or nothing. The call's `Idempotency-Key`, when it has one, is the request's,
+    /// so a retried call replays the stored answer instead of writing again. Returns each
+    /// operation's `atomic:results` entry in order.
+    ///
+    /// A refusal is [`ClientError::Api`] carrying every error object; each has
+    /// `source.pointer` `/atomic:operations/<i>/…` and `meta.operation` `<i>`, so
+    /// [`AtomicRefusal::of`] maps them back to the operation that caused them.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn transaction(&self, operations: &[Value]) -> Result<Vec<Value>, ClientError> {
+        let body = json!({ "atomic:operations": operations });
+        let url = self.url(&["operations"])?;
+        let bytes = to_bytes(&body)?;
+        let inbound = self
+            .exchange_full(
+                Method::POST,
+                url,
+                Some(bytes),
+                None,
+                ATOMIC_MEDIA,
+                MAX_ANSWER_BYTES,
+                ATOMIC_MEDIA,
+                self.idempotency_key,
+            )
+            .await?;
+        if !inbound.status.is_success() {
+            return Err(api_error(&inbound));
+        }
+        let document: Value =
+            serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))?;
+        document
+            .get("atomic:results")
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or_else(|| ClientError::Answer("the answer has no atomic:results".into()))
     }
 
     /// `POST /api/module-quota-consumptions` (kn-dev spec p6/08 C16): consumes `amount` of the
@@ -1400,6 +1465,49 @@ pub struct QuotaUsage {
     pub period_end: Timestamp,
 }
 
+/// One error of a refused [`PlatformClient::transaction`], mapped to the operation that caused it
+/// (kn-dev spec p10/02 R13, R26).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtomicRefusal {
+    /// The index of the operation in the request.
+    pub operation: usize,
+    /// The error's `code`.
+    pub code: String,
+    /// The pointer inside the operation (`/data/attributes/name`), without the
+    /// `/atomic:operations/<i>` prefix; empty for an error about the operation as a whole.
+    pub pointer: String,
+    /// The error's `meta.lid`, when the operation names one.
+    pub lid: Option<String>,
+}
+
+impl AtomicRefusal {
+    /// The refusals `error` carries: one per error object that names an operation; none for any
+    /// other error (a `503` or a limit error of the request as a whole).
+    pub fn of(error: &ClientError) -> Vec<Self> {
+        let ClientError::Api { errors, .. } = error else {
+            return Vec::new();
+        };
+        errors
+            .iter()
+            .filter_map(|object| {
+                let pointer = object.pointer("/source/pointer")?.as_str()?;
+                let rest = pointer.strip_prefix("/atomic:operations/")?;
+                let (index, inside) = rest.split_once('/').unwrap_or((rest, ""));
+                Some(Self {
+                    operation: index.parse().ok()?,
+                    code: object.get("code")?.as_str()?.to_owned(),
+                    pointer: if inside.is_empty() {
+                        String::new()
+                    } else {
+                        format!("/{inside}")
+                    },
+                    lid: object.pointer("/meta/lid").and_then(Value::as_str).map(str::to_owned),
+                })
+            })
+            .collect()
+    }
+}
+
 /// A `409 QUOTA_EXCEEDED` answer of [`PlatformClient::consume_quota`]: nothing was consumed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuotaRefusal {
@@ -1520,6 +1628,8 @@ pub(crate) mod fake {
         pub(crate) path: String,
         pub(crate) authorization: Option<String>,
         pub(crate) if_match: Option<String>,
+        pub(crate) idempotency_key: Option<String>,
+        pub(crate) content_type: Option<String>,
         pub(crate) body: Value,
         pub(crate) timeout: Duration,
         pub(crate) at: tokio::time::Instant,
@@ -1559,6 +1669,14 @@ pub(crate) mod fake {
                 if_match: request
                     .headers
                     .get(http::header::IF_MATCH)
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                idempotency_key: request
+                    .headers
+                    .get("idempotency-key")
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                content_type: request
+                    .headers
+                    .get(http::header::CONTENT_TYPE)
                     .map(|value| value.to_str().unwrap().to_owned()),
                 body: request
                     .body
@@ -2178,6 +2296,61 @@ mod tests {
         );
         assert_eq!(seen[1].body.pointer("/data/attributes/timeoutMs"), Some(&json!(500)));
         assert!(client.port_call("acc-crm.lookup", "find", &json!([1])).await.is_err());
+    }
+
+    /// Kn-dev spec p10/02 R26: a transaction posts the extension document with the call's
+    /// `Idempotency-Key`, and a refusal maps back to its operations by pointer.
+    #[tokio::test]
+    async fn transaction_helper_sets_the_key_from_the_call_id() {
+        let fake = Fake::new(|seen| {
+            if seen.body.pointer("/atomic:operations/1/data/attributes/name") == Some(&json!("bad")) {
+                return Ok((
+                    400,
+                    json!({"errors": [{"status": "400", "code": "required", "source": {"pointer":
+                        "/atomic:operations/1/data/attributes/name"}, "meta": {"operation": 1, "lid": "b"}}]}),
+                ));
+            }
+            Ok((
+                200,
+                json!({"atomic:results": [{"data": {"type": "orders", "id": "1"}}, {}], "meta": {"operations": 2}}),
+            ))
+        });
+        let api = Arc::new(Api::with_transport(
+            "https://kelta.example",
+            Duration::from_secs(1),
+            fake.clone(),
+        ));
+        let ctx = test_context(api, Some("t"), Some("acme"), Some("call-9"));
+        let client = ctx_client(&ctx);
+        let results = client
+            .transaction(&[
+                json!({"op": "add", "data": {"type": "orders", "lid": "a", "attributes": {"name": "x"}}}),
+                json!({"op": "remove", "ref": {"type": "orders", "id": "7"}}),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(results.len(), 2);
+        let seen = fake.seen();
+        assert_eq!(seen[0].path, "/acme/api/operations");
+        assert_eq!(seen[0].idempotency_key.as_deref(), Some("call-9"));
+        assert_eq!(seen[0].content_type.as_deref(), Some(ATOMIC_MEDIA));
+        assert_eq!(seen[0].body["atomic:operations"].as_array().map(Vec::len), Some(2));
+        let refused = client
+            .transaction(&[
+                json!({"op": "add", "data": {"type": "orders", "attributes": {"name": "ok"}}}),
+                json!({"op": "add", "data": {"type": "orders", "lid": "b", "attributes": {"name": "bad"}}}),
+            ])
+            .await
+            .unwrap_err();
+        assert_eq!(
+            AtomicRefusal::of(&refused),
+            vec![AtomicRefusal {
+                operation: 1,
+                code: "required".into(),
+                pointer: "/data/attributes/name".into(),
+                lid: Some("b".into()),
+            }]
+        );
     }
 
     fn refused(result: Result<Value, ClientError>) -> bool {

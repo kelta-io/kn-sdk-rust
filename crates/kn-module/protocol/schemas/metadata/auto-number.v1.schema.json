@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
   "title": "Auto-number field definition v1",
-  "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.",
+  "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27), optionally one counter per scope value and without gaps (kn-dev spec p10/04 R24-R32). prefix and padding apply to later numbers only. `scope` and `gapless` absent is the field-wide counter assigned on create.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -23,6 +23,36 @@
       "minimum": 0,
       "default": 1,
       "description": "The first number. Immutable after create."
+    },
+    "scope": {
+      "type": "object",
+      "description": "One counter per scope value (kn-dev spec p10/04 R25): the value of a single-valued `STRING`, `PICKLIST` or `LOOKUP` field of the collection, or the record's org node. Numbering restarts at `startValue` for each value. An empty or null scope value at assignment is `400 seriesScopeRequired`; the scope field is immutable on a numbered record. Immutable with `gapless`.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The scope field's name."
+        },
+        "node": {
+          "const": true,
+          "description": "The record's org node is the scope."
+        }
+      }
+    },
+    "assignWhen": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused."
+    },
+    "gapless": {
+      "type": "boolean",
+      "default": false,
+      "description": "A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27)."
     }
   }
 }

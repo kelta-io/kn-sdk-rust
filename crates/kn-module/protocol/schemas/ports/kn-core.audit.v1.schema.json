@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-core.audit.v1.schema.json",
+  "title": "Port kn-core.audit v1",
+  "description": "Core's port `kn-core.audit`, version 1 (kn-dev spec p10/19 R16): a module install defines audit types of its own and records rows of them. Core provides it in process: a module that declares `kn-core.audit` in its manifest `requires` calls it through the broker (`POST /{slug}/api/port-calls`, `port: kn-core.audit`); there is no native address. Operations: `record` (input `$defs/recordInput`, output `$defs/recordOutput`) and `define` (input `$defs/defineInput`, output `$defs/defineOutput`). The actor is never in the input: core takes it from the verified call (the install's service principal, kind `service`) and the tenant from the assertion. A type is a `custom.<segment>` name the calling module defined (`define`); a name a tenant or another module holds is `409`. `detailsSchema` is the tenant-type subset of `audit-custom-types` (`type`, `properties`, `required`, `additionalProperties`, `enum`, `maxLength`, `maximum`, `minimum`, `format` `uuid`/`date-time`) and validates `details`, at most 8 KiB. The row is written in the chain class `default`, in a transaction of its own. Refusals are the broker's: `400 VALIDATION_FAILED` with the pointer `/data/attributes/input/<member>`, `403` when the manifest does not require the port, `429`/`503` when the audit capacity refuses. Core does not check this schema as a provider contract (kn-dev spec p4/07 D3). The root is the `record` input.",
+  "$ref": "#/$defs/recordInput",
+  "$defs": {
+    "recordInput": {
+      "type": "object",
+      "required": [
+        "eventType"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^custom(\\.[a-z][a-z0-9-]*)+$",
+          "description": "An audit type the calling module defined with `define`."
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "maxLength": 50,
+              "pattern": "^[a-z][a-z0-9-]*$"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        },
+        "details": {
+          "type": "object",
+          "description": "Valid against the type's `detailsSchema`; at most 8 KiB serialized."
+        }
+      }
+    },
+    "recordOutput": {
+      "type": "object",
+      "required": [
+        "id",
+        "occurredAt",
+        "eventType"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "eventType": {
+          "type": "string"
+        }
+      }
+    },
+    "defineInput": {
+      "type": "object",
+      "required": [
+        "eventType"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^custom(\\.[a-z][a-z0-9-]*)+$"
+        },
+        "detailsSchema": {
+          "type": "object",
+          "description": "A draft 2020-12 subset; default `{\"type\":\"object\"}`; at most 16 KiB. Changing it is refused once rows of the type exist."
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning"
+          ],
+          "default": "info"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "defineOutput": {
+      "type": "object",
+      "required": [
+        "eventType"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "eventType": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventType": "custom.billing.invoice-paid",
+      "target": {
+        "type": "invoice",
+        "id": "inv-2026-0042"
+      },
+      "details": {
+        "amount": 1200
+      }
+    }
+  ]
+}

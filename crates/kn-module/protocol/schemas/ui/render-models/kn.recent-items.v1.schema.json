@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.recent-items.v1.schema.json",
+  "title": "kn.recent-items render model v1",
+  "description": "The `model` of a `kn.recent-items` node (kn-dev spec p8/27 R5–R9, core since 1.1.0): the caller's `ui.recent` entries, newest first, each titled by one read per collection (`filter[id][in]`); an entry the read does not return is hidden and stays stored. `status`: `loading` until the setting and the titles are read; `ready`; `hidden` (the setting read answered `403` or `404`); `error` (any other failure; `$retry` reads again). The renderer sends `open {key}` (an item's click: the core navigates to its `link`). The page's own record writes the setting (R7): the model never does.",
+  "type": "object",
+  "required": [
+    "status",
+    "title"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "A destination as `{route, params}` (R44): a route the manifest lists."
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "icon",
+        "link"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "The record's display value, or the favorite's label."
+        },
+        "icon": {
+          "type": "string",
+          "description": "An icon name: the collection's, else the block's default."
+        },
+        "link": {
+          "$ref": "#/$defs/link"
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "hidden",
+        "error"
+      ],
+      "description": "`hidden`: the source answered `403` or `404`; draw nothing (a `kn.section` of only hidden blocks is not drawn)."
+    },
+    "title": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "emptyText": {
+      "type": "string",
+      "description": "The one line of empty-state copy; present when `ready` with no item."
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "retryLabel": {
+      "type": "string"
+    }
+  }
+}

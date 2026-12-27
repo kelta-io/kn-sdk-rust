@@ -18,6 +18,7 @@
     "id": {
       "type": "string",
       "format": "uuid",
+      "x-kn-internal-id": true,
       "description": "A fresh id, not stored."
     },
     "attributes": {
@@ -30,6 +31,7 @@
         "deliveryId": {
           "type": "string",
           "format": "uuid",
+          "x-kn-internal-id": true,
           "description": "The replayed delivery's id, the `Idempotency-Key` the module sees."
         }
       }
@@ -60,7 +62,8 @@
                 },
                 "id": {
                   "type": "string",
-                  "format": "uuid"
+                  "pattern": "^tmd_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "tmd"
                 }
               }
             }
@@ -115,7 +118,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^tmd_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "tmd"
                         }
                       }
                     }
@@ -134,7 +138,7 @@
               "deadLetter": {
                 "data": {
                   "type": "tenant-module-dead-letters",
-                  "id": "0193f5c0-0000-7000-8000-000000000020"
+                  "id": "tmd_02ybpg41KKvqksSLKY4d7I"
                 }
               }
             }
@@ -154,7 +158,7 @@
         "deadLetter": {
           "data": {
             "type": "tenant-module-dead-letters",
-            "id": "0193f5c0-0000-7000-8000-000000000020"
+            "id": "tmd_02ybpg41KKvqksSLKY4d7I"
           }
         }
       }

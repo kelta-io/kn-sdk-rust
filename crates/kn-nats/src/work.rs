@@ -776,6 +776,45 @@ mod it {
         assert!(seen.keys().all(|seq| *seq > 3), "{:?}", seen.keys());
     }
 
+    /// A durable whose filter subjects grow (kn-dev spec p9/12 R47: kn-files' consumer gains
+    /// `kelta.record.erased.>`) is updated in place by the next `durable()`: same name, the new
+    /// filters, its position kept.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn durable_filter_change_updates_in_place() {
+        let server = NatsServer::start();
+        let nats = nats(&server, stream::RetentionPolicy::Limits).await;
+        let narrow = WorkSubscription {
+            filter_subjects: &["kn.work.job"],
+            ..GROUP
+        };
+        publish(&nats, 2).await;
+        let first = Arc::new(Recorder::default());
+        let (stop, task) = run(Work::new(&nats, narrow, first.clone(), quick()));
+        until(|| first.seen.lock().unwrap().len() == 2).await;
+        stop.cancel();
+        task.await.unwrap();
+        nats.jetstream()
+            .publish("kn.work.other", "x".into())
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+        let wide = WorkSubscription {
+            filter_subjects: &["kn.work.job", "kn.work.other"],
+            ..GROUP
+        };
+        let second = Arc::new(Recorder::default());
+        let work = Work::new(&nats, wide, second.clone(), quick());
+        let mut consumer = work.durable().await.unwrap();
+        let info = consumer.info().await.unwrap();
+        assert_eq!(info.config.filter_subjects, ["kn.work.job", "kn.work.other"]);
+        let (stop, task) = run(work);
+        until(|| !second.seen.lock().unwrap().is_empty()).await;
+        stop.cancel();
+        task.await.unwrap();
+        assert_eq!(second.seen.lock().unwrap().keys().copied().collect::<Vec<_>>(), [3]);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn new_durable_starts_at_new() {
         let server = NatsServer::start();

@@ -1,5 +1,366 @@
 {
   "$defs": {
+    "composer.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+      "description": "A collection's `composer` (kn-dev spec p8/25 R9): what a record of the collection takes from its composer.",
+      "items": {
+        "enum": [
+          "note",
+          "task",
+          "file"
+        ]
+      },
+      "maxItems": 3,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "key-fields.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+      "description": "A collection's `keyFields` (kn-dev spec p8/23 R8): the fields its default record page's header shows after the title and the stage badge, in order. Each is a name of an active field of the collection that is not of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`) and not protected; anything else is `400 keyFieldInvalid` at the item's pointer. At most 6 distinct names. Each name is a config graph edge to a field of the same collection (`onDelete: restrict`: `409 IN_USE` while the list names it). Absent, the header shows the title and the stage badge only.",
+      "items": {
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "fields",
+          "within": "self"
+        }
+      },
+      "maxItems": 6,
+      "title": "Key fields v1",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "ledger.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+      "additionalProperties": false,
+      "description": "A collection's `ledger` attribute (kn-dev spec p10/04 R1): its records are entries that are never edited or deleted (Postgres refuses it for every role, `409 LEDGER_APPEND_ONLY`), posted in balanced groups (each currency of a group sums to zero, `409 LEDGER_UNBALANCED`) and corrected by a contra entry. `account` names a single-valued `STRING`, `PICKLIST` or `LOOKUP` field; `amount` a required `MONEY` field; `effectiveDate` a required `DATE` field; `dimensions` 0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance. The names are distinct fields of the collection (x-kn-ref `within: self`, `onDelete: restrict`: `409 IN_USE`). Setting `ledger` adds the system fields `entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt` and `reverses`; their names are reserved (`400 reservedField`). Setting it on a collection that holds records is `409 LEDGER_NOT_EMPTY`; once set it cannot change or be removed while the collection holds entries (`400 immutable`); a system collection takes none (`400 systemCollection`); a collection with a seal rule takes none (`400 ledgerSealRule`). A `pii` or `sensitive` field cannot join a ledger collection (`400 ledgerPii`).",
+      "properties": {
+        "account": {
+          "description": "The single-valued `STRING`, `PICKLIST` or `LOOKUP` field naming the entry's account.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        },
+        "amount": {
+          "description": "The required `MONEY` field (p10/03; a variable currency is allowed, `min` and `max` unset). The amount is signed: the platform names no side. Zero is `400 ledgerZeroAmount`.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        },
+        "dimensions": {
+          "default": [],
+          "description": "0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance (a party, a leave type, a cost centre).",
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          },
+          "maxItems": 4,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "effectiveDate": {
+          "description": "The required `DATE` field: the date the entry counts from, which may differ from the posting time.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        }
+      },
+      "required": [
+        "account",
+        "amount",
+        "effectiveDate"
+      ],
+      "title": "Ledger v1",
+      "type": "object"
+    },
+    "range-keys.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
+      "description": "A collection's `rangeKeys` (kn-dev spec p2/48): each item says that no two records with equal `key` values may cover overlapping dates, `from` to `to`. The database enforces it with an exclusion constraint, in the same statement as the write (`409 RANGE_OVERLAP`), so two concurrent writers cannot both pass. An empty `to` is open-ended. For `DATE` fields the range is closed at both ends (`[from, to]`: a record ending 2026-12-31 and one starting 2027-01-01 do not overlap, one starting 2026-12-31 does); for `DATETIME` fields it is half-open (`[from, to)`). `from` and `to` are both `DATE` or both `DATETIME`, and `from` is `required`. A null key value never conflicts. Every name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field an item names cannot be deleted (`409 IN_USE`). `scope` is as `unique-constraints.v1`'s (kn-dev spec p9/03 R31): `node` (the default) holds per org node, `tenant` tenant-wide. At most `metadata.range-keys.max-per-collection` items per collection; a system collection takes none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The `DATE` or `DATETIME` field that starts the period. Required (`400 rangeKeyFromRequired` otherwise).",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          },
+          "key": {
+            "description": "The fields whose values must be equal for two records to compete for the same period, 0 to 8 distinct names. An empty key means one active range per collection (per node under `scope: node`).",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": "self"
+              }
+            },
+            "maxItems": 8,
+            "minItems": 0,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "scope": {
+            "default": "node",
+            "description": "Where the key holds (kn-dev spec p9/03 R31, as `unique-constraints.v1`): `node`, per org node (the default), or `tenant`, tenant-wide. A key of scope `tenant` tells every writer that an overlapping period exists somewhere in the tenant, out of the writer's reach included.",
+            "enum": [
+              "node",
+              "tenant"
+            ]
+          },
+          "to": {
+            "description": "The field that ends the period, of the same type as `from`. A record without a value is open-ended.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "title": "Range keys v1",
+      "type": "array"
+    },
+    "related-lists.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+      "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`), a column is unknown (`relatedListColumnUnknown`) or `onCreate` is set without `edit.create` (`relatedListOnCreateInvalid`). At most 20 items; a system collection takes none from an API caller.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "The child collection's name. A config graph edge to that collection.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "collections"
+            }
+          },
+          "columns": {
+            "description": "The child's fields the list shows, in order; absent, the child's own default columns.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": {
+                  "member": "collection"
+                }
+              }
+            },
+            "maxItems": 20,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "edit": {
+            "additionalProperties": false,
+            "description": "The line grid's members (kn-dev spec p8/15, p8/32 R4): the list adds, edits and deletes rows in place with the parent prefilled. An `edit` object turns editing in place on; each member is the `kn.related-list` prop of the same name. Served as written.",
+            "properties": {
+              "create": {
+                "description": "An Add row action.",
+                "type": "boolean"
+              },
+              "delete": {
+                "description": "A Delete row action.",
+                "type": "boolean"
+              },
+              "maxDepth": {
+                "description": "With a parent field: the levels below the roots.",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "minRows": {
+                "description": "In a create form (kn-dev spec p8/32 R2): the fewest lines a save needs.",
+                "maximum": 20,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orderField": {
+                "description": "A stored numeric field of the child that holds each row's position.",
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "parentField": {
+                "description": "The child collection's lookup to itself: rows nest.",
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "totals": {
+                "description": "The totals row's measures.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "measure": {
+                      "enum": [
+                        "sum",
+                        "avg",
+                        "min",
+                        "max",
+                        "count"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "measure"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "totalsOf": {
+                "description": "With a parent field: the rows the totals cover.",
+                "enum": [
+                  "all",
+                  "roots"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "field": {
+            "description": "The child's reference field that targets this collection. A config graph edge to that field of `collection`.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": {
+                "member": "collection"
+              }
+            }
+          },
+          "label": {
+            "description": "The tab's label; absent, the child collection's display name.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "description": "The rows the tab shows before `Show all`.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "onCreate": {
+            "default": false,
+            "description": "Kn-dev spec p8/32 R4: the collection's default create page offers these rows too, saved with the parent in one request. Needs `edit.create: true` (`relatedListOnCreateInvalid`).",
+            "type": "boolean"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "description": "The sort direction.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sortField": {
+            "description": "The child's field the list sorts on; absent, the child's default order.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": {
+                "member": "collection"
+              }
+            }
+          },
+          "visibleWhen": {
+            "description": "Kn-dev spec p8/24 R19: a BOOLEAN formula over this (the parent) collection's record; the generated page shows the list's tab only while it is true. It reads no protected field (`relatedListWhenInvalid`).",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "title": "Related lists v1",
+      "type": "array"
+    },
     "unique-constraints.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
       "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`). Each key has a `scope` (kn-dev spec p9/03 R31, §5 Q1): on a `treeScope: node` collection a `node` key (the default) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value, and a `tenant` key holds tenant-wide, as before slice p9/03. A field's `unique: true` is a `node` key; a field that must be unique tenant-wide is a one-field item with `scope: tenant`. On a `tenant` collection every record sits at the root, so the scope changes nothing.",
@@ -51,13 +412,13 @@
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 7
+      "x-kn-order": 10
     },
     "adapterConfig": {
       "description": "JSON storage-adapter configuration.",
       "title": "adapterConfig",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 11
+      "x-kn-order": 14
     },
     "captureGeo": {
       "default": false,
@@ -65,7 +426,15 @@
       "title": "captureGeo",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 13
+      "x-kn-order": 16
+    },
+    "composer": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+      "default": [],
+      "description": "What the collection's records take from the composer: `note`, `task` and `file`, each at most once. An entry of a type that is not listed is refused; existing entries stay readable.",
+      "title": "composer",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 23
     },
     "currentVersion": {
       "default": 1,
@@ -76,7 +445,15 @@
       "title": "currentVersion",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 9
+      "x-kn-order": 12
+    },
+    "deprecated": {
+      "default": false,
+      "description": "Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes.",
+      "title": "deprecated",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 5
     },
     "description": {
       "description": "Free-text description of what this record is for.",
@@ -84,14 +461,14 @@
       "title": "description",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 2
+      "x-kn-order": 3
     },
     "displayFieldId": {
       "description": "Field used as the record's display label.",
       "title": "displayFieldId",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
-      "x-kn-order": 10,
+      "x-kn-order": 13,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",
@@ -105,7 +482,15 @@
       "title": "displayName",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 1
+      "x-kn-order": 2
+    },
+    "erasureDeleteAllowed": {
+      "default": true,
+      "description": "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false.",
+      "title": "erasureDeleteAllowed",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 20
     },
     "flowAccess": {
       "default": "write",
@@ -120,7 +505,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 19
+      "x-kn-order": 28
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -129,7 +514,41 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
-      "x-kn-order": 3
+      "x-kn-order": 4
+    },
+    "idPrefix": {
+      "description": "The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed.",
+      "maxLength": 3,
+      "pattern": "^[a-z]{3}$",
+      "title": "idPrefix",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 1,
+      "x-kn-unique": true
+    },
+    "inNewMenu": {
+      "default": false,
+      "description": "Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on.",
+      "title": "inNewMenu",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
+    },
+    "keyFields": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+      "default": [],
+      "description": "The fields the default record page's header shows after the title and the stage badge, in order: at most 6 active fields of the collection that are not of a long type.",
+      "title": "keyFields",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 22
+    },
+    "ledger": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+      "description": "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
+      "title": "ledger",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 19
     },
     "name": {
       "description": "API name of the collection; it forms the path /api/<name>.",
@@ -147,7 +566,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 24
     },
     "ownerScope": {
       "default": "NONE",
@@ -162,7 +581,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 25
     },
     "ownerScopeReads": {
       "default": true,
@@ -171,7 +590,7 @@
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 17
+      "x-kn-order": 26
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -180,7 +599,23 @@
       "title": "path",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 6
+      "x-kn-order": 9
+    },
+    "rangeKeys": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
+      "default": [],
+      "description": "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not cover overlapping dates.",
+      "title": "rangeKeys",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 18
+    },
+    "relatedLists": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+      "default": [],
+      "description": "The related lists of the collection's default record page, in order: each a reference field of a child collection that targets this one, with its columns, sort and row limit. A reverse reference is no related list until it is listed here.",
+      "title": "relatedLists",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 21
     },
     "systemCollection": {
       "default": false,
@@ -189,7 +624,7 @@
       "title": "systemCollection",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 8
+      "x-kn-order": 11
     },
     "trackHistory": {
       "default": false,
@@ -197,10 +632,10 @@
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 12
+      "x-kn-order": 15
     },
     "treeReads": {
-      "description": "On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.",
+      "description": "On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on any non-node collection.",
       "enum": [
         "down",
         "down-and-up"
@@ -210,21 +645,22 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-filled": true,
-      "x-kn-order": 5
+      "x-kn-order": 8
     },
     "treeScope": {
       "default": "node",
-      "description": "Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).",
+      "description": "Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes), root (system collections: only a root binding reaches them), or root-write (system collections: every binding reads under its grants; shared record writes require a root binding, and personal routes may write the caller's own rows).",
       "enum": [
         "node",
         "tenant",
-        "root"
+        "root",
+        "root-write"
       ],
       "maxLength": 10,
       "title": "treeScope",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 4
+      "x-kn-order": 7
     },
     "uniqueConstraints": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
@@ -232,7 +668,7 @@
       "description": "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
       "title": "uniqueConstraints",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 14
+      "x-kn-order": 17
     },
     "writableBy": {
       "description": "Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused here whoever writes.",
@@ -245,11 +681,12 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 18
+      "x-kn-order": 27
     }
   },
   "required": [
-    "name"
+    "name",
+    "idPrefix"
   ],
   "title": "Collections",
   "type": "object",

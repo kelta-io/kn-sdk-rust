@@ -2081,6 +2081,175 @@
       "exposure": "platform"
     },
     {
+      "key": "identity.federation.backchannel.max-bytes",
+      "label": "Back-channel logout body limit",
+      "description": "The most bytes a back-channel logout request body may have (kn-dev spec p10/14 R19).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 512,
+        "maximum": 65536
+      },
+      "default": 8192,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.backchannel.max-age-seconds",
+      "label": "Back-channel logout token age",
+      "description": "The oldest iat a back-channel logout token may have, and twice the time its jti is remembered (kn-dev spec p10/14 R20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.impersonation.enabled",
+      "label": "Staff impersonation",
+      "description": "Whether staff holding IMPERSONATE_USERS may open a short, audited session as another user of the tenant (kn-dev spec p10/14 R38). Off by default; turning it off ends every live one.",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.max-ttl-seconds",
+      "label": "Impersonation lifetime",
+      "description": "The longest an impersonation token lives, in seconds (kn-dev spec p10/14 R38). A tenant value may only shorten it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.max-auth-age-seconds",
+      "label": "Impersonation re-authentication window",
+      "description": "How recently the staff user must have signed in to open an impersonation, in seconds; older asks for a fresh sign-in (kn-dev spec p10/14 R39).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.allowed-modes",
+      "label": "Impersonation modes",
+      "description": "Which modes an impersonation may open: read-only, read-write, or both (kn-dev spec p10/14 R38).",
+      "category": "identity",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 2,
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "read-only",
+            "read-write"
+          ]
+        }
+      },
+      "default": [
+        "read-only"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.notify-user",
+      "label": "Tell the impersonated user",
+      "description": "Whether the impersonated user is sent one notice per impersonation, without the reason or the staff user's name (kn-dev spec p10/14 R52).",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.max-concurrent-per-actor",
+      "label": "Concurrent impersonations per staff user",
+      "description": "How many impersonations one staff user may hold at once; opening another ends the oldest (kn-dev spec p10/14 R43).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.impersonation.sweep-seconds",
+      "label": "Impersonation expiry sweep",
+      "description": "How often kn-identity writes impersonation.ended for tokens past their expiry. The token is dead at exp whether or not the entry exists (kn-dev spec p10/14 R44).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "identity.mfa.totp.skew-steps",
       "label": "TOTP clock skew",
       "description": "30-second steps accepted either side of now for an authenticator code. Platform only: a wider window helps guessing.",

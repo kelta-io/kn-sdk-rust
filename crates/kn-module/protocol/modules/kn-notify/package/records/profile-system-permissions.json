@@ -16,6 +16,10 @@
     {
       "profileId": "System Administrator",
       "permissionName": "SEND_PUSH"
+    },
+    {
+      "profileId": "System Administrator",
+      "permissionName": "SEND_NOTIFICATIONS"
     }
   ]
 }

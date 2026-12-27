@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/connector.v1.schema.json",
+  "title": "Port <module>.connector v1",
+  "description": "The port `<module>.connector`, version 1, that a module provides for a module-backed connector (kn-dev spec p10/16 R4, R30). Core calls it through the port broker with the system requester `kn-core`: operation `call`, input `$defs/callInput`, answer `{output: $defs/callOutput}` or `{error: {name, cause?}}` with a name of `$defs/errorName`. The module never sees the tenant's credentials; core's `error.cause` from the module is never copied to a record or an answer (R16). The request id and the idempotency key identify one effect: the module performs it once per key.",
+  "type": "object",
+  "$defs": {
+    "callInput": {
+      "type": "object",
+      "required": ["operation", "input", "idempotencyKey", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "operation": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
+        "input": { "type": "object" },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "requestId": { "type": "string", "format": "uuid" },
+        "timeoutMs": { "type": ["integer", "null"], "minimum": 100 }
+      }
+    },
+    "callOutput": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["SUCCEEDED", "PENDING"], "description": "`PENDING` when the vendor accepted and a result follows through `POST /api/connector-inbound` or a poll." },
+        "output": { "type": "object" },
+        "externalReference": { "type": ["string", "null"], "maxLength": 200 }
+      }
+    },
+    "errorName": {
+      "enum": ["Connector.InputInvalid", "Connector.IdempotencyConflict", "Connector.Rejected", "Connector.ServerError", "Connector.RateLimited", "Connector.Timeout", "Connector.Unavailable", "Connector.CredentialUnavailable"]
+    }
+  }
+}

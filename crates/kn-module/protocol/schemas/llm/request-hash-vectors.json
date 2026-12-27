@@ -1,0 +1,38 @@
+{
+  "description": "Request hash vectors (kn-dev spec p10/12 R32): SHA-256 of the RFC 8785 form of {protocol, providerModel, messages, parameters, outputSchemaHash}, with outputSchemaHash the SHA-256 of the output schema's own canonical form.",
+  "cases": [
+    {
+      "name": "empty",
+      "protocol": "messages",
+      "providerModel": "m",
+      "messages": [],
+      "parameters": {},
+      "outputSchema": {},
+      "hash": "fe6610f47883a95206e23518c3a4cac0cbd2a99d1af8df936b97c160b4970f77"
+    },
+    {
+      "name": "one message",
+      "protocol": "chat-completions",
+      "providerModel": "gpt-x",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Résumé: 日本"
+        }
+      ],
+      "parameters": {
+        "temperature": 0,
+        "maxOutputTokens": 100
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string"
+          }
+        }
+      },
+      "hash": "67e6d7f51f4f0734dab823a0ab7d67882f8463a85a5c669b585c6f6b0ba35d55"
+    }
+  ]
+}

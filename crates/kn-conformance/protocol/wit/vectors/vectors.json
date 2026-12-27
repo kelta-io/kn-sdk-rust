@@ -10,9 +10,9 @@
   "vectors": [
     {
       "name": "write",
-      "about": "The world as written: both exports, the two kn imports.",
+      "about": "The world as written: Both exports and the log, record and write-context imports.",
       "file": "write.wasm",
-      "sha256": "e17100fa65f88d27ef413ed7f11b8a3500eeadeb4df3179803c50a8a095bfa70",
+      "sha256": "b2c5706d845b6a0df7f2cb64beb84902cba384c14e87e0631766b0b711c0cdba",
       "declared": {
         "world": "kn:extension/write@1.0.0",
         "type": "component"
@@ -34,7 +34,7 @@
       "name": "wrong-export-type",
       "about": "`validators.validate` returns a number, not a list of problems.",
       "file": "wrong-export-type.wasm",
-      "sha256": "61e827748f5ac57654b1accf58fb8bec9ac10bae982c21eb9462817d3fbc28b4",
+      "sha256": "86a2b735a558282a630eb9c918197eaf6d9e1d4b4394b5cd27b8f62d805859f6",
       "declared": {
         "world": "kn:extension/write@1.0.0",
         "type": "component"
@@ -81,7 +81,7 @@
       "name": "world-2",
       "about": "Built against a `2.0.0` this platform does not offer; its manifest entry says so.",
       "file": "world-2.wasm",
-      "sha256": "7bdc035166057442489e0e8c2c374eb73839d86d205b74cc89395dc217e3032b",
+      "sha256": "c7edac6e06b19e02469df13392aa4ce5a6e9bc95a12911a8381e9879c8be0454",
       "declared": {
         "world": "kn:extension/write@2.0.0",
         "type": "component"
@@ -92,7 +92,7 @@
       "name": "world-2-declared-1",
       "about": "Exports the `2.0.0` interfaces under a manifest entry that names `1.0.0`.",
       "file": "world-2-declared-1.wasm",
-      "sha256": "7bdc035166057442489e0e8c2c374eb73839d86d205b74cc89395dc217e3032b",
+      "sha256": "c7edac6e06b19e02469df13392aa4ce5a6e9bc95a12911a8381e9879c8be0454",
       "declared": {
         "world": "kn:extension/write@1.0.0",
         "type": "component"

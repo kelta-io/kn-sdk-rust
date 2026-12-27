@@ -25,19 +25,18 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 
-use javy::{Config, Runtime};
+use rquickjs::context::intrinsic;
 use rquickjs::convert::Coerced;
 use rquickjs::function::{Opt, Rest};
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::module::Declared;
-use rquickjs::{Ctx, Exception, Function, Module, Object, Value};
+use rquickjs::{Context, Ctx, Exception, Function, Module, Object, Runtime, Value};
 
 use crate::bindings::kn::extension::log::{self, Level};
 use crate::bindings::kn::extension::records::{self, ReadError};
 
-/// Globals a bundle must not find. QuickJS and javy's configuration define none of them today
-/// (javy's `Javy` object and `performance` are off); they are deleted all the same, so an
-/// upgrade of either cannot add one unseen.
+/// Globals a bundle must not find. QuickJS with the engine's intrinsics defines none of them today
+/// (no `performance`); they are deleted all the same, so an upgrade cannot add one unseen.
 pub(crate) const ABSENT: [&str; 12] = [
     "fetch",
     "XMLHttpRequest",
@@ -61,16 +60,16 @@ pub(crate) const EMPTY: &str = "kn:empty";
 pub(crate) const PROBE: &str = "kn:probe";
 
 thread_local! {
-    static RUNTIME: OnceCell<Runtime> = const { OnceCell::new() };
+    static CONTEXT: OnceCell<Context> = const { OnceCell::new() };
     /// `Math.random`'s generator: none until a call first asks for a number.
     static RANDOM: RefCell<Option<fastrand::Rng>> = const { RefCell::new(None) };
     /// The bytecode the export probe imports; none outside `compile`.
     static PROBED_CODE: Cell<Option<&'static [u8]>> = const { Cell::new(None) };
 }
 
-/// Runs `f` with the runtime, building it first if this instance has none.
-pub(crate) fn with<R>(f: impl FnOnce(&Runtime) -> R) -> R {
-    RUNTIME.with(|runtime| f(runtime.get_or_init(build)))
+/// Runs `f` with the context, building it first if this instance has none.
+pub(crate) fn with<R>(f: impl FnOnce(&Context) -> R) -> R {
+    CONTEXT.with(|context| f(context.get_or_init(build)))
 }
 
 /// Sets the bytecode the export probe may import, for the time of `f`.
@@ -81,23 +80,38 @@ pub(crate) fn probing<R>(code: &'static [u8], f: impl FnOnce() -> R) -> R {
     result
 }
 
-fn build() -> Runtime {
-    let mut config = Config::default();
-    // javy's own console writes to these streams; the engine replaces it below.
-    config
-        .log_stream(Box::new(std::io::sink()))
-        .err_stream(Box::new(std::io::sink()))
-        .javy_stream_io(false)
-        .text_encoding(false)
-        .performance(false)
-        .weak_ref(false);
-    let runtime = Runtime::new(config).unwrap_or_else(|error| panic!("the QuickJS runtime does not start: {error}"));
-    runtime.context().runtime().set_loader(NoImports, NoImports);
-    runtime
-        .context()
+/// The language a bundle gets: the base objects and these. No `TextEncoder`, `WeakRef` or
+/// `performance`.
+type Intrinsics = (
+    intrinsic::Date,
+    intrinsic::Eval,
+    intrinsic::RegExpCompiler,
+    intrinsic::RegExp,
+    intrinsic::Json,
+    intrinsic::Proxy,
+    intrinsic::MapSet,
+    intrinsic::TypedArrays,
+    intrinsic::Promise,
+);
+
+fn build() -> Context {
+    let context = runtime().unwrap_or_else(|error| panic!("the QuickJS runtime does not start: {error}"));
+    context
         .with(|ctx| globals(&ctx))
         .unwrap_or_else(|error| panic!("the engine's globals do not install: {error}"));
-    runtime
+    context
+}
+
+/// A runtime with no limit of its own: the sandbox ends a bundle. QuickJS's stack check is off, so
+/// an overflow is the sandbox's trap, which a bundle cannot catch (kn-dev spec p4/11 N22).
+fn runtime() -> rquickjs::Result<Context> {
+    let runtime = Runtime::new()?;
+    runtime.set_gc_threshold(usize::MAX);
+    runtime.set_memory_limit(usize::MAX);
+    // Zero turns the check off.
+    runtime.set_max_stack_size(0);
+    runtime.set_loader(NoImports, NoImports);
+    Context::custom::<Intrinsics>(&runtime)
 }
 
 fn globals<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {

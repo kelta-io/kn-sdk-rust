@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/web-push-key.v1.schema.json",
+  "title": "Web Push current public key",
+  "description": "The signed-in app's current public VAPID key of the tenant. No credential reference or private material.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "web-push-keys"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "appId",
+            "keyVersion",
+            "publicKey"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "appId": {
+              "type": "string",
+              "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"
+            },
+            "keyVersion": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{87}$"
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ]
+}

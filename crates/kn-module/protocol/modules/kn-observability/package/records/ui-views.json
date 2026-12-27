@@ -2747,6 +2747,89 @@
           }
         ]
       }
+    },
+    {
+      "name": "kn-observability.analytics",
+      "displayName": "Platform analytics health",
+      "description": "Aggregate extraction signals across the platform.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "health": {
+            "kind": "module-route",
+            "module": "kn-observability",
+            "route": "analytics-dashboard",
+            "query": {}
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": "Platform analytics health"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "analytics-health",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "health",
+              "columns": [
+                {
+                  "label": "Metric",
+                  "path": [
+                    "attributes",
+                    "label"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": "Value",
+                  "path": [
+                    "attributes",
+                    "value"
+                  ],
+                  "format": "number"
+                },
+                {
+                  "label": "Unit",
+                  "path": [
+                    "attributes",
+                    "unit"
+                  ],
+                  "format": "text"
+                },
+                {
+                  "label": "Window",
+                  "path": [
+                    "attributes",
+                    "window"
+                  ],
+                  "format": "text"
+                }
+              ],
+              "rowKey": [
+                "id"
+              ],
+              "label": "Analytics extraction metrics"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

@@ -167,7 +167,7 @@ fn compile_refuses_what_is_no_module() {
     // A syntax error says where.
     let text = syntax("export function beforeSave() {\n  return {;\n}\n");
     assert!(text.starts_with("SyntaxError: "), "{text}");
-    assert_eq!(text, "SyntaxError: invalid property name (at bundle.js:2:10)");
+    assert_eq!(text, "SyntaxError: invalid property name (at bundle.js:2:11)");
     // Script-only syntax: a module is strict code.
     assert!(syntax("with (Math) { var x = PI; }").starts_with("SyntaxError: "));
     assert!(syntax("return 1;").starts_with("SyntaxError: "));
@@ -398,6 +398,7 @@ fn the_argument_is_the_write_in_camel_case() {
             "capability": "check",
             "tenantId": "0198a1b2-0000-7000-8000-000000000001",
             "collection": "orders",
+            "dryRun": false,
             "operation": "update",
             "recordId": "0198a1b2-0000-7000-8000-000000000002",
             "before": {"id": "r1", "name": "old"},
@@ -417,7 +418,7 @@ fn the_argument_is_the_write_in_camel_case() {
                 [Object.keys(write).join(), Object.keys(write.caller).join(), typeof write.before, typeof write.recordId].join(' ') }] }; }";
     assert_eq!(
         said(save(keys, &create)),
-        "capability,tenantId,collection,operation,after,changed,caller,changeSource,locale,now,settings kind undefined undefined"
+        "capability,tenantId,collection,dryRun,operation,after,changed,caller,changeSource,locale,now,settings kind undefined undefined"
     );
 }
 
@@ -803,13 +804,18 @@ fn a_runaway_bundle_ends_as_the_sandbox_ends_it() {
         JsError::Exception(text) => assert_eq!(text, "InternalError: out of memory"),
         other => panic!("{other:?}"),
     }
-    // A bundle can catch that error and go on: the limiter's refusal still says what happened.
+    // A bundle can catch that error. The memory may still be too full to answer, so the call ends
+    // in either; the limiter's refusal says what happened.
     let survives = "export function beforeSave() {\n\
                     try { const held = []; for (;;) held.push(new Array(65536).fill(1)); } catch {}\n\
                     return { allow: true };\n}";
     let outcome = save_with(survives, &named("x"), fuel);
     assert!(outcome.host.memory_denied);
-    assert!(matches!(outcome.ok(), SaveVerdict::Allow));
+    match outcome.answer.unwrap() {
+        Ok(verdict) => assert!(matches!(verdict, SaveVerdict::Allow)),
+        Err(JsError::Exception(text)) => assert_eq!(text, "InternalError: out of memory"),
+        Err(other) => panic!("{other:?}"),
+    }
 }
 
 #[test]

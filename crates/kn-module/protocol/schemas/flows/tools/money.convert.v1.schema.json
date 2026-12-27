@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/money.convert.v1.schema.json",
+  "title": "money.convert v1",
+  "description": "The core tool `money.convert` (kn-dev spec p10/03 R22): Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written (spec p10/03 R22). `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount",
+        "to",
+        "asOf",
+        "mode"
+      ],
+      "properties": {
+        "amount": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "properties": {
+            "amount": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "The exact decimal amount, with at most the currency's exponent digits."
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            }
+          },
+          "description": "The amount to convert, a money value `{amount, currency}`."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "description": "The currency to convert to."
+        },
+        "asOf": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "The day whose rate applies."
+        },
+        "mode": {
+          "enum": [
+            "HALF_EVEN",
+            "HALF_UP",
+            "HALF_DOWN",
+            "UP",
+            "DOWN",
+            "CEILING",
+            "FLOOR"
+          ],
+          "description": "How the result rounds, once: there is no default."
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "The rate source; absent takes the setting `money.fx.default-source`."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount",
+        "base",
+        "quote",
+        "rate",
+        "inverse",
+        "rateSource",
+        "rateDate"
+      ],
+      "properties": {
+        "amount": {
+          "type": "object",
+          "description": "The converted money value `{amount, currency}`."
+        },
+        "base": {
+          "type": "string",
+          "description": "The currency converted from."
+        },
+        "quote": {
+          "type": "string",
+          "description": "The currency converted to."
+        },
+        "rate": {
+          "type": "string",
+          "description": "The stored rate of the matched row, as stored (`1` when the currency did not change)."
+        },
+        "inverse": {
+          "type": "boolean",
+          "description": "True when the stored pair is the reverse of the requested one: the conversion divided by the stored rate."
+        },
+        "rateSource": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The source the match was made under; null when the currency did not change."
+        },
+        "rateDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The matched row's `validFrom`; null when the currency did not change."
+        }
+      }
+    }
+  }
+}

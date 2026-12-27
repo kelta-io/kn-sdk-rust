@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/atomic-operations.v1.schema.json",
+  "title": "Atomic operations v1",
+  "description": "JSON:API 1.1's Atomic Operations extension (ext https://jsonapi.org/ext/atomic) as `POST /api/operations` takes it (kn-dev spec p10/02): `add`, `update` and `remove` of records, all or nothing. A relationship is set by the resource's own `relationships`; `href`, `ref.relationship` and a client `id` on an `add` are refused.",
+  "$defs": {
+    "lid": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "description": "A local id: declared by one `add`, used by later operations of the same request."
+    },
+    "identifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "id": { "type": "string" },
+        "lid": { "$ref": "#/$defs/lid" }
+      },
+      "oneOf": [{ "required": ["id"] }, { "required": ["lid"] }]
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "id": { "type": "string" },
+        "lid": { "$ref": "#/$defs/lid" },
+        "attributes": { "type": "object" },
+        "relationships": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "oneOf": [
+                  { "type": "null" },
+                  { "$ref": "#/$defs/identifier" },
+                  { "type": "array", "items": { "$ref": "#/$defs/identifier" } }
+                ]
+              }
+            }
+          }
+        },
+        "meta": { "type": "object" }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": { "enum": ["add", "update", "remove"] },
+        "ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string" },
+            "id": { "type": "string" },
+            "lid": { "$ref": "#/$defs/lid" }
+          },
+          "description": "The record an `update` or `remove` names, by id or by the `lid` of an earlier `add`."
+        },
+        "data": { "$ref": "#/$defs/resource" },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ifMatch": { "type": "string", "description": "The operation's `If-Match` (an `ETag` of the record)." }
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atomic:operations"],
+      "properties": {
+        "atomic:operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/operation" },
+          "description": "At most `atomic.max-operations` (default 100) operations, run in this order."
+        },
+        "meta": { "type": "object" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "description": "The record as `GET` serves it (with `meta.etag`); absent for a `remove`, and only `type` and `id` on a stored answer replayed compact."
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "validationWarnings": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Kn-dev spec p8/32 R13a: the true `WARNING` validation rules of this operation's write, as a single write's document reports them. A stored answer replayed compact leaves them out.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rule", "message"],
+                "properties": {
+                  "rule": { "type": "string" },
+                  "message": { "type": "string" },
+                  "field": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atomic:results", "meta"],
+      "properties": {
+        "atomic:results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/result" },
+          "description": "One result per operation, in order."
+        },
+        "meta": {
+          "type": "object",
+          "required": ["operations", "requestId"],
+          "properties": {
+            "operations": { "type": "integer", "minimum": 1 },
+            "requestId": { "type": "string" },
+            "dryRun": { "const": true },
+            "replayed": { "const": true },
+            "replayedCompact": { "const": true }
+          }
+        }
+      }
+    }
+  }
+}

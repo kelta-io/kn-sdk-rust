@@ -577,7 +577,7 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
             "{schema}.tree_no_index: has no node-order index no_tree_no_index on (tenant_id, org_node_id, created_at, id)"
         ),
         format!(
-            "{schema}.tree_mixed: its tree policies (org_node_reach, org_node_root_insert, org_node_root_update, org_node_tenant_insert) are not one tree set"
+            "{schema}.tree_mixed: its tree policies (org_node_reach, org_node_reach_delete, org_node_reach_update, org_node_root_insert, org_node_root_update, org_node_tenant_insert) are not one tree set"
         ),
         format!("{schema}.tree_no_root_check: a tenant-scoped table has no ck_tree_no_root_check_root"),
         format!("{schema}.tree_extra_policy: has policy sneaky; a tenant table has only tenant_isolation"),
@@ -1911,6 +1911,7 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
                 ("created_by", "uuid", false),
                 ("updated_at", "timestamp with time zone", true),
                 ("updated_by", "uuid", false),
+                ("erased_at", "timestamp with time zone", false),
                 ("title", "text", false),
                 ("customer", "uuid", false),
                 ("item", "uuid", false),
@@ -2163,6 +2164,142 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
         .await
         .unwrap();
     tx.rollback().await.unwrap();
+}
+
+/// Kn-dev spec p2/48 R7, R9, R11: a range key is the `rk_<t>_<h>` exclusion constraint, listed by
+/// the catalog as one; an overlapping row fails with `23P01` (`DbError::ExclusionViolation`
+/// naming it), a null key or an adjacent date does not; rows that already overlap fail the
+/// build; it drops by its item.
+#[sqlx::test(migrations = false)]
+async fn sqlstate_23p01_maps_to_exclusion_violation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::RangeKind;
+    let f = fixture(pool, connect).await;
+    let key = vec!["plan".to_owned()];
+    let range = |table: &str, key: Vec<String>| DdlOp::CreateRangeKey {
+        table: table.into(),
+        key,
+        from: "valid_from".into(),
+        to: "valid_to".into(),
+        kind: RangeKind::Date,
+        scope: crate::UniqueScope::Tenant,
+    };
+    let name = names::range_key(
+        "prices",
+        &key,
+        "valid_from",
+        "valid_to",
+        RangeKind::Date,
+        crate::UniqueScope::Tenant,
+    );
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let mut ops = vec![DdlOp::CreateSchema];
+        ops.extend(user_table_ops("prices"));
+        ops.extend([
+            DdlOp::AddColumn {
+                table: "prices".into(),
+                column: "plan".into(),
+                column_type: ColumnType::Text,
+            },
+            DdlOp::AddColumn {
+                table: "prices".into(),
+                column: "valid_from".into(),
+                column_type: ColumnType::Date,
+            },
+            DdlOp::AddColumn {
+                table: "prices".into(),
+                column: "valid_to".into(),
+                column_type: ColumnType::Date,
+            },
+            range("prices", key.clone()),
+        ]);
+        for op in &ops {
+            ddl.apply(op).await.unwrap();
+        }
+        let catalog = ddl.catalog().await.unwrap();
+        let constraint = catalog.tables["prices"].constraint(&name).unwrap();
+        assert_eq!(constraint.kind, crate::ddl::ConstraintKind::Exclusion);
+        ddl.finish().await.unwrap();
+    }
+    let prices = tx.user_table("prices").unwrap().quoted();
+    let tenant = tx.tenant().as_uuid();
+    let insert = format!(
+        "INSERT INTO {prices} (id, tenant_id, updated_at, plan, valid_from, valid_to) \
+         VALUES ($1, $2, now(), $3, $4::date, $5::date)"
+    );
+    let write = |plan: Option<&'static str>, from: &'static str, to: Option<&'static str>| {
+        sqlx::query(AssertSqlSafe(insert.clone()))
+            .bind(Uuid::now_v7())
+            .bind(tenant)
+            .bind(plan)
+            .bind(from)
+            .bind(to)
+    };
+    // Closed dates: ending 2026-12-31 and starting 2027-01-01 do not overlap; a null key and an
+    // open end are fine.
+    write(Some("a"), "2026-01-01", Some("2026-12-31"))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    write(Some("a"), "2027-01-01", None).execute(tx.conn()).await.unwrap();
+    write(Some("b"), "2026-06-01", None).execute(tx.conn()).await.unwrap();
+    write(None, "2026-06-01", None).execute(tx.conn()).await.unwrap();
+    write(None, "2026-06-01", None).execute(tx.conn()).await.unwrap();
+    for (from, to) in [("2026-12-31", Some("2027-02-01")), ("2028-01-01", None)] {
+        sqlx::query("SAVEPOINT dup").execute(tx.conn()).await.unwrap();
+        let error = write(Some("a"), from, to).execute(tx.conn()).await.unwrap_err();
+        match DbError::from(error) {
+            e @ DbError::ExclusionViolation { .. } => {
+                assert_eq!(e.sqlstate().as_deref(), Some("23P01"));
+                let DbError::ExclusionViolation { constraint } = e else {
+                    unreachable!()
+                };
+                assert_eq!(constraint, name);
+            }
+            other => panic!("expected an exclusion violation, got {other:?}"),
+        }
+        sqlx::query("ROLLBACK TO SAVEPOINT dup")
+            .execute(tx.conn())
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // It drops by its item; rows that overlap then build no key.
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        ddl.apply(&DdlOp::DropRangeKey {
+            table: "prices".into(),
+            key: key.clone(),
+            from: "valid_from".into(),
+            to: "valid_to".into(),
+            kind: RangeKind::Date,
+            scope: crate::UniqueScope::Tenant,
+        })
+        .await
+        .unwrap();
+        assert!(
+            ddl.catalog().await.unwrap().tables["prices"]
+                .constraint(&name)
+                .is_none()
+        );
+        ddl.finish().await.unwrap();
+    }
+    write(Some("a"), "2026-12-31", Some("2027-02-01"))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let error = ddl.apply(&range("prices", key.clone())).await.unwrap_err();
+        assert!(matches!(error, DbError::ExclusionViolation { .. }), "{error:?}");
+        assert!(ddl.finish().await.is_err());
+    }
+    assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
 }
 
 /// Spec p1/07 Q4: a session dropped before `finish` poisons its transaction: every statement
@@ -4543,6 +4680,7 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
     platform.rollback().await.unwrap();
 }
 
+mod analytics;
 mod binding;
 mod migrate;
 mod reach;

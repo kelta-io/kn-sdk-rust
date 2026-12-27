@@ -1,0 +1,1 @@
+{"eventId":"019a7a10-0000-7000-8a61-000000000708","eventType":"key-provider.recovered","tenantId":null,"orgNodeId":null,"correlationId":null,"userId":null,"timestamp":"2026-12-16T12:00:00.123456Z","payload":{"actor":{"type":"system","kind":"system","userId":null,"tenantId":null,"login":null},"user":null,"target":null,"client":null,"details":{"provider":"kms"}}}

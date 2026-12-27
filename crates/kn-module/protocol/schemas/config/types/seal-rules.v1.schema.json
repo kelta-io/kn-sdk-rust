@@ -1,0 +1,107 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive rule is skipped everywhere.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 3
+    },
+    "allowedFields": {
+      "default": [],
+      "description": "Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted.",
+      "title": "allowedFields",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "collectionId": {
+      "description": "The user collection the rule belongs to. Immutable.",
+      "title": "collectionId",
+      "type": "string",
+      "x-kn-field-type": "MASTER_DETAIL",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "cascade",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "condition": {
+      "description": "A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here.",
+      "title": "condition",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 4,
+      "x-kn-widget": "formula.boolean"
+    },
+    "description": {
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "errorMessage": {
+      "description": "Served as written, with no interpolation.",
+      "maxLength": 1000,
+      "title": "errorMessage",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    },
+    "name": {
+      "description": "Unique in the collection.",
+      "maxLength": 100,
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "operations": {
+      "default": [
+        "update",
+        "delete"
+      ],
+      "description": "A non-empty list of the writes the seal refuses: update, delete.",
+      "title": "operations",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "overrideBy": {
+      "description": "A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides.",
+      "maxLength": 100,
+      "title": "overrideBy",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7
+    }
+  },
+  "required": [
+    "collectionId",
+    "name",
+    "condition",
+    "errorMessage"
+  ],
+  "title": "Seal rules",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "collectionId",
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "seal-rules"
+}

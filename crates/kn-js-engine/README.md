@@ -1,7 +1,7 @@
 # kn-js-engine
 
 kn's JavaScript engine: a WebAssembly component of the world `kn:extension/js-engine@1.0.0`, on
-javy's QuickJS (kn-dev spec p4/11 → JavaScript). A module's JavaScript capability is a **bundle**,
+QuickJS (kn-dev spec p4/11 → JavaScript). A module's JavaScript capability is a **bundle**,
 one ES module with no `import`. The platform compiles it and runs it here, in its wasm sandbox,
 one fresh instance per call.
 

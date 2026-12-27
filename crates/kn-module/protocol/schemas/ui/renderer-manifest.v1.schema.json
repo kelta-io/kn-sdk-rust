@@ -53,7 +53,7 @@
         "slot": ["kn.action-button"],
         "view": ["kn.record-list", "kn.stack"]
       },
-      "menuActions": ["shell.api-tokens", "shell.density", "shell.sign-out", "shell.switch-assignment", "shell.switch-workspace", "shell.theme-mode"]
+      "menuActions": ["shell.api-tokens", "shell.density", "shell.impersonate", "shell.sign-out", "shell.switch-assignment", "shell.switch-workspace", "shell.theme-mode"]
     }
   ]
 }

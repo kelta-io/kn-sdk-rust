@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
+  "title": "Record action config v1",
+  "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`). A row with `scope: selection` (kn-dev spec p8/26 R8) is `update` or `flow` only, and its `set` holds no `{\"$record\": …}` token (`400 recordActionScopeBinding`): it runs over a selection of rows, one action, no per-row value.",
+  "oneOf": [
+    {
+      "title": "route",
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The route's name."
+        },
+        "params": {
+          "type": "object",
+          "description": "The route's parameters: literals or `$record` tokens.",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "title": "update",
+      "type": "object",
+      "required": [
+        "set"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "description": "Field name to a literal or a `$record` token. Each name is a config graph edge to a field of the row's collection.",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "title": "flow",
+      "type": "object",
+      "required": [
+        "flow"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The flow's name. A config graph edge: the flow cannot be deleted while an action names it.",
+          "x-kn-ref": {
+            "type": "flows",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        }
+      }
+    },
+    {
+      "title": "module",
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The module action's key."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "The action's parameters: literals or `$record` tokens.",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "title": "create-related",
+      "type": "object",
+      "required": [
+        "collection",
+        "field"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The child collection. A config graph edge.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The child's reference field that gets this record. A config graph edge.",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "member": "collection"
+            }
+          }
+        },
+        "values": {
+          "type": "object",
+          "description": "Child field name to a literal or a `$record` token, prefilled in the form.",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "title": "log-activity",
+      "type": "object",
+      "required": [
+        "entryType"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entryType": {
+          "enum": [
+            "note",
+            "task"
+          ],
+          "description": "The entry written. The collection's `composer` must list it."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The entry's title. With no title and no body the press opens the composer."
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "The entry's body (text or HTML, imported)."
+        },
+        "dueInDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36500,
+          "description": "A task's due date, days after today."
+        },
+        "assignee": {
+          "description": "A task's assignee: `$caller`, or a user reference of this record.",
+          "oneOf": [
+            {
+              "const": "$caller"
+            },
+            {
+              "type": "object",
+              "required": [
+                "$record"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "$record": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

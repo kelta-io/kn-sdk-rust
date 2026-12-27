@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/connected-app.v1.schema.json",
   "title": "Connected app v1 (GET /internal/connected-apps, GET /internal/connected-apps/{tenantId}/{appId})",
-  "description": "A tenant's connected app as kn-identity's app registry reads it (kn-dev spec p5/08 C4, C9). Core reads it in the tenant's own `TenantTx`. It never holds a secret, a verifier or `permissions`: grants are core's to enforce. `callerCovers` is in the one-row answer only when `caller` was given: whether that user holds every grant in the app's `permissions` now (C13's bound), which C6's mint needs. `requireConsent` and `description` are kn-dev spec p5/09's (C1, C7): whether the code flow asks the user, and what the consent page shows. `principalId` is the app's `SERVICE` user, null until the app first had `client_credentials` (C14). v1.1 (kn-dev spec p5/11 → The connected app) adds the portal fields: `signInLinks`, `selfSignup`, `signupProfileId` and `signupProfile` (the signup profile's id and name: the app's `signupProfile`, or the built-in `Portal User` when it names none) and `initiateLoginUri`.",
+  "description": "A tenant's connected app as kn-identity's app registry reads it (kn-dev spec p5/08 C4, C9). Core reads it in the tenant's own `TenantTx`. It never holds a secret, a verifier or `permissions`: grants are core's to enforce. `callerCovers` is in the one-row answer only when `caller` was given: whether that user holds every grant in the app's `permissions` now (C13's bound), which C6's mint needs. `requireConsent` and `description` are kn-dev spec p5/09's (C1, C7): whether the code flow asks the user, and what the consent page shows. `principalId` is the app's `SERVICE` user, null until the app first had `client_credentials` (C14). v1.1 (kn-dev spec p5/11 → The connected app) adds the portal fields: `signInLinks`, `selfSignup`, `signupProfileId` and `signupProfile` (the signup profile's id and name: the app's `signupProfile`, or the built-in `Portal User` when it names none) and `initiateLoginUri`. v1.2 (kn-dev spec p10/15 → G1) adds the customer-app members kn-identity maps onto its client: `firstParty`, `requireDpop`, `browserSessionBound`, and the optional refresh limits `refreshIdleTimeoutSeconds` and `refreshMaxAgeSeconds` (null: the tenant's, shortened only).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,12 @@
     "selfSignup",
     "signupProfileId",
     "signupProfile",
-    "initiateLoginUri"
+    "initiateLoginUri",
+    "firstParty",
+    "requireDpop",
+    "browserSessionBound",
+    "refreshIdleTimeoutSeconds",
+    "refreshMaxAgeSeconds"
   ],
   "properties": {
     "tenantId": { "type": "string", "format": "uuid" },
@@ -47,6 +52,11 @@
     "selfSignup": { "type": "boolean" },
     "signupProfileId": { "type": "string", "format": "uuid" },
     "signupProfile": { "type": "string", "minLength": 1, "maxLength": 100 },
-    "initiateLoginUri": { "type": ["string", "null"], "maxLength": 2000 }
+    "initiateLoginUri": { "type": ["string", "null"], "maxLength": 2000 },
+    "firstParty": { "type": "boolean" },
+    "requireDpop": { "type": "boolean" },
+    "browserSessionBound": { "type": "boolean" },
+    "refreshIdleTimeoutSeconds": { "type": ["integer", "null"], "minimum": 300, "maximum": 31536000 },
+    "refreshMaxAgeSeconds": { "type": ["integer", "null"], "maximum": 31536000, "minimum": 300 }
   }
 }

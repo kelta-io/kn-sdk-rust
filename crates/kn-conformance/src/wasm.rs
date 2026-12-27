@@ -69,10 +69,11 @@ pub const WASI_PATCH: u64 = 12;
 /// The interfaces a component may import, without their versions (kn-protocol `wit/README.md` →
 /// Allowed imports). `kn:extension` at `1.x`, WASI at `0.2.x` up to [`WASI_PATCH`]. The linker
 /// links exactly these.
-pub const ALLOWED_IMPORTS: [&str; 23] = [
+pub const ALLOWED_IMPORTS: [&str; 24] = [
     "kn:extension/types",
     "kn:extension/log",
     "kn:extension/records",
+    "kn:extension/write-context",
     "wasi:cli/environment",
     "wasi:cli/exit",
     "wasi:cli/stdin",
@@ -478,7 +479,7 @@ impl Reference {
 }
 
 /// The vendored WIT files, by name.
-pub const WIT: [(&str, &str); 8] = [
+pub const WIT: [(&str, &str); 9] = [
     ("types.wit", include_str!("../protocol/wit/kn-extension/types.wit")),
     ("log.wit", include_str!("../protocol/wit/kn-extension/log.wit")),
     ("records.wit", include_str!("../protocol/wit/kn-extension/records.wit")),
@@ -488,6 +489,10 @@ pub const WIT: [(&str, &str); 8] = [
         include_str!("../protocol/wit/kn-extension/validators.wit"),
     ),
     ("write.wit", include_str!("../protocol/wit/kn-extension/write.wit")),
+    (
+        "write-context.wit",
+        include_str!("../protocol/wit/kn-extension/write-context.wit"),
+    ),
     (
         "javascript.wit",
         include_str!("../protocol/wit/kn-extension/javascript.wit"),

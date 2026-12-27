@@ -35,6 +35,7 @@
     "subscriptions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/subscription" }, "description": "The events the module is told about (kn-dev spec p4/05 C1). Keys are unique (`unique`). Each event an `http` subscription takes is one call `POST {baseUrl}/events/{key}` (`module/openapi.yaml`); a `native` one is stored, and its module consumes its streams itself (C5)." },
     "hooks": { "type": "array", "items": { "$ref": "#/$defs/hook" } },
     "validators": { "type": "array", "items": { "$ref": "#/$defs/validator" } },
+    "calculators": { "type": "array", "items": { "$ref": "#/$defs/calculator" }, "description": "The pure functions calculation kinds name as `engine: {type: wasm, capability: <key>}` (kn-dev spec p10/06 R2, R3). Keys are unique (`unique`); each `wasm.component` is a `wasmComponents` entry of world `kn:extension/calculation@1.0.0` (`calculatorWorld`)." },
     "provides": { "type": "array", "items": { "$ref": "#/$defs/provided" }, "description": "The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`)." },
     "requires": { "type": "array", "items": { "$ref": "#/$defs/required" }, "description": "The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`)." },
     "credentials": {
@@ -62,6 +63,11 @@
       "type": "boolean",
       "default": false,
       "description": "The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`)."
+    },
+    "actorKind": {
+      "enum": ["integration", "agent"],
+      "default": "integration",
+      "description": "(kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time."
     }
   },
   "$defs": {
@@ -143,7 +149,7 @@
         "key": { "$ref": "#/$defs/key" },
         "path": { "$ref": "#/$defs/path" },
         "sha256": { "$ref": "#/$defs/sha256" },
-        "world": { "enum": ["kn:extension/write@1.0.0"], "description": "The WIT world the component implements (spec p4/11); its minor versions join the enum." },
+        "world": { "enum": ["kn:extension/write@1.0.0", "kn:extension/calculation@1.0.0"], "description": "The WIT world the component implements (spec p4/11; kn-dev spec p10/06 R3 for `calculation`: imports `log` only); its minor versions join the enum." },
         "type": { "enum": ["component", "javascript"], "default": "component", "description": "A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes." },
         "limits": {
           "type": "object",
@@ -172,6 +178,7 @@
           "properties": { "maxDurationSeconds": { "type": "integer", "minimum": 1, "maximum": 604800 } },
           "description": "A long-running action (slice p4/04)."
         },
+        "pure": { "type": "boolean", "default": false, "description": "(kn-dev spec p10/06 R2, R31) `true`: the action is a pure function of its parameters, so a calculation kind may name it as its engine. The module promises determinism; the platform checks it by sampled replay." },
         "direct": {
           "type": "boolean",
           "default": false,
@@ -232,6 +239,17 @@
         "failurePolicy": { "enum": ["fail", "ignore"], "default": "fail" },
         "reads": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" }, "default": [] },
         "writes": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/fieldName" }, "default": [] }
+      }
+    },
+    "calculator": {
+      "type": "object",
+      "required": ["key", "runtime", "wasm"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "runtime": { "enum": ["wasm"], "description": "A calculator is wasm only: determinism by construction (kn-dev spec p10/06 R3)." },
+        "wasm": { "$ref": "#/$defs/wasm" },
+        "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 60000, "default": 5000, "description": "The most one subject's call may take; `calc.subject-timeout-ms` and the platform's hard caps lower it." }
       }
     },
     "validator": {

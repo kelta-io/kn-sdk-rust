@@ -11,6 +11,7 @@
 
 pub mod assertion;
 pub mod body_limit;
+pub mod deprecation;
 mod health;
 mod intake;
 mod internal;
@@ -34,6 +35,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use body_limit::{BodyLimit, PayloadTooLarge};
+pub use deprecation::{Deprecations, DeprecationsError};
 pub use health::{HealthCheck, HealthStatus, InfoEntry, Readiness};
 pub use intake::{Intake, IntakeContext};
 pub use internal::is_internal_caller;

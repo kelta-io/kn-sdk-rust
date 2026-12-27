@@ -11,12 +11,24 @@
     },
     "answer": {
       "type": "object",
-      "required": ["credential", "credentialType", "properties", "secret"],
+      "required": [
+        "credential",
+        "credentialType",
+        "properties",
+        "secret"
+      ],
       "additionalProperties": false,
       "properties": {
-        "credential": { "$ref": "../vault/credential.v1.schema.json#/$defs/name" },
-        "credentialType": { "type": "string", "maxLength": 100 },
-        "properties": { "type": "object" },
+        "credential": {
+          "$ref": "../vault/credential.v1.schema.json#/$defs/name"
+        },
+        "credentialType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "properties": {
+          "type": "object"
+        },
         "secret": {
           "type": "object",
           "description": "The opened secret, as the type's `secretSchema` describes it."
@@ -24,18 +36,60 @@
       }
     },
     "refusal": {
-      "enum": ["CREDENTIAL_UNAVAILABLE", "CREDENTIAL_NEEDS_TLS", "CREDENTIAL_BINDING_MISMATCH"]
+      "enum": [
+        "CREDENTIAL_UNAVAILABLE",
+        "CREDENTIAL_NEEDS_TLS",
+        "CREDENTIAL_BINDING_MISMATCH"
+      ]
+    },
+    "webPushRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "appId"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "keyVersion": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        }
+      },
+      "description": "Without keyVersion, returns the validated current key public properties and an empty secret object. An exact versioned delivery read opens a current or retiring key for the registered app only."
     }
   },
   "type": "object",
-  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/answer" }],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/answer"
+    },
+    {
+      "$ref": "#/$defs/webPushRequest"
+    }
+  ],
   "examples": [
     {},
     {
       "credential": "relay-login",
       "credentialType": "smtp-login",
-      "properties": { "host": "smtp.example.com", "username": "kelta" },
-      "secret": { "password": "correct horse battery staple" }
+      "properties": {
+        "host": "smtp.example.com",
+        "username": "kelta"
+      },
+      "secret": {
+        "password": "correct horse battery staple"
+      }
     }
   ]
 }

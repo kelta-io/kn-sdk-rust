@@ -36,7 +36,7 @@
           "correlationId": "019a4b2c-3d4e-7f50-9b72-000000000011",
           "occurredAt": "2026-11-02T12:00:00.123456Z",
           "payload": {
-            "actor": { "type": "user", "userId": "0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b", "tenantId": null, "login": null },
+            "actor": { "type": "user", "kind": "person", "userId": "0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b", "tenantId": null, "login": null },
             "user": "0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b",
             "target": { "type": "route", "id": "core.api", "name": null },
             "client": { "ip": "203.0.113.7", "userAgent": "curl/8.9.1" },

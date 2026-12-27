@@ -34,7 +34,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^-?[A-Za-z][A-Za-z0-9_]*$"
+            "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$"
           },
           "uniqueItems": true,
           "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API."

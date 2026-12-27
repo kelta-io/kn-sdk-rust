@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
-  "title": "OIDC provider provisioning v1.1 (oidc-providers.provisioning)",
-  "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list.",
+  "title": "OIDC provider provisioning v1.2 (oidc-providers.provisioning)",
+  "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list. v1.2 (kn-dev spec p10/14 R5-R7): `placement`, and `ceiling` also on a tenant-wide provider whose placement is not root.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -117,7 +117,51 @@
     },
     "ceiling": {
       "$ref": "#/$defs/profile",
-      "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6)."
+      "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6). Also required on a tenant-wide provider whose placement is emailDomain or claim (kn-dev spec p10/14 R7)."
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by"
+      ],
+      "properties": {
+        "by": {
+          "enum": [
+            "root",
+            "emailDomain",
+            "claim"
+          ],
+          "default": "root"
+        },
+        "claim": {
+          "$ref": "#/$defs/pointer"
+        }
+      },
+      "description": "(v1.2, kn-dev spec p10/14 R5) Where a tenant-wide provider places a user it creates or reapplies: at the root (absent or by root, spec p5/07), at the node of the user's ACTIVE email-domain row (emailDomain), or at the node whose externalKey equals the claim's string value (claim; `claim` is required with it and refused otherwise: notApplicable). Refused on a node-bound provider (notApplicable). With by other than root, `ceiling` is required (OIDC_PROVIDER_CEILING_REQUIRED) and judged as a node-bound provider's is (R7).",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "by": {
+                "const": "claim"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "claim"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "claim"
+              ]
+            }
+          }
+        }
+      ]
     }
   },
   "$defs": {

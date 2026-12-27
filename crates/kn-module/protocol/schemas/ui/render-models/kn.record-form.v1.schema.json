@@ -51,6 +51,12 @@
         "renderer": {
           "type": "string"
         },
+        "definedValues": {
+          "$ref": "kn.defined-values.v1.schema.json"
+        },
+        "definedLoading": {
+          "type": "boolean"
+        },
         "value": {},
         "error": {
           "type": [
@@ -156,6 +162,31 @@
         "hierarchical": {
           "type": "boolean",
           "description": "A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search."
+        },
+        "money": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`.",
+          "required": ["fixed", "editable", "currencies"],
+          "properties": {
+            "fixed": {"type": "boolean"},
+            "editable": {"type": "boolean"},
+            "amount": {"type": ["string", "null"]},
+            "currencies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["code"],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                  "symbol": {"type": ["string", "null"]},
+                  "name": {"type": ["string", "null"]},
+                  "exponent": {"type": ["integer", "null"], "minimum": 0, "maximum": 8}
+                }
+              }
+            }
+          }
         }
       },
       "description": "One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal`, `hierarchical` and `readOnly` are present only when true."
@@ -264,6 +295,7 @@
         }
       }
     },
+    "blocked": {"type": "string", "description": "Kn-dev spec p8/32 R5: why the form cannot save (required lines the caller may not create); the renderer shows it and disables Save."},
     "saving": {
       "type": "boolean"
     },
@@ -287,6 +319,13 @@
               "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
             }
           }
+        },
+        {
+          "type": "object",
+          "required": ["label", "close"],
+          "additionalProperties": false,
+          "description": "Kn-dev spec p8/28 R20: a form in a drawer cancels by closing it; the renderer sends `$close` on the drawer's node.",
+          "properties": { "label": { "type": "string" }, "close": { "const": true } }
         },
         {
           "type": "null"
@@ -340,6 +379,90 @@
         }
       },
       "description": "On an edit, each field that no longer applies (its `applicableWhen` is false or blank on the form's values, kn-dev spec p8/13 R19) while the stored record holds a value for it, in form order: `text` is `blocks.form.notApplicable` (`{field} no longer applies and will be cleared`). The save sends `null` for each. Present only when not empty."
+    },
+    "summaryCard": {
+      "type": "object",
+      "description": "The side column's summary (kn-dev spec p8/36 R43): the `summaryFields` with their live values as the record page shows them, then each draft grid's totals. Never a live region.",
+      "required": [
+        "title",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "count": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rail": {
+      "const": true,
+      "description": "The `rail` slot has something to show."
+    },
+    "railLabel": {
+      "type": "string",
+      "description": "The side column's accessible name, with `summaryCard` or `rail`."
     }
   }
 }

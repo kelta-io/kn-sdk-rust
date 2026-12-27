@@ -18,7 +18,7 @@ Shared Rust crates for Kelta Next services and first-party modules. Plan:
 | [`kn-nats`](crates/kn-nats) | The NATS connection, the event envelope, stream declarations and provisioning, the broadcast consumer, the config broadcast | p1/05 |
 | [`kn-template`](crates/kn-template) | Strict standalone email templates, HTML escaping, instruction fuel and streamed output limits; shared by Core validation and kn-notify | p2/07 |
 | [`kn-extension`](crates/kn-extension) | The Rust guest SDK of the WIT world `kn:extension/write`: a module's write hooks and validators as a WebAssembly component; the conformance stubs | p4/11 |
-| [`kn-js-engine`](crates/kn-js-engine) | kn's JavaScript engine, the component kn-core vendors: the world `kn:extension/js-engine` on javy's QuickJS. Its own workspace; [`BUILD.md`](crates/kn-js-engine/BUILD.md) pins the build | p4/11 |
+| [`kn-js-engine`](crates/kn-js-engine) | kn's JavaScript engine, the component kn-core vendors: the world `kn:extension/js-engine` on QuickJS. Its own workspace; [`BUILD.md`](crates/kn-js-engine/BUILD.md) pins the build | p4/11 |
 
 Planned: `kn-module`.
 
@@ -279,7 +279,8 @@ both values. `streams::check(&nats, &decls, migrate_command)` is `serve`'s start
 error names the migrate command to run. A stream is a `StreamDecl` constant:
 name, subjects, the tenancy of each subject pattern (`Tenant`, `Platform`, `TenantOrPlatform`,
 `Ingest { tenant_token }`), max age and duplicate window (at least 2 minutes or the max age).
-Core declares `KELTA_RECORDS`, `KN_CONFIG` and `KN_INVAL` (`CORE_STREAMS`).
+Core declares `KELTA_RECORDS` (`kelta.record.changed.>`, `kelta.record.purged.>`,
+`kelta.record.erased.>`), `KN_CONFIG` and `KN_INVAL` (`CORE_STREAMS`).
 
 **Consume.** `Broadcast::subscribe(&nats, decl, filters, name, settings, &cancel)` gives every
 process every message: an ephemeral pull consumer with no acks, starting after the stream's
@@ -393,3 +394,13 @@ prefix; existing names fail instead of being adopted. Creation rolls back with t
 transaction. Completed per-target/schema proofs survive narrowing; a later metadata target
 outside that declared footprint fails closed. Core owns durable guard registration, lifecycle
 validation and readiness, not an SDK name-based existence repair.
+
+### Guarded egress response heads
+
+`kn-egress` provides `Egress::validate_destination` for a DNS/address preflight without a
+connection. Subsequent requests resolve again and pin only their own checked addresses.
+`Egress::send_head` uses the same guarded TLS client and connect/total deadlines as `send`,
+returns `ResponseHead` with status and headers, and discards the body without reading it.
+`Request::private_path` redacts capability URL paths in Debug. Existing callers retain their
+buffered, streaming or upgrade contracts. These additive APIs are available to in-tree callers
+without an SDK version or pin change. An out-of-tree caller requires the normal SDK release.

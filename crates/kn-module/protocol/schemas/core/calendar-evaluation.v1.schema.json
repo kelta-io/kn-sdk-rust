@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/calendar-evaluation.v1.schema.json",
+  "title": "Calendar evaluations v1 (kn-dev spec p10/20 R18)",
+  "description": "A creation resource that is not stored: one evaluation of a calendar operation. An attribute the operation does not use is 400 notApplicable, a missing one 400 required.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "calendar-evaluations"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "is-working-day",
+                "roll",
+                "add-working-days",
+                "working-days-between",
+                "period",
+                "periods",
+                "cutoff",
+                "cutoff-reached"
+              ]
+            },
+            "calendar": {
+              "type": "string",
+              "description": "A calendar key; without one `calendar.default` at the caller's node (R2)."
+            },
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "days": {
+              "type": "integer"
+            },
+            "from": {
+              "type": "string",
+              "format": "date"
+            },
+            "to": {
+              "type": "string",
+              "format": "date"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "convention": {
+              "type": "string",
+              "enum": [
+                "following",
+                "preceding",
+                "modified-following"
+              ]
+            },
+            "schedule": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "string"
+            },
+            "referenceDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "An RFC 3339 instant with an offset; the request's start time when omitted (R15)."
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "attributes"
+      ]
+    },
+    "jsonapi": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "$defs": {
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "calendar-evaluations"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "operation": {
+                  "type": "string"
+                },
+                "result": {
+                  "description": "A boolean, a date, a count, a period `{start, end}`, a list of periods, or `{instant, utc}`."
+                }
+              },
+              "required": [
+                "operation",
+                "result"
+              ]
+            },
+            "meta": {
+              "type": "object",
+              "properties": {
+                "chain": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The calendars consulted, nearest first."
+                }
+              },
+              "required": [
+                "chain"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "attributes",
+            "meta"
+          ]
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ]
+}

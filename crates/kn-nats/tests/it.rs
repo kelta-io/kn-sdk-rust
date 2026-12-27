@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use kn_db::TenantId;
 use kn_nats::config::{ConfigChange, ConfigChanged};
-use kn_nats::streams::{CORE_STREAMS, KN_CONFIG, KN_INVAL, Provisioned, StreamValues};
+use kn_nats::streams::{CORE_STREAMS, KELTA_RECORDS, KN_CONFIG, KN_INVAL, Provisioned, StreamValues};
 use kn_nats::testing::{NatsServer, SharedNats};
 use kn_nats::{
     Broadcast, BroadcastSettings, Delivery, EventContext, Nats, NatsOptions, Owner, PlatformEvent, StreamDecl, Tenancy,
@@ -377,6 +377,41 @@ async fn provision_creates_updates_and_checks() {
     );
     let mut stream = nats.jetstream().get_stream("KN_INVAL").await.unwrap();
     assert_eq!(stream.info().await.unwrap().config.max_age, Duration::from_secs(600));
+}
+
+/// kn-dev spec p9/12 R54: a deployment whose `KELTA_RECORDS` holds only the record changes
+/// gains `kelta.record.purged.>` and `kelta.record.erased.>` on the next migrate, in place, its
+/// messages kept; `serve`'s check refuses the old shape until then.
+#[tokio::test(flavor = "multi_thread")]
+async fn provision_adds_new_subjects_to_an_existing_stream() {
+    let server = NatsServer::start();
+    let nats = connect(&server, "kn-core-migrate").await;
+    let mut old = KELTA_RECORDS.config(KELTA_RECORDS.defaults()).unwrap();
+    old.subjects = vec!["kelta.record.changed.>".to_owned()];
+    nats.jetstream().create_stream(old).await.unwrap();
+    nats.jetstream()
+        .publish("kelta.record.changed.t.cases", "x".into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    let error = kn_nats::streams::check(&nats, &[KELTA_RECORDS], "kn migrate")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("KELTA_RECORDS"), "{error}");
+
+    let done = kn_nats::streams::provision(&nats, &[KELTA_RECORDS], StreamDecl::defaults)
+        .await
+        .unwrap();
+    assert_eq!(done, [Provisioned::Updated("KELTA_RECORDS".into())]);
+    kn_nats::streams::check(&nats, &[KELTA_RECORDS], "kn migrate")
+        .await
+        .unwrap();
+    let mut stream = nats.jetstream().get_stream("KELTA_RECORDS").await.unwrap();
+    let info = stream.info().await.unwrap();
+    assert_eq!(info.config.subjects, KELTA_RECORDS.subjects);
+    assert_eq!(info.state.messages, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

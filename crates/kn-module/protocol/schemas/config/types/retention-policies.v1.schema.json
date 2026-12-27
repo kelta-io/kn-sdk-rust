@@ -1,0 +1,119 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
+  "properties": {
+    "action": {
+      "description": "anonymize or delete.",
+      "enum": [
+        "anonymize",
+        "delete"
+      ],
+      "maxLength": 10,
+      "title": "action",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 7
+    },
+    "active": {
+      "default": false,
+      "description": "A new policy is inert until activated.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 3
+    },
+    "attachments": {
+      "default": "delete",
+      "description": "delete or keep the record's attachments when it is erased.",
+      "enum": [
+        "delete",
+        "keep"
+      ],
+      "maxLength": 6,
+      "title": "attachments",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    },
+    "basisField": {
+      "description": "A date or datetime field of the collection, or createdAt or updatedAt.",
+      "maxLength": 100,
+      "title": "basisField",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
+    },
+    "collectionId": {
+      "description": "The user collection the policy belongs to. Immutable.",
+      "title": "collectionId",
+      "type": "string",
+      "x-kn-field-type": "MASTER_DETAIL",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-ref": {
+        "by": "id",
+        "onDelete": "cascade",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "condition": {
+      "description": "An optional boolean formula over the collection's own fields; a null result does not apply.",
+      "title": "condition",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "TEXT",
+      "x-kn-order": 6,
+      "x-kn-widget": "formula.boolean"
+    },
+    "description": {
+      "description": "What the policy is for.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "name": {
+      "description": "Unique in the collection.",
+      "maxLength": 100,
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "retainDays": {
+      "description": "The record expires when basisField plus retainDays is in the past (1-36500).",
+      "maximum": 36500,
+      "minimum": 1,
+      "title": "retainDays",
+      "type": "integer",
+      "x-kn-access": true,
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 5
+    }
+  },
+  "required": [
+    "collectionId",
+    "name",
+    "basisField",
+    "retainDays",
+    "action"
+  ],
+  "title": "Retention policies",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "collectionId",
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "retention-policies"
+}

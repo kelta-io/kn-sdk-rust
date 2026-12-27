@@ -85,6 +85,13 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
+    /// Which chain and retention window its rows belong to (kn-dev spec p10/19 R22a): `touch` for
+    /// the touch entries, `default` otherwise; the catalog's `retentionClass` says the same, and a
+    /// test compares them.
+    pub fn retention_class(&self) -> &'static str {
+        if self.category == "touch" { "touch" } else { "default" }
+    }
+
     /// Whether `producer` may emit it.
     pub fn produced_by(&self, producer: &str) -> bool {
         self.producers.contains(&producer)
@@ -463,6 +470,86 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-core"],
     },
     CatalogEntry {
+        name: "touch.record-written",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "touch.record-read",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "touch.flow-step",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.created",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.downloaded",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.erased",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-verification.completed",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-chain.truncated",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-row.redacted",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-signing-key.rotated",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
         name: "tenant.created",
         category: "platform",
         severity: Severity::Info,
@@ -674,6 +761,79 @@ pub const ENTRIES: &[CatalogEntry] = &[
         name: "module-signing-key.rotated",
         category: "module",
         severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/18 R34: the key hierarchy.
+    CatalogEntry {
+        name: "data-key.created",
+        category: "key",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.rotated",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.revoked",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.restored",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.destroyed",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.rewrapped",
+        category: "key",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.provider-denied",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "key-provider.unavailable",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "key-provider.recovered",
+        category: "key",
+        severity: Severity::Info,
         scope: Scope::Platform,
         lane: None,
         producers: &["kn-core"],
@@ -927,6 +1087,54 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-core"],
     },
     CatalogEntry {
+        name: "impersonation.started",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "impersonation.ended",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "impersonation.refused",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "impersonation.notice-failed",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "federated-user.activated",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "federation.backchannel-logout",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "federated-user.remapped",
         category: "sign-in",
         severity: Severity::Info,
@@ -977,6 +1185,399 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "egress-host.removed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/16 R40: a connector's enablement, mode, inbound secret and refused deliveries.
+    CatalogEntry {
+        name: "connector.enabled",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector.disabled",
+        category: "connector",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector.mode-changed",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector-webhook-secret.set",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector-inbound.refused",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p2/47 R10, R15: a used seal override, and a seal rule's write.
+    CatalogEntry {
+        name: "record.seal-overridden",
+        category: "record",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "seal-rule.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/17 R33, R34, R41: analytics schemas, grants and the role.
+    CatalogEntry {
+        name: "analytics-schema.applied",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-schema.deprecated",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-schema.retired",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-schema.blocked",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-schema.changed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-grant.created",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-grant.deleted",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-grant.expired",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics-role.unsafe",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "analytics.replica-lag",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/01 R32: a lifecycle's write.
+    CatalogEntry {
+        name: "lifecycle.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/08 R38: erasure, legal holds and retention.
+    CatalogEntry {
+        name: "erasure-request.created",
+        category: "erasure",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.planned",
+        category: "erasure",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.confirmed",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.cancelled",
+        category: "erasure",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.completed",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.partial",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-request.failed",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "legal-hold.placed",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "legal-hold.changed",
+        category: "erasure",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "legal-hold.released",
+        category: "erasure",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "retention-policy.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "erasure-rule.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "retention.applied",
+        category: "erasure",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/07 R7, R14, R18, R24: data snapshots and their specs.
+    CatalogEntry {
+        name: "data-snapshot.captured",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-snapshot.deleted",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-snapshot.verify-failed",
+        category: "record",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "snapshot-spec.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/12 R21: the LLM step.
+    CatalogEntry {
+        name: "llm.call",
+        category: "ai",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "llm-model.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/06 R34: calculation runs.
+    CatalogEntry {
+        name: "calculation-run.created",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "calculation-run.closed",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "calculation-run.cancelled",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "calculation-run.failed",
+        category: "record",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "calculation-run.verified",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/11 R29: the definition sets and their items.
+    CatalogEntry {
+        name: "field-definition-set.created",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "field-definition-set.published",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "field-definition-set.retired",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "field-definition.created",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "field-definition.updated",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "field-definition.deleted",
         category: "config",
         severity: Severity::Info,
         scope: Scope::Tenant,
@@ -1051,6 +1652,31 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "org-assignment.deleted",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    // Kn-dev spec p10/10 R19: an assignment's extra nodes.
+    CatalogEntry {
+        name: "org-assignment-node.created",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-assignment-node.updated",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-assignment-node.deleted",
         category: "config",
         severity: Severity::Warning,
         scope: Scope::Tenant,
@@ -1213,6 +1839,15 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p8/26 R25: a data export of a list.
+    CatalogEntry {
+        name: "data-export.created",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     CatalogEntry {
         name: "bulk-job.cancelled",
         category: "record",
@@ -1336,6 +1971,95 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p9/12 R54: provisioning, offboarding, the export, the purge and anonymization.
+    CatalogEntry {
+        name: "org-node.provisioned",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.offboarding-started",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.offboarding-cancelled",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-ready",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-failed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-downloaded",
+        category: "access",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purge-scheduled",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purge-blocked",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purged",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-erased",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "user.anonymized",
+        category: "user",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",
@@ -1376,6 +2100,42 @@ pub fn entry(name: &str) -> Option<&'static CatalogEntry> {
     ENTRIES.iter().find(|entry| entry.name == name)
 }
 
+/// The template every tenant-defined type (`custom.<segment>(.<segment>)*`, spec p10/19 R18)
+/// resolves to: the static facts of a custom entry. Its own name, category, severity and retention
+/// class are the tenant's row (`audit_custom_type`), resolved by `(tenant, name)` where it is
+/// stored; a custom type never joins [`ENTRIES`] (rule 3: no registry here).
+pub const CUSTOM: CatalogEntry = CatalogEntry {
+    name: "custom.*",
+    category: "custom",
+    severity: Severity::Info,
+    scope: Scope::Tenant,
+    lane: Some(Lane::Ordinary),
+    producers: &["kn-core"],
+};
+
+/// Whether `name` is a well-formed tenant-defined type name (R18): `custom.` and one or more
+/// dot-separated segments, each `^[a-z][a-z0-9-]{0,31}$`, at most 120 characters in all.
+pub fn is_custom_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("custom.") else {
+        return false;
+    };
+    name.len() <= 120
+        && rest.split('.').all(|segment| {
+            let bytes = segment.as_bytes();
+            (1..=32).contains(&bytes.len())
+                && bytes[0].is_ascii_lowercase()
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        })
+}
+
+/// The entry an event of type `name` is checked against: the audit entry of that name, or
+/// [`CUSTOM`] for a well-formed tenant-defined name.
+pub fn resolve(name: &str) -> Option<&'static CatalogEntry> {
+    entry(name).or_else(|| is_custom_name(name).then_some(&CUSTOM))
+}
+
 /// kn-protocol's catalog, read in place.
 pub const CATALOG_YAML: &str = include_str!("../catalog/event-types.v1.yaml");
 
@@ -1408,6 +2168,9 @@ pub struct FileEntry {
     /// The JSON Schema of the event runs' `$.input`, on a triggerable entry.
     #[serde(default)]
     pub input_schema: Option<serde_json::Value>,
+    /// The retention class of an audit entry (kn-dev spec p10/19 R22a); `default` when absent.
+    #[serde(default)]
+    pub retention_class: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1432,7 +2195,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 158);
+        assert_eq!(file.len(), 246);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1446,18 +2209,34 @@ mod tests {
                 entry.name
             );
             assert_eq!(entry.producers, found.producers, "{}", entry.name);
+            assert_eq!(
+                entry.retention_class(),
+                found.retention_class.as_deref().unwrap_or("default"),
+                "{}",
+                entry.name
+            );
         }
     }
 
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
-        let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
-        assert_eq!(triggerable.len(), 19);
+        let triggerable: Vec<FileEntry> = file_entries()
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.triggerable && e.audit)
+            .collect();
+        assert_eq!(triggerable.len(), 21);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.
             let permission = if entry.event_type.starts_with("tenant-module.") {
                 "VIEW_SETUP"
+            } else if entry.event_type.starts_with("org-node.") {
+                // Kn-dev spec p9/12 R54: a purge is read with the tree's permission.
+                "MANAGE_ORG_TREE"
+            } else if entry.event_type.starts_with("analytics-schema.") {
+                // Kn-dev spec p10/17 R33: a declaration's changes are read with the analytics view.
+                "VIEW_ANALYTICS"
             } else {
                 "MANAGE_USERS"
             };
@@ -1504,7 +2283,10 @@ mod tests {
                 "connected-app.grant-revoked",
                 "connected-app.grants-revoked",
                 "consent.withdrawn",
-                "federated-identity.unlinked"
+                "federated-identity.unlinked",
+                "impersonation.started",
+                "impersonation.ended",
+                "federation.backchannel-logout"
             ]
         );
     }

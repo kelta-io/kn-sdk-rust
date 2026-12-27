@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-version = "0.47.0"
+version = "0.48.0"
 license = "Apache-2.0"
 
 [lints]
@@ -26,6 +26,7 @@ http-body.workspace = true
 kn-config.workspace = true
 kn-jsonapi.workspace = true
 kn-telemetry.workspace = true
+opentelemetry.workspace = true
 p256.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -42,7 +43,6 @@ uuid.workspace = true
 uuid.features = ["v4", "v7"]
 
 [dev-dependencies]
-opentelemetry.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["trace"] }
 tracing-opentelemetry.workspace = true
 p256 = { workspace = true, features = ["getrandom"] }

@@ -1,0 +1,138 @@
+{
+  "$comment": "Shared vectors of the calendar evaluation core (kn-dev spec p10/20 R10, R13, R14). The calendars below are fixtures, not content: the platform ships no calendar. kn-core's core_calendars::eval::tests runs every case through the evaluation request (evaluate::run); a case's `expect` is the `result`, or {\"error\": <name>} for a refusal.",
+  "calendars": [
+    {
+      "key": "base",
+      "timeZone": "Europe/Amsterdam",
+      "rules": [{"from": "2020-01-01", "to": null, "workDays": [1, 2, 3, 4, 5]}],
+      "days": [
+        {"date": "2026-04-03", "kind": "HOLIDAY"},
+        {"date": "2026-04-06", "kind": "HOLIDAY"},
+        {"date": "2026-05-30", "kind": "WORKING"},
+        {"date": "2026-07-31", "kind": "HOLIDAY"}
+      ],
+      "schedules": [
+        {"key": "month", "from": "2020-01-01", "to": null, "unit": "month", "every": 1, "anchorDate": "2026-01-01"},
+        {"key": "fortnight", "from": "2020-01-01", "to": null, "unit": "week", "every": 2, "anchorDate": "2026-01-05"},
+        {"key": "semi-monthly", "from": "2020-01-01", "to": null, "unit": "month", "every": 1, "anchorDate": "2026-01-01", "daysOfMonth": [1, 16]},
+        {"key": "short-lived", "from": "2026-01-01", "to": "2026-06-30", "unit": "month", "every": 1, "anchorDate": "2026-01-01"}
+      ],
+      "cutoffRules": [
+        {"key": "input-window", "from": "2020-01-01", "to": null, "schedule": "month", "anchor": "period-end", "offsetWorkingDays": -3, "roll": "preceding", "localTime": "17:00"},
+        {"key": "close-of-day", "from": "2020-01-01", "to": null, "anchor": "reference-date", "offsetWorkingDays": 0, "roll": "following"},
+        {"key": "payday", "from": "2020-01-01", "to": null, "schedule": "month", "anchor": "period-start", "offsetWorkingDays": 2, "roll": "following", "localTime": "09:00"}
+      ]
+    },
+    {
+      "key": "child",
+      "timeZone": "America/New_York",
+      "parent": "base",
+      "days": [
+        {"date": "2026-04-06", "kind": "WORKING"},
+        {"date": "2026-04-07", "kind": "HOLIDAY"}
+      ]
+    },
+    {
+      "key": "sunday-week",
+      "timeZone": "UTC",
+      "rules": [{"from": "2020-01-01", "to": null, "workDays": [7, 1, 2, 3, 4]}]
+    },
+    {
+      "key": "short",
+      "timeZone": "UTC",
+      "rules": [{"from": "2026-01-01", "to": "2026-12-31", "workDays": [1, 2, 3, 4, 5]}]
+    },
+    {
+      "key": "every-day-ny",
+      "timeZone": "America/New_York",
+      "rules": [{"from": "2020-01-01", "to": null, "workDays": [1, 2, 3, 4, 5, 6, 7]}],
+      "cutoffRules": [
+        {"key": "gap", "from": "2020-01-01", "to": null, "anchor": "reference-date", "offsetWorkingDays": 0, "localTime": "02:30"},
+        {"key": "fold", "from": "2020-01-01", "to": null, "anchor": "reference-date", "offsetWorkingDays": 0, "localTime": "01:30"}
+      ]
+    },
+    {
+      "key": "every-day-amsterdam",
+      "timeZone": "Europe/Amsterdam",
+      "rules": [{"from": "2020-01-01", "to": null, "workDays": [1, 2, 3, 4, 5, 6, 7]}],
+      "cutoffRules": [
+        {"key": "gap", "from": "2020-01-01", "to": null, "anchor": "reference-date", "offsetWorkingDays": 0, "localTime": "02:30"}
+      ]
+    }
+  ],
+  "cases": [
+    {"calendar": "base", "operation": "is-working-day", "args": {"date": "2026-04-02"}, "expect": true},
+    {"calendar": "base", "operation": "is-working-day", "args": {"date": "2026-04-03"}, "expect": false},
+    {"calendar": "base", "operation": "is-working-day", "args": {"date": "2026-04-04"}, "expect": false},
+    {"calendar": "base", "operation": "is-working-day", "args": {"date": "2026-05-30"}, "expect": true},
+    {"calendar": "base", "operation": "is-working-day", "args": {"date": "2026-05-31"}, "expect": false},
+    {"calendar": "child", "operation": "is-working-day", "args": {"date": "2026-04-06"}, "expect": true},
+    {"calendar": "child", "operation": "is-working-day", "args": {"date": "2026-04-07"}, "expect": false},
+    {"calendar": "child", "operation": "is-working-day", "args": {"date": "2026-04-03"}, "expect": false},
+    {"calendar": "child", "operation": "is-working-day", "args": {"date": "2026-04-08"}, "expect": true},
+    {"calendar": "sunday-week", "operation": "is-working-day", "args": {"date": "2026-04-05"}, "expect": true},
+    {"calendar": "sunday-week", "operation": "is-working-day", "args": {"date": "2026-04-03"}, "expect": false},
+    {"calendar": "short", "operation": "is-working-day", "args": {"date": "2027-01-04"}, "expect": {"error": "NotDefined"}},
+    {"calendar": "short", "operation": "is-working-day", "args": {"date": "2025-12-31"}, "expect": {"error": "NotDefined"}},
+
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-04-02"}, "expect": "2026-04-02"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-04-03", "convention": "following"}, "expect": "2026-04-07"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-04-03", "convention": "preceding"}, "expect": "2026-04-02"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-04-03", "convention": "modified-following"}, "expect": "2026-04-07"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-07-31", "convention": "following"}, "expect": "2026-08-03"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-07-31", "convention": "modified-following"}, "expect": "2026-07-30"},
+    {"calendar": "base", "operation": "roll", "args": {"date": "2026-04-04"}, "expect": "2026-04-07"},
+
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-02", "days": 1}, "expect": "2026-04-07"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-02", "days": 2}, "expect": "2026-04-08"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-07", "days": -1}, "expect": "2026-04-02"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-07", "days": -2}, "expect": "2026-04-01"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-04", "days": 0}, "expect": "2026-04-07"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-04", "days": 0, "convention": "preceding"}, "expect": "2026-04-02"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-04", "days": 1}, "expect": "2026-04-07"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-04", "days": -1}, "expect": "2026-04-02"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-05-29", "days": 1}, "expect": "2026-05-30"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-05-30", "days": 1}, "expect": "2026-06-01"},
+    {"calendar": "base", "operation": "add-working-days", "args": {"date": "2026-04-07", "days": 10}, "expect": "2026-04-21"},
+    {"calendar": "child", "operation": "add-working-days", "args": {"date": "2026-04-02", "days": 1}, "expect": "2026-04-06"},
+    {"calendar": "short", "operation": "add-working-days", "args": {"date": "2026-12-30", "days": 1}, "expect": "2026-12-31"},
+    {"calendar": "short", "operation": "add-working-days", "args": {"date": "2026-12-30", "days": 2}, "expect": {"error": "NotDefined"}},
+
+    {"calendar": "base", "operation": "working-days-between", "args": {"from": "2026-04-02", "to": "2026-04-08"}, "expect": 2},
+    {"calendar": "base", "operation": "working-days-between", "args": {"from": "2026-04-08", "to": "2026-04-02"}, "expect": -2},
+    {"calendar": "base", "operation": "working-days-between", "args": {"from": "2026-04-02", "to": "2026-04-02"}, "expect": 0},
+    {"calendar": "base", "operation": "working-days-between", "args": {"from": "2026-05-25", "to": "2026-06-01"}, "expect": 6},
+
+    {"calendar": "base", "operation": "period", "args": {"schedule": "month", "date": "2026-02-14"}, "expect": {"start": "2026-02-01", "end": "2026-02-28"}},
+    {"calendar": "base", "operation": "period", "args": {"schedule": "fortnight", "date": "2026-01-19"}, "expect": {"start": "2026-01-19", "end": "2026-02-01"}},
+    {"calendar": "base", "operation": "period", "args": {"schedule": "semi-monthly", "date": "2026-02-16"}, "expect": {"start": "2026-02-16", "end": "2026-02-28"}},
+    {"calendar": "base", "operation": "period", "args": {"schedule": "short-lived", "date": "2026-07-01"}, "expect": {"error": "NotDefined"}},
+    {"calendar": "base", "operation": "period", "args": {"schedule": "nope", "date": "2026-07-01"}, "expect": {"error": "UnknownSchedule"}},
+    {"calendar": "child", "operation": "period", "args": {"schedule": "month", "date": "2026-02-14"}, "expect": {"start": "2026-02-01", "end": "2026-02-28"}},
+    {"calendar": "base", "operation": "periods", "args": {"schedule": "semi-monthly", "from": "2026-01-10", "to": "2026-02-20"}, "expect": [
+      {"start": "2026-01-01", "end": "2026-01-15"},
+      {"start": "2026-01-16", "end": "2026-01-31"},
+      {"start": "2026-02-01", "end": "2026-02-15"},
+      {"start": "2026-02-16", "end": "2026-02-28"}
+    ]},
+    {"calendar": "base", "operation": "periods", "args": {"schedule": "month", "from": "2026-01-10", "to": "2026-12-20", "limit": 2}, "expect": [
+      {"start": "2026-01-01", "end": "2026-01-31"},
+      {"start": "2026-02-01", "end": "2026-02-28"}
+    ]},
+
+    {"calendar": "base", "operation": "cutoff", "args": {"rule": "input-window", "referenceDate": "2026-04-15"}, "expect": {"instant": "2026-04-27T17:00:00+02:00", "utc": "2026-04-27T15:00:00Z"}},
+    {"calendar": "base", "operation": "cutoff", "args": {"rule": "input-window", "referenceDate": "2026-07-10"}, "expect": {"instant": "2026-07-27T17:00:00+02:00", "utc": "2026-07-27T15:00:00Z"}},
+    {"calendar": "base", "operation": "cutoff", "args": {"rule": "close-of-day", "referenceDate": "2026-04-03"}, "expect": {"instant": "2026-04-07T23:59:59+02:00", "utc": "2026-04-07T21:59:59Z"}},
+    {"calendar": "base", "operation": "cutoff", "args": {"rule": "payday", "referenceDate": "2026-04-20"}, "expect": {"instant": "2026-04-07T09:00:00+02:00", "utc": "2026-04-07T07:00:00Z"}},
+    {"calendar": "child", "operation": "cutoff", "args": {"rule": "close-of-day", "referenceDate": "2026-04-06"}, "expect": {"instant": "2026-04-06T23:59:59-04:00", "utc": "2026-04-07T03:59:59Z"}},
+    {"calendar": "base", "operation": "cutoff", "args": {"rule": "missing", "referenceDate": "2026-04-06"}, "expect": {"error": "UnknownRule"}},
+    {"calendar": "every-day-ny", "operation": "cutoff", "args": {"rule": "gap", "referenceDate": "2026-03-08"}, "expect": {"instant": "2026-03-08T03:00:00-04:00", "utc": "2026-03-08T07:00:00Z"}},
+    {"calendar": "every-day-ny", "operation": "cutoff", "args": {"rule": "fold", "referenceDate": "2026-11-01"}, "expect": {"instant": "2026-11-01T01:30:00-04:00", "utc": "2026-11-01T05:30:00Z"}},
+    {"calendar": "every-day-amsterdam", "operation": "cutoff", "args": {"rule": "gap", "referenceDate": "2026-03-29"}, "expect": {"instant": "2026-03-29T03:00:00+02:00", "utc": "2026-03-29T01:00:00Z"}},
+    {"calendar": "every-day-amsterdam", "operation": "cutoff", "args": {"rule": "gap", "referenceDate": "2026-10-25"}, "expect": {"instant": "2026-10-25T02:30:00+02:00", "utc": "2026-10-25T00:30:00Z"}},
+
+    {"calendar": "base", "operation": "cutoff-reached", "args": {"rule": "input-window", "referenceDate": "2026-04-15", "at": "2026-04-27T14:59:59Z"}, "expect": false},
+    {"calendar": "base", "operation": "cutoff-reached", "args": {"rule": "input-window", "referenceDate": "2026-04-15", "at": "2026-04-27T15:00:00Z"}, "expect": true},
+    {"calendar": "base", "operation": "cutoff-reached", "args": {"rule": "input-window", "referenceDate": "2026-04-15", "at": "2026-04-27T17:00:00+02:00"}, "expect": true}
+  ]
+}

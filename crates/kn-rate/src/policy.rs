@@ -23,6 +23,10 @@ pub const USER_SHARE: &str = "edge.rate-limit.user-share";
 /// `rate.node-share` (kn-dev spec p9/11 R17): an org node's share, read by core in the
 /// admission transaction at the request's node, never in the edge's policy revision (R21).
 pub const NODE_SHARE: &str = "rate.node-share";
+/// `edge.rate-limit.app-per-minute` (kn-dev spec p10/15 R16): the default per-minute budget of
+/// every connected app that sets none. `null` is no per-app budget at all: the edge makes no app
+/// admission call (R17), so an app's own `rateLimitPerMinute` is inert until this is a number.
+pub const APP_PER_MINUTE: &str = "edge.rate-limit.app-per-minute";
 /// `edge.rate-limit.burst-seconds`.
 pub const BURST_SECONDS: &str = "edge.rate-limit.burst-seconds";
 /// `edge.rate-limit.guest-burst-seconds`.
@@ -81,6 +85,12 @@ fn bounded(key: &'static str, value: &Value, min: u64, max: u64) -> Result<u64, 
         return Err(unknown(key, "out of bounds"));
     }
     Ok(number)
+}
+
+/// A per-minute app budget, 1 to 1,000,000, or `None` for no cap (kn-dev spec p10/15 R16). `key` is
+/// the setting the value came from, for the error.
+pub fn app_per_minute(key: &'static str, value: &Value) -> Result<Option<u64>, PolicyError> {
+    optional_u64(key, value, 1, 1_000_000)
 }
 
 /// A member's share as an exact fraction of a power of ten.

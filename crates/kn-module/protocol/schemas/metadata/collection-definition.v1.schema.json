@@ -28,10 +28,16 @@
     "collection": {
       "type": "object",
       "required": [
-        "name"
+        "name",
+        "idPrefix"
       ],
       "additionalProperties": false,
       "properties": {
+        "idPrefix": {
+          "type": "string",
+          "pattern": "^[a-z]{3}$",
+          "description": "Required, immutable (kn-dev spec p10/09 R7, R8): the prefix of the collection's wire ids (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). Unique in the tenant over every collection, system collections and the prefixes `ids.yaml` reserves included (`409 UNIQUE_VIOLATION` on `/data/attributes/idPrefix`)."
+        },
         "name": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",
@@ -56,6 +62,14 @@
           "maxLength": 50,
           "x-kn-icon": true,
           "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated` and the definition serves the flag. Nothing else changes."
+        },
+        "inNewMenu": {
+          "type": "boolean",
+          "description": "Whether the app's New menu offers the collection (kn-dev spec p8/27 R10): a button beside search that opens its create page. Off unless set; the wizard's last step offers it ticked. A system collection refuses `true`."
         },
         "displayField": {
           "type": "string",
@@ -100,6 +114,70 @@
             }
           }
         },
+        "relatedLists": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The related lists of the default record page (kn-dev spec p8/23 R1, `related-lists.v1`): the child collection's reference fields that target this collection, in order, each with its columns, sort and row limit; `null` means `[]`. Checked after the fields are written, so a child collection must exist first (a self-reference may name this collection's own fields).",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json"
+        },
+        "keyFields": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
+        },
+        "composer": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "What the collection's records take from the composer (kn-dev spec p8/25 R9, `composer.v1`); `null` means `[]`.",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json"
+        },
+        "rangeKeys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Range keys (kn-dev spec p2/48, `range-keys.v1`): each item says no two records with equal `key` values may cover overlapping dates, `from` to `to`; `null` means `[]`. Checked after the fields are written. `from` and `to` are both `DATE` or both `DATETIME`, `from` is `required`; an empty `to` is open-ended. `DATE` ranges are closed (`[from, to]`), `DATETIME` ranges half-open (`[from, to)`). An overlap is `409 RANGE_OVERLAP`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide."
+              }
+            }
+          }
+        },
         "treeScope": {
           "enum": [
             "node",
@@ -120,6 +198,17 @@
           ],
           "default": "down",
           "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
+        },
+        "ledger": {
+          "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`): append-only entries, balanced groups, derived balances; `null` is none. Immutable once the collection holds entries.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json"
+            }
+          ]
         }
       }
     },
@@ -159,6 +248,13 @@
           ],
           "maxLength": 1048576,
           "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
+        },
+        "money": {
+          "anyOf": [
+            {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json"},
+            {"type": "null"}
+          ],
+          "description": "A MONEY field's currency rule and, for a fixed currency, its bounds in minor units (kn-dev spec p10/03 R2). Absent means a variable currency over every active currency."
         },
         "derive": {
           "anyOf": [
@@ -215,6 +311,10 @@
         },
         "immutable": {
           "type": "boolean"
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged."
         },
         "systemMaintained": {
           "type": "boolean"
@@ -283,6 +383,7 @@
         "type": "collection-definitions",
         "attributes": {
           "name": "projects",
+          "idPrefix": "prj",
           "displayName": "Projects",
           "description": "Every project",
           "active": true,
@@ -333,6 +434,15 @@
                 "title"
               ],
               "scope": "tenant"
+            }
+          ],
+          "rangeKeys": [
+            {
+              "key": [
+                "account"
+              ],
+              "from": "validFrom",
+              "to": "validTo"
             }
           ],
           "treeScope": "node",

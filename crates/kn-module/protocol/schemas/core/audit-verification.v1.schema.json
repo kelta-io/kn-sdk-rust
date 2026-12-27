@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-verification.v1.schema.json",
+  "title": "Audit verification v1 (the audit-verifications resource)",
+  "description": "One online verification of the audit chain (kn-dev spec p10/19 R34, R35): `PENDING` until the job `core.audit.verify` moves it to `OK` or `FAILED`; `firstFailure` is `{class, blockNo, kind, rowId?}`.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "audit-verifications"
+    },
+    "id": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "status",
+        "checkedBlocks",
+        "checkedRows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "PENDING",
+            "OK",
+            "FAILED"
+          ]
+        },
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fromBlock": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "toBlock": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "sampleRows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "checkedBlocks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checkedRows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "firstFailure": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "audit-verifications"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "class": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,32}$"
+                },
+                "fromBlock": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "toBlock": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "sampleRows": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

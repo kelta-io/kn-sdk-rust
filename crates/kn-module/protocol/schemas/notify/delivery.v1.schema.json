@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/delivery.v1.schema.json",
+  "title": "Delivery v1 (the deliveries resource)",
+  "description": "One notification on one channel (kn-dev spec p10/13 R43), from the view over `email_message`, `push_message` and `channel_message`. Rendered parts, variables, destination addresses and device tokens are never served (R43, R45); `lastError` is an allowlisted code, never a provider's text. A member sees only deliveries to themself; a reader of `VIEW_NOTIFICATION_LOG` sees the tenant's.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "deliveries"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,30}$",
+          "description": "A channel key of `notification-channels` (R1)."
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "SENDING",
+            "SENT",
+            "DELIVERED",
+            "FAILED",
+            "BOUNCED",
+            "SUPPRESSED",
+            "SKIPPED"
+          ],
+          "description": "The closed status vocabulary of kn-dev spec p10/13 R44."
+        },
+        "skipReason": {
+          "oneOf": [
+            {
+              "enum": [
+                "PREFERENCE",
+                "CHANNEL_DISABLED",
+                "NO_DESTINATION",
+                "NO_TEMPLATE_PART",
+                "NO_PROVIDER",
+                "FREQUENCY_CAP"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 63
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 41
+        },
+        "templateKey": {
+          "oneOf": [
+            {
+              "$ref": "message-template.v1.schema.json#/$defs/key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locale": {
+          "oneOf": [
+            {
+              "$ref": "message-template.v1.schema.json#/$defs/locale"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sentAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "deliveredAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "channel",
+        "status",
+        "createdAt"
+      ]
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/userRelationship"
+        },
+        "notification": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/deliveries/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "userRelationship": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/userIdentifier"
+            }
+          ]
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "list": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "deliveries",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f02",
+      "attributes": {
+        "channel": "sms",
+        "status": "DELIVERED",
+        "skipReason": null,
+        "provider": "sms-vendor",
+        "category": "account",
+        "templateKey": "acc.login_code",
+        "locale": "en",
+        "attempts": 1,
+        "lastError": null,
+        "createdAt": "2026-12-16T09:00:00Z",
+        "sentAt": "2026-12-16T09:00:01Z",
+        "deliveredAt": "2026-12-16T09:00:03Z"
+      },
+      "links": {
+        "self": "/acme/api/notify/deliveries/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f02"
+      }
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.",
+  "properties": {
+    "allowedCallers": {
+      "description": "{flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers.",
+      "title": "allowedCallers",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
+    },
+    "api": {
+      "description": "Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28).",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "api",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "apis"
+      }
+    },
+    "callbackTimeoutSeconds": {
+      "description": "How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18).",
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "callbackTimeoutSeconds",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 16
+    },
+    "description": {
+      "description": "What the connector is for.",
+      "maxLength": 1000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The label the setup pages show.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "enabled": {
+      "description": "Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing.",
+      "title": "enabled",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 9
+    },
+    "inbound": {
+      "description": "{enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential.",
+      "title": "inbound",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 15
+    },
+    "kind": {
+      "description": "api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable.",
+      "enum": [
+        "api",
+        "module"
+      ],
+      "title": "kind",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 3
+    },
+    "limits": {
+      "description": "{perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31).",
+      "title": "limits",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 13
+    },
+    "mode": {
+      "description": "live calls the vendor; double answers from each operation's double data and never leaves the platform (R35).",
+      "enum": [
+        "live",
+        "double"
+      ],
+      "title": "mode",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 10
+    },
+    "module": {
+      "description": "Kind module: the provider module's id.",
+      "maxLength": 100,
+      "title": "module",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5
+    },
+    "name": {
+      "description": "The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable.",
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "operationSettings": {
+      "description": "Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations.",
+      "title": "operationSettings",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 8
+    },
+    "operations": {
+      "description": "Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4).",
+      "title": "operations",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "port": {
+      "description": "Kind module: the port, <module-id>.connector, version 1 (R4).",
+      "maxLength": 150,
+      "title": "port",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "record": {
+      "description": "{allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers.",
+      "title": "record",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 14
+    },
+    "retry": {
+      "description": "{maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous.",
+      "title": "retry",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
+    "timeoutSeconds": {
+      "description": "The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13).",
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "timeoutSeconds",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 17
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "kind"
+  ],
+  "title": "Connectors",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "connectors"
+}

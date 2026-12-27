@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/org-tree/export-manifest.v1.schema.json",
+  "title": "Offboarding export manifest v1",
+  "description": "The manifest of an offboarding's export (kn-dev spec p9/12 R32): served by `GET /api/org-node-offboardings/{id}/export/manifest` as `application/json` in RFC 8785 form, byte for byte as stored. The requester confirms the purge with the SHA-256 of these bytes (R39). Each part is a gzip of NDJSON rows (one JSON object per line) or a stored PDF, fetched at `…/export/parts/{n}`.",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "offboarding",
+    "tenant",
+    "node",
+    "startedAt",
+    "finishedAt",
+    "parts",
+    "contents",
+    "complete",
+    "blockers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "offboarding": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenant": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "node": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "required": [
+          "n",
+          "name",
+          "kind",
+          "mediaType",
+          "bytes",
+          "sha256",
+          "rows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._/-]{0,199}$",
+            "description": "The file's name inside the export (R32): `nodes.ndjson.gz`, `assignments.ndjson.gz`, `users.ndjson.gz`, `settings.ndjson.gz`, `records/<collection>/<k>.ndjson.gz`, `documents.ndjson.gz` (a part past 8 MiB continues in `<name>-<k>.ndjson.gz`), or `documents/<id>.pdf`."
+          },
+          "kind": {
+            "enum": [
+              "ndjson",
+              "file"
+            ],
+            "description": "`ndjson`: gzip-compressed JSON Lines, one resource object per line as its read path serves it; `file`: one document's PDF."
+          },
+          "mediaType": {
+            "enum": [
+              "application/gzip",
+              "application/pdf"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "contents": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "required": [
+          "part",
+          "rows",
+          "stored",
+          "hiddenFields"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "part": {
+            "type": "string",
+            "pattern": "^(nodes|assignments|users|settings|documents|records/[a-z0-9_-]{1,63})$",
+            "description": "The content: `nodes`, `assignments`, `users`, `settings`, `documents` or `records/<collection>`."
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stored": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Rows the subtree held when the export read it; `rows` < `stored` makes the export incomplete."
+          },
+          "hiddenFields": {
+            "type": "array",
+            "maxItems": 500,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "The fields the requester's read omitted, masked or did not decrypt on an exported row (R33): any makes the export incomplete."
+          }
+        }
+      }
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "True when every content's `rows` equals its `stored` and no content has `hiddenFields` (R33)."
+    },
+    "blockers": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "reference",
+              "domain",
+              "config"
+            ],
+            "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes; `config`: node-bound sign-in configuration (slice 09's `org-node-email-domains`, `oidc-providers`, `auth-methods`) sits at its nodes (R39, R40)."
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "`reference`: the referencing collection; `config`: the configuration's collection."
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "`reference`: the referencing field."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`reference`: how many referencing records."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "`domain`: the domain's id; `config`: the item's id."
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "formatVersion": 1,
+      "offboarding": "019a4b2c-3d4e-7f50-8a61-000000000d01",
+      "tenant": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "node": "019a4b2c-3d4e-7f50-8a61-000000000d02",
+      "startedAt": "2026-12-13T12:00:00Z",
+      "finishedAt": "2026-12-13T12:00:04Z",
+      "parts": [
+        {
+          "n": 1,
+          "name": "nodes.ndjson.gz",
+          "kind": "ndjson",
+          "mediaType": "application/gzip",
+          "bytes": 312,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "rows": 2
+        },
+        {
+          "n": 2,
+          "name": "records/orders/1.ndjson.gz",
+          "kind": "ndjson",
+          "mediaType": "application/gzip",
+          "bytes": 801,
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "rows": 2
+        }
+      ],
+      "contents": [
+        {
+          "part": "nodes",
+          "rows": 2,
+          "stored": 2,
+          "hiddenFields": []
+        },
+        {
+          "part": "records/orders",
+          "rows": 2,
+          "stored": 2,
+          "hiddenFields": []
+        }
+      ],
+      "complete": true,
+      "blockers": []
+    }
+  ]
+}

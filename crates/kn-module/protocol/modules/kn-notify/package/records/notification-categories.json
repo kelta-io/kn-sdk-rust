@@ -1,0 +1,75 @@
+{
+  "collection": "notification-categories",
+  "records": [
+    {
+      "key": "security",
+      "displayName": "Security",
+      "description": "Sign-in, password and access messages. A person cannot switch them off.",
+      "mandatory": true,
+      "defaults": {
+        "email": true,
+        "sms": true,
+        "push": true,
+        "in-app": true,
+        "chat": false
+      },
+      "urgent": true
+    },
+    {
+      "key": "account",
+      "displayName": "Account",
+      "description": "Messages about the person's own account and workspace. A person cannot switch them off.",
+      "mandatory": true,
+      "defaults": {
+        "email": true,
+        "sms": true,
+        "push": true,
+        "in-app": true,
+        "chat": false
+      },
+      "urgent": false
+    },
+    {
+      "key": "activity",
+      "displayName": "Activity",
+      "description": "What happened to the records and work a person follows.",
+      "mandatory": false,
+      "defaults": {
+        "email": true,
+        "in-app": true,
+        "sms": false,
+        "push": false,
+        "chat": false
+      },
+      "urgent": false
+    },
+    {
+      "key": "marketing",
+      "displayName": "Marketing",
+      "description": "News and offers.",
+      "mandatory": false,
+      "defaults": {
+        "email": true,
+        "in-app": true,
+        "sms": false,
+        "push": false,
+        "chat": false
+      },
+      "urgent": false
+    },
+    {
+      "key": "record-task-assigned",
+      "displayName": "Task assignments",
+      "description": "A task on a record was assigned to you",
+      "mandatory": false,
+      "defaults": {
+        "email": true,
+        "in-app": true,
+        "sms": false,
+        "push": true,
+        "chat": false
+      },
+      "urgent": false
+    }
+  ]
+}

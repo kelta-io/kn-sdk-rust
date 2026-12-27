@@ -1,0 +1,147 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/channel-providers.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).",
+  "properties": {
+    "channel": {
+      "description": "The catalog row this provider carries. Immutable.",
+      "maxLength": 31,
+      "pattern": "^[a-z][a-z0-9-]{0,30}$",
+      "title": "channel",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 1,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "notification-channels"
+      }
+    },
+    "connector": {
+      "description": "Kind connector: the connectors item by name.",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "connector",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "connectors"
+      }
+    },
+    "enabled": {
+      "default": true,
+      "description": "Whether the provider carries attempts.",
+      "title": "enabled",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
+    },
+    "kind": {
+      "description": "native: a built-in transport; connector: a spec p10/16 connector operation. Immutable.",
+      "enum": [
+        "native",
+        "connector"
+      ],
+      "title": "kind",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 2
+    },
+    "mapping": {
+      "description": "Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.* (R6). Checked against the operation's input schema on save.",
+      "title": "mapping",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "maxPerMinute": {
+      "description": "The provider's own pace, a token bucket per tenant (R8).",
+      "maximum": 100000,
+      "minimum": 1,
+      "title": "maxPerMinute",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 10
+    },
+    "name": {
+      "description": "The natural key.",
+      "maxLength": 63,
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "native": {
+      "description": "Kind native: smtp, apns, fcm or inbox.",
+      "enum": [
+        "smtp",
+        "apns",
+        "fcm",
+        "inbox"
+      ],
+      "title": "native",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "operation": {
+      "description": "Kind connector: one of the connector's operation keys.",
+      "maxLength": 100,
+      "title": "operation",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5
+    },
+    "priority": {
+      "default": 100,
+      "description": "Lower first, 0-1000 (R4).",
+      "maximum": 1000,
+      "minimum": 0,
+      "title": "priority",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 7
+    },
+    "targets": {
+      "description": "Chat only: an object from a target name to its address (R15).",
+      "title": "targets",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
+    },
+    "unitCost": {
+      "default": "0",
+      "description": "The cost of one message in the tenant's own unit, a decimal of up to 6 places (R50).",
+      "maxLength": 14,
+      "pattern": "^[0-9]{1,7}(\\.[0-9]{1,6})?$",
+      "title": "unitCost",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 9
+    }
+  },
+  "required": [
+    "name",
+    "channel",
+    "kind"
+  ],
+  "title": "Channel providers",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "channel-providers"
+}

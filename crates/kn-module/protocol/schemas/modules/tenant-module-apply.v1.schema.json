@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "type": { "const": "tenant-module-applies" },
-    "id": { "type": "string", "format": "uuid", "description": "UUIDv7, in one id space with `config-applies`: a history row's `apply_id` resolves in one of the two (C15)." },
+    "id": { "type": "string", "pattern": "^tma_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "tma", "description": "UUIDv7, in one id space with `config-applies`: a history row's `apply_id` resolves in one of the two (C15)." },
     "attributes": { "$ref": "#/$defs/attributes" },
     "relationships": { "$ref": "#/$defs/relationships" },
     "links": {
@@ -159,8 +159,8 @@
               "allowDestructive": false
             },
             "relationships": {
-              "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } },
-              "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" } }
+              "tenantModule": { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x" } },
+              "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybx4kxH9AnAbUkbqdbph" } }
             }
           }
         }
@@ -187,7 +187,7 @@
   "examples": [
     {
       "type": "tenant-module-applies",
-      "id": "0193f5c1-0000-7000-8000-000000000001",
+      "id": "tma_02ybphj3md5L4I0Gvg0GPp",
       "attributes": {
         "operation": "upgrade",
         "moduleId": "acc-example",
@@ -211,15 +211,15 @@
         "createdAt": "2026-11-12T09:30:00Z"
       },
       "relationships": {
-        "actor": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
-        "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } },
-        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" }, "meta": { "source": "tenant" } }
+        "actor": { "data": { "type": "users", "id": "usr_02yZQQRQS4lXQZPb0QAbtB" } },
+        "tenantModule": { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x" } },
+        "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybx4kxH9AnAbUkbqdbph" }, "meta": { "source": "tenant" } }
       },
-      "links": { "self": "/tenant-a/api/tenant-module-applies/0193f5c1-0000-7000-8000-000000000001" }
+      "links": { "self": "/tenant-a/api/tenant-module-applies/tma_02ybphj3md5L4I0Gvg0GPp" }
     },
     {
       "type": "tenant-module-applies",
-      "id": "0193f5c1-0000-7000-8000-000000000003",
+      "id": "tma_02ybphj3md5L4I0Gvg0GPr",
       "attributes": {
         "operation": "uninstall",
         "moduleId": "acc-example",
@@ -239,11 +239,11 @@
         "createdAt": "2026-11-13T10:00:00Z"
       },
       "relationships": {
-        "actor": { "data": { "type": "users", "id": "0193e000-0000-7000-8000-000000000001" } },
-        "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }, "meta": { "exists": false } },
-        "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" }, "meta": { "source": "tenant" } }
+        "actor": { "data": { "type": "users", "id": "usr_02yZQQRQS4lXQZPb0QAbtB" } },
+        "tenantModule": { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x" }, "meta": { "exists": false } },
+        "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybx4kxH9AnAbUkbqdbph" }, "meta": { "source": "tenant" } }
       },
-      "links": { "self": "/tenant-a/api/tenant-module-applies/0193f5c1-0000-7000-8000-000000000003" }
+      "links": { "self": "/tenant-a/api/tenant-module-applies/tma_02ybphj3md5L4I0Gvg0GPr" }
     }
   ]
 }

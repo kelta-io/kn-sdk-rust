@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/calendar-tool-io.v1.schema.json",
+  "title": "calendar.* flow tools v1",
+  "description": "The input and output of the six `calendar.*` core flow tools (kn-dev spec p10/20 R19). `$defs/<key>/input` is the catalog entry's `inputSchema`, `output` its `outputSchema`.",
+  "$defs": {
+    "calendar.is-working-day": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "output": {
+        "type": "boolean"
+      }
+    },
+    "calendar.roll": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "output": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    },
+    "calendar.add-working-days": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "days"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "output": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    },
+    "calendar.working-days-between": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "output": {
+        "type": "integer"
+      }
+    },
+    "calendar.period": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schedule",
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      }
+    },
+    "calendar.cutoff": {
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "referenceDate"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "referenceDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "at": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instant",
+          "utc",
+          "reached",
+          "period"
+        ],
+        "properties": {
+          "instant": {
+            "type": "string"
+          },
+          "utc": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The period of the cutoff's schedule that holds the reference date: `{start, end}`, or null for a rule with no schedule."
+          }
+        }
+      }
+    }
+  }
+}

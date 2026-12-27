@@ -124,6 +124,26 @@ impl Sign {
     }
 }
 
+/// The connector kit's inputs (kn-dev spec p10/16 R37), from the fixtures' `connector` member. An
+/// empty input is one the fixtures do not give.
+#[derive(Clone, Debug, Default)]
+pub struct ConnectorFixture {
+    /// The operation of a valid call.
+    pub operation: String,
+    /// A valid input of `operation`.
+    pub input: Map<String, Value>,
+    /// Another valid input, sent under a key already used.
+    pub conflict_input: Map<String, Value>,
+    /// An input whose vendor answers later than any `timeoutMs`.
+    pub slow_input: Map<String, Value>,
+    /// An input that makes the module answer an error.
+    pub fail_input: Map<String, Value>,
+    /// An input that makes the module report an inbound event.
+    pub callback_input: Map<String, Value>,
+    /// The port operation that counts effects per key.
+    pub effects_operation: Option<String>,
+}
+
 /// The fixtures, read (C29). [`Fixtures::default`] is the run without `--fixtures`.
 #[derive(Clone, Debug, Default)]
 pub struct Fixtures {
@@ -259,6 +279,20 @@ impl Fixtures {
     /// A subscription's fixture event, as written.
     pub fn event(&self, key: &str) -> Option<Value> {
         self.events.get(key).cloned()
+    }
+
+    /// The connector kit's inputs, when the fixtures have them.
+    pub fn connector(&self) -> Option<ConnectorFixture> {
+        let connector = self.parsed.as_ref()?.connector.as_ref()?;
+        Some(ConnectorFixture {
+            operation: connector.operation.to_string(),
+            input: connector.input.clone(),
+            conflict_input: connector.conflict_input.clone(),
+            slow_input: connector.slow_input.clone(),
+            fail_input: connector.fail_input.clone(),
+            callback_input: connector.callback_input.clone(),
+            effects_operation: connector.effects_operation.as_ref().map(|op| (**op).clone()),
+        })
     }
 
     /// A port operation's `input`, `{}` by default.

@@ -11,6 +11,28 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "inbox-retention",
+      "description": "Bounds the in-app inbox (kn-dev spec p10/13 R34).",
+      "jobType": "kn-notify.inbox.retention",
+      "parameters": {},
+      "cron": "17 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "deliveries-retention",
+      "description": "Bounds the channel delivery log (kn-dev spec p10/13 R48).",
+      "jobType": "kn-notify.deliveries.retention",
+      "parameters": {},
+      "cron": "27 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

@@ -1,0 +1,78 @@
+{
+  "description": "Shared vectors for the canonical hash of a calculation input or result document (kn-dev spec p10/06 R32): the SHA-256 of the RFC 8785 form, lowercase hex. Run by core_calculations::hash::tests::vectors and the module SDK's calculator tests.",
+  "algorithm": "sha256-jcs-v1",
+  "vectors": [
+    {
+      "name": "empty object",
+      "document": {},
+      "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "keys are sorted",
+      "document": {
+        "b": 1,
+        "a": 2
+      },
+      "hash": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772"
+    },
+    {
+      "name": "decimals are strings",
+      "document": {
+        "total": "19.75",
+        "count": 2
+      },
+      "hash": "13eb71deca997660edd1cac684af5c82d6cdd9180dbc817cc1f837031a4a9a7b"
+    },
+    {
+      "name": "nested arrays keep order",
+      "document": {
+        "lines": [
+          {
+            "amount": "12.50"
+          },
+          {
+            "amount": "7.25"
+          }
+        ],
+        "z": [
+          3,
+          1,
+          2
+        ]
+      },
+      "hash": "2ebe1e21a91f876b172f1073b865882c3c9c7ac53d81046237aefa439434b045"
+    },
+    {
+      "name": "null and booleans",
+      "document": {
+        "a": null,
+        "b": true,
+        "c": false
+      },
+      "hash": "17073ac6186d8c60c0c0da712ce30cdb52ed5a9155f616983da39a9785dce715"
+    },
+    {
+      "name": "integers",
+      "document": {
+        "n": 0,
+        "m": -17,
+        "big": 9007199254740991
+      },
+      "hash": "3d519572310e18f006c0d9bb5011c442b5042fdc4f9eb51789faa2ff8392497b"
+    },
+    {
+      "name": "non-ascii text",
+      "document": {
+        "name": "Zoë é"
+      },
+      "hash": "d635507fce0f9f81002e69542effec833a64fdb11af3db032396ca8a459bdd68"
+    },
+    {
+      "name": "trailing zeros are kept in a string",
+      "document": {
+        "rate": "1.10"
+      },
+      "hash": "87bf932876dded602f1820cc6a3bdb5ecfd54c2554f9a0e419b36a8395e5422c"
+    }
+  ]
+}

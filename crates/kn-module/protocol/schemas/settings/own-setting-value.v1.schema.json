@@ -43,7 +43,8 @@
         },
         "id": {
           "type": "string",
-          "format": "uuid"
+          "pattern": "^sva_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "sva"
         },
         "attributes": {
           "$ref": "#"

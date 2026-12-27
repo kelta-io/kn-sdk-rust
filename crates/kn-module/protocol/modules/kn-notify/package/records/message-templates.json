@@ -414,6 +414,41 @@
       }
     },
     {
+      "key": "user.impersonation_notice",
+      "locale": "en",
+      "name": "Support session opened",
+      "subject": "A support session was opened as you in {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>A member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.</p><p>If you did not expect this, tell your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nA member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.\n\nIf you did not expect this, tell your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "openedAt": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "until": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "mode": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "openedAt",
+          "until",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.relay_test",
       "locale": "en",
       "name": "Mail settings test",
@@ -471,6 +506,66 @@
       "variables": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.destination_code",
+      "locale": "en",
+      "name": "Destination verification code",
+      "category": "security",
+      "subject": "Verification code",
+      "text": "Your {{ tenant.brand.name }} verification code is {{ code }}.",
+      "channels": {
+        "sms": {
+          "text": "{{ tenant.brand.name }}: your verification code is {{ code }}. It expires soon."
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "html": "<p>Your {{ tenant.brand.name }} verification code is {{ code }}.</p>"
+    },
+    {
+      "key": "record.task_assigned",
+      "locale": "en",
+      "name": "Task assigned",
+      "category": "record-task-assigned",
+      "subject": "A task was assigned to you: {{ title }}",
+      "text": "A task was assigned to you in {{ tenant.brand.name }}: {{ title }}",
+      "html": "<p>A task was assigned to you in {{ tenant.brand.name }}: {{ title }}</p>",
+      "channels": {
+        "in-app": {
+          "title": "Task assigned",
+          "body": "{{ title }}",
+          "route": "core.app.record"
+        },
+        "push": {
+          "title": "Task assigned",
+          "body": "{{ title }}"
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "title"
+        ],
         "additionalProperties": false
       }
     }

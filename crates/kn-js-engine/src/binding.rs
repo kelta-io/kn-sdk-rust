@@ -12,9 +12,8 @@
 //! - A missing export answers `allow`, or no problems. Any other value is an invalid result,
 //!   and a thrown value an exception.
 
-use javy::Runtime;
 use rquickjs::convert::Coerced;
-use rquickjs::{Ctx, Module, Object, Promise, Value};
+use rquickjs::{Context, Ctx, Module, Object, Promise, Value};
 
 use crate::bindings::exports::kn::extension::javascript::JsError;
 use crate::bindings::kn::extension::types::{CallerKind, DeleteVerdict, Operation, Problem, SaveVerdict, Write};
@@ -46,7 +45,7 @@ fn invalid<T>(why: impl Into<String>) -> Result<T, Refused> {
 /// Runs the bundle's `export` for one write: loads the bytecode, evaluates the module, calls
 /// the function and converts what it returns.
 pub(crate) fn call<T>(
-    runtime: &Runtime,
+    context: &Context,
     code: Vec<u8>,
     write: Write,
     export: &str,
@@ -55,7 +54,7 @@ pub(crate) fn call<T>(
 ) -> Result<T, JsError> {
     // QuickJS reads the bytecode in place, and the context is never freed: neither is the code.
     let code: &'static [u8] = Box::leak(code.into_boxed_slice());
-    runtime.context().with(|ctx| {
+    context.with(|ctx| {
         let exception = |error| JsError::Exception(thrown_text(&ctx, error));
         let (module, loaded) = compile::load(&ctx, code).and_then(Module::eval).map_err(exception)?;
         match loaded.finish::<Value<'_>>() {
@@ -111,6 +110,7 @@ fn argument<'js>(ctx: &Ctx<'js>, write: Write) -> rquickjs::Result<Object<'js>> 
     object.set("capability", write.capability)?;
     object.set("tenantId", write.tenant_id)?;
     object.set("collection", write.collection)?;
+    object.set("dryRun", crate::bindings::kn::extension::write_context::dry_run())?;
     object.set(
         "operation",
         match write.operation {

@@ -1,0 +1,60 @@
+{
+  "collection": "notification-channels",
+  "records": [
+    {
+      "key": "email",
+      "displayName": "Email",
+      "addressing": "user",
+      "parts": [
+        "subject",
+        "html",
+        "text"
+      ],
+      "quietHours": false,
+      "defaultEnabled": true
+    },
+    {
+      "key": "sms",
+      "displayName": "Text message",
+      "addressing": "user",
+      "parts": [
+        "text"
+      ],
+      "quietHours": true,
+      "defaultEnabled": false
+    },
+    {
+      "key": "push",
+      "displayName": "Push notification",
+      "addressing": "user",
+      "parts": [
+        "title",
+        "body"
+      ],
+      "quietHours": true,
+      "defaultEnabled": false
+    },
+    {
+      "key": "in-app",
+      "displayName": "In-app inbox",
+      "addressing": "user",
+      "parts": [
+        "title",
+        "body",
+        "route"
+      ],
+      "quietHours": false,
+      "defaultEnabled": true
+    },
+    {
+      "key": "chat",
+      "displayName": "Team chat",
+      "addressing": "target",
+      "parts": [
+        "text"
+      ],
+      "quietHours": false,
+      "defaultEnabled": false
+    }
+  ]
+}

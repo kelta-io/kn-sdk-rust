@@ -1,0 +1,370 @@
+{
+  "$defs": {
+    "ui-record-action-config.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
+      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`). A row with `scope: selection` (kn-dev spec p8/26 R8) is `update` or `flow` only, and its `set` holds no `{\"$record\": …}` token (`400 recordActionScopeBinding`): it runs over a selection of rows, one action, no per-row value.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "additionalProperties": true,
+              "description": "The route's parameters: literals or `$record` tokens.",
+              "type": "object"
+            },
+            "route": {
+              "description": "The route's name.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "route"
+          ],
+          "title": "route",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "set": {
+              "additionalProperties": true,
+              "description": "Field name to a literal or a `$record` token. Each name is a config graph edge to a field of the row's collection.",
+              "maxProperties": 20,
+              "minProperties": 1,
+              "type": "object"
+            }
+          },
+          "required": [
+            "set"
+          ],
+          "title": "update",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "flow": {
+              "description": "The flow's name. A config graph edge: the flow cannot be deleted while an action names it.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "flows"
+              }
+            }
+          },
+          "required": [
+            "flow"
+          ],
+          "title": "flow",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "description": "The module action's key.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": true,
+              "description": "The action's parameters: literals or `$record` tokens.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "title": "module",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "description": "The child collection. A config graph edge.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "collections"
+              }
+            },
+            "field": {
+              "description": "The child's reference field that gets this record. A config graph edge.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": {
+                  "member": "collection"
+                }
+              }
+            },
+            "values": {
+              "additionalProperties": true,
+              "description": "Child field name to a literal or a `$record` token, prefilled in the form.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "collection",
+            "field"
+          ],
+          "title": "create-related",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "assignee": {
+              "description": "A task's assignee: `$caller`, or a user reference of this record.",
+              "oneOf": [
+                {
+                  "const": "$caller"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "$record": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "$record"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "body": {
+              "description": "The entry's body (text or HTML, imported).",
+              "maxLength": 10000,
+              "type": "string"
+            },
+            "dueInDays": {
+              "description": "A task's due date, days after today.",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "entryType": {
+              "description": "The entry written. The collection's `composer` must list it.",
+              "enum": [
+                "note",
+                "task"
+              ]
+            },
+            "title": {
+              "description": "The entry's title. With no title and no body the press opens the composer.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          "required": [
+            "entryType"
+          ],
+          "title": "log-activity",
+          "type": "object"
+        }
+      ],
+      "title": "Record action config v1"
+    },
+    "ui-record-action-confirm.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The confirmation a `ui-record-actions` row asks before its press runs (kn-dev spec p8/23 R18): the core draws it, never the host. `title` and `message` are text or an `app` message key.",
+      "properties": {
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "Record action confirmation v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "False keeps the row without applying it.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 12
+    },
+    "collection": {
+      "description": "The collection whose record page offers the action.",
+      "maxLength": 100,
+      "title": "collection",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "collections"
+      }
+    },
+    "config": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
+      "description": "The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{\"$record\": \"<field>\"}`, the page record's field.",
+      "title": "config",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "confirm": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
+      "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
+      "title": "confirm",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 9
+    },
+    "icon": {
+      "description": "An icon name of the icon set.",
+      "maxLength": 50,
+      "title": "icon",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-icon": true,
+      "x-kn-order": 5
+    },
+    "kind": {
+      "description": "What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`).",
+      "enum": [
+        "route",
+        "update",
+        "flow",
+        "module",
+        "create-related",
+        "log-activity"
+      ],
+      "title": "kind",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "label": {
+      "description": "The button's text, or an `app` message key.",
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "label",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
+    },
+    "name": {
+      "description": "The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "placement": {
+      "default": "menu",
+      "description": "`primary`: a header button (at most 3 draw); `menu`: the More actions menu.",
+      "enum": [
+        "primary",
+        "menu"
+      ],
+      "title": "placement",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 10
+    },
+    "profile": {
+      "description": "The one profile the action shows for; absent means every profile.",
+      "maxLength": 100,
+      "title": "profile",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "profiles"
+      }
+    },
+    "scope": {
+      "default": "record",
+      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.",
+      "enum": [
+        "record",
+        "selection"
+      ],
+      "title": "scope",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "sortOrder": {
+      "default": 0,
+      "description": "The order within the page, then name.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "sortOrder",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 11
+    },
+    "visibleWhen": {
+      "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action.",
+      "maxLength": 2000,
+      "title": "visibleWhen",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8
+    }
+  },
+  "required": [
+    "name",
+    "collection",
+    "label",
+    "kind",
+    "config"
+  ],
+  "title": "UI record actions",
+  "type": "object",
+  "x-kn-display-field": "label",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "ui-record-actions"
+}

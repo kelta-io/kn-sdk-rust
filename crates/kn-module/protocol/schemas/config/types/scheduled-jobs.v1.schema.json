@@ -12,6 +12,15 @@
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
+    "calendar": {
+      "description": "The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.",
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "title": "calendar",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 12
+    },
     "cron": {
       "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly.",
       "maxLength": 100,
@@ -55,7 +64,7 @@
       "title": "lastRunAt",
       "type": "string",
       "x-kn-field-type": "DATETIME",
-      "x-kn-order": 13
+      "x-kn-order": 15
     },
     "lastStatus": {
       "description": "The last final run's status.",
@@ -64,7 +73,7 @@
       "title": "lastStatus",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 14
+      "x-kn-order": 16
     },
     "missedRuns": {
       "default": "once",
@@ -93,7 +102,17 @@
       "title": "nextRunAt",
       "type": "string",
       "x-kn-field-type": "DATETIME",
-      "x-kn-order": 12
+      "x-kn-order": 14
+    },
+    "onNonWorkingDay": {
+      "default": "run",
+      "description": "What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).",
+      "maxLength": 8,
+      "pattern": "^(run|skip|next|previous)$",
+      "title": "onNonWorkingDay",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 13
     },
     "overlap": {
       "default": "skip",

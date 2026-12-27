@@ -10,7 +10,7 @@
 //! the webpki roots plus the optional extra CA file, and connect, total and size limits hold
 //! (rule 8). Nothing ambient is sent: no cookies, no default headers.
 //!
-//! [`Egress::send`] buffers the answer. [`Egress::send_streaming`] answers at the response head
+//! [`Egress::send`] buffers the answer. [`Egress::send_head`] discards its body immediately. [`Egress::send_streaming`] answers at the response head
 //! and yields the body as it arrives, under an idle timeout, an optional whole-call deadline and a
 //! byte cap counted while streaming. [`Egress::upgrade`] sends an HTTP/1.1 upgrade request (a
 //! WebSocket handshake) and hands back the `101`'s headers and the connection (kn-dev spec p4/06
@@ -23,8 +23,8 @@ mod roots;
 mod tcp;
 
 pub use client::{
-    BodyStream, Egress, EgressError, Limits, Lookup, Request, Response, StreamLimits, Streamed, SystemLookup, Upgrade,
-    Upgraded, UpgradedIo, streamed_answer,
+    BodyStream, Egress, EgressError, Limits, Lookup, Request, Response, ResponseHead, StreamLimits, Streamed,
+    SystemLookup, Upgrade, Upgraded, UpgradedIo, streamed_answer,
 };
 pub use policy::{Blocked, Cidr, Policy, PolicyError};
 pub use roots::{EXTRA_CA_VAR, Roots, RootsError};

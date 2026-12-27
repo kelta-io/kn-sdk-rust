@@ -22,9 +22,9 @@
         "type": "string",
         "pattern": "^[A-Za-z0-9._-]{1,100}$",
         "not": {
-          "const": "kn-module-host"
+          "enum": ["kn-module-host", "kn-impersonation"]
         },
-        "description": "`kn-module-host` is reserved: it is the client of every service principal's token (kn-dev spec p4/02 C21), issued only by the internal grant."
+        "description": "`kn-module-host` is reserved: it is the client of every service principal's token (kn-dev spec p4/02 C21), issued only by the internal grant. `kn-impersonation` is reserved too: the client of a staff impersonation's token (kn-dev spec p10/14 R41), issued only by `POST I/impersonations`; it has no refresh token, cookie or consent."
       },
       "name": {
         "type": "string",

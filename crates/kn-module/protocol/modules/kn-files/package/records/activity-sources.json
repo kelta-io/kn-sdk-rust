@@ -1,0 +1,19 @@
+{
+  "collection": "activity-sources",
+  "records": [
+    {
+      "name": "file-attachments",
+      "order": 70,
+      "kind": "entries",
+      "path": "/modules/kn-files/attachments",
+      "params": {
+        "filter[collection]": "{collection}",
+        "filter[record]": "{id}"
+      },
+      "timeField": "createdAt",
+      "actorField": "createdByUser",
+      "titleField": "name",
+      "link": "/modules/kn-files/attachments/{id}/content"
+    }
+  ]
+}

@@ -6,7 +6,7 @@
     {"name": "approvals", "title": "Approvals", "description": "One approval request or assignment; an approver's decision; a submitter's recall."},
     {"name": "flows", "title": "Flow runs and signals", "description": "Cancel a run, read its steps and signals, count runs per group, and send a signal to a waiting run."},
     {"name": "documents", "title": "Documents", "description": "A record's generated documents, their pages, the templates a record offers, and generating one."},
-    {"name": "checks", "title": "Formula and document checks", "description": "Checking a formula or previewing a document template without saving it."},
+    {"name": "checks", "title": "Formula and document checks", "description": "Checking a formula, previewing a document template, or evaluating a calendar operation without saving anything."},
     {"name": "me", "title": "Your own state", "description": "Who you are, your permissions and settings, and your own list views, menus and setting values."},
     {"name": "files", "title": "Attachments", "description": "A record's attachments and their bytes, read only, through kn-files' delegatedCallers routes (kn-dev spec p8/05 C9)."},
     {"name": "metrics", "title": "Metrics", "description": "The tenant's named metrics: find one, read it over a range with a breakdown and a comparison, and see what moved it."},

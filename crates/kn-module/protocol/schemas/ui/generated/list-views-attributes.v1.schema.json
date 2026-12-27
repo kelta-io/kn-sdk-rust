@@ -119,7 +119,8 @@
             "table",
             "kanban",
             "calendar",
-            "gallery"
+            "gallery",
+            "split"
           ],
           "title": "mode",
           "type": "string",

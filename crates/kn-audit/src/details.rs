@@ -112,6 +112,9 @@ details! {
         /// On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): `created` or
         /// `updated`.
         #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
+        /// On a federated sign-in (kn-dev spec p10/14 R17): whether the ID token's `acr` equalled
+        /// an `acceptAcr` value. Never the value.
+        #[serde(skip_serializing_if = "Option::is_none")] idp_acr_matched: Option<bool>,
         /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         /// The connected app of a headless request (kn-dev spec p5/11 C11).
@@ -319,7 +322,73 @@ details! {
     }
     /// `audit.retention-applied` (kn-dev spec p3/04 C10): an armed audit sweep's cutoff (RFC 3339)
     /// and the entries it deleted, at least one.
-    "audit.retention-applied" => AuditRetentionApplied { cutoff: String, deleted: u64 }
+    "audit.retention-applied" => AuditRetentionApplied {
+        cutoff: String,
+        deleted: u64,
+        /// The retention class of the run's chain (kn-dev spec p10/19 R22a, R29).
+        #[serde(skip_serializing_if = "Option::is_none")] class: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from_block: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")] through_block: Option<u64>,
+    }
+    /// `touch.record-written` (kn-dev spec p10/19 R10): ids and field names, never a value.
+    "touch.record-written" => TouchRecordWritten {
+        collection: String,
+        record_id: Uuid,
+        operation: String,
+        changed_fields: Vec<String>,
+        org_node: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] run: Option<Uuid>,
+    }
+    /// `touch.record-read` (R12): one entry per window, `repeats` the opens inside it.
+    "touch.record-read" => TouchRecordRead {
+        collection: String,
+        record_id: Uuid,
+        org_node: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `touch.flow-step` (R13): the person's comment is never copied, only that one was given.
+    "touch.flow-step" => TouchFlowStep {
+        flow: String,
+        run: Uuid,
+        step: String,
+        #[serde(skip_serializing_if = "Option::is_none")] decision: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] reason_present: Option<bool>,
+    }
+    /// `audit-export.created` (R36, R38).
+    "audit-export.created" => AuditExportCreated {
+        export_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] class: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] to: Option<String>,
+        format: String,
+    }
+    /// `audit-export.downloaded`: one part fetched by the requester.
+    "audit-export.downloaded" => AuditExportDownloaded { export_id: Uuid, part: u32 }
+    /// `audit-export.erased`: `expired` or `deleted`.
+    "audit-export.erased" => AuditExportErased { export_id: Uuid, reason: String }
+    /// `audit-verification.completed` (R34, R38): status, counts, the first failure's kind.
+    "audit-verification.completed" => AuditVerificationCompleted {
+        verification_id: Uuid,
+        status: String,
+        checked_blocks: u64,
+        checked_rows: u64,
+        #[serde(skip_serializing_if = "Option::is_none")] failure_kind: Option<String>,
+    }
+    /// `audit-chain.truncated` (R29, R38): one retention run's deletion of whole blocks of one class.
+    "audit-chain.truncated" => AuditChainTruncated {
+        class: String,
+        from_block: u64,
+        through_block: u64,
+        deleted_rows: u64,
+    }
+    /// `audit-row.redacted` (R41, R42): member names and a count, never a value.
+    "audit-row.redacted" => AuditRowRedacted { rows: u64, members: Vec<String> }
+    /// `audit-signing-key.rotated` (R27): the new key's `kid` and the retired one's.
+    "audit-signing-key.rotated" => AuditSigningKeyRotated {
+        kid: String,
+        #[serde(skip_serializing_if = "Option::is_none")] previous_kid: Option<String>,
+    }
     /// `tenant.created`; `parentTenantId` names a sandbox's parent (kn-dev spec p6/03 N4).
     "tenant.created" => TenantCreated {
         #[serde(skip_serializing_if = "Option::is_none")] parent_tenant_id: Option<Uuid>,
@@ -336,6 +405,108 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `connector.enabled` (kn-dev spec p10/16 R40): the connector now enabled.
+    "connector.enabled" => ConnectorEnabled { connector: String }
+    /// `connector.disabled`: the connector disabled, or deleted while enabled.
+    "connector.disabled" => ConnectorDisabled { connector: String }
+    /// `connector.mode-changed`: the connector's mode, `live` or `double`, before and after.
+    "connector.mode-changed" => ConnectorModeChanged { connector: String, from: String, to: String }
+    /// `connector-webhook-secret.set`: the connector the credential's secret belongs to.
+    "connector-webhook-secret.set" => ConnectorWebhookSecretSet { connector: String }
+    /// `connector-inbound.refused` (R40): deliveries that did not verify, one entry per window
+    /// per connector, `repeats` the refusals inside it.
+    "connector-inbound.refused" => ConnectorInboundRefused {
+        connector: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `record.seal-overridden` (kn-dev spec p2/47 R10): the collection, the rules overridden, the
+    /// write (`update` or `delete`) and the fields it changed (none for a delete).
+    "record.seal-overridden" => RecordSealOverridden { collection: String, rules: Vec<String>, operation: String, fields: Vec<String> }
+    /// `seal-rule.changed` (kn-dev spec p2/47 R15): the rule's collection and name, and how it changed.
+    "seal-rule.changed" => SealRuleChanged { collection_id: Uuid, rule: String, change: String }
+    /// `analytics-schema.applied` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.applied" => AnalyticsSchemaApplied { name: String, version: i64, columns: Vec<String> }
+    /// `analytics-schema.deprecated` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.deprecated" => AnalyticsSchemaDeprecated { name: String, version: i64, sunset_at: Option<String> }
+    /// `analytics-schema.retired` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.retired" => AnalyticsSchemaRetired { name: String, version: i64 }
+    /// `analytics-schema.blocked` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.blocked" => AnalyticsSchemaBlocked { name: String, version: i64, columns: Vec<String>, reason: String }
+    /// `analytics-schema.changed` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.changed" => AnalyticsSchemaChanged { name: String, version: i64, kind: String, view: Option<String>, column: Option<String> }
+    /// `analytics-grant.created` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.created" => AnalyticsGrantCreated { role: String, tenant_id: Uuid, org_node_id: Option<Uuid>, declarations: Vec<String> }
+    /// `analytics-grant.deleted` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.deleted" => AnalyticsGrantDeleted { role: String, tenant_id: Uuid, org_node_id: Option<Uuid>, declarations: Vec<String> }
+    /// `analytics-grant.expired` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.expired" => AnalyticsGrantExpired { role: String, tenant_id: Uuid }
+    /// `analytics-role.unsafe` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-role.unsafe" => AnalyticsRoleUnsafe { role: String, problem: String }
+    /// `analytics.replica-lag` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics.replica-lag" => AnalyticsReplicaLag { lag_seconds: i64, max_seconds: i64 }
+    /// `lifecycle.changed` (kn-dev spec p10/01 R32): the lifecycle's collection and name, and how it changed.
+    "lifecycle.changed" => LifecycleChanged { collection: String, lifecycle: String, change: String }
+    /// `erasure-request.created` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.created" => ErasureRequestCreated { subject_collection: String, mode: String, reason_key: String }
+    /// `erasure-request.planned` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.planned" => ErasureRequestPlanned { total: i64 }
+    /// `erasure-request.confirmed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.confirmed" => ErasureRequestConfirmed { total: i64 }
+    /// `erasure-request.cancelled` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.cancelled" => ErasureRequestCancelled { from: String }
+    /// `erasure-request.completed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.completed" => ErasureRequestCompleted { erased: i64 }
+    /// `erasure-request.partial` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.partial" => ErasureRequestPartial { erased: i64, kept: i64 }
+    /// `erasure-request.failed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.failed" => ErasureRequestFailed { erased: i64 }
+    /// `legal-hold.placed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.placed" => LegalHoldPlaced { scope_type: String, collection: Option<String>, freeze_updates: bool, suspend_audit_retention: bool }
+    /// `legal-hold.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.changed" => LegalHoldChanged { scope_type: String, collection: Option<String>, freeze_updates: bool, suspend_audit_retention: bool }
+    /// `legal-hold.released` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.released" => LegalHoldReleased { by: String }
+    /// `retention-policy.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "retention-policy.changed" => RetentionPolicyChanged { collection: String, policy: String, change: String }
+    /// `erasure-rule.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-rule.changed" => ErasureRuleChanged { collection: String, reference_field: String, change: String }
+    /// `retention.applied` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "retention.applied" => RetentionApplied { collection: String, policy: String, erased: i64, deleted: i64, anonymized: i64, held: i64 }
+    /// `data-snapshot.captured` (kn-dev spec p10/07 R24): the spec, the digest and the item counts by kind; never a value.
+    "data-snapshot.captured" => DataSnapshotCaptured { spec: String, digest: String, settings: i64, config: i64, records: i64, subject_collection: Option<String>, subject_id: Option<Uuid> }
+    /// `data-snapshot.deleted` (kn-dev spec p10/07 R14, R20): the spec and `retention` or `manual`.
+    "data-snapshot.deleted" => DataSnapshotDeleted { spec: String, reason: String }
+    /// `data-snapshot.verify-failed` (kn-dev spec p10/07 R18): the spec and how many items fail.
+    "data-snapshot.verify-failed" => DataSnapshotVerifyFailed { spec: String, failing: i64 }
+    /// `calculation-run.created` (kn-dev spec p10/06 R34).
+    "calculation-run.created" => CalculationRunCreated { kind: String, key: String, version: i64, mode: String }
+    /// `calculation-run.closed` (kn-dev spec p10/06 R34).
+    "calculation-run.closed" => CalculationRunClosed { kind: String, key: String, version: i64, subjects: i64 }
+    /// `calculation-run.cancelled` (kn-dev spec p10/06 R34).
+    "calculation-run.cancelled" => CalculationRunCancelled { kind: String, key: String, version: i64, reason: String }
+    /// `calculation-run.failed` (kn-dev spec p10/06 R34).
+    "calculation-run.failed" => CalculationRunFailed { kind: String, key: String, version: i64, error_code: String, failed: i64 }
+    /// `calculation-run.verified` (kn-dev spec p10/06 R34).
+    "calculation-run.verified" => CalculationRunVerified { kind: String, key: String, version: i64, matched: i64, differ: i64, missing: i64 }
+    /// `field-definition-set.created` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.created" => FieldDefinitionSetCreated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition-set.published` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.published" => FieldDefinitionSetPublished { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition-set.retired` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.retired" => FieldDefinitionSetRetired { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition.created` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.created" => FieldDefinitionCreated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `field-definition.updated` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.updated" => FieldDefinitionUpdated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `field-definition.deleted` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.deleted" => FieldDefinitionDeleted { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `llm.call` (kn-dev spec p10/12 R21): the model, the prompt, the outcome, tokens and cost; never content.
+    "llm.call" => LlmCall { model: String, prompt_name: Option<String>, prompt_version: Option<i64>, status: String, input_tokens: Option<i64>, output_tokens: Option<i64>, cost: Option<String>, currency: Option<String>, replayed: Option<bool>, error_name: Option<String> }
+    /// `llm-model.changed` (kn-dev spec p10/12 R21): the model's name and how it changed.
+    "llm-model.changed" => LlmModelChanged { model: String, change: String }
+    /// `snapshot-spec.changed` (kn-dev spec p10/07 R7): the spec's name and how it changed.
+    "snapshot-spec.changed" => SnapshotSpecChanged { spec: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
     /// type. Never its name or `externalKey`.
     "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }
@@ -363,6 +534,14 @@ details! {
     }
     /// `org-assignment.deleted`: the removed assignment's ids.
     "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-assignment-node.created` (kn-dev spec p10/10 R19): the assignment, the extra node and
+    /// the access, never a name.
+    "org-assignment-node.created" => OrgAssignmentNodeCreated { assignment: Uuid, node: Uuid, access: String }
+    /// `org-assignment-node.updated`: the ids, the access now held and which of `access`, `source`
+    /// and `expiresAt` changed.
+    "org-assignment-node.updated" => OrgAssignmentNodeUpdated { assignment: Uuid, node: Uuid, access: String, fields: Vec<String> }
+    /// `org-assignment-node.deleted`: the ids and the access it held.
+    "org-assignment-node.deleted" => OrgAssignmentNodeDeleted { assignment: Uuid, node: Uuid, access: String }
     /// `org-node-domain.added` (kn-dev spec p9/10 R36): the host and its node.
     "org-node-domain.added" => OrgNodeDomainAdded { host: String, org_node: Uuid }
     /// `org-node-domain.verified`: the host and the holding's generation.
@@ -416,6 +595,16 @@ details! {
         rows_total: u64,
         file_bytes: u64,
         dry_run: bool,
+        action: Option<String>,
+        source: Option<String>,
+    }
+    /// `data-export.created` (kn-dev spec p8/26 R25): counts and names, never a value or a filter.
+    "data-export.created" => DataExportCreated {
+        collection: String,
+        format: String,
+        rows: u64,
+        columns: u64,
+        include_ids: bool,
     }
     /// `bulk-job.cancelled`: the rows processed before the cancel.
     "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }
@@ -480,6 +669,29 @@ details! {
     /// `work.org-context-ended` (kn-dev spec p9/06 R4): `flow-run`, `job` or `bulk-job`, the work's
     /// id, its node and assignment, and R3's reason.
     "work.org-context-ended" => WorkOrgContextEnded { kind: String, id: Uuid, node: Uuid, assignment: Option<Uuid>, reason: String }
+    /// `org-node.provisioned` (kn-dev spec p9/12 R15): the template's key, the parent and the
+    /// counts, never a name, an `externalKey` or a record value.
+    "org-node.provisioned" => OrgNodeProvisioned { template: String, parent: Uuid, seed_count: u64, setting_count: u64, invited: bool }
+    /// `org-node.offboarding-started` (R23): the node and its subtree's node count.
+    "org-node.offboarding-started" => OrgNodeOffboardingStarted { org_node: Uuid, node_count: u64 }
+    /// `org-node.offboarding-cancelled` (R28, R37): the status it left, `requested` or `unconfirmed`.
+    "org-node.offboarding-cancelled" => OrgNodeOffboardingCancelled { org_node: Uuid, from_status: String, reason: String }
+    /// `org-node.export-ready` (R34): the parts, their bytes, completeness and the blockers found.
+    "org-node.export-ready" => OrgNodeExportReady { org_node: Uuid, parts: u64, bytes: u64, complete: bool, blockers: u64 }
+    /// `org-node.export-failed` (R34): the export's `errorCode`.
+    "org-node.export-failed" => OrgNodeExportFailed { org_node: Uuid, error_code: String }
+    /// `org-node.export-downloaded` (R35): `manifest` or the part's number, and its bytes.
+    "org-node.export-downloaded" => OrgNodeExportDownloaded { part: String, bytes: u64 }
+    /// `org-node.purge-scheduled` (R39): when the purge may start.
+    "org-node.purge-scheduled" => OrgNodePurgeScheduled { org_node: Uuid, not_before: String }
+    /// `org-node.purge-blocked` (R45): where it stopped and what blocks it, counts only.
+    "org-node.purge-blocked" => OrgNodePurgeBlocked { org_node: Uuid, phase: String, references: u64, domains: u64, configs: u64 }
+    /// `org-node.purged` (R51): the offboarding and how many nodes it purged.
+    "org-node.purged" => OrgNodePurged { offboarding: Uuid, nodes: u64 }
+    /// `org-node.export-erased` (R37): `expired` or `requested`, and the counts erased.
+    "org-node.export-erased" => OrgNodeExportErased { org_node: Uuid, reason: String, parts: u64, records: u64 }
+    /// `user.anonymized` (R49): the offboarding whose purge anonymized the user.
+    "user.anonymized" => UserAnonymized { offboarding: Uuid }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.
@@ -570,6 +782,37 @@ details! {
         retired_kid: Option<String>,
         discarded_kids: Vec<String>,
         next_kid: String,
+    }
+    /// `data-key.created` (kn-dev spec p10/18 R34): the key's id, purpose, provider and KEK name; never a key.
+    "data-key.created" => DataKeyCreated { purpose: String, dek_id: String, provider: String, kek_ref: String }
+    /// `data-key.rotated` (kn-dev spec p10/18 R22, R34): the old and the new key's ids.
+    "data-key.rotated" => DataKeyRotated { purpose: String, from: Option<String>, to: String }
+    /// `data-key.revoked` (kn-dev spec p10/18 R27, R34): the revoked keys' ids.
+    "data-key.revoked" => DataKeyRevoked { purpose: Option<String>, dek_ids: Vec<String> }
+    /// `data-key.restored` (kn-dev spec p10/18 R28, R34): the restored keys' ids.
+    "data-key.restored" => DataKeyRestored { purpose: Option<String>, dek_ids: Vec<String> }
+    /// `data-key.destroyed` (kn-dev spec p10/18 R30, R34): the destroyed keys' ids; irreversible.
+    "data-key.destroyed" => DataKeyDestroyed { dek_ids: Vec<String> }
+    /// `data-key.rewrapped` (kn-dev spec p10/18 R21, R34): a batch's counts only.
+    "data-key.rewrapped" => DataKeyRewrapped { keys: i64, kek_ref: String }
+    /// `data-key.provider-denied` (kn-dev spec p10/18 R29, R34), coalesced per key.
+    "data-key.provider-denied" => DataKeyProviderDenied {
+        dek_id: String,
+        purpose: String,
+        kek_ref: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `key-provider.unavailable` (kn-dev spec p10/18 R34): one window per outage.
+    "key-provider.unavailable" => KeyProviderUnavailable {
+        provider: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `key-provider.recovered` (kn-dev spec p10/18 R34).
+    "key-provider.recovered" => KeyProviderRecovered {
+        provider: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
     }
     /// `module-action.called` (kn-dev spec p5/16 C5): a direct call that reached the module: the
     /// install, the outcome, the error's name and the call's duration; never the parameters, the
@@ -697,6 +940,25 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
     }
+    /// `federated-user.activated` (kn-dev spec p10/14 R4): the provider.
+    "federated-user.activated" => FederatedUserActivated { provider: String }
+    /// `federation.backchannel-logout` (kn-dev spec p10/14 R24): the provider, the sessions ended
+    /// and whether the token named a `sid`. Never the token, `jti`, `sub` or `sid`.
+    "federation.backchannel-logout" => FederationBackchannelLogout { provider: String, sessions_ended: u32, sid_present: bool }
+    /// `impersonation.started` (kn-dev spec p10/14 R49): the staff user's stated reason, the mode,
+    /// the target's bound assignment, the expiry and the lifetime. Never a token or its `jti`.
+    "impersonation.started" => ImpersonationStarted { reason: String, mode: String, assignment: Uuid, expires_at: String, ttl_seconds: u32 }
+    /// `impersonation.ended` (kn-dev spec p10/14 R49): why it ended (`expired`, `ended`,
+    /// `superseded`, `actor-ended`, `actor-inactive`, `target-inactive`, `actor-session-ended`,
+    /// `permission-lost`, `disabled`, `user-anonymized`).
+    "impersonation.ended" => ImpersonationEnded { reason: String }
+    /// `impersonation.refused` (kn-dev spec p10/14 R49): the refusal's code, coalesced per actor
+    /// per minute.
+    "impersonation.refused" => ImpersonationRefused { reason: String }
+    /// `impersonation.notice-failed` (kn-dev spec p10/14 R52): the notice mail to the target could
+    /// not be staged (`recipient-missing`, `not-deliverable` or `unavailable`); the impersonation
+    /// is unaffected.
+    "impersonation.notice-failed" => ImpersonationNoticeFailed { reason: String }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {
@@ -872,6 +1134,7 @@ mod tests {
             auth_method: Some("password".into()),
             provider: None,
             provisioned: None,
+            idp_acr_matched: None,
             purpose: None,
             client_id: None,
             headless: None,

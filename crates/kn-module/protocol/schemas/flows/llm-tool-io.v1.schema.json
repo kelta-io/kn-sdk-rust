@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/llm-tool-io.v1.schema.json",
+  "title": "llm.complete flow tool v1",
+  "description": "The input and output of llm.complete (kn-dev spec p10/12 R10, R27 and R30).",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt"
+      ],
+      "properties": {
+        "prompt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "An `llm-models` name; else the prompt's."
+        },
+        "variables": {
+          "type": "object"
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "process"
+          ],
+          "properties": {
+            "process": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 604800
+            }
+          }
+        },
+        "maxOutputTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "replay": {
+          "type": "boolean",
+          "description": "`false` forces a live call in record mode only. Tenant replay mode always refuses live egress (R30)."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "output",
+        "call",
+        "promptVersion",
+        "model",
+        "usage",
+        "cost",
+        "replayed"
+      ],
+      "properties": {
+        "output": {},
+        "call": {
+          "type": "string"
+        },
+        "promptVersion": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "usage": {
+          "type": "object"
+        },
+        "cost": {
+          "type": "object"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

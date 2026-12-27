@@ -49,6 +49,7 @@ pub mod bindings {
     });
 }
 
+pub mod calculator;
 pub mod log;
 pub mod records;
 
@@ -100,6 +101,20 @@ pub struct Write {
 }
 
 impl Write {
+    /// Whether this write belongs to an atomic preview. The platform still evaluates
+    /// the hook or validator and rolls back the request even when it succeeds.
+    #[must_use]
+    pub fn is_dry_run(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            bindings::kn::extension::write_context::dry_run()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            false
+        }
+    }
+
     /// The record this write is about: [`Write::after`] on create and update, [`Write::before`]
     /// on delete.
     #[must_use]

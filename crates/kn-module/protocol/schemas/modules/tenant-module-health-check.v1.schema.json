@@ -17,7 +17,8 @@
     },
     "id": {
       "type": "string",
-      "format": "uuid"
+      "format": "uuid",
+      "x-kn-internal-id": true
     },
     "attributes": {
       "type": "object",
@@ -86,7 +87,8 @@
                 },
                 "id": {
                   "type": "string",
-                  "format": "uuid"
+                  "pattern": "^tmo_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "tmo"
                 }
               }
             }
@@ -141,7 +143,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^tmo_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "tmo"
                         }
                       }
                     }
@@ -160,7 +163,7 @@
               "tenantModule": {
                 "data": {
                   "type": "tenant-modules",
-                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                  "id": "tmo_02ybpFej9g3Uu89blVma8x"
                 }
               }
             }
@@ -193,7 +196,7 @@
         "tenantModule": {
           "data": {
             "type": "tenant-modules",
-            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+            "id": "tmo_02ybpFej9g3Uu89blVma8x"
           }
         }
       }

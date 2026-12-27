@@ -90,7 +90,7 @@ impl AuditQueue {
         }
         if let Err(closed) = self.capacity.check(tenant, lane) {
             if lane == Lane::Containment {
-                self.capacity.containment_refused(tenant, event.entry.name);
+                self.capacity.containment_refused(tenant, event.event_type());
             }
             return Err(closed);
         }

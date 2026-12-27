@@ -17,7 +17,7 @@
           "type": "object",
           "required": ["type", "id"],
           "additionalProperties": false,
-          "properties": { "type": { "type": "string" }, "id": { "type": "string", "format": "uuid" } }
+          "properties": { "type": { "type": "string" }, "id": { "type": "string", "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "from-type" } }
         }
       }
     },
@@ -94,7 +94,7 @@
           "data": {
             "type": "tenant-module-plans",
             "attributes": { "operation": "install" },
-            "relationships": { "moduleVersion": { "data": { "type": "module-versions", "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b" } } }
+            "relationships": { "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybot0mySb7zefvpq6oLz" } } }
           }
         },
         {
@@ -102,8 +102,8 @@
             "type": "tenant-module-plans",
             "attributes": { "operation": "upgrade" },
             "relationships": {
-              "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } },
-              "moduleVersion": { "data": { "type": "module-versions", "id": "0193f6d4-0000-7000-8000-000000000001" } }
+              "tenantModule": { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x" } },
+              "moduleVersion": { "data": { "type": "module-versions", "id": "mvr_02ybx4kxH9AnAbUkbqdbph" } }
             }
           }
         },
@@ -111,7 +111,7 @@
           "data": {
             "type": "tenant-module-plans",
             "attributes": { "operation": "uninstall", "removeData": true },
-            "relationships": { "tenantModule": { "data": { "type": "tenant-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" } } }
+            "relationships": { "tenantModule": { "data": { "type": "tenant-modules", "id": "tmo_02ybpFej9g3Uu89blVma8x" } } }
           }
         }
       ]
@@ -546,7 +546,7 @@
       "additionalProperties": false,
       "description": "The object the digest hashes (C13). `version`: the target version (install, upgrade), null for an uninstall. `install`: the install as it stands (upgrade, uninstall), null for an install; `grantsDigest` is the lower-case hex SHA-256 of the RFC 8785 canonical compact JSON of its `grants` attribute (`tenant-module.v1`, in that attribute's fixed order). `removeData`: false unless an uninstall asks. `consent`, `access` and `destructive`: the plan's attributes exactly as answered. `steps`: `$defs/digestStep`, in the plan's order. `blockers`: the plan's blockers exactly as answered, in order, without `CONSENT_EXCEEDS_CALLER` (it depends on the caller, C9). Warnings are left out (each derives from a step or a consent item that is in), and so are record counts (C28). Any change to the version, the install's state or the tenant's affected rows changes the digest.",
       "properties": {
-        "tenantId": { "type": "string", "format": "uuid" },
+        "tenantId": { "type": "string", "format": "uuid", "x-kn-internal-id": true },
         "operation": { "$ref": "#/$defs/operation" },
         "version": {
           "oneOf": [
@@ -555,7 +555,7 @@
               "required": ["id", "manifestSha256", "packageSha256"],
               "additionalProperties": false,
               "properties": {
-                "id": { "type": "string", "format": "uuid" },
+                "id": { "type": "string", "format": "uuid", "x-kn-internal-id": true },
                 "manifestSha256": { "$ref": "#/$defs/sha256" },
                 "packageSha256": { "$ref": "#/$defs/sha256" }
               }
@@ -570,7 +570,7 @@
               "required": ["id", "version", "enabled", "grantsDigest"],
               "additionalProperties": false,
               "properties": {
-                "id": { "type": "string", "format": "uuid" },
+                "id": { "type": "string", "format": "uuid", "x-kn-internal-id": true },
                 "version": { "$ref": "../module/manifest.v2.schema.json#/$defs/version" },
                 "enabled": { "type": "boolean" },
                 "grantsDigest": { "$ref": "#/$defs/sha256" },

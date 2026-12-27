@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+  "title": "Key fields v1",
+  "description": "A collection's `keyFields` (kn-dev spec p8/23 R8): the fields its default record page's header shows after the title and the stage badge, in order. Each is a name of an active field of the collection that is not of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`) and not protected; anything else is `400 keyFieldInvalid` at the item's pointer. At most 6 distinct names. Each name is a config graph edge to a field of the same collection (`onDelete: restrict`: `409 IN_USE` while the list names it). Absent, the header shows the title and the stage badge only.",
+  "type": "array",
+  "maxItems": 6,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100,
+    "x-kn-ref": {
+      "type": "fields",
+      "by": "key",
+      "scope": "tenant",
+      "onDelete": "restrict",
+      "within": "self"
+    }
+  },
+  "examples": [
+    [
+      "status",
+      "owner",
+      "dueDate"
+    ]
+  ]
+}

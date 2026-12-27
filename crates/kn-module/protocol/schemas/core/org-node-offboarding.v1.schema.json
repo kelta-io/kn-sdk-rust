@@ -1,0 +1,409 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-offboarding.v1.schema.json",
+  "title": "Org node offboarding v1 (the org-node-offboardings resource)",
+  "description": "An offboarding of a suspended node and its subtree (kn-dev spec p9/12 R22–R52): frozen from the start, exported, then purged after the requester confirms the manifest's digest, or cancelled before the purge starts. Server-maintained: never a digest, a part or a file name (R29). Status transitions (R57): `EXPORTING` → `EXPORTED` | `EXPORT_FAILED`; `EXPORTED` → `PURGE_SCHEDULED` (the requester's `PATCH` with `confirmExportSha256`) → `PURGING` → `PURGED` | `PURGE_BLOCKED`; `CANCELLED` from any status before `PURGING`.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "org-node-offboardings"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "status",
+        "nodeCount"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "EXPORTING",
+            "EXPORT_FAILED",
+            "EXPORTED",
+            "PURGE_SCHEDULED",
+            "PURGING",
+            "PURGE_BLOCKED",
+            "PURGED",
+            "CANCELLED"
+          ]
+        },
+        "nodeCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Nodes in the subtree when it started."
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxProperties": 20,
+          "description": "Rows per kind: `nodes`, `records`, `versions`, `assignments`, `users`, `settings`, `files`; set by the export and the purge."
+        },
+        "errorCode": {
+          "enum": [
+            "EXPORT_BUSY",
+            "EXPORT_TOO_LARGE",
+            "ORG_CONTEXT_ENDED",
+            "EXPORT_ERROR",
+            "UNCONFIRMED",
+            null
+          ],
+          "description": "With `EXPORT_FAILED` (R30, R34), kept by a cancel of it; `UNCONFIRMED` on a `CANCELLED` row whose export expired unconfirmed (R37)."
+        },
+        "blockers": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "count"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reference",
+                  "domain",
+                  "config"
+                ],
+                "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes; `config`: node-bound sign-in configuration (slice 09's `org-node-email-domains`, `oidc-providers`, `auth-methods`) sits at its nodes (R39, R40)."
+              },
+              "collection": {
+                "type": "string",
+                "maxLength": 63,
+                "description": "`reference`: the referencing collection; `config`: the configuration's collection."
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 63,
+                "description": "`reference`: the referencing field."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "description": "What keeps the purge from starting (R40), from the export or the last check."
+        },
+        "notBefore": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "exportReadyAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "exportExpiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "exportErasedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "confirmedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "purgeStartedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "purgedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "cancelledAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-nodes"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "requestedBy": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "users"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "confirmedBy": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "users"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "tombstone": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-node-tombstones"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-offboardings"
+            },
+            "attributes": {
+              "type": "object",
+              "maxProperties": 0
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "orgNode"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-offboardings"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "enum": [
+                    "EXPORTING",
+                    "EXPORT_FAILED",
+                    "EXPORTED",
+                    "PURGE_SCHEDULED",
+                    "PURGING",
+                    "PURGE_BLOCKED",
+                    "PURGED",
+                    "CANCELLED"
+                  ],
+                  "description": "`PURGE_SCHEDULED` (the requester, from `EXPORTED`, with `confirmExportSha256`) or `CANCELLED` (before `PURGING`); any other status or transition is `409 INVALID_STATUS_TRANSITION` with `meta.from` and `meta.to`."
+                },
+                "confirmExportSha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "With `PURGE_SCHEDULED` only: the SHA-256 of the manifest's bytes as served (R39)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#"
+        }
+      }
+    }
+  }
+}

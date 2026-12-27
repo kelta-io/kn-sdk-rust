@@ -1,0 +1,7 @@
+package kn:extension@1.0.0;
+
+/// Request context shared by the hooks and validators of one record write.
+interface write-context {
+    /// True when the enclosing atomic HTTP write executes as a preview.
+    dry-run: func() -> bool;
+}

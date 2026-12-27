@@ -80,6 +80,9 @@
             "string",
             "null"
           ]
+        },
+        "peek": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json#/$defs/peek"
         }
       }
     }

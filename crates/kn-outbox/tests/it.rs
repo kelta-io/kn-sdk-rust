@@ -1145,7 +1145,7 @@ async fn measure_lag(
     let mut sub = nats.client().subscribe(subject.clone()).await.unwrap();
     nats.client().flush().await.unwrap();
     let committed: Arc<Mutex<HashMap<Uuid, Instant>>> = Arc::default();
-    let received: Arc<Mutex<Vec<(Uuid, Instant)>>> = Arc::default();
+    let received: Arc<Mutex<HashMap<Uuid, Instant>>> = Arc::default();
     let reader = {
         let received = received.clone();
         tokio::spawn(async move {
@@ -1157,7 +1157,9 @@ async fn measure_lag(
                     .and_then(|h| h.get("Nats-Msg-Id"))
                     .and_then(|v| Uuid::parse_str(v.as_str()).ok());
                 if let Some(id) = id {
-                    received.lock().unwrap().push((id, Instant::now()));
+                    // The live subscription can see a retried publish. Measure the first delivery
+                    // of each committed message and still require all 5,000 distinct messages.
+                    received.lock().unwrap().entry(id).or_insert_with(Instant::now);
                 }
             }
         })

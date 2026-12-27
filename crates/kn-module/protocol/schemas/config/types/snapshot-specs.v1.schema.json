@@ -1,0 +1,92 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "An inactive spec is refused at capture.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
+    },
+    "config": {
+      "default": [],
+      "description": "Config selectors: [{type, name}].",
+      "title": "config",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 4
+    },
+    "description": {
+      "description": "What the spec pins and for whom.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "params": {
+      "default": [],
+      "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
+      "title": "params",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 2
+    },
+    "permission": {
+      "description": "A permission the capturer must hold besides API_ACCESS; empty is none.",
+      "maxLength": 100,
+      "title": "permission",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 6
+    },
+    "records": {
+      "default": [],
+      "description": "Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.",
+      "title": "records",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 5
+    },
+    "retainDays": {
+      "description": "Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "retainDays",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 7
+    },
+    "settings": {
+      "default": [],
+      "description": "Setting selectors: [{key}] or [{prefix}].",
+      "title": "settings",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 3
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "Snapshot specs",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "snapshot-specs"
+}

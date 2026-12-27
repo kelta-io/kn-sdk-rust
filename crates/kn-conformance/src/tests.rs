@@ -165,7 +165,16 @@ enum Break {
     NeedsToken,
     /// Refuses a route call whose `route` claim has a member it does not know (`ui`).
     StrictRouteClaim,
+    /// The connector port's `call` answers every envelope with an output and performs no effect
+    /// (kn-dev spec p10/16 R37).
+    ConnectorAcceptsAnything,
+    /// The connector port's `call` answers an error whose cause holds the planted secret.
+    ConnectorLeaks,
+    /// The connector port's `call` answers an error named outside R16's list.
+    ConnectorBadName,
 }
+
+const CONNECTOR_CALL: &str = "/ports/conformance-stub.connector/call";
 
 fn is_version_file(path: &str) -> bool {
     path.ends_with("kn-module.json") || path.ends_with("kn-package.json")
@@ -214,6 +223,16 @@ async fn broken(kind: Break, request: Request, next: Next) -> Response {
                     .is_some_and(|claims| claims.pointer("/route/ui").is_some()) =>
         {
             return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Break::ConnectorAcceptsAnything if path == CONNECTOR_CALL => {
+            return axum::Json(json!({"output": {"status": "SUCCEEDED", "output": {}}})).into_response();
+        }
+        Break::ConnectorLeaks if path == CONNECTOR_CALL => {
+            return axum::Json(json!({"error": {"name": "Connector.Rejected", "cause": "conformance-test-secret"}}))
+                .into_response();
+        }
+        Break::ConnectorBadName if path == CONNECTOR_CALL => {
+            return axum::Json(json!({"error": {"name": "Vendor.Exploded"}})).into_response();
         }
         Break::NeedsToken if path == "/lifecycle" && token.is_none() => {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -352,6 +371,18 @@ fn breaks() -> Vec<(Break, Vec<&'static str>)> {
         (Break::WrongAccept, vec!["route.ws-handshake"]),
         (Break::NeedsToken, vec!["lifecycle.disabled-no-token"]),
         (Break::StrictRouteClaim, vec!["route.ui-claim"]),
+        (
+            Break::ConnectorAcceptsAnything,
+            vec![
+                "connector.envelope-validated",
+                "connector.idempotent-replay",
+                "connector.key-conflict",
+                "connector.timeout-inside",
+                "connector.inbound-fields",
+            ],
+        ),
+        (Break::ConnectorLeaks, vec!["connector.no-canary"]),
+        (Break::ConnectorBadName, vec!["connector.error-names"]),
     ]
 }
 

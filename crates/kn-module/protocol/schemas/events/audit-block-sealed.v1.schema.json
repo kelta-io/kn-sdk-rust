@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/audit-block-sealed.v1.schema.json",
+  "title": "AuditBlockSealed v1 (payload of audit.block-sealed)",
+  "description": "The payload of `audit.block-sealed` (kn-dev spec p10/19 R31), inside a platform-event.v1 envelope on `kelta.event.<tenantId>.audit.block-sealed` (stream `KELTA_EVENTS`, through the outbox). One per sealed block. It names the block's hashes and signing key and no row data: a tenant or a module subscribes and writes it to a store of its choice, an external anchor that detects a rewrite of the chain from that block on (R32). Keys in this order: class, blockNo, blockHash, root, leafCount, sealedAt, signerKid.",
+  "type": "object",
+  "required": [
+    "class",
+    "blockNo",
+    "blockHash",
+    "root",
+    "leafCount",
+    "sealedAt",
+    "signerKid"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "The retention class of the chain."
+    },
+    "blockNo": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The block's number in its chain, from 1, with no gap."
+    },
+    "blockHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The block hash the signature covers (R25), lower-case hex."
+    },
+    "root": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The RFC 6962 Merkle root of the block's leaves."
+    },
+    "leafCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sealedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "signerKid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The signing key; its public half is served by `GET /api/audit-signing-keys`."
+    }
+  }
+}

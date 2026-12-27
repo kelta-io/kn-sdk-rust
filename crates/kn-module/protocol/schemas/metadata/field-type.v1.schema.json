@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "Behavior": {
+      "description": "The one behavior code recognises in a field type (kn-dev spec p10/11 C3): a closed enum, so\na tenant's choices stay data.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No behavior beyond the storage and the rules.",
+          "type": "string"
+        },
+        {
+          "const": "defined-values",
+          "description": "`DEFINED_VALUES`: the value is `{set, values}` judged against a definition set.",
+          "type": "string"
+        }
+      ]
+    },
     "Codec": {
       "description": "A value codec.",
       "oneOf": [
@@ -215,6 +230,11 @@
           "const": "reference",
           "description": "`UUID` with a composite foreign key to the target's table.",
           "type": "string"
+        },
+        {
+          "const": "money",
+          "description": "A money amount (spec p10/03 C1): two columns, `bigint` minor units and `character(3)`\ncurrency code, written and read as one `{amount, currency}` object.",
+          "type": "string"
         }
       ]
     },
@@ -328,6 +348,19 @@
       "renderer": "datetime",
       "search": "none",
       "storageType": "datetime"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary_money"
+      ],
+      "description": "Sum, minimum or maximum of a fixed-currency money field over master-detail children, exact in minor units.",
+      "displayName": "Rollup summary (money)",
+      "key": "ROLLUP_SUMMARY_MONEY",
+      "platformDerived": true,
+      "renderer": "money",
+      "search": "none",
+      "storageType": "money"
     },
     {
       "active": true,
@@ -509,27 +542,26 @@
     },
     {
       "active": true,
+      "description": "An exact amount in a currency: one value {amount, currency}. The amount has the currency's ISO 4217 digits and is never rounded; two currencies are never added.",
+      "displayName": "Money",
+      "key": "MONEY",
+      "renderer": "money",
+      "search": "none",
+      "storageType": "money"
+    },
+    {
+      "active": true,
       "aliases": [
-        "currency"
+        "rate"
       ],
-      "companions": [
-        {
-          "displayName": "Currency Code",
-          "storageType": "string",
-          "suffix": "currency_code",
-          "validation": {
-            "pattern": "^([A-Z]{3})?$"
-          }
-        }
-      ],
-      "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
-      "displayName": "Currency",
-      "key": "CURRENCY",
-      "renderer": "currency",
+      "description": "A rate or unit price with more precision than a minor unit (an exchange rate, an hourly rate of 18.0625). Not money: no currency, a plain number in formulas.",
+      "displayName": "Rate",
+      "key": "RATE",
+      "renderer": "number",
       "search": "none",
       "storageConfig": {
-        "precision": 18,
-        "scale": 2
+        "precision": 28,
+        "scale": 12
       },
       "storageType": "decimal"
     },
@@ -699,6 +731,34 @@
       },
       "search": "none",
       "storageType": "json"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "defined_values"
+      ],
+      "behavior": "defined-values",
+      "description": "Values whose shape is a definition set chosen by the record's own fields (kn-dev spec p10/11): {set, values}, the set pinned by the server and each key validated as a field of its item's type.",
+      "displayName": "Defined values",
+      "key": "DEFINED_VALUES",
+      "renderer": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
     }
   ],
   "if": {
@@ -728,6 +788,17 @@
         "array",
         "null"
       ]
+    },
+    "behavior": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Behavior"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The behavior code recognises (kn-dev spec p10/11 C3), `none` when absent."
     },
     "codec": {
       "anyOf": [

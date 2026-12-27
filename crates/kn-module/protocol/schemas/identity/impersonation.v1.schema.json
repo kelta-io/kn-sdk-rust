@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/impersonation.v1.schema.json",
+  "title": "Impersonation v1 (the impersonations resource)",
+  "description": "kn-dev spec p10/14 R39, R42. A staff impersonation of a user, as `POST` and `GET I/impersonations` answer it. The `201` of the `POST` alone carries `meta.token` (the access token, shown once) and `meta.expiresAt`; no list ever does. `$defs/request` is the body of the `POST`, `$defs/attributes` the answer's attributes.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes", "relationships"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "impersonations" },
+            "attributes": {
+              "type": "object",
+              "required": ["reason"],
+              "additionalProperties": false,
+              "properties": {
+                "reason": { "type": "string", "minLength": 10, "maxLength": 500, "description": "Plain text; no control characters." },
+                "mode": { "enum": ["read-only", "read-write"], "default": "read-only" },
+                "ttlSeconds": { "type": "integer", "minimum": 60, "description": "At most `identity.impersonation.max-ttl-seconds`." }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": ["user"],
+              "additionalProperties": false,
+              "properties": {
+                "user": { "$ref": "#/$defs/to-one-users" },
+                "assignment": { "$ref": "#/$defs/to-one-assignments" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "to-one-users": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "users" }, "id": { "type": "string", "format": "uuid" } }
+        }
+      }
+    },
+    "to-one-assignments": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": ["object", "null"],
+          "required": ["type", "id"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "org-assignments" }, "id": { "type": "string", "format": "uuid" } }
+        }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "required": ["reason", "mode", "createdAt", "expiresAt"],
+      "additionalProperties": false,
+      "properties": {
+        "reason": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "mode": { "enum": ["read-only", "read-write"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "When the token expires: never after the staff user's own grant's end." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "reason": "Ticket 4411: the user's invoice list is empty",
+      "mode": "read-only",
+      "createdAt": "2026-12-16T10:00:00Z",
+      "expiresAt": "2026-12-16T10:15:00Z"
+    }
+  ]
+}

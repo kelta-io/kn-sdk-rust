@@ -1,0 +1,75 @@
+{
+  "collection": "flows",
+  "records": [
+    {
+      "name": "core-record-entry-assigned",
+      "displayName": "Notify on task assignment",
+      "description": "Tells a user that a task on a record was assigned to them, unless they assigned it themselves (kn-dev spec p8/25 R19). Turn it off or edit it here.",
+      "active": true,
+      "trigger": {
+        "type": "record",
+        "config": {
+          "collection": "record-entries",
+          "changeTypes": [
+            "CREATED",
+            "UPDATED"
+          ],
+          "fields": [
+            "assignee"
+          ]
+        }
+      },
+      "definition": {
+        "startAt": "AssignedToSomeoneElse",
+        "states": {
+          "AssignedToSomeoneElse": {
+            "type": "choice",
+            "choices": [
+              {
+                "and": [
+                  {
+                    "variable": "$.record.references.assignee.id",
+                    "operator": "isPresent",
+                    "value": true
+                  },
+                  {
+                    "variable": "$.record.references.assignee.id",
+                    "operator": "ne",
+                    "valuePath": "$.record.references.updatedBy.id"
+                  },
+                  {
+                    "variable": "$.record.references.record.id",
+                    "operator": "isPresent",
+                    "value": true
+                  }
+                ],
+                "next": "Notify"
+              }
+            ],
+            "default": "Done"
+          },
+          "Notify": {
+            "type": "task",
+            "tool": "kn-notify.notify",
+            "parameters": {
+              "templateKey": "record.task_assigned",
+              "recipient.$": "$.record.references.assignee.id",
+              "record": {
+                "type.$": "$.record.attributes.recordCollection",
+                "id.$": "$.record.references.record.id"
+              },
+              "variables": {
+                "title.$": "$.record.attributes.title"
+              }
+            },
+            "resultPath": null,
+            "next": "Done"
+          },
+          "Done": {
+            "type": "succeed"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -59,6 +59,19 @@
           "op": "echo"
         }
       ]
+    },
+    {
+      "port": "conformance-stub.connector",
+      "version": 1,
+      "description": "A module-backed connector's call (spec p10/16 R4); one fake vendor effect per idempotency key.",
+      "operations": [
+        {
+          "op": "call"
+        },
+        {
+          "op": "effects"
+        }
+      ]
     }
   ],
   "requires": [

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-definition-set.v1.schema.json",
+  "title": "Field definition set v1",
+  "description": "A `field-definition-sets` record (kn-dev spec p10/11 R1, R5-R7): the definitions of one `DEFINED_VALUES` field for a selector and a period. A draft is editable; a published set, its selector and its items are sealed (`409 RECORD_SEALED`) except `effectiveTo` (set once) and `published` to `retired`. `version` is assigned at publish, gapless per `(field, selector)`.",
+  "type": "object",
+  "required": [
+    "field",
+    "effectiveFrom"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "field": {
+      "type": "string",
+      "description": "The `DEFINED_VALUES` field it serves.",
+      "x-kn-ref": {
+        "type": "fields",
+        "by": "id",
+        "scope": "tenant",
+        "onDelete": "restrict"
+      }
+    },
+    "selector": {
+      "type": "object",
+      "maxProperties": 4,
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "effectiveFrom": {
+      "type": "string",
+      "format": "date"
+    },
+    "effectiveTo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "readOnly": true
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "published",
+        "retired"
+      ],
+      "default": "draft"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2000
+    }
+  }
+}

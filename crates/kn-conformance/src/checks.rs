@@ -58,6 +58,13 @@ pub const CALLS: &[&str] = &[
     "event.unknown-subscription",
     "port.answer-shape",
     "port.idempotent",
+    "connector.envelope-validated",
+    "connector.idempotent-replay",
+    "connector.key-conflict",
+    "connector.error-names",
+    "connector.timeout-inside",
+    "connector.no-canary",
+    "connector.inbound-fields",
     "health.ok",
     "route.raw-body",
     "route.ui-claim",
@@ -116,8 +123,8 @@ mod tests {
     #[test]
     fn ids_are_unique_and_match_the_report_pattern() {
         let ids: Vec<&str> = all().collect();
-        assert_eq!(ids.len(), 60);
-        assert_eq!(CALLS.len(), 52);
+        assert_eq!(ids.len(), 67);
+        assert_eq!(CALLS.len(), 59);
         for (i, id) in ids.iter().enumerate() {
             assert!(!ids[..i].contains(id), "{id} repeats");
             let (group, rest) = id.split_once('.').unwrap_or_default();

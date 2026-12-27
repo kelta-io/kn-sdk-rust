@@ -1,0 +1,124 @@
+{
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-prompts.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
+  "properties": {
+    "changeNote": {
+      "description": "Why this version exists.",
+      "maxLength": 1000,
+      "title": "changeNote",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 11
+    },
+    "description": {
+      "description": "What the prompt does.",
+      "maxLength": 1000,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "model": {
+      "description": "The default model (an llm-models name).",
+      "maxLength": 40,
+      "title": "model",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 8,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "llm-models"
+      }
+    },
+    "name": {
+      "description": "The prompt's name. Immutable.",
+      "maxLength": 60,
+      "pattern": "^[a-z][a-z0-9-]{0,59}$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    },
+    "outputSchema": {
+      "description": "JSON Schema of the answer, object at the root; required to publish (R8).",
+      "title": "outputSchema",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
+    "parameters": {
+      "description": "{temperature, maxOutputTokens} overrides.",
+      "title": "parameters",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 9
+    },
+    "reviewRequired": {
+      "default": false,
+      "description": "A step that names this prompt must set a review (R28).",
+      "title": "reviewRequired",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 10
+    },
+    "status": {
+      "default": "DRAFT",
+      "description": "DRAFT, PUBLISHED or RETIRED (R5).",
+      "maxLength": 12,
+      "title": "status",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "system": {
+      "description": "The static system text: no variable (systemNotTemplated, R7).",
+      "maxLength": 20000,
+      "title": "system",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
+    },
+    "user": {
+      "description": "The user template: {{name}} substitution only (R6).",
+      "maxLength": 100000,
+      "title": "user",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5
+    },
+    "variables": {
+      "description": "JSON Schema object of the variables the template may use.",
+      "title": "variables",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
+    "version": {
+      "description": "The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable.",
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "version",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-immutable": true,
+      "x-kn-order": 1
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "user"
+  ],
+  "title": "LLM prompts",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name",
+    "version"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "llm-prompts"
+}

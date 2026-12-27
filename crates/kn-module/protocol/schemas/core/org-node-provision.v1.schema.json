@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/org-node-provision.v1.schema.json",
+  "title": "Org node provision v1 (the org-node-provisions command)",
+  "description": "Provisions a node from an `org-node-templates` item in one transaction (kn-dev spec p9/12 R7–R15): the node (type the template's `nodeType`), the template's node values, its seed records at the node and, with `admin`, the first admin's invitation. The answer's id is the new node's id; it has no `Location` (a provision is a command, not a stored resource).",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "org-node-provisions"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "seedCount",
+        "settingCount"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "The seed records written."
+        },
+        "settingCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "The node values written."
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "orgNode",
+        "template",
+        "invitation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-nodes"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "template": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-node-templates"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        },
+        "invitation": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "type",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "org-node-invitations"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-provisions"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "externalKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "admin": {
+                  "type": "object",
+                  "required": [
+                    "email"
+                  ],
+                  "additionalProperties": false,
+                  "description": "The node's first admin (R12): invited at the new node with the template's `adminProfile`, as `POST /api/org-node-invitations` does. Refused `400 adminProfileMissing` when the template names no `adminProfile`.",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "maxLength": 320
+                    },
+                    "firstName": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "lastName": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "locale": {
+                      "type": "string",
+                      "maxLength": 35
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "userType": {
+                      "enum": [
+                        "INTERNAL",
+                        "PORTAL"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "template",
+                "parent"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "template": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-node-templates"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                },
+                "parent": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#"
+        }
+      }
+    }
+  }
+}

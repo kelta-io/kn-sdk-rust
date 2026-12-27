@@ -7,6 +7,7 @@
     { "$ref": "#/$defs/open" },
     { "$ref": "#/$defs/answer" },
     { "$ref": "#/$defs/event" },
+    { "$ref": "#/$defs/routeQuery" },
     { "$ref": "#/$defs/close" },
     { "$ref": "#/$defs/resize" },
     { "$ref": "#/$defs/context" },
@@ -83,6 +84,7 @@
                     "collection": { "type": "string", "minLength": 1 }
                   }
                 },
+                "query": { "$ref": "#/$defs/query" },
                 "area": { "enum": ["app", "setup"] },
                 "params": {
                   "type": "object",
@@ -100,7 +102,8 @@
         "sizeClass": { "$ref": "#/$defs/sizeClass" },
         "area": { "enum": ["app", "setup"] },
         "preview": { "type": "boolean" },
-        "readOnly": { "type": "boolean", "default": false, "description": "Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition." }
+        "readOnly": { "type": "boolean", "default": false, "description": "Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition." },
+        "page": { "type": "boolean", "default": false, "description": "Kn-dev spec p8/35 R7: the view is the page, not a part of one. Each run of its top-level nodes that do not frame themselves (`component.v1` `framesPage`) is drawn inside one implicit `kn.page`. A host leaves it out for a slot assignment's view, a dialog and an embedding; the core ignores it for a session of area `setup`, whose chrome is the frame." }
       }
     },
     "answer": {
@@ -198,6 +201,17 @@
         "payload": {}
       }
     },
+    "routeQuery": {
+      "type": "object",
+      "required": ["kind", "session", "query"],
+      "additionalProperties": false,
+      "description": "The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing. Kn-dev spec p8/28 R14: the core also validates `panel` and `panelValue` as at open and opens or closes its drawer; the session is not reopened, and a list compares only its own parameters.",
+      "properties": {
+        "kind": { "const": "routeQuery" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "query": { "$ref": "#/$defs/query" }
+      }
+    },
     "close": {
       "type": "object",
       "required": ["kind", "session"],
@@ -269,6 +283,7 @@
           "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
           "uniqueItems": true
         },
+        "seed": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts."},
         "slug": { "type": "string" },
         "safeMode": {
           "type": "boolean",

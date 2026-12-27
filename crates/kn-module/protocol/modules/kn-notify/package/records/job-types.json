@@ -51,6 +51,108 @@
         "backoffSeconds": 60
       },
       "since": "p3/04"
+    },
+    {
+      "key": "kn-notify.inbox.retention",
+      "displayName": "Inbox retention",
+      "description": "Deletes inbox rows older than notify.inbox.retention-days and, per user, beyond the newest notify.inbox.max-per-user. Dry-run counts only until armed (notify.inbox.retention-dry-run). Runs in kn-notify as its native job `inbox.retention` (kn-dev spec p10/13 R34).",
+      "owner": "module:kn-notify",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/13"
+    },
+    {
+      "key": "kn-notify.deliveries.retention",
+      "displayName": "Delivery log retention",
+      "description": "Deletes channel deliveries older than notify.deliveries.retention-days; queued and sending ones stay. Dry-run counts only until armed (notify.deliveries.retention-dry-run). Runs in kn-notify as its native job `deliveries.retention` (kn-dev spec p10/13 R48).",
+      "owner": "module:kn-notify",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/13"
     }
   ]
 }

@@ -10,6 +10,7 @@
     { "$ref": "#/$defs/timer" },
     { "$ref": "#/$defs/navigate" },
     { "$ref": "#/$defs/openExternal" },
+    { "$ref": "#/$defs/routeQuery" },
     { "$ref": "#/$defs/toast" },
     { "$ref": "#/$defs/confirm" },
     { "$ref": "#/$defs/focus" },
@@ -93,6 +94,18 @@
         "replace": { "type": "boolean" }
       }
     },
+    "routeQuery": {
+      "type": "object",
+      "required": ["kind", "session", "query"],
+      "additionalProperties": false,
+      "description": "A views-mode `kn.record-list`'s URL state changed by the user, or a page past the end moved back (kn-dev spec p8/34 R2): the list's whole query. The web replaces the current history entry's query with it, keeping parameters the list does not own (`view`, `filter`, `sort`, `page`, `pageSize`, `group`, `mode`, `cols` are the list's). Not emitted by a preview session or on a clean open. A host with no address bar ignores it.",
+      "properties": {
+        "kind": { "const": "routeQuery" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "query": { "type": "object", "additionalProperties": { "type": "string" } },
+        "history": { "enum": ["replace", "push", "pop"], "default": "replace", "description": "Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. Apple ignores it." }
+      }
+    },
     "openExternal": {
       "type": "object",
       "required": ["kind", "url", "newTab", "replace"],
@@ -174,7 +187,7 @@
     "files": {
       "type": "object",
       "required": ["kind"],
-      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9): the host `GET`s the workspace-relative `/modules/…` `path` through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.",
+      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9) or, with `query` and `accept` (`text/csv` or `application/json`), one of two workspace files (kn-dev spec p8/26 R26): `/api/<collection>/_export` (a list's export) or `/api/bulk-jobs/<id>/results` (a job's results CSV); the host `GET`s the workspace-relative `path` (and `query`, with `Accept: <accept>`) through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.",
       "properties": {
         "kind": { "enum": ["files.pick", "files.capture", "files.save", "files.share"] },
         "id": { "$ref": "#/$defs/effectId" },
@@ -182,7 +195,12 @@
         "maxBytes": { "type": "integer", "minimum": 0 },
         "multiple": { "type": "boolean" },
         "digest": { "const": "sha256" },
-        "path": { "type": "string", "pattern": "^/modules(/[^?#]*)?$" },
+        "path": { "type": "string", "pattern": "^/(modules|api)(/[^?#]*)?$" },
+        "query": {
+          "type": "array",
+          "description": "`files.save` of an `/api/…` file: the request's query pairs, in order.",
+          "items": { "type": "array", "prefixItems": [{ "type": "string" }, { "type": "string" }], "minItems": 2, "maxItems": 2 }
+        },
         "name": { "type": "string" },
         "timeoutMs": { "type": "integer", "minimum": 1 }
       }

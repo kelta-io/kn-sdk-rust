@@ -12,8 +12,8 @@
     "description": { "type": "string", "maxLength": 1000 },
     "category": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 50, "description": "The group the designer shows it under." },
     "kind": {
-      "enum": ["core", "flow", "module", "api-operation", "script"],
-      "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1), `api-operation` an operation of an `apis` item, derived by kn-core (kn-dev spec p6/10 C3); `script` is reserved for a later phase. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused."
+      "enum": ["core", "flow", "module", "api-operation", "connector-operation", "script"],
+      "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1), `api-operation` an operation of an `apis` item, derived by kn-core (kn-dev spec p6/10 C3), `connector-operation` an operation of a `connectors` item, derived the same way (kn-dev spec p10/16 R25); `script` is reserved for a later phase. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused."
     },
     "owner": {
       "type": "string",
@@ -71,10 +71,16 @@
       "description": "Kind `api-operation` only: the `apis` item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows.",
       "x-kn-ref": { "type": "apis", "by": "key", "scope": "tenant", "onDelete": "cascade" }
     },
+    "connector": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "description": "Kind `connector-operation` only: the `connectors` item the row is derived from (kn-dev spec p10/16 R25). Deleting the item deletes its rows.",
+      "x-kn-ref": { "type": "connectors", "by": "key", "scope": "tenant", "onDelete": "cascade" }
+    },
     "operation": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,49}$",
-      "description": "Kind `api-operation` only: the operation's `key` in the item's `operations` (kn-dev spec p6/10 C3)."
+      "description": "Kinds `api-operation` and `connector-operation` only: the operation's `key` in the item's `operations` (kn-dev spec p6/10 C3, p10/16 R25)."
     },
     "since": { "type": "string", "pattern": "^p[0-9]+/[0-9a-z]+$", "description": "The slice that added it (package entries)." }
   },
@@ -98,8 +104,15 @@
     },
     {
       "if": { "required": ["kind"], "properties": { "kind": { "const": "api-operation" } } },
-      "then": { "required": ["owner", "api", "operation"], "properties": { "owner": { "const": "core" } } },
-      "else": { "not": { "anyOf": [{ "required": ["api"] }, { "required": ["operation"] }] } }
+      "then": { "required": ["owner", "api", "operation"], "not": { "required": ["connector"] }, "properties": { "owner": { "const": "core" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "connector-operation" } } },
+      "then": { "required": ["owner", "connector", "operation"], "not": { "required": ["api"] }, "properties": { "owner": { "const": "core" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "enum": ["api-operation", "connector-operation"] } } },
+      "else": { "not": { "anyOf": [{ "required": ["api"] }, { "required": ["connector"] }, { "required": ["operation"] }] } }
     }
   ]
 }

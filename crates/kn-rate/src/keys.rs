@@ -26,6 +26,8 @@ pub enum KeyKind {
     User,
     /// One org node's share of its tenant (kn-dev spec p9/11 R21): the share node's subtree.
     Node,
+    /// One connected app's per-minute budget in its tenant (kn-dev spec p10/15 R17).
+    App,
     /// `quota.guest-api-calls-per-day`.
     GuestCalls,
     /// `quota.guest-records-per-day`.
@@ -42,6 +44,7 @@ impl KeyKind {
             Self::Tenant => "tenant",
             Self::User => "user",
             Self::Node => "node",
+            Self::App => "app",
             Self::GuestCalls => "guest-calls",
             Self::GuestRecords => "guest-records",
         }
@@ -282,6 +285,17 @@ pub fn node_key(policy: &TenantPolicy, node: Uuid, share: Share) -> Option<Key> 
     })
 }
 
+/// The app key of a postauth bundle (kn-dev spec p10/15 R17): `app:<client id>`, `per_minute` a
+/// minute with `burst_seconds` of the rate at once. It sits beside the tenant and member keys and
+/// never replaces them (R18). The client id is hashed, so no key carries it.
+pub fn app_key(client_id: &str, per_minute: u64, burst_seconds: u64) -> Key {
+    Key {
+        kind: KeyKind::App,
+        hash: hash(&["app", client_id]),
+        rate: Rate::per_minute_seconds(per_minute, burst_seconds),
+    }
+}
+
 /// The guest bundle: `guest-calls`, plus `guest-records` on a `POST`. Empty unless both budgets are
 /// finite.
 pub fn guest_keys(policy: &GuestPolicy, method: &str) -> Vec<Key> {
@@ -414,6 +428,22 @@ mod tests {
         let unlimited =
             TenantPolicy::read(tenant, &Value::Null, &Value::Null, &json!(10)).unwrap_or_else(|e| panic!("{e}"));
         assert!(node_key(&unlimited, node, share).is_none());
+    }
+
+    /// Kn-dev spec p10/15 R17: the app key is per minute, one hash per client id, and is not the
+    /// tenant's.
+    #[test]
+    fn an_app_key_is_per_minute_and_per_client() {
+        let key = app_key("kca_a", 60, 10);
+        assert_eq!(key.kind, KeyKind::App);
+        assert_eq!(key.rate.period_ns, 1_000_000_000, "60 a minute is one a second");
+        assert_eq!(key.rate.burst, 10);
+        assert_ne!(key.hash, app_key("kca_b", 60, 10).hash);
+        assert_eq!(
+            key.hash,
+            app_key("kca_a", 5, 1).hash,
+            "the key is the client, not the rate"
+        );
     }
 
     #[test]

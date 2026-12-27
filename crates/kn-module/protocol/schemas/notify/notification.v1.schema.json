@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/notification.v1.schema.json",
+  "title": "Notification v1 (the notifications-send resource)",
+  "description": "One send of a notification to one recipient on one or more channels (kn-dev spec p10/13 R25, R27): `POST /api/notify/notifications` and the port `kn-notify.send` v4 operation `notify` answer it. `deliveries` lists one entry per channel the send considered, with its status and, when skipped, the closed `skipReason` (R44). The template is rendered once per channel before anything is stored; a bad variable or part fails the whole send. With `idempotencyKey` a repeat within `notify.idempotency.ttl-hours` answers the first result with `replayed: true` (R28). A caller names a `recipient` user or a `target`, never an address (R54). `$defs/create` is the request.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "notifications-send"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "$ref": "message-template.v1.schema.json#/$defs/locale"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "deliveries": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "description": "A channel key of `notification-channels` (R1)."
+              },
+              "status": {
+                "enum": [
+                  "QUEUED",
+                  "SENDING",
+                  "SENT",
+                  "DELIVERED",
+                  "FAILED",
+                  "BOUNCED",
+                  "SUPPRESSED",
+                  "SKIPPED"
+                ],
+                "description": "The closed status vocabulary of kn-dev spec p10/13 R44."
+              },
+              "skipReason": {
+                "enum": [
+                  "PREFERENCE",
+                  "CHANNEL_DISABLED",
+                  "NO_DESTINATION",
+                  "NO_TEMPLATE_PART",
+                  "NO_PROVIDER",
+                  "FREQUENCY_CAP"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 63
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "locale",
+        "deliveries"
+      ]
+    },
+    "relationships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/userRelationship"
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/[^/]+/api/notify/notifications/[0-9a-f-]{36}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "The attributes of a send; also the `notify` operation's input of the port `kn-notify.send` v4 (with `recipient` as a user id string and `target`).",
+      "properties": {
+        "templateKey": {
+          "$ref": "message-template.v1.schema.json#/$defs/key"
+        },
+        "locale": {
+          "$ref": "message-template.v1.schema.json#/$defs/locale"
+        },
+        "variables": {
+          "type": "object"
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "description": "A channel key of `notification-channels` (R1)."
+          }
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "record": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 63
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "A key of the chat provider's `targets` (R15); `422 TARGET_UNKNOWN` otherwise."
+        },
+        "collapseKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+          "description": "R36."
+        },
+        "params": {
+          "type": "object",
+          "maxProperties": 20,
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "description": "(kn-dev spec p8/27 R29) Route parameters the inbox row and the push payload carry, string values only: they fill the `{name}` placeholders of the channel's route (`/app/cases/{id}`). A record's `{collection, id}` win on a record route."
+        }
+      }
+    },
+    "userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "userRelationship": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/userIdentifier"
+            }
+          ]
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#"
+        }
+      }
+    },
+    "list": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "create": {
+      "description": "The send request (`POST /api/notify/notifications`, `SEND_NOTIFICATIONS`): exactly one of the `recipient` relationship or the `target` attribute (`400` otherwise). There is no `to` member (R54).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "notifications-send"
+            },
+            "attributes": {
+              "$ref": "#/$defs/input"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "recipient": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/userIdentifier"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "id",
+        "locale",
+        "deliveries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "locale": {
+          "$ref": "message-template.v1.schema.json#/$defs/locale"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "description": "A channel key of `notification-channels` (R1)."
+              },
+              "status": {
+                "enum": [
+                  "QUEUED",
+                  "SENDING",
+                  "SENT",
+                  "DELIVERED",
+                  "FAILED",
+                  "BOUNCED",
+                  "SUPPRESSED",
+                  "SKIPPED"
+                ],
+                "description": "The closed status vocabulary of kn-dev spec p10/13 R44."
+              },
+              "skipReason": {
+                "enum": [
+                  "PREFERENCE",
+                  "CHANNEL_DISABLED",
+                  "NO_DESTINATION",
+                  "NO_TEMPLATE_PART",
+                  "NO_PROVIDER",
+                  "FREQUENCY_CAP"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 63
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "notifications-send",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01",
+      "attributes": {
+        "locale": "en",
+        "replayed": false,
+        "deliveries": [
+          {
+            "channel": "in-app",
+            "status": "SENT",
+            "provider": "inbox"
+          },
+          {
+            "channel": "sms",
+            "status": "SKIPPED",
+            "skipReason": "NO_DESTINATION"
+          }
+        ]
+      },
+      "relationships": {
+        "recipient": {
+          "data": {
+            "type": "users",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01"
+          }
+        }
+      },
+      "links": {
+        "self": "/acme/api/notify/notifications/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01"
+      }
+    }
+  ]
+}

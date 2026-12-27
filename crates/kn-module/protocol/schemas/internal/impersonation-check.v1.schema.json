@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/impersonation-check.v1.schema.json",
+  "title": "Impersonation check v1 (kn-core's decision of a staff impersonation)",
+  "description": "kn-dev spec p10/14 R40. kn-identity asks `POST /internal/tenants/{tenantId}/impersonation-checks` with the staff user, the binding of the staff user's credential, the target and the mode. In one tenant transaction core answers allow with the target's binding, or refuses with a JSON:API error (codes in `errors.yaml`). Nothing is written. `$defs/request` is the body, `$defs/allowed` the `200`.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["actor", "target", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "type": "object",
+          "required": ["userId", "node", "assignment"],
+          "additionalProperties": false,
+          "properties": {
+            "userId": { "type": "string", "format": "uuid", "description": "The staff user." },
+            "node": { "type": "string", "format": "uuid", "description": "The credential's bound node (`nid`)." },
+            "assignment": { "type": "string", "format": "uuid", "description": "The credential's bound assignment (`aid`)." }
+          }
+        },
+        "target": {
+          "type": "object",
+          "required": ["userId"],
+          "additionalProperties": false,
+          "properties": {
+            "userId": { "type": "string", "format": "uuid" },
+            "assignment": { "type": "string", "format": "uuid", "description": "The target's assignment to bind; absent: their most recently used live one." }
+          }
+        },
+        "mode": { "enum": ["read-only", "read-write"] }
+      }
+    },
+    "allowed": {
+      "type": "object",
+      "required": ["allow", "target", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "allow": { "const": true },
+        "target": {
+          "type": "object",
+          "required": ["userId", "userType", "orgNode", "assignment", "profileId", "profileName"],
+          "additionalProperties": false,
+          "properties": {
+            "userId": { "type": "string", "format": "uuid" },
+            "userType": { "enum": ["INTERNAL", "PORTAL"] },
+            "orgNode": { "type": "string", "format": "uuid" },
+            "assignment": { "type": "string", "format": "uuid" },
+            "profileId": { "type": "string", "format": "uuid" },
+            "profileName": { "type": "string" }
+          }
+        },
+        "mode": { "enum": ["read-only", "read-write"] }
+      }
+    }
+  },
+  "examples": [
+    {
+      "actor": { "userId": "0198a4f6-1d4e-7b3a-9c2d-5e6f708192a3", "node": "0198a4f6-1d4e-7b3a-9c2d-5e6f708192a4", "assignment": "0198a4f6-1d4e-7b3a-9c2d-5e6f708192a5" },
+      "target": { "userId": "0198a4f6-1d4e-7b3a-9c2d-5e6f708192a6" },
+      "mode": "read-only"
+    }
+  ]
+}

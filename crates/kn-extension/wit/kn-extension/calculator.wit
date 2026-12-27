@@ -1,0 +1,24 @@
+package kn:extension@1.0.0;
+
+/// A calculator: a pure function from one input document to one result document (kn-dev spec
+/// p10/06 R3). It receives JSON text and answers JSON text. It reads no record, no clock, no
+/// random source and no network: everything it needs is in the input.
+interface calculator {
+    /// Why a calculator declines a subject: a code of the module's own and a cause kept as text.
+    record refusal {
+        /// `^[A-Z][A-Z0-9_]{0,62}$`.
+        code: string,
+        /// 1 to 1000 characters; never a value of the input.
+        cause: string,
+    }
+
+    /// The verdict: the result document, or a refusal. A refusal is definite: it is not retried.
+    variant calculation-verdict {
+        /// A JSON object `{outputs, trace?}` (`schemas/calculations/calculation-result.v1.schema.json`).
+        ok(string),
+        refused(refusal),
+    }
+
+    /// Computes one subject. `input` is the subject's input document (R9), a JSON object.
+    calculate: func(input: string) -> calculation-verdict;
+}

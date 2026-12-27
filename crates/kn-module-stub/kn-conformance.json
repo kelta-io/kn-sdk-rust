@@ -129,5 +129,27 @@
         "key": "conformance-test-secret"
       }
     }
+  },
+  "connector": {
+    "operation": "charge",
+    "input": {
+      "amount": 100
+    },
+    "conflictInput": {
+      "amount": 200
+    },
+    "slowInput": {
+      "amount": 100,
+      "delayMs": 60000
+    },
+    "failInput": {
+      "amount": 100,
+      "fail": true
+    },
+    "callbackInput": {
+      "amount": 100,
+      "callback": true
+    },
+    "effectsOperation": "effects"
   }
 }

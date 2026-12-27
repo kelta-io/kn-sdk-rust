@@ -57,7 +57,13 @@ pub fn tenant_setting() -> String {
 /// `<node>`: the bound node, read once per statement. Empty matches no row; text that is not a
 /// UUID fails the statement (kn-dev spec p9/03 R1).
 pub fn node_setting() -> String {
-    format!("(SELECT NULLIF(current_setting('{ORG_NODE_SETTING}', true), '')::uuid)")
+    format!("(SELECT {})", node_value())
+}
+
+/// Keep the stable node setting visible to the planner when choosing between a
+/// point probe and a hashed reach. The executor still reads the current binding.
+fn node_value() -> String {
+    format!("NULLIF(current_setting('{ORG_NODE_SETTING}', true), '')::uuid")
 }
 
 /// A collection's tree settings (kn-dev spec p9/03 R13, R14), as the database sees them.
@@ -264,70 +270,80 @@ pub fn point_probe(column: &str, tenant: &str, node: &str, up: bool) -> String {
     }
 }
 
+/// The table of an assignment's extra nodes (kn-dev spec p10/10 R10).
+pub const ASSIGNMENT_NODE_TABLE: &str = "public.org_assignment_node";
+
+/// The extra branch of a reach (kn-dev spec p10/10 R12, R14): `<column> IN (SELECT c.descendant_id
+/// FROM public.org_node_closure c JOIN public.org_assignment_node x ON … WHERE c.tenant_id =
+/// <tenant> AND x.assignment_id = <assignment> [AND x.access = 'write'] AND (x.expires_at IS NULL
+/// OR x.expires_at > now()) AND NOT EXISTS (<the extra node or an ancestor is suspended>))`: the
+/// subtrees of the live extra nodes of the bound assignment, with `write` only those that
+/// grant write. `column`, `tenant` and `assignment` are SQL text, as in [`reach_expression`]; an
+/// unset assignment (`NULL`) matches no row.
+pub fn extras_expression(column: &str, tenant: &str, assignment: &str, write: bool) -> String {
+    format!("{column} IN ({})", extras_subquery(tenant, assignment, write))
+}
+
+/// The subquery of [`extras_expression`]: the node ids the live extra nodes of `assignment` reach.
+/// kn-core's reach read ([`kn-dev spec p10/10`] R15) selects the same text with parameters.
+pub fn extras_subquery(tenant: &str, assignment: &str, write: bool) -> String {
+    let access = if write { " AND x.access = 'write'" } else { "" };
+    format!(
+        "SELECT c.descendant_id FROM {CLOSURE_TABLE} c JOIN {ASSIGNMENT_NODE_TABLE} x \
+         ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id \
+         WHERE c.tenant_id = {tenant} AND x.assignment_id = {assignment}{access} \
+         AND (x.expires_at IS NULL OR x.expires_at > now()) \
+         AND NOT EXISTS (SELECT 1 FROM {CLOSURE_TABLE} k JOIN public.org_node s \
+         ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id \
+         WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED')"
+    )
+}
+
 /// The policy set of `scope` (kn-dev spec p9/03 R7–R10, R11): every tree-scoped table carries
 /// exactly one, beside `tenant_isolation`. A [`TreeScope::Tenant`] table also carries the
 /// constraint `ck_<t>_root` ([`root_check`]), which is not a policy.
 pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
-    let (tenant, node) = (tenant_setting(), node_setting());
+    let (tenant, node, assignment) = (tenant_setting(), node_setting(), assignment_setting());
     let e1 = point_probe(ORG_NODE_COLUMN, &tenant, &node, false);
     let e2 = reach_expression(ORG_NODE_COLUMN, &tenant, &node, false);
-    let root_writes = || {
-        vec![
+    // The node value is stable within a statement. Exposing it to PostgreSQL's planner
+    // lets by-id reads and updates use a closure index probe rather than hashing the
+    // entire subtree. Larger reads can still use a hashed subplan.
+    let own = point_probe(ORG_NODE_COLUMN, &tenant, &node_value(), false);
+    // Kn-dev spec p10/10 R14: the bound assignment's extra nodes widen the reach, read for a
+    // `read` or `write` row, written for a `write` row only.
+    let read_extras = extras_expression(ORG_NODE_COLUMN, &tenant, &assignment, false);
+    let write_extras = extras_expression(ORG_NODE_COLUMN, &tenant, &assignment, true);
+    let node_set = |down: String| {
+        let mut set = vec![
             PolicyDef {
-                name: "org_node_root_insert",
-                command: PolicyCommand::Insert,
-                to: PolicyRole::Root,
-                using: None,
-                check: Some(e1.clone()),
-            },
-            PolicyDef {
-                name: "org_node_root_update",
-                command: PolicyCommand::Update,
-                to: PolicyRole::Root,
-                using: Some("true".into()),
-                check: Some(e1.clone()),
-            },
-        ]
-    };
-    match scope {
-        TreeScope::Node { up: false } => {
-            let mut set = vec![PolicyDef {
                 name: "org_node_reach",
                 command: PolicyCommand::All,
                 to: PolicyRole::App,
-                using: Some(e2.clone()),
-                check: Some(e1.clone()),
-            }];
-            set.extend(root_writes());
-            set
-        }
-        TreeScope::Node { up: true } => {
-            let mut set = vec![
-                PolicyDef {
-                    name: "org_node_reach",
-                    command: PolicyCommand::All,
-                    to: PolicyRole::App,
-                    using: Some(reach_expression(ORG_NODE_COLUMN, &tenant, &node, true)),
-                    check: Some(e1.clone()),
-                },
-                PolicyDef {
-                    name: "org_node_reach_update",
-                    command: PolicyCommand::Update,
-                    to: PolicyRole::App,
-                    using: Some(e2.clone()),
-                    check: None,
-                },
-                PolicyDef {
-                    name: "org_node_reach_delete",
-                    command: PolicyCommand::Delete,
-                    to: PolicyRole::App,
-                    using: Some(e2.clone()),
-                    check: None,
-                },
-            ];
-            set.extend(root_writes());
-            set
-        }
+                using: Some(format!("({down} OR {read_extras})")),
+                check: Some(format!("({e1} OR {write_extras})")),
+            },
+            PolicyDef {
+                name: "org_node_reach_update",
+                command: PolicyCommand::Update,
+                to: PolicyRole::App,
+                using: Some(format!("({own} OR {write_extras})")),
+                check: None,
+            },
+            PolicyDef {
+                name: "org_node_reach_delete",
+                command: PolicyCommand::Delete,
+                to: PolicyRole::App,
+                using: Some(format!("({e2} OR {write_extras})")),
+                check: None,
+            },
+        ];
+        set.extend(root_only_writes());
+        set
+    };
+    match scope {
+        TreeScope::Node { up: false } => node_set(own.clone()),
+        TreeScope::Node { up: true } => node_set(point_probe(ORG_NODE_COLUMN, &tenant, &node_value(), true)),
         TreeScope::Tenant => vec![
             PolicyDef {
                 name: "org_node_tenant_insert",
@@ -424,6 +440,67 @@ pub fn bound_user_tree_policies() -> Vec<PolicyDef> {
     set
 }
 
+/// The column of `org_assignment_node`'s bound-assignment branch (kn-dev spec p10/10 R14).
+pub const BOUND_EXTRA_COLUMN: &str = "assignment_id";
+
+/// `org_assignment_node`'s tree set (kn-dev spec p10/10 R14): a [`TreeScope::Node`] `down` set
+/// whose `org_node_reach` also reads the rows of the binding's own assignment wherever they sit
+/// (`<reach> OR assignment_id = <assignment>`, as `org_assignment` reads its own row), while
+/// every write keeps the reach. It has no extras branch: the table is what the extras branch of
+/// every other table reads, so a branch on itself would recurse.
+pub fn assignment_node_tree_policies() -> Vec<PolicyDef> {
+    let (tenant, node) = (tenant_setting(), node_setting());
+    let e1 = point_probe(ORG_NODE_COLUMN, &tenant, &node, false);
+    let e2 = reach_expression(ORG_NODE_COLUMN, &tenant, &node, false);
+    let mut set = vec![
+        PolicyDef {
+            name: "org_node_reach",
+            command: PolicyCommand::All,
+            to: PolicyRole::App,
+            using: Some(format!("({e2} OR {BOUND_EXTRA_COLUMN} = {})", assignment_setting())),
+            check: Some(e1),
+        },
+        PolicyDef {
+            name: "org_node_reach_update",
+            command: PolicyCommand::Update,
+            to: PolicyRole::App,
+            using: Some(e2.clone()),
+            check: None,
+        },
+        PolicyDef {
+            name: "org_node_reach_delete",
+            command: PolicyCommand::Delete,
+            to: PolicyRole::App,
+            using: Some(e2),
+            check: None,
+        },
+    ];
+    set.extend(root_only_writes());
+    set
+}
+
+/// The two root write checks every node set ends with.
+fn root_only_writes() -> Vec<PolicyDef> {
+    let (tenant, node) = (tenant_setting(), node_setting());
+    let e1 = point_probe(ORG_NODE_COLUMN, &tenant, &node, false);
+    vec![
+        PolicyDef {
+            name: "org_node_root_insert",
+            command: PolicyCommand::Insert,
+            to: PolicyRole::Root,
+            using: None,
+            check: Some(e1.clone()),
+        },
+        PolicyDef {
+            name: "org_node_root_update",
+            command: PolicyCommand::Update,
+            to: PolicyRole::Root,
+            using: Some("true".into()),
+            check: Some(e1),
+        },
+    ]
+}
+
 /// One tree policy as the catalog holds it: name, `polcmd`, role names, and `USING` and `WITH
 /// CHECK` as `pg_get_expr` deparses them.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -447,8 +524,8 @@ pub struct PolicyForm {
 /// `org_node_id` with the relation's name; it is dropped, so two tables' sets compare equal.
 pub(crate) const TREE_POLICY_QUERY: &str = "SELECT p.polname::text, p.polcmd::text, NOT p.polpermissive, \
      ARRAY(SELECT CASE WHEN r = 0 THEN 'public' ELSE pg_get_userbyid(r)::text END FROM unnest(p.polroles) r ORDER BY 1), \
-     replace(replace(replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal'), \
-     replace(replace(replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal') \
+     replace(replace(replace(replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal'), quote_ident(c.relname) || '.assignment_id', 'assignment_id'), \
+     replace(replace(replace(replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal'), quote_ident(c.relname) || '.assignment_id', 'assignment_id') \
      FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid \
      WHERE p.polrelid = $1::oid AND p.polname = ANY($2) ORDER BY p.polname";
 
@@ -502,11 +579,14 @@ pub(crate) async fn tree_policy_forms(
     let sets = TreeScope::ALL
         .into_iter()
         .map(|scope| (scope, tree_policies(scope)))
-        .chain([(TreeScope::Node { up: false }, bound_user_tree_policies())]);
+        .chain([
+            (TreeScope::Node { up: false }, bound_user_tree_policies()),
+            (TreeScope::Node { up: false }, assignment_node_tree_policies()),
+        ]);
     for (i, (scope, set)) in sets.enumerate() {
         let table = format!("pg_temp.kn_tree_probe_{i}");
         let mut sql = format!(
-            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid, {BOUND_ASSIGNMENT_COLUMN} uuid, {SHARED_ROW_COLUMN} boolean) ON COMMIT DROP"
+            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid, {BOUND_ASSIGNMENT_COLUMN} uuid, {BOUND_EXTRA_COLUMN} uuid, {SHARED_ROW_COLUMN} boolean) ON COMMIT DROP"
         );
         for policy in set {
             sql.push_str("; ");
@@ -609,6 +689,8 @@ mod tests {
             shape(TreeScope::Node { up: false }),
             [
                 ("org_node_reach", PolicyCommand::All, PolicyRole::App),
+                ("org_node_reach_update", PolicyCommand::Update, PolicyRole::App),
+                ("org_node_reach_delete", PolicyCommand::Delete, PolicyRole::App),
                 ("org_node_root_insert", PolicyCommand::Insert, PolicyRole::Root),
                 ("org_node_root_update", PolicyCommand::Update, PolicyRole::Root),
             ]
@@ -628,16 +710,87 @@ mod tests {
             }
         }
         let reach = &tree_policies(TreeScope::Node { up: false })[0];
+        let sql = reach.create("\"s\".\"t\"");
+        assert!(
+            sql.starts_with(
+                "CREATE POLICY org_node_reach ON \"s\".\"t\" AS RESTRICTIVE FOR ALL TO SESSION_USER \
+                 USING ((EXISTS (SELECT 1 FROM public.org_node_closure c WHERE \
+                 c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) \
+                 AND c.ancestor_id = NULLIF(current_setting('app.current_org_node', true), '')::uuid AND c.descendant_id = org_node_id) OR "
+            ),
+            "{sql}"
+        );
+    }
+
+    /// Kn-dev spec p10/10 R14: the extra branch reads the bound assignment's live extra nodes, a
+    /// write check and the update and delete policies only the `write` ones, and
+    /// `org_assignment_node`'s own set has no branch on itself.
+    #[test]
+    fn extra_branch_policy_text() {
+        let read = extras_expression("org_node_id", "$1", "$2", false);
         assert_eq!(
-            reach.create("\"s\".\"t\""),
-            "CREATE POLICY org_node_reach ON \"s\".\"t\" AS RESTRICTIVE FOR ALL TO SESSION_USER \
-             USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE \
-             c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) \
-             AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid))) \
-             WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE \
-             c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) \
-             AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) \
-             AND c.descendant_id = org_node_id))"
+            read,
+            "org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x \
+             ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id \
+             WHERE c.tenant_id = $1 AND x.assignment_id = $2 \
+             AND (x.expires_at IS NULL OR x.expires_at > now()) \
+             AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s \
+             ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id \
+             WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED'))"
+        );
+        let write = extras_expression("org_node_id", "$1", "$2", true);
+        assert!(
+            write.contains("AND x.assignment_id = $2 AND x.access = 'write' AND"),
+            "{write}"
+        );
+        for scope in [TreeScope::Node { up: false }, TreeScope::Node { up: true }] {
+            let set = tree_policies(scope);
+            let using = |name: &str| {
+                set.iter()
+                    .find(|p| p.name == name)
+                    .and_then(|p| p.using.clone())
+                    .unwrap()
+            };
+            let check = |name: &str| {
+                set.iter()
+                    .find(|p| p.name == name)
+                    .and_then(|p| p.check.clone())
+                    .unwrap()
+            };
+            assert!(using("org_node_reach").contains("x.assignment_id"));
+            assert!(
+                !using("org_node_reach").contains("x.access = 'write'"),
+                "reads take every extra"
+            );
+            assert!(
+                check("org_node_reach").contains("x.access = 'write'"),
+                "writes take write extras only"
+            );
+            for name in ["org_node_reach_update", "org_node_reach_delete"] {
+                assert!(using(name).contains("x.access = 'write'"), "{name}");
+            }
+        }
+        // The tenant set has no extra branch: shared data is read by every binding already.
+        assert!(tree_policies(TreeScope::Tenant).iter().all(|p| {
+            p.using
+                .iter()
+                .chain(p.check.iter())
+                .all(|text| !text.contains("org_assignment_node"))
+        }));
+        // The table the branch reads has none on itself.
+        assert!(assignment_node_tree_policies().iter().all(|p| {
+            p.using
+                .iter()
+                .chain(p.check.iter())
+                .all(|text| !text.contains(ASSIGNMENT_NODE_TABLE))
+        }));
+        let own = assignment_node_tree_policies();
+        assert!(
+            own[0]
+                .using
+                .as_deref()
+                .unwrap()
+                .contains("assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment'")
         );
     }
 
@@ -645,10 +798,12 @@ mod tests {
     #[test]
     fn predicate_and_policy_share_text() {
         let policy = &tree_policies(TreeScope::Node { up: true })[0];
-        assert_eq!(
-            policy.using.as_deref(),
-            Some(reach_expression(ORG_NODE_COLUMN, &tenant_setting(), &node_setting(), true).as_str())
-        );
+        let own = point_probe(ORG_NODE_COLUMN, &tenant_setting(), &node_value(), true);
+        assert!(policy.using.as_deref().unwrap().starts_with(&format!("({own} OR ")));
+        let update = &tree_policies(TreeScope::Node { up: true })[1];
+        let down = point_probe(ORG_NODE_COLUMN, &tenant_setting(), &node_value(), false);
+        assert!(update.using.as_deref().unwrap().starts_with(&format!("({down} OR ")));
+        assert!(update.check.is_none(), "the update predicate also checks the new row");
         let predicate = reach_expression("\"t\".\"org_node_id\"", "$1", "$2", false);
         assert_eq!(
             predicate,

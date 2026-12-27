@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.defined-values.v1.schema.json",
+  "title": "kn.defined-values render model v1",
+  "description": "The `model` of a `kn.defined-values` node (kn-dev spec p10/11 R36): the form of a `DEFINED_VALUES` field drawn from the resolved set (R35). `groups` hold the visible items in `group`, then `order`, then `key`; each item names the control its type uses elsewhere. `change {key, value}` sets (or, for null and an empty text, clears) one key and writes the whole `values` object to the node's `state` entry, never the pin; a key whose `visibleWhen` turns false is dropped from the object (R19). Errors show once the node's `showErrors` is true; they are advisory, the server decides (R17).",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["status", "label", "disabled", "readOnly", "set", "groups"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "const": "ready" },
+        "label": { "type": "string" },
+        "disabled": { "type": "boolean" },
+        "readOnly": { "type": "boolean" },
+        "set": { "type": ["string", "null"], "description": "The id of the set the form is drawn from." },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "items"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": ["string", "null"], "description": "The items' `group`; null for the items with none." },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["key", "label", "control", "type", "required", "help", "value", "options", "error"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": { "type": "string" },
+                    "label": { "type": "string" },
+                    "control": {
+                      "enum": ["text", "textarea", "integer", "number", "toggle", "date", "datetime", "select", "multiselect"]
+                    },
+                    "type": { "type": "string", "description": "The item's field type key." },
+                    "required": { "type": "boolean", "description": "`required`, or `requiredWhen` holding now." },
+                    "help": { "type": ["string", "null"] },
+                    "value": {},
+                    "displayText": { "type": "string", "description": "The localized value and pinned option labels in read-only mode." },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["value", "label"],
+                        "additionalProperties": false,
+                        "properties": { "value": { "type": "string" }, "label": { "type": "string" } }
+                      },
+                      "description": "The active options of a picklist item."
+                    },
+                    "error": { "type": ["string", "null"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["status", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "const": "noSet" },
+        "text": { "type": "string", "description": "No set applies yet (the resolution route answered 404)." }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["status", "prop", "errorText"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "const": "invalid" },
+        "prop": { "type": "string" },
+        "errorText": { "type": "string" }
+      }
+    }
+  ]
+}

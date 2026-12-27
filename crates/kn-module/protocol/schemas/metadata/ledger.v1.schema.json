@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+  "title": "Ledger v1",
+  "description": "A collection's `ledger` attribute (kn-dev spec p10/04 R1): its records are entries that are never edited or deleted (Postgres refuses it for every role, `409 LEDGER_APPEND_ONLY`), posted in balanced groups (each currency of a group sums to zero, `409 LEDGER_UNBALANCED`) and corrected by a contra entry. `account` names a single-valued `STRING`, `PICKLIST` or `LOOKUP` field; `amount` a required `MONEY` field; `effectiveDate` a required `DATE` field; `dimensions` 0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance. The names are distinct fields of the collection (x-kn-ref `within: self`, `onDelete: restrict`: `409 IN_USE`). Setting `ledger` adds the system fields `entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt` and `reverses`; their names are reserved (`400 reservedField`). Setting it on a collection that holds records is `409 LEDGER_NOT_EMPTY`; once set it cannot change or be removed while the collection holds entries (`400 immutable`); a system collection takes none (`400 systemCollection`); a collection with a seal rule takes none (`400 ledgerSealRule`). A `pii` or `sensitive` field cannot join a ledger collection (`400 ledgerPii`).",
+  "type": "object",
+  "required": [
+    "account",
+    "amount",
+    "effectiveDate"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "account": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The single-valued `STRING`, `PICKLIST` or `LOOKUP` field naming the entry's account.",
+      "x-kn-ref": {
+        "type": "fields",
+        "by": "key",
+        "scope": "tenant",
+        "onDelete": "restrict",
+        "within": "self"
+      }
+    },
+    "amount": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The required `MONEY` field (p10/03; a variable currency is allowed, `min` and `max` unset). The amount is signed: the platform names no side. Zero is `400 ledgerZeroAmount`.",
+      "x-kn-ref": {
+        "type": "fields",
+        "by": "key",
+        "scope": "tenant",
+        "onDelete": "restrict",
+        "within": "self"
+      }
+    },
+    "effectiveDate": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The required `DATE` field: the date the entry counts from, which may differ from the posting time.",
+      "x-kn-ref": {
+        "type": "fields",
+        "by": "key",
+        "scope": "tenant",
+        "onDelete": "restrict",
+        "within": "self"
+      }
+    },
+    "dimensions": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "default": [],
+      "description": "0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance (a party, a leave type, a cost centre).",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": "self"
+        }
+      }
+    }
+  }
+}

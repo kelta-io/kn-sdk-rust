@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "view-template.v1": {
+      "$defs": {
+        "fill": {
+          "additionalProperties": false,
+          "properties": {
+            "$fill": {
+              "$ref": "#/$defs/valueSelector"
+            }
+          },
+          "required": [
+            "$fill"
+          ],
+          "type": "object"
+        },
+        "node": {
+          "else": {
+            "additionalProperties": {
+              "$ref": "#/$defs/value"
+            },
+            "not": {
+              "required": [
+                "$fill"
+              ]
+            },
+            "properties": {
+              "optional": {
+                "type": "boolean"
+              },
+              "slots": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/nodeList"
+                },
+                "type": "object"
+              },
+              "unless": {
+                "$ref": "#/$defs/selector"
+              },
+              "when": {
+                "$ref": "#/$defs/selector"
+              }
+            }
+          },
+          "if": {
+            "required": [
+              "$nodes"
+            ]
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "$nodes": {
+                "$ref": "#/$defs/nodeSelector"
+              }
+            }
+          },
+          "type": "object"
+        },
+        "nodeList": {
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "type": "array"
+        },
+        "nodeSelector": {
+          "description": "R4: the nodes a `$nodes` expands to.",
+          "enum": [
+            "fields.key",
+            "fields.rest",
+            "fields.audit",
+            "fields.all",
+            "relatedTabs"
+          ]
+        },
+        "selector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/valueSelector"
+            },
+            {
+              "$ref": "#/$defs/nodeSelector"
+            }
+          ],
+          "description": "R5: any value or node selector, for `when` and `unless`."
+        },
+        "value": {
+          "else": {
+            "else": {
+              "else": {
+                "items": {
+                  "$ref": "#/$defs/value"
+                }
+              },
+              "if": {
+                "type": "object"
+              },
+              "then": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/value"
+                }
+              }
+            },
+            "if": {
+              "required": [
+                "$nodes"
+              ],
+              "type": "object"
+            },
+            "then": false
+          },
+          "if": {
+            "required": [
+              "$fill"
+            ],
+            "type": "object"
+          },
+          "then": {
+            "$ref": "#/$defs/fill"
+          }
+        },
+        "valueSelector": {
+          "description": "R3: what a `$fill` puts in place of itself. A selector with nothing to give is empty and `$fill` removes its member.",
+          "enum": [
+            "collection",
+            "displayField",
+            "stageField",
+            "keyFields",
+            "listColumns",
+            "referenceField"
+          ]
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      },
+      "description": "The `definition` of a `ui-view-templates` row (kn-dev spec p8/33 R2): a `view.v1` definition with four additions that a fill against one collection removes: the value marker `{\"$fill\": <selector>}` wherever a literal prop or source member may stand, the node list marker `{\"$nodes\": <selector>}` as an item of a slot array, and the node members `when`, `unless` and `optional`. This schema checks the envelope and the four additions and leaves every other member open: `view.v1` judges the filled view when it is saved.",
+      "properties": {
+        "nodes": {
+          "$ref": "#/$defs/nodeList"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "nodes"
+      ],
+      "title": "View template definition v1",
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
+  "properties": {
+    "active": {
+      "default": true,
+      "description": "False keeps the row without offering it.",
+      "title": "active",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
+    },
+    "definition": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
+      "description": "The template (kn-protocol ui/view-template.v1): a view definition with `$fill`, `$nodes`, `when`, `unless` and `optional`.",
+      "title": "definition",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 4
+    },
+    "description": {
+      "description": "What it makes: a text, or a `setup` message key.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "kind": {
+      "description": "`view` is offered by New view, `detail.page` by a collection's Record page step.",
+      "enum": [
+        "view",
+        "detail.page"
+      ],
+      "title": "kind",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 3
+    },
+    "label": {
+      "description": "What the chooser calls it: a text, or a `setup` message key.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "label",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "name": {
+      "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0,
+      "x-kn-unique": true
+    },
+    "sortOrder": {
+      "default": 0,
+      "description": "The order in the chooser, then name.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "title": "sortOrder",
+      "type": "integer",
+      "x-kn-field-type": "INTEGER",
+      "x-kn-order": 5
+    }
+  },
+  "required": [
+    "name",
+    "label",
+    "kind",
+    "definition"
+  ],
+  "title": "View templates",
+  "type": "object",
+  "x-kn-display-field": "name",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "ui-view-templates"
+}

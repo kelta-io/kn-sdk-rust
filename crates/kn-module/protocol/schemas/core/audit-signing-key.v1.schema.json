@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-signing-key.v1.schema.json",
+  "title": "Audit signing key v1 (the audit-signing-keys resource)",
+  "description": "The public half of an audit signing key (kn-dev spec p10/19 R27); the private half is never served. The `id` is the key's RFC 7638 thumbprint (`kid`).",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "audit-signing-keys"
+    },
+    "id": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "publicJwk",
+        "state",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "publicJwk": {
+          "type": "object"
+        },
+        "state": {
+          "enum": [
+            "ACTIVE",
+            "RETIRED"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "retiredAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  }
+}

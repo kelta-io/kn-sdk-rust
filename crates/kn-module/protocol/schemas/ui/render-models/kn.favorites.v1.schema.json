@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.favorites.v1.schema.json",
+  "title": "kn.favorites render model v1",
+  "description": "The `model` of a `kn.favorites` node (kn-dev spec p8/27 R5, p2/22, core since 1.1.0): the links of the caller's personal `ui-menus` row in stored order whose route the manifest lists; a record favorite is titled by one read per collection and hidden (but kept) when the read does not return it. `status` as `kn.recent-items`. The renderer sends `open {key}`.",
+  "type": "object",
+  "required": [
+    "status",
+    "title"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "A destination as `{route, params}` (R44): a route the manifest lists."
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "icon",
+        "link"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "The record's display value, or the favorite's label."
+        },
+        "icon": {
+          "type": "string",
+          "description": "An icon name: the collection's, else the block's default."
+        },
+        "link": {
+          "$ref": "#/$defs/link"
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "hidden",
+        "error"
+      ],
+      "description": "`hidden`: the source answered `403` or `404`; draw nothing (a `kn.section` of only hidden blocks is not drawn)."
+    },
+    "title": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "emptyText": {
+      "type": "string",
+      "description": "The one line of empty-state copy; present when `ready` with no item."
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "retryLabel": {
+      "type": "string"
+    }
+  }
+}

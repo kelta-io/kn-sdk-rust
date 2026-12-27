@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json",
   "title": "kn.record-detail render model v1",
-  "description": "The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).",
+  "description": "The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the approval strip; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).",
   "type": "object",
   "required": [
     "status"
@@ -75,6 +75,10 @@
             }
           },
           "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them."
+        },
+        "peek": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json#/$defs/peek",
+          "description": "Kn-dev spec p8/29 R11, R16: the peek of a reference value that links, when its target's definition is read and names key fields. Not on the shared `display`: a header highlight offers none."
         }
       },
       "description": "One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target."
@@ -332,6 +336,8 @@
                       }
                     }
                   },
+                  "problems": {"type": "object", "required": ["cells", "row"], "additionalProperties": false, "description": "Kn-dev spec p8/32 R14: a draft row's errors, open or not: by cell, and the ones no cell explains.", "properties": {"cells": {"type": "object", "additionalProperties": {"type": "string"}}, "row": {"type": "array", "items": {"type": "string"}}}},
+                  "notChecked": {"type": "string", "description": "Kn-dev spec p8/32 R15: the server did not check this row: one above it was refused."},
                   "childrenTruncated": {
                     "type": "object",
                     "required": [
@@ -359,6 +365,9 @@
                 }
               }
             },
+            "draft": {"const": true, "description": "Kn-dev spec p8/32: a draft grid inside a `kn.record-form`: the rows are unsaved drafts the form sends with the parent."},
+            "problem": {"type": "string", "description": "Kn-dev spec p8/32 R10: why the grid as a whole is refused (`minRows`)."},
+            "addUnavailable": {"type": "string", "description": "Kn-dev spec p8/32 R18: why no row can be added (the operations one save takes)."},
             "emptyText": {
               "type": "string"
             },
@@ -499,7 +508,11 @@
       "required": [
         "label",
         "locked",
-        "lockedLabel"
+        "lockedLabel",
+        "step",
+        "asked",
+        "comment",
+        "actions"
       ],
       "additionalProperties": false,
       "properties": {
@@ -514,8 +527,58 @@
             "string",
             "null"
           ]
+        },
+        "step": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The current step's name."
+        },
+        "asked": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Who asked and when; null while the request is read, or when the caller may not read it."
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The submit comment."
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 2,
+          "description": "The strip's buttons, the primary one last: record actions the menu does not repeat. A renderer sends `action {key}`, or runs its host's own; one whose host has no such action draws none.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "tone"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "tone": {
+                "enum": [
+                  "primary",
+                  "neutral"
+                ]
+              }
+            }
+          }
         }
-      }
+      },
+      "description": "The approval strip under the header (kn-dev spec p8/36 R31–R33), while a request is pending."
     },
     "edit": {
       "oneOf": [
@@ -542,24 +605,9 @@
     },
     "menu": {
       "type": "array",
+      "description": "The More menu: the code-registered record actions, the data-defined ones that are not header buttons (kn-dev spec p8/23 R16), then Delete last.",
       "items": {
-        "type": "object",
-        "required": [
-          "key",
-          "label"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "tone": {
-            "const": "danger"
-          }
-        }
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action"
       }
     },
     "actions": {
@@ -719,6 +767,14 @@
     },
     "deleting": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/properties/deleting"
+    },
+    "primaryActions": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Kn-dev spec p8/23 R16: the data-defined `primary` actions (at most three, the first with tone `primary`) for a page whose header slot has no `kn.record-header` to draw them; absent otherwise.",
+      "items": {
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action"
+      }
     }
   }
 }

@@ -26,13 +26,17 @@
       "description": "The signed-in user's id; present only when the request carried a verified credential."
     },
     "amr": {
-      "enum": ["oidc", "pat", "service", "delegated", "app"],
+      "enum": ["oidc", "pat", "service", "delegated", "app", "impersonation"],
       "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user), or a delegated token (`delegated`, kn-dev spec p5/01 C14: `sub` the caller, `act` the install's principal acting for them), or a connected app's user token (`app`, kn-dev spec p5/08 C17: a person acting through an app). A rule that refuses or limits `pat` refuses or limits `service`, `delegated` and `app` too: each is written as `amr != oidc`."
     },
     "act": {
       "type": "string",
       "format": "uuid",
-      "description": "(kn-dev spec p5/01 C14) The service principal acting for `sub`: present exactly when `amr` is `delegated`, and never equal to `sub`. A service decides such a request for both: `sub` as themself and the principal's delegation profile as a grant set."
+      "description": "(kn-dev spec p5/01 C14, p10/14 R45) The service principal (`delegated`) or staff user (`impersonation`) acting for `sub`: present exactly when `amr` is `delegated` or `impersonation`, and never equal to `sub`. A service decides such a request for both: `sub` as themself and the principal's delegation profile as a grant set."
+    },
+    "ro": {
+      "const": true,
+      "description": "(kn-dev spec p10/14 R45, R46) Only with `amr` `impersonation`: the token is `read-only`, and core's write pipeline refuses every write of it. Absent on a `read-write` one."
     },
     "nid": {
       "type": "string",
@@ -98,7 +102,8 @@
   },
   "allOf": [
     { "if": { "required": ["cexp"] }, "then": { "required": ["sub"], "oneOf": [{ "required": ["cjti"] }, { "required": ["cpid"] }] } },
-    { "if": { "required": ["amr"], "properties": { "amr": { "const": "delegated" } } }, "then": { "required": ["act"] } },
+    { "if": { "required": ["amr"], "properties": { "amr": { "enum": ["delegated", "impersonation"] } } }, "then": { "required": ["act"] } },
+    { "if": { "required": ["ro"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "impersonation" } } } },
     { "if": { "required": ["rsrc"] }, "then": { "required": ["amr", "cjti"], "properties": { "amr": { "const": "app" } } } },
     { "if": { "required": ["capp"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "app" } } } }
   ],

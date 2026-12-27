@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/platform/analytics-grants.v1.schema.json",
+  "title": "Analytics grant v1 (the analytics-grants platform resource)",
+  "description": "One grant of `/api/admin/analytics-grants` (kn-dev spec p10/17 R24, R25): which existing login role may read which tenant's published analytics schemas. A platform item in platform tables, written in a labelled `PlatformTx`, session-only, platform admin only. Creating a grant checks the login rules of R22 for `role`, then grants USAGE on each matching published schema and SELECT on its views in the tenant's DDL session; deleting revokes. `state` is GRANTED, UNMANAGED (a customer-managed role on an external database, with no platform GRANT or REVOKE) or EXPIRED.",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "links"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "analytics-grants"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributes"
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string"
+        }
+      }
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+          "description": "An existing login role; it must be a member of kn_analytics_reader and nothing else (R22). Immutable."
+        },
+        "tenant": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The tenant whose schemas the role may read. Immutable."
+        },
+        "declarations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "uniqueItems": true,
+          "description": "Declaration names; empty is every active and deprecated declaration of the tenant (R24)."
+        },
+        "orgNode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "A node of the tenant: the role receives schemas limited to that node's subtree and no tenant-wide schema (R25). Immutable."
+        },
+        "expiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "The grant lapses on its own (R24)."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "attributes": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/item"
+        }
+      ],
+      "required": [
+        "role",
+        "tenant",
+        "declarations",
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "GRANTED",
+            "UNMANAGED",
+            "EXPIRED"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "analytics-grants"
+            },
+            "attributes": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/item"
+                }
+              ],
+              "required": [
+                "role",
+                "tenant"
+              ],
+              "unevaluatedProperties": false
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "analytics-grants"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "declarations": {
+                  "$ref": "#/$defs/item/properties/declarations"
+                },
+                "expiresAt": {
+                  "$ref": "#/$defs/item/properties/expiresAt"
+                },
+                "note": {
+                  "$ref": "#/$defs/item/properties/note"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

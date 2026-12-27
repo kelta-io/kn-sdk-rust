@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-custom-type.v1.schema.json",
+  "title": "Audit custom type v1 (the audit-custom-types resource)",
+  "description": "A tenant's own audit type (kn-dev spec p10/19 R18): `custom.<segment>(.<segment>)*`, with its category, severity, retention class and a `detailsSchema` (a draft 2020-12 subset: type, properties, required, additionalProperties, enum, maxLength, maximum, minimum, format uuid/date-time; no `$ref`, no `x-kn-personal`).",
+  "type": "object",
+  "required": [
+    "type",
+    "id",
+    "attributes"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "type": {
+      "const": "audit-custom-types"
+    },
+    "id": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "object",
+      "required": [
+        "name",
+        "category",
+        "severity",
+        "retentionClass",
+        "detailsSchema"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "custom",
+            "touch"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning"
+          ]
+        },
+        "retentionClass": {
+          "enum": [
+            "default",
+            "touch"
+          ]
+        },
+        "detailsSchema": {
+          "type": "object"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "audit-custom-types"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+                  "maxLength": 120
+                },
+                "category": {
+                  "enum": [
+                    "custom",
+                    "touch"
+                  ]
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "warning"
+                  ]
+                },
+                "retentionClass": {
+                  "enum": [
+                    "default",
+                    "touch"
+                  ]
+                },
+                "detailsSchema": {
+                  "type": "object"
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
