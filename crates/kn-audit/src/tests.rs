@@ -900,6 +900,122 @@ async fn platform_records_pass_under_the_labelled_transaction(pool: PgPoolOption
     assert_eq!(rows, 0);
 }
 
+/// Rewrites the record `$1` as a version before `actor.kind` wrote it (seen on staging, 2026-12-18):
+/// bytes this version does not read as an audit event.
+const WITHOUT_ACTOR_KIND: &str = "UPDATE audit_pending SET payload = convert_to(\
+    (convert_from(payload, 'UTF8')::jsonb #- '{payload,actor,kind}')::text, 'UTF8') WHERE event_id = $1";
+/// [`WITHOUT_ACTOR_KIND`] on the platform table.
+const PLATFORM_WITHOUT_ACTOR_KIND: &str = "UPDATE platform_audit_pending SET payload = convert_to(\
+    (convert_from(payload, 'UTF8')::jsonb #- '{payload,actor,kind}')::text, 'UTF8') WHERE event_id = $1";
+
+/// One malformed record is kept and moved on, alone: the pass still deletes what is STORED and
+/// re-publishes the others.
+#[sqlx::test(migrations = false)]
+async fn a_malformed_record_blocks_no_other_record(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect, CapacitySettings::default()).await;
+    // The malformed record is the oldest, so it leads every batch.
+    let malformed = enqueued(&f).await;
+    let stored = enqueued(&f).await;
+    let missing = enqueued(&f).await;
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    sqlx::query("DELETE FROM audit_queue.outbox")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let rewritten = sqlx::query(WITHOUT_ACTOR_KIND)
+        .bind(malformed)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(rewritten.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    make_due(&f).await;
+
+    let mut p = pass(&f, CapacitySettings::default(), |_| {});
+    p.source.answer.lock().unwrap().insert(stored, ReceiptState::Stored);
+    p.once().await;
+
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let kept: Vec<(Uuid, bool)> =
+        sqlx::query_as("SELECT event_id, next_attempt_at > now() FROM audit_pending ORDER BY event_id")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        kept,
+        [(malformed, true), (missing, true)],
+        "STORED is deleted; the malformed record is kept and waits an interval"
+    );
+    assert_eq!(queue_rows(&f, missing).await, 1);
+    assert_eq!(queue_rows(&f, malformed).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_malformed_platform_record_blocks_no_other_record(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect, CapacitySettings::default()).await;
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let event = AuditEvent::builder("tenant.created")
+            .actor(Actor::operator())
+            .details(&TenantCreated { parent_tenant_id: None })
+            .id(Uuid::now_v7())
+            .build_platform()
+            .unwrap();
+        ids.push(event.0.id());
+        let mut tx = f.t.db.begin_platform("test").await.unwrap();
+        let receipt = enqueue_platform(&f.queue, &mut tx, event).await.unwrap();
+        f.queue.outbox().commit_platform(tx, vec![receipt]).await.unwrap();
+    }
+    let [malformed, stored, missing] = ids[..] else {
+        panic!("three records")
+    };
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    sqlx::query("DELETE FROM audit_queue.platform_outbox")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    let rewritten = sqlx::query(PLATFORM_WITHOUT_ACTOR_KIND)
+        .bind(malformed)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(rewritten.rows_affected(), 1);
+    sqlx::query("UPDATE platform_audit_pending SET next_attempt_at = now() - interval '1 second'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut p = pass(&f, CapacitySettings::default(), |source| source.platform = true);
+    p.source.answer.lock().unwrap().insert(stored, ReceiptState::Stored);
+    p.once().await;
+
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    let kept: Vec<(Uuid, bool)> =
+        sqlx::query_as("SELECT event_id, next_attempt_at > now() FROM platform_audit_pending ORDER BY event_id")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    let queued: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM audit_queue.platform_outbox")
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(kept, [(malformed, true), (missing, true)]);
+    assert_eq!(queued, [missing]);
+}
+
 #[sqlx::test(migrations = false)]
 async fn pending_rows_stay_in_their_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect, CapacitySettings::default()).await;

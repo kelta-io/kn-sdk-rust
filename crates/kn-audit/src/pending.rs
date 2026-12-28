@@ -1,7 +1,8 @@
 //! The pending pass (spec p2/11 → Audit capacity, Durable transfer): one supervised task per
 //! source. It sums the lanes under one `TenantTx`, asks for receipts holding no transaction, and
 //! a new `TenantTx` deletes what is STORED and re-publishes what is due. Core adds one labelled
-//! `PlatformTx` for `platform_audit_pending`.
+//! `PlatformTx` for `platform_audit_pending`. A record this version cannot read as an audit event
+//! is kept, logged and counted once per interval; it never fails the pass of the others.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -178,8 +179,8 @@ impl<S: PassSource> PendingPass<S> {
             let due = store.due(&mut tx, MAX_ITEMS).await?;
             let ids: Vec<Uuid> = due.iter().map(|record| record.event_id).collect();
             store.moved(&mut tx, &ids, settings.republish).await?;
-            for record in &due {
-                pending.push(self.queue.outbox().enqueue(&mut tx, message(record)?).await?);
+            for message in self.publishable(Some(tenant), &due) {
+                pending.push(self.queue.outbox().enqueue(&mut tx, message).await?);
             }
         }
         commit_tenant(self.queue.outbox(), tx, pending).await?;
@@ -205,16 +206,41 @@ impl<S: PassSource> PendingPass<S> {
             let due = PendingStore::platform_due(&mut tx, MAX_ITEMS).await?;
             let ids: Vec<Uuid> = due.iter().map(|record| record.event_id).collect();
             PendingStore::platform_moved(&mut tx, &ids, republish).await?;
-            for record in &due {
+            for message in self.publishable(None, &due) {
                 let receipt = self
                     .queue
                     .outbox()
-                    .enqueue_platform(&mut tx, EventScope::Platform, message(record)?)
+                    .enqueue_platform(&mut tx, EventScope::Platform, message)
                     .await?;
                 pending.push(receipt);
             }
         }
         commit_platform(self.queue.outbox(), tx, pending).await
+    }
+
+    /// The messages of the `due` records. A record that is not an audit event of this version (one
+    /// written before a payload change) is left out alone: failing the pass would roll back the
+    /// deletes and the re-publication of every other record. It stays pending as evidence, and the
+    /// caller moved its `next_attempt_at`, so it is reported once per interval. The line names ids
+    /// only, never the payload.
+    fn publishable(&self, tenant: Option<Uuid>, due: &[DueRecord]) -> Vec<OutboxMessage> {
+        let mut messages = Vec::with_capacity(due.len());
+        for record in due {
+            match message(record) {
+                Ok(message) => messages.push(message),
+                Err(e) => {
+                    self.queue.capacity().pending_malformed();
+                    tracing::warn!(
+                        event_id = %record.event_id,
+                        tenant = tenant.map(tracing::field::display),
+                        producer = record.producer,
+                        error = %e,
+                        "audit pending record cannot be re-published"
+                    );
+                }
+            }
+        }
+        messages
     }
 }
 

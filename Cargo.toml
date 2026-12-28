@@ -58,6 +58,7 @@ kn-nats = {path = "crates/kn-nats"}
 kn-outbox = {path = "crates/kn-outbox"}
 kn-routes = {path = "crates/kn-routes"}
 kn-telemetry = {path = "crates/kn-telemetry"}
+kn-wire-id = {path = "crates/kn-wire-id"}
 minijinja = {version = "=2.24.0", default-features = false}
 opentelemetry = {version = "0.33"}
 opentelemetry-otlp = {version = "0.33", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client", "reqwest-rustls"]}

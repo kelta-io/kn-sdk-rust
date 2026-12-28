@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "kn-conformance"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "futures",
  "kn-config",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "bytes",
  "futures",
@@ -2073,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "futures",
  "insta",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jose"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "axum",
  "bytes",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2139,6 +2139,7 @@ dependencies = [
  "kn-jose",
  "kn-routes",
  "kn-telemetry",
+ "kn-wire-id",
  "percent-encoding",
  "prettyplease 0.3.0",
  "quote",
@@ -2162,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module-stub"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2182,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2206,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2231,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "form_urlencoded",
  "serde",
@@ -2243,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2263,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2274,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2304,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "axum",
  "futures",
@@ -2325,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "kn-sns"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2340,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "futures",
  "kn-config",
@@ -2359,7 +2360,7 @@ dependencies = [
 
 [[package]]
 name = "kn-template"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "kn-config",
  "minijinja",
@@ -2369,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "kn-wire-id"
-version = "0.48.0"
+version = "0.48.1"
 dependencies = [
  "serde_json",
  "thiserror",

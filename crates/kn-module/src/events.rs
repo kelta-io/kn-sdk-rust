@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::response::Response;
 use http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -43,14 +43,16 @@ pub enum Event {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordEvent {
-    /// The event's id.
+    /// The event's stored UUID, decoded from the platform's `evt_` wire id.
+    #[serde(deserialize_with = "event_id")]
     pub id: Uuid,
     /// The event's type: `record.created`, `record.updated` or `record.deleted`.
     #[serde(rename = "type")]
     pub event_type: String,
     /// When it happened.
     pub occurred_at: jiff::Timestamp,
-    /// Who caused it; `None` when the platform did.
+    /// Who caused it, decoded from `usr_`; `None` when the platform did.
+    #[serde(default, deserialize_with = "user_id")]
     pub user_id: Option<Uuid>,
     /// The record as the install's principal reads it (on a slim event, only `type` and `id`).
     pub record: EventRecord,
@@ -67,7 +69,7 @@ pub struct RecordEvent {
     pub payload_omitted: bool,
     /// The record's node after the write; a delete names the node it had (kn-dev spec p9/06
     /// R40, R47). `None` from a platform that does not name it yet.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "org_node_id")]
     pub org_node_id: Option<Uuid>,
 }
 
@@ -75,22 +77,52 @@ pub struct RecordEvent {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogEvent {
-    /// The event's id.
+    /// The event's stored UUID, decoded from the platform's `evt_` wire id.
+    #[serde(deserialize_with = "event_id")]
     pub id: Uuid,
     /// The event's type: an `event-types` entry.
     #[serde(rename = "type")]
     pub event_type: String,
     /// When it happened.
     pub occurred_at: jiff::Timestamp,
-    /// Who caused it; `None` when the platform did.
+    /// Who caused it, decoded from `usr_`; `None` when the platform did.
+    #[serde(default, deserialize_with = "user_id")]
     pub user_id: Option<Uuid>,
     /// The payload the entry's `inputSchema` describes.
     #[serde(default)]
     pub payload: Value,
     /// The node the event is about (kn-dev spec p9/06 R40); `None` from a platform that does not
     /// name it yet.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "org_node_id")]
     pub org_node_id: Option<Uuid>,
+}
+
+// Module deliveries carry typed IDs (kn-dev spec p10/09 R35). Keep the SDK's existing UUID
+// fields and accept the bare UUIDs of older signed platform deliveries and kit fixtures.
+fn wire_or_uuid<E: de::Error>(value: &str, kind: &str) -> Result<Uuid, E> {
+    if let Ok(id) = Uuid::parse_str(value) {
+        return Ok(id);
+    }
+    let prefix = kn_wire_id::Prefix::parse(kind).ok_or_else(|| E::custom("invalid event ID prefix"))?;
+    kn_wire_id::decode_as(prefix, value).map_err(E::custom)
+}
+
+fn event_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
+    wire_or_uuid(&String::deserialize(deserializer)?, "evt")
+}
+
+fn optional_id<'de, D: Deserializer<'de>>(deserializer: D, kind: &str) -> Result<Option<Uuid>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|value| wire_or_uuid(&value, kind))
+        .transpose()
+}
+
+fn user_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Uuid>, D::Error> {
+    optional_id(deserializer, "usr")
+}
+
+fn org_node_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Uuid>, D::Error> {
+    optional_id(deserializer, "org")
 }
 
 /// A record in a record event (C14).
@@ -310,6 +342,60 @@ mod tests {
         let mut slim = record_event();
         slim.as_object_mut().unwrap().remove("record");
         assert_eq!(seen(delivery_body(slim)).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    /// The public module event uses typed IDs, while the SDK's stored UUID fields remain stable.
+    #[tokio::test]
+    async fn typed_record_and_catalog_event_ids() {
+        let mut record = record_event();
+        let stored = |name: &str| Uuid::parse_str(record[name].as_str().unwrap()).unwrap();
+        let event = stored("id");
+        let user = stored("userId");
+        let node = stored("orgNodeId");
+        let wire = |kind, id| kn_wire_id::encode(kn_wire_id::Prefix::parse(kind).unwrap(), id);
+        record["id"] = json!(wire("evt", event));
+        record["userId"] = json!(wire("usr", user));
+        record["orgNodeId"] = json!(wire("org", node));
+        let record_id = wire("bpl", Uuid::now_v7());
+        record["record"]["id"] = json!(record_id);
+        let (status, delivery) = seen(delivery_body(record.clone())).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let Event::Record(decoded) = delivery.unwrap().event else {
+            panic!("a record event")
+        };
+        assert_eq!(decoded.id, event);
+        assert_eq!(decoded.user_id, Some(user));
+        assert_eq!(decoded.org_node_id, Some(node));
+        assert_eq!(decoded.record.id, record_id);
+
+        let catalog = json!({
+            "id": wire("evt", event),
+            "type": "acc-billing.invoice-paid",
+            "occurredAt": "2026-11-12T10:00:01Z",
+            "userId": wire("usr", user),
+            "orgNodeId": wire("org", node),
+            "payload": {"invoice": "INV-17"}
+        });
+        let (status, delivery) = seen(delivery_body(catalog.clone())).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let Event::Catalog(decoded) = delivery.unwrap().event else {
+            panic!("a catalog event")
+        };
+        assert_eq!(decoded.id, event);
+        assert_eq!(decoded.user_id, Some(user));
+        assert_eq!(decoded.org_node_id, Some(node));
+
+        for original in [record, catalog] {
+            for (name, wrong_prefix) in [("id", "usr"), ("userId", "org"), ("orgNodeId", "evt")] {
+                let mut wrong = original.clone();
+                wrong[name] = json!(wire(wrong_prefix, event));
+                assert_eq!(seen(delivery_body(wrong)).await.0, StatusCode::BAD_REQUEST, "{name}");
+            }
+            let mut absent = original.clone();
+            absent.as_object_mut().unwrap().remove("userId");
+            absent.as_object_mut().unwrap().remove("orgNodeId");
+            assert_eq!(seen(delivery_body(absent)).await.0, StatusCode::NO_CONTENT);
+        }
     }
 
     /// C14, C9 (1): a key with no handler names no endpoint, so the router answers `404`.

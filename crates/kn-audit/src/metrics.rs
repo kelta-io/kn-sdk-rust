@@ -10,6 +10,7 @@ pub struct Metrics {
     member_limited: Counter<u64>,
     containment_refused: Counter<u64>,
     pending_bytes: Gauge<u64>,
+    pending_malformed: Counter<u64>,
 }
 
 impl Metrics {
@@ -28,6 +29,10 @@ impl Metrics {
                 .u64_gauge("kn.audit.pending_bytes")
                 .with_description("Charged bytes of a tenant's lane on this source")
                 .build(),
+            pending_malformed: meter
+                .u64_counter("kn.audit.pending_malformed")
+                .with_description("Due pending records this version cannot re-publish, once per interval each")
+                .build(),
         }
     }
 
@@ -37,6 +42,10 @@ impl Metrics {
 
     pub(crate) fn containment_refused(&self) {
         self.containment_refused.add(1, &[]);
+    }
+
+    pub(crate) fn pending_malformed(&self) {
+        self.pending_malformed.add(1, &[]);
     }
 
     pub(crate) fn pending(&self, tenant: Uuid, lane: Lane, bytes: u64) {

@@ -182,6 +182,11 @@ impl CapacityView {
         tracing::error!(target: "security", %tenant, event = event_type, "containment action refused: audit lane closed");
     }
 
+    /// Counts a due pending record this version cannot re-publish.
+    pub(crate) fn pending_malformed(&self) {
+        self.metrics.pending_malformed();
+    }
+
     /// Counts one event of `actor` against the member limit.
     pub fn count_member(&self, tenant: Uuid, actor: Uuid) -> Result<()> {
         self.count_member_at(tenant, actor, Instant::now())
